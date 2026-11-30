@@ -24,7 +24,7 @@
 
 * **云端算力面（`modal_worker/`）**：Python Modal App + `LibRaw`/`rawpy`（16-bit 线性解码）+ 编译好的 `spektrafilm-rs`（`spektrafilm-cli`）+ `sRGB.icc` + 6 款物理胶卷 Profile JSON。
 * **本地控制面（`backend/`）**：Python 3.12+ / FastAPI / SQLAlchemy + Alembic / SQLite (WAL) / `httpx` / `exiftool` / `pytest` / `ruff`。
-* **前端应用（`frontend/`）**：React + TypeScript + Vite（PWA）；纯 CSS Variables 独立维护于 `frontend/src/tokens/tokens.css`；严格通过 `/api/v1/*` RESTful JSON 通信。
+* **前端应用（`frontend/`）**：React + TypeScript + Vite（PWA）；纯 CSS Variables 独立维护于 `frontend/src/tokens/tokens.css`；严格通过 `/api/v1/*` RESTful JSON 通信；所有交互切换（药丸/分段选项滑动、页面跳转、放大镜与抽屉/弹窗进出、红蜡笔状态变化）必须统一使用 `tokens.css` 的平滑过渡变量，避免生硬闪切。
 * **运维脚本（`scripts/`）**：每日热备脚本、黄金样张回归脚本、部署脚本。
 
 ```text

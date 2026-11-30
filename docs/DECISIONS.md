@@ -19,7 +19,7 @@
 ## ADR-003：前端采用 React + TypeScript + Vite，与后端彻底解耦并独立抽离 Design Tokens
 * **状态**：Accepted（2026-11-30）
 * **背景**：用户对暗房视觉与旁轴机械手感品味要求高，需要在真机使用中持续收集灵感并渐进式微调前端细节，同时绝不希望前端改版波及稳定的渲染控制面。
-* **决策**：前端采用 React + TypeScript + Vite 构建独立 SPA/PWA，仅通过 RESTful JSON API（`/api/v1/*`）与后端通信；所有颜色、字体、间距、圆角、动效曲线集中抽离至 `frontend/src/tokens/tokens.css`。阶段 2 提供 2–3 套定制桌面图标 SVG 方案供挑选。
+* **决策**：前端采用 React + TypeScript + Vite 构建独立 SPA/PWA，仅通过 RESTful JSON API（`/api/v1/*`）与后端通信；所有颜色、字体、间距、圆角、动效曲线集中抽离至 `frontend/src/tokens/tokens.css`。同时将**平滑交互动效**确立为一级基线：药丸/分段选项滑动切换、页面与视图跳转、10x 放大镜及抽屉/弹窗进出均须具备由 `tokens.css` 统一驱动的克制机械阻尼过渡（避免生硬闪切，并兼容 `prefers-reduced-motion`）。阶段 2 提供 2–3 套定制桌面图标 SVG 方案供挑选。
 * **影响**：视觉与手势迭代完全局限在前端展示层，开发期无重构波及风险。
 
 ## ADR-004：统一输出色彩空间锁定 `sRGB` 并强制大小图内嵌 ICC Profile
