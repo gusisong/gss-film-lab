@@ -10,12 +10,13 @@ import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
-
-from PIL import Image, ImageCms
+from typing import TYPE_CHECKING, Any
 
 from modal_worker import WORKER_VERSION
 from modal_worker.schema import RenderParams
+
+if TYPE_CHECKING:
+    from PIL import Image
 
 MAX_UPLOAD_BYTES = 62_914_560  # 60 MiB hard limit
 CONTACT_MAX_LONG_EDGE = 1200
@@ -71,6 +72,8 @@ def validate_dng_bytes(data: bytes, max_bytes: int = MAX_UPLOAD_BYTES) -> None:
 @functools.lru_cache(maxsize=1)
 def get_srgb_icc_bytes() -> bytes:
     """Return standard sRGB ICC profile bytes for embedding in all JPEGs (ADR-004)."""
+    from PIL import ImageCms
+
     profile = ImageCms.createProfile("sRGB")
     return ImageCms.ImageCmsProfile(profile).tobytes()
 
@@ -180,6 +183,7 @@ def build_spektrafilm_runtime_params(
 def _resize_linear_long_edge(rgb_f32: Any, max_long_edge: int) -> Any:
     """Resize float32 linear RGB image in [0, 1] preserving aspect ratio."""
     import numpy as np
+    from PIL import Image
 
     h, w, _ = rgb_f32.shape
     long_edge = max(w, h)
@@ -214,6 +218,7 @@ def render_dng_bytes(
     import numpy as np
     import rawpy
     import tifffile
+    from PIL import Image
 
     validate_dng_bytes(dng_bytes)
     calibration = load_calibration(calibration_path)
