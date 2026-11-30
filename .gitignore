@@ -1,0 +1,72 @@
+# ==============================================================================
+# GSS Personal Film Lab (.gitignore)
+# 零泄密红线：严禁提交任何密钥、Token、PIN 哈希、原始 DNG 照片、成片或 SQLite 数据库
+# ==============================================================================
+
+# Secrets & Environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.p12
+*secret*
+*token*
+.modal.toml
+
+# Local Data Vault & Media Assets
+film-lab-data/
+data/
+backups/
+golden-suite/
+rolls/
+uploads/
+*.dng
+*.DNG
+*.raw
+*.RAW
+*.tif
+*.tiff
+*.TIF
+*.TIFF
+
+# SQLite & Local Databases
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.db
+*.db-wal
+*.db-shm
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+dist/
+build/
+
+# Frontend (Node / Vite / TypeScript)
+node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo
+
+# Rust / Cargo (if local benchmarks or helpers exist)
+target/
+
+# OS & Editor Artifacts
+.DS_Store
+Thumbs.db
+*.log
+*.swp
+*.swo
+.vscode/
+.idea/
