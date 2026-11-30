@@ -1,0 +1,51 @@
+{
+  "version": "0.1.0-stage0",
+  "camera_baseline": "Leica M10",
+  "lens_baseline": "Summicron-M 35mm f/2 ASPH (11879)",
+  "film_format_mm": 36.0,
+  "auto_exposure": true,
+  "auto_exposure_method": "center_weighted",
+  "default_halation": "off",
+  "default_grain": "fine",
+  "default_paper": "kodak_endura",
+  "grain_presets": {
+    "off": {
+      "active": false
+    },
+    "fine": {
+      "active": true,
+      "agx_particle_area_um2": 0.10,
+      "blur": 0.72,
+      "micro_structure": [0.15, 30.0]
+    },
+    "standard": {
+      "active": true,
+      "agx_particle_area_um2": 0.20,
+      "blur": 0.65,
+      "micro_structure": [0.20, 30.0]
+    }
+  },
+  "halation_presets": {
+    "off": {
+      "active": false
+    },
+    "light": {
+      "active": true,
+      "scatter_amount": 0.5,
+      "halation_amount": 0.45
+    },
+    "standard": {
+      "active": true,
+      "scatter_amount": 1.0,
+      "halation_amount": 1.0
+    }
+  },
+  "stock_exposure_offsets_ev": {
+    "fuji_provia_100f": 0.0,
+    "kodak_ektachrome_e100": 0.0,
+    "fuji_velvia_50": 0.0,
+    "kodak_portra_160": 0.0,
+    "kodak_portra_400": 0.0,
+    "kodak_ektar_100": 0.0
+  }
+}

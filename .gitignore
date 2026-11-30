@@ -22,6 +22,8 @@ backups/
 golden-suite/
 rolls/
 uploads/
+benchmark_outputs/
+modal_worker/benchmark_outputs/
 *.dng
 *.DNG
 *.raw
