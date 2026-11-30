@@ -1,0 +1,18 @@
+{
+  "name": "GSS Film Lab",
+  "short_name": "Film Lab",
+  "description": "Private spectral analog darkroom for Leica M10",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0D0D0F",
+  "theme_color": "#0D0D0F",
+  "icons": [
+    {
+      "src": "/icon-rangefinder.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

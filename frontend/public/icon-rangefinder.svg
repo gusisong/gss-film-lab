@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg-a" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#19191D" />
+      <stop offset="100%" stop-color="#0B0B0D" />
+    </linearGradient>
+    <radialGradient id="amber-glow-a" cx="50%" cy="50%" r="45%">
+      <stop offset="0%" stop-color="#D98A2B" stop-opacity="0.34" />
+      <stop offset="100%" stop-color="#D98A2B" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg-a)" />
+  <circle cx="256" cy="256" r="190" fill="url(#amber-glow-a)" />
+  <!-- 35mm Brightline Rangefinder Frame -->
+  <g fill="none" stroke="#F2F0EB" stroke-width="14" stroke-linecap="square" opacity="0.92">
+    <path d="M96 176 V112 H176" />
+    <path d="M336 112 H416 V176" />
+    <path d="M416 336 V400 H336" />
+    <path d="M176 400 H96 V336" />
+  </g>
+  <!-- Inner 50mm tick marks -->
+  <g fill="none" stroke="#9E9B93" stroke-width="6" opacity="0.55">
+    <path d="M156 196 V164 H188" />
+    <path d="M324 164 H356 V196" />
+    <path d="M356 316 V348 H324" />
+    <path d="M188 348 H156 V316" />
+  </g>
+  <!-- Coincident Rangefinder Patch -->
+  <rect x="214" y="222" width="84" height="68" rx="6" fill="#D98A2B" fill-opacity="0.22" stroke="#D98A2B" stroke-width="8" />
+  <circle cx="256" cy="256" r="10" fill="#D98A2B" />
+  <!-- Leica/China Red cue -->
+  <circle cx="384" cy="144" r="10" fill="#E03C31" />
+</svg>
