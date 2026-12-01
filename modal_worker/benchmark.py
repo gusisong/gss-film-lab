@@ -197,7 +197,7 @@ def _post_render(
 
 def run_auth_check(probe_url: str, render_url: str | None) -> None:
     headers = _proxy_auth_headers()
-    with httpx.Client(timeout=30.0) as client:
+    with httpx.Client(timeout=30.0, follow_redirects=True) as client:
         target = render_url or probe_url
         unauth_resp = client.get(target) if target == probe_url else client.post(target, json={})
         print(f"[auth-check] Unauthenticated status on {target}: HTTP {unauth_resp.status_code}")
@@ -243,7 +243,7 @@ def run_hardware_benchmark(
     print(f"Staged in {shared_upload_s:.2f}s ({shared_upload_mbps:.2f} Mbps).", flush=True)
 
     try:
-        with httpx.Client(timeout=130.0) as client:
+        with httpx.Client(timeout=130.0, follow_redirects=True) as client:
             for label, url, hw_profile in endpoints:
                 for mode in ("contact", "print"):
                     for phase in ("cold", "warm"):
@@ -390,7 +390,7 @@ def run_stocks_calibration(
     print(f"Staged in {up_s:.2f}s ({up_mbps:.2f} Mbps).", flush=True)
 
     try:
-        with httpx.Client(timeout=130.0) as client:
+        with httpx.Client(timeout=130.0, follow_redirects=True) as client:
             for stock_id in STOCK_CATALOG:
                 params = RenderParams(
                     stock=stock_id,  # type: ignore[arg-type]

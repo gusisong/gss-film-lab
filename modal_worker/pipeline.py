@@ -135,7 +135,6 @@ def build_spektrafilm_runtime_params(
     stock_offset = float(stock_offsets.get(params.stock, 0.0))
 
     halation_preset = calibration["halation_presets"][params.halation]
-    grain_preset = calibration["grain_presets"][params.grain]
 
     film_format_mm = float(calibration.get("film_format_mm", 36.0))
     scan_film = params.effective_scan_film()
@@ -158,10 +157,20 @@ def build_spektrafilm_runtime_params(
             "m_filter_shift": round(-float(params.tint_shift), 4),
         }
 
+    # Disable spektrafilm-rs's 3-channel RGB rainbow grain & whole-image blur;
+    # achromatic multi-scale organic grain is applied post-scan cleanly.
     film_render: dict[str, Any] = {
-        "grain": grain_preset,
+        "grain": {"active": False},
         "halation": halation_preset,
     }
+    overrides = calibration.get("stock_film_render_overrides", {}).get(params.stock)
+    if isinstance(overrides, dict):
+        for key, value in overrides.items():
+            if isinstance(value, dict):
+                film_render[key] = dict(value)
+            else:
+                film_render[key] = value
+
     if scan_film:
         glare_cfg = calibration.get("scan_film_glare")
         if isinstance(glare_cfg, dict):
@@ -191,6 +200,139 @@ def build_spektrafilm_runtime_params(
         },
     }
     return runtime_params
+
+
+def _srgb_to_linear(c: Any) -> Any:
+    import numpy as np
+
+    return np.where(
+        c <= 0.04045,
+        c / 12.92,
+        ((np.maximum(c, 0.0) + 0.055) / 1.055) ** 2.4,
+    )
+
+
+def _linear_to_srgb(c: Any) -> Any:
+    import numpy as np
+
+    c = np.clip(c, 0.0, 1.0)
+    return np.where(
+        c <= 0.0031308,
+        12.92 * c,
+        1.055 * (np.maximum(c, 0.0) ** (1.0 / 2.4)) - 0.055,
+    )
+
+
+def apply_slide_shadow_tint(rgb_srgb_f32: Any, strength: float) -> Any:
+    """Apply subtle E-6 cool blue-violet optical transmission tint to reversal shadows."""
+    import numpy as np
+
+    if strength <= 0.0:
+        return rgb_srgb_f32
+
+    lin = _srgb_to_linear(np.clip(rgb_srgb_f32, 0.0, 1.0))
+    r = lin[:, :, 0]
+    g = lin[:, :, 1]
+    b = lin[:, :, 2]
+
+    y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    t = np.clip((0.26 - y) / 0.26, 0.0, 1.0)
+    w = (t * t * (3.0 - 2.0 * t)) * np.clip((y + 0.003) / 0.015, 0.0, 1.0)
+
+    r_out = r * (1.0 + 0.01 * strength * w) + 0.0010 * strength * w
+    g_out = g * (1.0 - 0.03 * strength * w) - 0.0012 * strength * w
+    b_out = b * (1.0 + 0.16 * strength * w) + 0.0090 * strength * w
+
+    lin_out = np.clip(np.stack([r_out, g_out, b_out], axis=-1), 0.0, 1.0)
+    return np.clip(_linear_to_srgb(lin_out), 0.0, 1.0).astype(np.float32)
+
+
+def _norm_zero_mean_unit_std(arr: Any) -> Any:
+    import numpy as np
+
+    arr = arr - float(np.mean(arr))
+    std = float(np.std(arr))
+    if std > 1e-6:
+        arr = arr / std
+    return arr.astype(np.float32)
+
+
+def _gaussian_blur_f32(arr: Any, sigma: float) -> Any:
+    """Fast C-accelerated 2D Gaussian blur for zero-mean unit-std noise fields."""
+    import numpy as np
+    from PIL import Image, ImageFilter
+
+    if sigma <= 0.05:
+        return arr
+    u8 = np.clip(np.rint(arr * 36.0 + 127.5), 0, 255).astype(np.uint8)
+    blurred = Image.fromarray(u8, mode="L").filter(
+        ImageFilter.GaussianBlur(radius=float(sigma))
+    )
+    return (np.asarray(blurred, dtype=np.float32) - 127.5) / 36.0
+
+
+def apply_organic_film_grain(
+    rgb_srgb_f32: Any,
+    grain_cfg: dict[str, Any],
+    output_mode: str,
+    seed: int = 42,
+) -> Any:
+    """Apply zero-chroma-noise irregular multi-scale organic silver/dye grain."""
+    import numpy as np
+
+    if not grain_cfg.get("active", False):
+        return rgb_srgb_f32
+
+    strength = float(grain_cfg.get("strength", 0.0))
+    if strength <= 0.0:
+        return rgb_srgb_f32
+
+    h, w, _ = rgb_srgb_f32.shape
+    res_scale = 1.0 if output_mode == "print" else 0.55
+    rng = np.random.default_rng(seed)
+
+    sigmas = [
+        float(grain_cfg.get("fine_sigma", 0.45)),
+        float(grain_cfg.get("medium_sigma", 1.1)),
+        float(grain_cfg.get("coarse_sigma", 2.1)),
+    ]
+    weights = [float(x) for x in grain_cfg.get("weights", [0.42, 0.40, 0.18])]
+    skew = float(grain_cfg.get("positive_skew", 0.18))
+
+    octaves = []
+    for idx, sigma in enumerate(sigmas):
+        field = rng.standard_normal((h, w), dtype=np.float32)
+        radius = sigma * res_scale
+        if radius > 0.05:
+            field = _gaussian_blur_f32(field, radius)
+        field = _norm_zero_mean_unit_std(field)
+        if idx == 2:
+            # Irregular organic clumping for coarse grain clusters
+            field = np.sign(field) * (np.abs(field) ** 1.35)
+            field = _norm_zero_mean_unit_std(field)
+        octaves.append(field)
+
+    blended = (
+        weights[0] * octaves[0] + weights[1] * octaves[1] + weights[2] * octaves[2]
+    )
+    blended = _norm_zero_mean_unit_std(blended)
+
+    if skew > 0.0:
+        blended = blended + skew * (np.maximum(blended, 0.0) ** 1.4 - 0.45)
+        blended = blended - float(np.mean(blended))
+
+    luma = (
+        0.2126 * rgb_srgb_f32[:, :, 0]
+        + 0.7152 * rgb_srgb_f32[:, :, 1]
+        + 0.0722 * rgb_srgb_f32[:, :, 2]
+    )
+    env = np.power(np.clip(4.0 * luma * (1.0 - luma), 0.0, 1.0), 0.60) * (
+        1.0 - 0.30 * luma
+    ) + 0.12 * np.clip(luma / 0.15, 0.0, 1.0) * (1.0 - luma)
+
+    eff_strength = strength if output_mode == "print" else strength * 0.72
+    delta = (eff_strength * env * blended)[:, :, None]
+    return np.clip(rgb_srgb_f32 + delta, 0.0, 1.0).astype(np.float32)
 
 
 def _resize_linear_long_edge(rgb_f32: Any, max_long_edge: int) -> Any:
@@ -324,16 +466,38 @@ def render_dng_bytes(
                 backend_used = line.split(":", 1)[1].strip()
                 break
 
-        # 3. Encode sRGB JPEG with embedded ICC profile (ADR-004)
+        # 3. Optional E-6 shadow transmission tint + achromatic organic grain,
+        # then encode sRGB JPEG with embedded ICC profile (ADR-004)
         t_enc0 = time.perf_counter()
         quality = (
             CONTACT_JPEG_QUALITY
             if params.output_mode == "contact"
             else PRINT_JPEG_QUALITY
         )
+        slide_tint_strength = (
+            float(calibration.get("slide_shadow_tint", {}).get(params.stock, 0.0))
+            if params.stock_meta().is_positive
+            else 0.0
+        )
+        grain_preset = calibration["grain_presets"][params.grain]
         with Image.open(png_path) as rendered_img:
             width, height = rendered_img.size
-            jpeg_bytes = encode_srgb_jpeg(rendered_img, quality=quality)
+            final_img: Image.Image = rendered_img
+            if slide_tint_strength > 0.0 or grain_preset.get("active", False):
+                rgb_srgb = (
+                    np.asarray(rendered_img.convert("RGB"), dtype=np.float32) / 255.0
+                )
+                if slide_tint_strength > 0.0:
+                    rgb_srgb = apply_slide_shadow_tint(rgb_srgb, slide_tint_strength)
+                if grain_preset.get("active", False):
+                    rgb_srgb = apply_organic_film_grain(
+                        rgb_srgb,
+                        grain_preset,
+                        params.output_mode,
+                    )
+                final_u8 = np.clip(np.rint(rgb_srgb * 255.0), 0, 255).astype(np.uint8)
+                final_img = Image.fromarray(final_u8, mode="RGB")
+            jpeg_bytes = encode_srgb_jpeg(final_img, quality=quality)
         encode_seconds = time.perf_counter() - t_enc0
 
     compute_seconds = time.perf_counter() - t_total_start
