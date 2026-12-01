@@ -50,7 +50,7 @@ gss-film-lab/
 
 1. **零本地图像渲染红线**：严禁在 `mac-server` 控制面或本地 Docker 容器内运行 `spektrafilm-rs` / `rawpy` 重负载图像渲染（轻量 DNG 头/维度检验与 `ExifTool` 元数据拷贝除外）。所有渲染必须通过 `RenderProvider` 抽象接口发往云端（生产用 `ModalRenderProvider`，测试用 `MockRenderProvider`）。
 2. **Modal 防烧钱硬参数**：`scaledown_window` 严格锁定 `15–30` 秒（默认 `20`），`max_containers` 严格限制 `3–5` 路（默认 `4`），单次请求硬限 `<= 60MB`、超时 `120s`；**严禁开启** Region Pinning 与 Non-preemptible 实例。
-3. **Proxy Auth 与二进制直传**：Modal 渲染端点必须启用 `requires_proxy_auth=True` 边缘鉴权；`mac-server` 必须使用原始二进制 `multipart/form-data` 上传 DNG 并携带唯一 `job_id` 幂等键，**严禁将 DNG 转 Base64 塞入 JSON**。
+3. **Proxy Auth 与对称 Volume 零空转传图**：Modal 渲染端点必须启用 `requires_proxy_auth=True` 边缘鉴权；`mac-server` 必须采用**对称中转卷数据面**（先通过 `modal.Volume.batch_upload` 将 `<= 60MB` DNG 写入 `gss-film-lab-staging`，再携带 `job_id` 幂等键发送轻量 JSON 触发渲染；容器删输入写输出后 `commit()`，客户端经 `modal.Volume.read_file_into_fileobj` 拉取成片后立即删除临时输出，确保云端零持久化与零 GPU 空转），**严禁将 DNG 转 Base64 塞入 JSON**。
 4. **禁止定时心跳探活**：严禁写任何后台定时任务去 ping 或唤醒 Modal 容器（会白烧免费额度）。健康状态只能根据配置与最近真实任务推断，或由用户手动点击「测试通道」触发一次无 GPU 极轻探活。
 5. **严禁自动触发重算**：暗房 5 项参数滑块拖动或下拉切换时，前端**绝不**自动发起渲染请求，必须由用户显式点击「重新出样」。
 6. **严禁范围膨胀（Scope Creep）**：严格遵守 P0 -> P1 -> P2 顺序。未获用户明确指令，不得实现 P2 功能（如 `archived` 清理流程、Bark/ntfy/Telegram 推送、GitHub Actions CI、多镜头统计）或任何 `Out-of-Scope` 通用修图功能。

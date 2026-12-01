@@ -1,6 +1,8 @@
 """Modal Serverless stateless spectral rendering endpoints for GSS Personal Film Lab.
 
-Hard operational guardrails enforced here (agent.md §3, ADR-002, ADR-008):
+Hard operational guardrails enforced here (agent.md §3, ADR-002, ADR-007, ADR-008):
+- Two-stage zero-GPU-idle transfer: DNG staged via modal.Volume, then lightweight
+  JSON trigger wakes/runs compute and unlinks + commits staged file in finally.
 - requires_proxy_auth=True on EVERY FastAPI endpoint (edge-level 401 blocking)
 - scaledown_window=20s (locked 15-30s)
 - max_containers=4 (locked 3-5)
@@ -10,14 +12,12 @@ Hard operational guardrails enforced here (agent.md §3, ADR-002, ADR-008):
 
 from __future__ import annotations
 
-import json
 import time
 from pathlib import Path
-from typing import Annotated
 
 import modal
-from fastapi import File, Form, HTTPException, Response, UploadFile
-from pydantic import ValidationError
+from fastapi import HTTPException
+from fastapi.responses import JSONResponse
 
 from modal_worker import SPEKTRAFILM_COMMIT, SPEKTRAFILM_REPO, WORKER_VERSION
 from modal_worker.pipeline import (
@@ -27,18 +27,20 @@ from modal_worker.pipeline import (
     RenderExecutionError,
     render_dng_bytes,
 )
-from modal_worker.schema import RenderParams
+from modal_worker.schema import STAGING_VOLUME_NAME, RenderJobRequest
 
 APP_NAME = "gss-film-lab"
 SCALEDOWN_WINDOW_SECONDS = 20
 MAX_CONTAINERS = 4
 TIMEOUT_SECONDS = 120
+STAGING_MOUNT_PATH = Path("/staging")
 
 _LOCAL_DIR = Path(__file__).resolve().parent
 _CONTAINER_BOOT_MONOTONIC = time.monotonic()
 _CONTAINERS_HANDLED = 0
 
 app = modal.App(name=APP_NAME)
+staging_vol = modal.Volume.from_name(STAGING_VOLUME_NAME, create_if_missing=True)
 
 probe_image = (
     modal.Image.debian_slim(python_version="3.12")
@@ -97,54 +99,80 @@ render_image = (
 
 
 async def _handle_render_request(
-    file: UploadFile,
-    params_json: str,
-    job_id: str,
+    payload: RenderJobRequest,
     *,
     hardware_profile: str,
     binary_path: str,
     backend: str,
-) -> Response:
+) -> JSONResponse:
     global _CONTAINERS_HANDLED
 
-    clean_job_id = job_id.strip()
-    if not clean_job_id or len(clean_job_id) > 128:
-        raise HTTPException(status_code=422, detail="job_id must be 1..128 chars.")
-
-    try:
-        raw_params = json.loads(params_json)
-        params = RenderParams.model_validate(raw_params)
-    except (json.JSONDecodeError, ValidationError) as exc:
-        raise HTTPException(status_code=422, detail=f"Invalid params_json: {exc}") from exc
-
-    dng_bytes = await file.read(MAX_UPLOAD_BYTES + 1)
-    if len(dng_bytes) > MAX_UPLOAD_BYTES:
-        raise HTTPException(
-            status_code=413,
-            detail=f"Upload exceeds {MAX_UPLOAD_BYTES} bytes (60 MiB) limit.",
-        )
+    clean_job_id = payload.job_id.strip()
+    if not clean_job_id:
+        raise HTTPException(status_code=422, detail="job_id must not be empty.")
 
     is_warm = _CONTAINERS_HANDLED > 0
-    cold_start_seconds = 0.0 if is_warm else max(0.0, time.monotonic() - _CONTAINER_BOOT_MONOTONIC)
+    cold_start_seconds = (
+        0.0 if is_warm else max(0.0, time.monotonic() - _CONTAINER_BOOT_MONOTONIC)
+    )
     _CONTAINERS_HANDLED += 1
 
+    staged_path = STAGING_MOUNT_PATH / payload.staging_key
+    output_path = STAGING_MOUNT_PATH / payload.output_key
+    t_stage0 = time.perf_counter()
+    await staging_vol.reload.aio()
+
     try:
+        if not staged_path.exists():
+            raise HTTPException(
+                status_code=404,
+                detail=f"Staged DNG not found: {payload.staging_key}",
+            )
+
+        staged_size = staged_path.stat().st_size
+        if staged_size > MAX_UPLOAD_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail=f"Staged file exceeds {MAX_UPLOAD_BYTES} bytes (60 MiB) limit.",
+            )
+
+        dng_bytes = staged_path.read_bytes()
+        staging_read_seconds = time.perf_counter() - t_stage0
+
         out = render_dng_bytes(
             dng_bytes,
-            params,
+            payload.params,
             binary_path=binary_path,
             backend=backend,
             data_dir="/opt/spektrafilm/data",
             calibration_path="/opt/spektrafilm/house_calibration.json",
         )
+
+        t_write0 = time.perf_counter()
+        output_path.write_bytes(out.jpeg_bytes)
+        if not payload.keep_staged:
+            staged_path.unlink(missing_ok=True)
+        await staging_vol.commit.aio()
+        staging_write_seconds = time.perf_counter() - t_write0
     except PayloadTooLargeError as exc:
+        if not payload.keep_staged:
+            staged_path.unlink(missing_ok=True)
+            await staging_vol.commit.aio()
         raise HTTPException(status_code=413, detail=str(exc)) from exc
     except InvalidDngError as exc:
+        if not payload.keep_staged:
+            staged_path.unlink(missing_ok=True)
+            await staging_vol.commit.aio()
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except RenderExecutionError as exc:
+        if not payload.keep_staged:
+            staged_path.unlink(missing_ok=True)
+            await staging_vol.commit.aio()
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
     headers = {
+        "X-Staging-Read-Seconds": f"{staging_read_seconds:.4f}",
+        "X-Staging-Write-Seconds": f"{staging_write_seconds:.4f}",
         "X-Compute-Seconds": f"{out.compute_seconds:.4f}",
         "X-Decode-Seconds": f"{out.decode_seconds:.4f}",
         "X-Engine-Seconds": f"{out.engine_seconds:.4f}",
@@ -158,7 +186,20 @@ async def _handle_render_request(
         "X-Job-Id": clean_job_id,
         "X-Output-Dimensions": f"{out.width}x{out.height}",
     }
-    return Response(content=out.jpeg_bytes, media_type="image/jpeg", headers=headers)
+    return JSONResponse(
+        content={
+            "job_id": clean_job_id,
+            "output_key": payload.output_key,
+            "width": out.width,
+            "height": out.height,
+            "jpeg_bytes": len(out.jpeg_bytes),
+            "backend_used": out.backend_used,
+            "compute_seconds": round(out.compute_seconds, 4),
+            "staging_read_seconds": round(staging_read_seconds, 4),
+            "staging_write_seconds": round(staging_write_seconds, 4),
+        },
+        headers=headers,
+    )
 
 
 @app.function(
@@ -185,21 +226,16 @@ async def health_probe() -> dict[str, object]:
     gpu="T4",
     cpu=2.0,
     memory=16384,
+    volumes={str(STAGING_MOUNT_PATH): staging_vol},
     scaledown_window=SCALEDOWN_WINDOW_SECONDS,
     max_containers=MAX_CONTAINERS,
     timeout=TIMEOUT_SECONDS,
 )
 @modal.fastapi_endpoint(method="POST", requires_proxy_auth=True)
-async def render_frame(
-    file: Annotated[UploadFile, File(...)],
-    params_json: Annotated[str, Form(...)],
-    job_id: Annotated[str, Form(...)],
-) -> Response:
+async def render_frame(payload: RenderJobRequest) -> JSONResponse:
     """Primary stateless render endpoint (NVIDIA T4 + CUDA f32 backend)."""
     return await _handle_render_request(
-        file,
-        params_json,
-        job_id,
+        payload,
         hardware_profile="gpu_t4_cuda",
         binary_path="/usr/local/bin/spektrafilm",
         backend="cuda",
@@ -210,21 +246,16 @@ async def render_frame(
     image=render_image,
     cpu=4.0,  # 4 physical cores = 8 vCPUs on Modal
     memory=16384,
+    volumes={str(STAGING_MOUNT_PATH): staging_vol},
     scaledown_window=SCALEDOWN_WINDOW_SECONDS,
     max_containers=MAX_CONTAINERS,
     timeout=TIMEOUT_SECONDS,
 )
 @modal.fastapi_endpoint(method="POST", requires_proxy_auth=True)
-async def bench_cpu_8vcpu(
-    file: Annotated[UploadFile, File(...)],
-    params_json: Annotated[str, Form(...)],
-    job_id: Annotated[str, Form(...)],
-) -> Response:
+async def bench_cpu_8vcpu(payload: RenderJobRequest) -> JSONResponse:
     """Stage 0 comparison endpoint: 8 vCPU (4 physical cores) f64 CPU backend."""
     return await _handle_render_request(
-        file,
-        params_json,
-        job_id,
+        payload,
         hardware_profile="cpu_8vcpu_f64",
         binary_path="/usr/local/bin/spektrafilm-f64",
         backend="cpu",
@@ -236,21 +267,16 @@ async def bench_cpu_8vcpu(
     gpu="L4",
     cpu=2.0,
     memory=16384,
+    volumes={str(STAGING_MOUNT_PATH): staging_vol},
     scaledown_window=SCALEDOWN_WINDOW_SECONDS,
     max_containers=MAX_CONTAINERS,
     timeout=TIMEOUT_SECONDS,
 )
 @modal.fastapi_endpoint(method="POST", requires_proxy_auth=True)
-async def bench_gpu_l4(
-    file: Annotated[UploadFile, File(...)],
-    params_json: Annotated[str, Form(...)],
-    job_id: Annotated[str, Form(...)],
-) -> Response:
+async def bench_gpu_l4(payload: RenderJobRequest) -> JSONResponse:
     """Stage 0 comparison endpoint: NVIDIA L4 + CUDA f32 backend."""
     return await _handle_render_request(
-        file,
-        params_json,
-        job_id,
+        payload,
         hardware_profile="gpu_l4_cuda",
         binary_path="/usr/local/bin/spektrafilm",
         backend="cuda",

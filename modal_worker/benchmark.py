@@ -1,15 +1,21 @@
 """Stage 0 end-to-end Modal benchmark & calibration harness.
 
-Uses raw binary multipart/form-data (never Base64) and Modal Proxy Auth headers.
+Uses symmetric two-stage zero-GPU-idle Volume data plane:
+  1) Stage DNG via modal.Volume.batch_upload (zero Base64, $0 compute during upload)
+  2) Trigger lightweight JSON POST with Modal Proxy Auth headers (Modal-Key / Modal-Secret)
+  3) Download output JPEG via modal.Volume.read_file_into_fileobj and immediately delete it
+
 Supports:
-  --mode auth-check : verify edge 401 without Proxy Auth and 200 on health probe
-  --mode hardware   : benchmark 8 vCPU CPU vs NVIDIA T4 vs NVIDIA L4 (cold + warm)
-  --mode stocks     : render all 6 locked stocks + grain triptych for visual review
+  --mode auth-check   : verify edge 401 without Proxy Auth and 200 on health probe
+  --mode upload-probe : measure Volume upload throughput ($0 compute) then clean up
+  --mode hardware     : benchmark 8 vCPU CPU vs NVIDIA T4 vs NVIDIA L4 (cold + warm)
+  --mode stocks       : render all 6 locked stocks + grain triptych for visual review
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import io
 import json
 import os
@@ -19,10 +25,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import httpx
+import modal
 from PIL import Image, ImageCms
 
 from modal_worker.schema import (
+    STAGING_VOLUME_NAME,
     STOCK_CATALOG,
+    RenderJobRequest,
     RenderParams,
     estimate_render_cost_usd,
 )
@@ -34,18 +43,24 @@ DEFAULT_OUTPUT_DIR = Path(__file__).resolve().parent / "benchmark_outputs"
 class BenchRun:
     label: str
     hardware_profile: str
+    backend_used: str
     output_mode: str
     phase: str  # cold | warm
-    wall_seconds: float
+    upload_seconds: float
     upload_mbps: float
-    compute_seconds: float
+    trigger_wall_seconds: float
+    download_seconds: float
+    download_mbps: float
+    staging_read_seconds: float
+    staging_write_seconds: float
     decode_seconds: float
     engine_seconds: float
-    encode_seconds: float
+    compute_seconds: float
     cold_start_seconds: float
     container_warm: bool
     dimensions: str
     icc_present: bool
+    jpeg_mib: float
     single_cost_usd: float
     batch20_cost_usd: float
 
@@ -88,32 +103,103 @@ def _verify_jpeg_srgb(jpeg_bytes: bytes) -> tuple[str, bool]:
         return dims, icc_ok
 
 
+def _upload_to_staging(
+    dng_path: Path, staging_key: str, volume_name: str
+) -> tuple[float, float]:
+    size_bytes = dng_path.stat().st_size
+    vol = modal.Volume.from_name(volume_name, create_if_missing=True)
+    t0 = time.perf_counter()
+    with vol.batch_upload(force=True) as batch:
+        batch.put_file(str(dng_path), f"/{staging_key}")
+    upload_seconds = time.perf_counter() - t0
+    upload_mbps = (size_bytes * 8.0 / 1e6) / max(0.001, upload_seconds)
+    return upload_seconds, upload_mbps
+
+
+def _download_from_staging(
+    output_key: str, volume_name: str
+) -> tuple[bytes, float, float]:
+    vol = modal.Volume.from_name(volume_name, create_if_missing=False)
+    buf = io.BytesIO()
+    t0 = time.perf_counter()
+    try:
+        vol.read_file_into_fileobj(f"/{output_key}", buf)
+        download_seconds = time.perf_counter() - t0
+        data = buf.getvalue()
+        download_mbps = (len(data) * 8.0 / 1e6) / max(0.001, download_seconds)
+        return data, download_seconds, download_mbps
+    finally:
+        _cleanup_staging(output_key, volume_name)
+
+
+def _cleanup_staging(staging_key: str, volume_name: str) -> None:
+    vol = modal.Volume.from_name(volume_name, create_if_missing=False)
+    with contextlib.suppress(Exception):
+        vol.remove_file(f"/{staging_key}")
+
+
 def _post_render(
     client: httpx.Client,
     url: str,
     dng_path: Path,
-    dng_bytes: bytes,
     params: RenderParams,
     headers: dict[str, str],
-) -> tuple[httpx.Response, float]:
+    volume_name: str,
+    *,
+    shared_staging_key: str | None = None,
+) -> tuple[bytes, httpx.Headers, float, float, float, float, float]:
     job_id = f"bench-{uuid.uuid4().hex[:12]}"
-    files = {"file": (dng_path.name, dng_bytes, "application/octet-stream")}
-    data = {
-        "params_json": params.model_dump_json(),
-        "job_id": job_id,
-    }
+    output_key = f"{job_id}.jpg"
+    if shared_staging_key is not None:
+        staging_key = shared_staging_key
+        upload_s, upload_mbps = 0.0, 0.0
+        keep_staged = True
+    else:
+        staging_key = f"{job_id}.DNG"
+        upload_s, upload_mbps = _upload_to_staging(dng_path, staging_key, volume_name)
+        keep_staged = False
+
+    payload = RenderJobRequest(
+        job_id=job_id,
+        staging_key=staging_key,
+        output_key=output_key,
+        params=params,
+        keep_staged=keep_staged,
+    )
     t0 = time.perf_counter()
-    resp = client.post(url, headers=headers, files=files, data=data, timeout=130.0)
-    wall = time.perf_counter() - t0
-    resp.raise_for_status()
-    return resp, wall
+    try:
+        resp = client.post(
+            url,
+            headers=headers,
+            json=payload.model_dump(),
+            timeout=160.0,
+        )
+        trigger_wall = time.perf_counter() - t0
+        resp.raise_for_status()
+        jpeg_bytes, download_s, download_mbps = _download_from_staging(
+            output_key, volume_name
+        )
+        return (
+            jpeg_bytes,
+            resp.headers,
+            upload_s,
+            upload_mbps,
+            trigger_wall,
+            download_s,
+            download_mbps,
+        )
+    except Exception:
+        if not keep_staged:
+            _cleanup_staging(staging_key, volume_name)
+        _cleanup_staging(output_key, volume_name)
+        raise
 
 
 def run_auth_check(probe_url: str, render_url: str | None) -> None:
     headers = _proxy_auth_headers()
     with httpx.Client(timeout=30.0) as client:
         target = render_url or probe_url
-        unauth_resp = client.get(target) if target == probe_url else client.post(target)
+        unauth_resp = client.get(target) if target == probe_url else client.post(target, json={})
         print(f"[auth-check] Unauthenticated status on {target}: HTTP {unauth_resp.status_code}")
         if unauth_resp.status_code != 401:
             raise AssertionError(
@@ -126,101 +212,166 @@ def run_auth_check(probe_url: str, render_url: str | None) -> None:
         print("[auth-check] Health payload:", json.dumps(auth_resp.json(), ensure_ascii=False))
 
 
+def run_upload_probe(dng_path: Path, volume_name: str) -> None:
+    size_mb = dng_path.stat().st_size / (1024.0 * 1024.0)
+    staging_key = f"probe-{uuid.uuid4().hex[:12]}.DNG"
+    upload_s, upload_mbps = _upload_to_staging(dng_path, staging_key, volume_name)
+    _cleanup_staging(staging_key, volume_name)
+    print(
+        f"[upload-probe] {dng_path.name} ({size_mb:.2f} MiB) -> Volume '{volume_name}' "
+        f"in {upload_s:.2f}s ({upload_mbps:.2f} Mbps), cleaned up ($0.00 compute)."
+    )
+
+
 def run_hardware_benchmark(
     dng_path: Path,
     endpoints: list[tuple[str, str, str]],  # (label, url, hardware_profile)
     out_dir: Path,
+    volume_name: str,
 ) -> list[BenchRun]:
     headers = _proxy_auth_headers()
-    dng_bytes = dng_path.read_bytes()
-    size_mb = len(dng_bytes) / (1024.0 * 1024.0)
-    print(f"Loaded {dng_path.name} ({size_mb:.2f} MiB)")
+    size_mb = dng_path.stat().st_size / (1024.0 * 1024.0)
+    print(f"Target DNG: {dng_path.name} ({size_mb:.2f} MiB)", flush=True)
 
     hw_dir = out_dir / "hardware"
     hw_dir.mkdir(parents=True, exist_ok=True)
     results: list[BenchRun] = []
 
-    with httpx.Client(timeout=130.0) as client:
-        for label, url, hw_profile in endpoints:
-            for mode in ("contact", "print"):
-                for phase in ("cold", "warm"):
-                    params = RenderParams(
-                        stock="kodak_portra_160",
-                        halation="off",
-                        grain="fine",
-                        paper="kodak_endura",
-                        output_mode=mode,
-                    )
-                    print(f"-> Running {label} | mode={mode} | phase={phase} ...")
-                    resp, wall = _post_render(client, url, dng_path, dng_bytes, params, headers)
-                    dims, icc_ok = _verify_jpeg_srgb(resp.content)
+    shared_key = f"hwbench-{uuid.uuid4().hex[:10]}.DNG"
+    print(f"Staging {dng_path.name} once to '{volume_name}' as {shared_key} ...", flush=True)
+    shared_upload_s, shared_upload_mbps = _upload_to_staging(dng_path, shared_key, volume_name)
+    print(f"Staged in {shared_upload_s:.2f}s ({shared_upload_mbps:.2f} Mbps).", flush=True)
 
-                    compute_s = float(resp.headers.get("X-Compute-Seconds", "0"))
-                    decode_s = float(resp.headers.get("X-Decode-Seconds", "0"))
-                    engine_s = float(resp.headers.get("X-Engine-Seconds", "0"))
-                    encode_s = float(resp.headers.get("X-Encode-Seconds", "0"))
-                    cold_s = float(resp.headers.get("X-Cold-Start-Seconds", "0"))
-                    warm_flag = resp.headers.get("X-Container-Warm", "false").lower() == "true"
-
-                    transfer_s = max(0.05, wall - compute_s - cold_s)
-                    mbps = (len(dng_bytes) * 8.0 / 1e6) / transfer_s
-
-                    single_cost = estimate_render_cost_usd(
-                        hw_profile, compute_s, cold_start_seconds=cold_s, scaledown_seconds=20.0, batch_size=1
-                    )
-                    batch_cost = estimate_render_cost_usd(
-                        hw_profile, compute_s, cold_start_seconds=cold_s, scaledown_seconds=20.0, batch_size=20
-                    )
-
-                    out_file = hw_dir / f"{label}_{mode}_{phase}.jpg"
-                    out_file.write_bytes(resp.content)
-
-                    results.append(
-                        BenchRun(
-                            label=label,
-                            hardware_profile=hw_profile,
+    try:
+        with httpx.Client(timeout=130.0) as client:
+            for label, url, hw_profile in endpoints:
+                for mode in ("contact", "print"):
+                    for phase in ("cold", "warm"):
+                        params = RenderParams(
+                            stock="kodak_portra_160",
+                            halation="off",
+                            grain="fine",
+                            paper="kodak_endura",
                             output_mode=mode,
-                            phase=phase,
-                            wall_seconds=wall,
-                            upload_mbps=mbps,
-                            compute_seconds=compute_s,
-                            decode_seconds=decode_s,
-                            engine_seconds=engine_s,
-                            encode_seconds=encode_s,
-                            cold_start_seconds=cold_s,
-                            container_warm=warm_flag,
-                            dimensions=dims,
-                            icc_present=icc_ok,
-                            single_cost_usd=single_cost,
-                            batch20_cost_usd=batch_cost,
                         )
-                    )
+                        print(
+                            f"-> Running {label} | mode={mode} | phase={phase} ...",
+                            flush=True,
+                        )
+                        (
+                            jpeg_bytes,
+                            resp_headers,
+                            _,
+                            _,
+                            trigger_wall,
+                            download_s,
+                            download_mbps,
+                        ) = _post_render(
+                            client,
+                            url,
+                            dng_path,
+                            params,
+                            headers,
+                            volume_name,
+                            shared_staging_key=shared_key,
+                        )
+                        dims, icc_ok = _verify_jpeg_srgb(jpeg_bytes)
+                        jpeg_mib = len(jpeg_bytes) / (1024.0 * 1024.0)
+
+                        staging_read_s = float(resp_headers.get("X-Staging-Read-Seconds", "0"))
+                        staging_write_s = float(resp_headers.get("X-Staging-Write-Seconds", "0"))
+                        compute_s = float(resp_headers.get("X-Compute-Seconds", "0"))
+                        decode_s = float(resp_headers.get("X-Decode-Seconds", "0"))
+                        engine_s = float(resp_headers.get("X-Engine-Seconds", "0"))
+                        cold_s = float(resp_headers.get("X-Cold-Start-Seconds", "0"))
+                        backend_used = resp_headers.get("X-Backend-Used", "unknown")
+                        warm_flag = (
+                            resp_headers.get("X-Container-Warm", "false").lower() == "true"
+                        )
+                        print(
+                            f"   done: backend={backend_used}, trigger={trigger_wall:.2f}s, "
+                            f"dl={download_s:.2f}s ({download_mbps:.1f} Mbps), "
+                            f"compute={compute_s:.2f}s, dims={dims}, size={jpeg_mib:.2f} MiB, icc={icc_ok}",
+                            flush=True,
+                        )
+
+                        billable_compute = staging_read_s + compute_s + staging_write_s
+                        single_cost = estimate_render_cost_usd(
+                            hw_profile,
+                            billable_compute,
+                            cold_start_seconds=cold_s,
+                            scaledown_seconds=20.0,
+                            batch_size=1,
+                        )
+                        batch_cost = estimate_render_cost_usd(
+                            hw_profile,
+                            billable_compute,
+                            cold_start_seconds=cold_s,
+                            scaledown_seconds=20.0,
+                            batch_size=20,
+                        )
+
+                        out_file = hw_dir / f"{label}_{mode}_{phase}.jpg"
+                        out_file.write_bytes(jpeg_bytes)
+
+                        results.append(
+                            BenchRun(
+                                label=label,
+                                hardware_profile=hw_profile,
+                                backend_used=backend_used,
+                                output_mode=mode,
+                                phase=phase,
+                                upload_seconds=shared_upload_s,
+                                upload_mbps=shared_upload_mbps,
+                                trigger_wall_seconds=trigger_wall,
+                                download_seconds=download_s,
+                                download_mbps=download_mbps,
+                                staging_read_seconds=staging_read_s,
+                                staging_write_seconds=staging_write_s,
+                                decode_seconds=decode_s,
+                                engine_seconds=engine_s,
+                                compute_seconds=compute_s,
+                                cold_start_seconds=cold_s,
+                                container_warm=warm_flag,
+                                dimensions=dims,
+                                icc_present=icc_ok,
+                                jpeg_mib=jpeg_mib,
+                                single_cost_usd=single_cost,
+                                batch20_cost_usd=batch_cost,
+                            )
+                        )
+    finally:
+        _cleanup_staging(shared_key, volume_name)
+        print(f"Cleaned up staged file {shared_key}.", flush=True)
 
     report_lines = [
         "# Stage 0 Hardware & Cost Benchmark Report",
         "",
-        f"Sample DNG: `{dng_path.name}` ({size_mb:.2f} MiB)",
+        f"Sample DNG: `{dng_path.name}` ({size_mb:.2f} MiB) · Staged once in `{shared_upload_s:.2f}s` (`{shared_upload_mbps:.1f} Mbps`)",
         "",
-        "| Target | Mode | Phase | Wall (s) | Cold (s) | Compute (s) | Engine (s) | Est. Upload (Mbps) | Output | sRGB ICC | 1-Shot ($) | 20-Batch/ea ($) |",
-        "| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- | :--- | ---: | ---: |",
+        "| Target | Backend | Mode | Phase | Trigger Wall (s) | Cold (s) | Decode (s) | Engine (s) | Compute (s) | Download (s / Mbps) | Output | Size | sRGB ICC | 1-Shot ($) | 20-Batch/ea ($) |",
+        "| :--- | :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | :--- | ---: | :--- | ---: | ---: |",
     ]
     for r in results:
         report_lines.append(
-            f"| {r.label} | {r.output_mode} | {r.phase} | {r.wall_seconds:.2f} | "
-            f"{r.cold_start_seconds:.2f} | {r.compute_seconds:.2f} | {r.engine_seconds:.2f} | "
-            f"{r.upload_mbps:.1f} | {r.dimensions} | {'Yes' if r.icc_present else 'NO'} | "
+            f"| {r.label} | {r.backend_used} | {r.output_mode} | {r.phase} | "
+            f"{r.trigger_wall_seconds:.2f} | {r.cold_start_seconds:.2f} | "
+            f"{r.decode_seconds:.2f} | {r.engine_seconds:.2f} | {r.compute_seconds:.2f} | "
+            f"{r.download_seconds:.2f}s ({r.download_mbps:.1f}) | "
+            f"{r.dimensions} | {r.jpeg_mib:.2f} MiB | {'Yes' if r.icc_present else 'NO'} | "
             f"${r.single_cost_usd:.5f} | ${r.batch20_cost_usd:.5f} |"
         )
     report_path = out_dir / "hardware_report.md"
     report_path.write_text("\n".join(report_lines) + "\n", encoding="utf-8")
-    print(f"\nSaved report -> {report_path}")
-    print("\n".join(report_lines))
+    print(f"\nSaved report -> {report_path}", flush=True)
+    print("\n".join(report_lines), flush=True)
     return results
 
 
-def run_stocks_calibration(dng_path: Path, render_url: str, out_dir: Path) -> None:
+def run_stocks_calibration(
+    dng_path: Path, render_url: str, out_dir: Path, volume_name: str
+) -> None:
     headers = _proxy_auth_headers()
-    dng_bytes = dng_path.read_bytes()
     stocks_dir = out_dir / "stocks"
     stocks_dir.mkdir(parents=True, exist_ok=True)
 
@@ -229,54 +380,79 @@ def run_stocks_calibration(dng_path: Path, render_url: str, out_dir: Path) -> No
         "",
         f"Sample DNG: `{dng_path.name}`",
         "",
-        "| File | Stock | Halation | Grain | Paper | Dimensions | sRGB ICC | Compute (s) |",
-        "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | ---: |",
+        "| File | Stock | Halation | Grain | Paper | Backend | Dimensions | sRGB ICC | Compute (s) |",
+        "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | ---: |",
     ]
 
-    with httpx.Client(timeout=130.0) as client:
-        # 1. All 6 locked stocks at default calibration (halation=off, grain=fine)
-        for stock_id in STOCK_CATALOG:
-            params = RenderParams(
-                stock=stock_id,  # type: ignore[arg-type]
-                halation="off",
-                grain="fine",
-                paper="kodak_endura",
-                output_mode="contact",
-            )
-            print(f"-> Rendering stock={stock_id} (default calibration) ...")
-            resp, _ = _post_render(client, render_url, dng_path, dng_bytes, params, headers)
-            dims, icc_ok = _verify_jpeg_srgb(resp.content)
-            compute_s = float(resp.headers.get("X-Compute-Seconds", "0"))
-            fname = f"{stock_id}_default.jpg"
-            (stocks_dir / fname).write_bytes(resp.content)
-            summary_lines.append(
-                f"| `{fname}` | {stock_id} | off | fine | {params.effective_paper() or 'scan_film'} | "
-                f"{dims} | {'Yes' if icc_ok else 'NO'} | {compute_s:.2f} |"
-            )
+    shared_key = f"stocks-{uuid.uuid4().hex[:10]}.DNG"
+    print(f"Staging {dng_path.name} once to '{volume_name}' as {shared_key} ...", flush=True)
+    up_s, up_mbps = _upload_to_staging(dng_path, shared_key, volume_name)
+    print(f"Staged in {up_s:.2f}s ({up_mbps:.2f} Mbps).", flush=True)
 
-        # 2. Grain triptych (off / fine / standard) on Kodak Portra 160
-        for grain_lvl in ("off", "fine", "standard"):
-            params = RenderParams(
-                stock="kodak_portra_160",
-                halation="off",
-                grain=grain_lvl,  # type: ignore[arg-type]
-                paper="kodak_endura",
-                output_mode="print",
-            )
-            print(f"-> Rendering Portra 160 24MP grain={grain_lvl} ...")
-            resp, _ = _post_render(client, render_url, dng_path, dng_bytes, params, headers)
-            dims, icc_ok = _verify_jpeg_srgb(resp.content)
-            compute_s = float(resp.headers.get("X-Compute-Seconds", "0"))
-            fname = f"kodak_portra_160_24mp_grain_{grain_lvl}.jpg"
-            (stocks_dir / fname).write_bytes(resp.content)
-            summary_lines.append(
-                f"| `{fname}` | kodak_portra_160 | off | {grain_lvl} | kodak_endura | "
-                f"{dims} | {'Yes' if icc_ok else 'NO'} | {compute_s:.2f} |"
-            )
+    try:
+        with httpx.Client(timeout=130.0) as client:
+            for stock_id in STOCK_CATALOG:
+                params = RenderParams(
+                    stock=stock_id,  # type: ignore[arg-type]
+                    halation="off",
+                    grain="fine",
+                    paper="kodak_endura",
+                    output_mode="contact",
+                )
+                print(f"-> Rendering stock={stock_id} (default calibration) ...", flush=True)
+                jpeg_bytes, resp_headers, _, _, _, _, _ = _post_render(
+                    client,
+                    render_url,
+                    dng_path,
+                    params,
+                    headers,
+                    volume_name,
+                    shared_staging_key=shared_key,
+                )
+                dims, icc_ok = _verify_jpeg_srgb(jpeg_bytes)
+                compute_s = float(resp_headers.get("X-Compute-Seconds", "0"))
+                backend_used = resp_headers.get("X-Backend-Used", "unknown")
+                fname = f"{stock_id}_default.jpg"
+                (stocks_dir / fname).write_bytes(jpeg_bytes)
+                summary_lines.append(
+                    f"| `{fname}` | {stock_id} | off | fine | {params.effective_paper() or 'scan_film'} | "
+                    f"{backend_used} | {dims} | {'Yes' if icc_ok else 'NO'} | {compute_s:.2f} |"
+                )
+
+            for grain_lvl in ("off", "fine", "standard"):
+                params = RenderParams(
+                    stock="kodak_portra_160",
+                    halation="off",
+                    grain=grain_lvl,  # type: ignore[arg-type]
+                    paper="kodak_endura",
+                    output_mode="print",
+                )
+                print(f"-> Rendering Portra 160 24MP grain={grain_lvl} ...", flush=True)
+                jpeg_bytes, resp_headers, _, _, _, _, _ = _post_render(
+                    client,
+                    render_url,
+                    dng_path,
+                    params,
+                    headers,
+                    volume_name,
+                    shared_staging_key=shared_key,
+                )
+                dims, icc_ok = _verify_jpeg_srgb(jpeg_bytes)
+                compute_s = float(resp_headers.get("X-Compute-Seconds", "0"))
+                backend_used = resp_headers.get("X-Backend-Used", "unknown")
+                fname = f"kodak_portra_160_24mp_grain_{grain_lvl}.jpg"
+                (stocks_dir / fname).write_bytes(jpeg_bytes)
+                summary_lines.append(
+                    f"| `{fname}` | kodak_portra_160 | off | {grain_lvl} | kodak_endura | "
+                    f"{backend_used} | {dims} | {'Yes' if icc_ok else 'NO'} | {compute_s:.2f} |"
+                )
+    finally:
+        _cleanup_staging(shared_key, volume_name)
+        print(f"Cleaned up staged file {shared_key}.", flush=True)
 
     report_path = out_dir / "stocks_report.md"
     report_path.write_text("\n".join(summary_lines) + "\n", encoding="utf-8")
-    print(f"\nSaved stock calibration report -> {report_path}")
+    print(f"\nSaved stock calibration report -> {report_path}", flush=True)
 
 
 def main() -> None:
@@ -285,7 +461,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Stage 0 Modal Film Lab benchmark harness.")
     parser.add_argument(
         "--mode",
-        choices=["auth-check", "hardware", "stocks"],
+        choices=["auth-check", "upload-probe", "hardware", "stocks"],
         required=True,
         help="Benchmark mode to run.",
     )
@@ -294,6 +470,10 @@ def main() -> None:
     parser.add_argument("--t4-url", default=os.environ.get("MODAL_ENDPOINT_URL", ""))
     parser.add_argument("--l4-url", default="")
     parser.add_argument("--cpu-url", default="")
+    parser.add_argument(
+        "--volume",
+        default=os.environ.get("MODAL_STAGING_VOLUME", STAGING_VOLUME_NAME),
+    )
     parser.add_argument("--out-dir", type=Path, default=DEFAULT_OUTPUT_DIR)
     args = parser.parse_args()
 
@@ -306,7 +486,9 @@ def main() -> None:
     if not args.dng or not args.dng.exists():
         raise SystemExit("--dng must point to an existing .DNG file")
 
-    if args.mode == "hardware":
+    if args.mode == "upload-probe":
+        run_upload_probe(args.dng, args.volume)
+    elif args.mode == "hardware":
         endpoints: list[tuple[str, str, str]] = []
         if args.t4_url:
             endpoints.append(("t4_cuda", args.t4_url, "gpu_t4_cuda"))
@@ -316,11 +498,11 @@ def main() -> None:
             endpoints.append(("cpu_8vcpu_f64", args.cpu_url, "cpu_8vcpu_f64"))
         if not endpoints:
             raise SystemExit("Provide at least one of --t4-url, --l4-url, --cpu-url")
-        run_hardware_benchmark(args.dng, endpoints, args.out_dir)
+        run_hardware_benchmark(args.dng, endpoints, args.out_dir, args.volume)
     elif args.mode == "stocks":
         if not args.t4_url:
             raise SystemExit("--t4-url (or MODAL_ENDPOINT_URL) is required for stocks mode")
-        run_stocks_calibration(args.dng, args.t4_url, args.out_dir)
+        run_stocks_calibration(args.dng, args.t4_url, args.out_dir, args.volume)
 
 
 if __name__ == "__main__":

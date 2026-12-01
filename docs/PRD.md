@@ -27,7 +27,7 @@
 
 ### 2.1 拍摄器材与源文件验证标准
 * **当前主力机身**：Leica M10（24MP 无低通滤镜全画幅传感器）。
-  * **真 DNG 强制校验**：14-bit 无损压缩 DNG，精确分辨率 `5976x3992`（单张约 20–30MB）；机内直出 JPG 分辨率为 `5952x3968`。后端入库必须校验 TIFF/DNG 魔数、`DNGVersion` 标签与像素维度，坚决拦截误传的预览 JPG 或其他格式文件。
+  * **真 DNG 强制校验**：14-bit 无损压缩 DNG，原始 SubIFD 传感维度 `5984x3992`（裁切有效画面 `5976x3992`，单张约 25–33MB）；机内直出 JPG 分辨率为 `5952x3968`。后端入库必须校验 TIFF/DNG 魔数、`DNGVersion` 标签与像素维度（兼容 `5984x3992` 与 `5976x3992`），坚决拦截误传的预览 JPG 或其他格式文件。
   * **多机身扩展预留**：校验规则以可配置机型规则表实现，数据库记录 `camera_model`、`lens_model`、`lens_code_6bit`，确保仓库与架构（`gss-film-lab`）长期支持未来新增机身。
 * **镜头光学配合哲学（现代高反差 ASPH 路线）**：
   * **现役主力**：Leica Summicron-M 35mm f/2 ASPH 一代（6-bit 编码 `11879`）。
@@ -123,7 +123,7 @@ print_dirty ──(点击「重冲此张 24MP」)──────────�
 
 ### 5.1 `RenderProvider` 与物理渲染一致性
 * 后端只依赖 `RenderProvider` 接口，`ModalRenderProvider` 为生产实现，`MockRenderProvider` 用于本地单测与离线开发。
-* **原始二进制流 + 幂等**：使用 `multipart/form-data` 直传 DNG 二进制（禁止 Base64），携带唯一 `job_id` 与 5 项参数 JSON；单次请求体硬上限 `60MB`，超时 `120s`（低于 Modal 150s 上限）。
+* **两段式零 GPU 空转传输 + 幂等**：DNG 上传与 24MP 成片回传均走临时中转卷 `gss-film-lab-staging` 高速数据面（禁止 Base64，上传期零 GPU 计费、单张上限 `60MB`），Proxy-Auth HTTP 端点仅收发轻量 JSON 控制与遥测头（`job_id`、`staging_key`、`output_key`、5 项参数），超时 `120s`；容器删输入写输出后 `commit()`，`mac-server` 拉取成片后立即删除输出对象，确保云端零持久化。
 * **Modal 安全与防烧钱参数（强制写死）**：
   * 启用 **Modal Proxy Auth（`requires_proxy_auth=True`）**，由 Modal 边缘网关直接拦截非法请求，绝不唤醒容器；
   * `scaledown_window = 20`（严格锁定 15–30 秒）；

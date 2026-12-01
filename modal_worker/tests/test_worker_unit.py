@@ -23,6 +23,7 @@ from modal_worker.pipeline import (
 )
 from modal_worker.schema import (
     STOCK_CATALOG,
+    RenderJobRequest,
     RenderParams,
     estimate_render_cost_usd,
 )
@@ -185,3 +186,33 @@ def test_modal_app_guardrails_ast_audit() -> None:
     assert 15 <= modal_app_mod.SCALEDOWN_WINDOW_SECONDS <= 30
     assert 3 <= modal_app_mod.MAX_CONTAINERS <= 5
     assert modal_app_mod.TIMEOUT_SECONDS <= 120
+
+
+def test_render_job_request_validation() -> None:
+    req = RenderJobRequest(
+        job_id="bench-abc123",
+        staging_key="bench-abc123.DNG",
+        output_key="bench-abc123.jpg",
+        params=RenderParams(stock="kodak_portra_160"),
+    )
+    assert req.staging_key == "bench-abc123.DNG"
+    assert req.output_key == "bench-abc123.jpg"
+    assert req.keep_staged is False
+
+    for bad_key in ("../etc/passwd.DNG", "sub/frame.DNG", "photo.jpg", ""):
+        with pytest.raises(ValidationError):
+            RenderJobRequest(
+                job_id="bench-abc123",
+                staging_key=bad_key,
+                output_key="bench-abc123.jpg",
+                params=RenderParams(stock="kodak_portra_160"),
+            )
+
+    for bad_out in ("../out.jpg", "sub/out.jpg", "out.png", ""):
+        with pytest.raises(ValidationError):
+            RenderJobRequest(
+                job_id="bench-abc123",
+                staging_key="bench-abc123.DNG",
+                output_key=bad_out,
+                params=RenderParams(stock="kodak_portra_160"),
+            )

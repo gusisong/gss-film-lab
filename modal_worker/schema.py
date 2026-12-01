@@ -4,10 +4,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from dataclasses import dataclass
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+STAGING_VOLUME_NAME = "gss-film-lab-staging"
+STAGING_KEY_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}\.(?:DNG|dng)$")
+OUTPUT_KEY_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}\.(?:jpg|jpeg)$")
 
 
 @dataclass(frozen=True)
@@ -132,6 +137,36 @@ class RenderParams(BaseModel):
         return hashlib.sha256(
             json.dumps(payload, sort_keys=True).encode("utf-8")
         ).hexdigest()[:12]
+
+
+class RenderJobRequest(BaseModel):
+    """Two-stage Volume-backed render trigger payload (zero GPU idle during upload)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    job_id: str = Field(..., min_length=1, max_length=128)
+    staging_key: str
+    output_key: str
+    params: RenderParams
+    keep_staged: bool = False
+
+    @field_validator("staging_key")
+    @classmethod
+    def validate_staging_key(cls, value: str) -> str:
+        if not STAGING_KEY_RE.fullmatch(value):
+            raise ValueError(
+                "staging_key must be a single filename matching ^[A-Za-z0-9._-]{1,128}\\.(DNG|dng)$"
+            )
+        return value
+
+    @field_validator("output_key")
+    @classmethod
+    def validate_output_key(cls, value: str) -> str:
+        if not OUTPUT_KEY_RE.fullmatch(value):
+            raise ValueError(
+                "output_key must be a single filename matching ^[A-Za-z0-9._-]{1,128}\\.(jpg|jpeg)$"
+            )
+        return value
 
 
 # Modal per-second hardware rates (USD/sec):

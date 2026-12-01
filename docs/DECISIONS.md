@@ -43,13 +43,15 @@
 * **决策**：两次渲染均向光谱引擎传入真实底片物理宽 `36.0mm` 以按像素密度等比缩放空间效应；Modal 仅回传纯净像素 JPEG，`mac-server` 本地调用 `ExifTool` 从原始 DNG 无损拷贝完整 EXIF 并追加胶片说明，同步落盘 `prints/<stem>_<stock>.recipe.json`。
 * **影响**：大小图质感严格一致，成片具备完整可追溯性与多年后的精确复现能力。
 
-## ADR-007：原始二进制流直传、`job_id` 幂等、4MB 前端串行单分片与 SHA-256 断点续传
-* **状态**：Accepted（2026-11-30）
-* **背景**：Base64 编码会使 30MB DNG 膨胀约 33% 并浪费服务端内存；iOS Safari 一次性把多张 30MB DNG 读入内存会触发标签页 OOM；海外弱网切后台极易断传。
+## ADR-007：两段式零 GPU 空转云端暂存（Volume Staging）+ 原始二进制流直传 + 4MB 前端串行分片
+* **状态**：Accepted（2026-11-30；2026-12-01 阶段 0 实测修订）
+* **背景**：Base64 编码会使 30MB DNG 膨胀约 33% 并浪费服务端内存；iOS Safari 一次性把多张 30MB DNG 读入内存会触发标签页 OOM；海外弱网切后台极易断传。且阶段 0 实测显示，若直接通过 `@modal.fastapi_endpoint` 向 GPU 容器 `POST` 上传 25–33MB DNG，在跨境链路较慢时会触发 120s/150s HTTP 超时并在收包期间白白消耗 GPU 空转算力。
 * **决策**：
   1. 前端调用 Wake Lock 并严格串行读取单个 `4 MiB` 切片（内存同时只持有一块），配合文件特征与 SHA-256 实现断点续传与卷内零重复。
-  2. `mac-server` 向 Modal 发送 DNG 一律采用原始二进制 `multipart/form-data`（上限 `60 MiB`）并附带唯一 `job_id` 幂等键。
-* **影响**：彻底消除 Safari OOM 与重复存储，抗跨国网络闪断，控制面内存开销极低。
+  2. `mac-server` 向 Modal 发送 DNG 采用**两段式零 GPU 空转传输**（上限 `60 MiB`，严禁 Base64）：
+     * **阶段 A（上传暂存）**：通过 `modal.Volume.batch_upload` 将原始二进制 DNG 写入临时中转卷 `gss-film-lab-staging`（上传期间零容器唤醒、`$0` GPU/CPU 计费、不受 150s HTTP 单次超时限制）。
+     * **阶段 B（边缘鉴权触发与成片取回）**：携带 `Modal-Key` / `Modal-Secret`（`requires_proxy_auth=True`）发送极轻 JSON 触发请求（`{job_id, staging_key, output_key, params}`）；容器内 `reload` 读取并在渲染后将内嵌 `sRGB` ICC 的 JPEG 写回 `gss-film-lab-staging`、同时删除输入 DNG 并 `commit()`，仅通过 HTTP 回传轻量 JSON 与遥测头；`mac-server` 经 `modal.Volume.read_file_into_fileobj` 高速拉取成片后立即删除临时输出对象，确保云端零持久化与零 GPU 空转损耗。
+* **影响**：彻底消除 Safari OOM、重复存储与跨国慢速上传导致的 GPU 空转计费及超时风险，同时保留 `ADR-002` 边缘 `401` 防盗刷能力。
 
 ## ADR-008：零定时心跳探活规则、三层预算防线与防烧钱参数锁定
 * **状态**：Accepted（2026-11-30）
