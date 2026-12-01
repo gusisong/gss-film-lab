@@ -93,6 +93,13 @@ def test_house_calibration_defaults() -> None:
     assert cal["default_grain"] == "fine"
     assert cal["grain_presets"]["off"]["active"] is False
     assert cal["grain_presets"]["fine"]["active"] is True
+    assert cal["grain_presets"]["fine"]["agx_particle_area_um2"] == 0.12
+    assert cal["grain_presets"]["fine"]["agx_particle_scale"] == [1.0, 1.0, 1.15]
+    assert cal["grain_presets"]["fine"]["n_sub_layers"] == 1
+    assert cal["grain_presets"]["fine"]["blur"] == 0.55
+    assert cal["positive_scanner"]["white_correction"] is True
+    assert cal["positive_scanner"]["black_correction"] is True
+    assert cal["scan_film_glare"]["active"] is False
     assert cal["halation_presets"]["off"]["active"] is False
 
 
@@ -118,11 +125,22 @@ def test_build_spektrafilm_runtime_params_mapping() -> None:
     assert rt_neg["io"]["scan_film"] is False
     assert rt_neg["film_render"]["halation"]["active"] is False
     assert rt_neg["film_render"]["grain"]["active"] is True
+    assert "glare" not in rt_neg["film_render"]
+    assert rt_neg.get("scanner", {}) == {}
 
     pos = RenderParams(stock="fuji_velvia_50", paper="kodak_endura")
     rt_pos = build_spektrafilm_runtime_params(pos, cal)
     assert rt_pos["io"]["scan_film"] is True
     assert rt_pos["enlarger"] == {}
+    assert rt_pos["scanner"]["white_correction"] is True
+    assert rt_pos["scanner"]["black_correction"] is True
+    assert rt_pos["film_render"]["glare"]["active"] is False
+
+    direct = RenderParams(stock="kodak_portra_160", paper="direct_scan")
+    rt_direct = build_spektrafilm_runtime_params(direct, cal)
+    assert rt_direct["io"]["scan_film"] is True
+    assert rt_direct["film_render"]["glare"]["active"] is False
+    assert rt_direct.get("scanner", {}) == {}
 
 
 def test_srgb_icc_jpeg_encoding() -> None:

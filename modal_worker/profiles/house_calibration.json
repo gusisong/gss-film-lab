@@ -1,5 +1,5 @@
 {
-  "version": "0.1.0-stage0",
+  "version": "0.2.0-stage0",
   "camera_baseline": "Leica M10",
   "lens_baseline": "Summicron-M 35mm f/2 ASPH (11879)",
   "film_format_mm": 36.0,
@@ -8,21 +8,30 @@
   "default_halation": "off",
   "default_grain": "fine",
   "default_paper": "kodak_endura",
+  "positive_scanner": {
+    "white_correction": true,
+    "black_correction": true
+  },
+  "scan_film_glare": {
+    "active": false
+  },
   "grain_presets": {
     "off": {
       "active": false
     },
     "fine": {
       "active": true,
-      "agx_particle_area_um2": 0.10,
-      "blur": 0.72,
-      "micro_structure": [0.15, 30.0]
+      "agx_particle_area_um2": 0.12,
+      "agx_particle_scale": [1.0, 1.0, 1.15],
+      "blur": 0.55,
+      "n_sub_layers": 1
     },
     "standard": {
       "active": true,
-      "agx_particle_area_um2": 0.20,
-      "blur": 0.65,
-      "micro_structure": [0.20, 30.0]
+      "agx_particle_area_um2": 0.22,
+      "agx_particle_scale": [1.0, 1.0, 1.2],
+      "blur": 0.55,
+      "n_sub_layers": 1
     }
   },
   "halation_presets": {

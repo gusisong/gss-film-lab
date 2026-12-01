@@ -158,13 +158,26 @@ def build_spektrafilm_runtime_params(
             "m_filter_shift": round(-float(params.tint_shift), 4),
         }
 
+    film_render: dict[str, Any] = {
+        "grain": grain_preset,
+        "halation": halation_preset,
+    }
+    if scan_film:
+        glare_cfg = calibration.get("scan_film_glare")
+        if isinstance(glare_cfg, dict):
+            film_render["glare"] = glare_cfg
+
+    scanner_params: dict[str, Any] = {}
+    if params.stock_meta().is_positive:
+        pos_scanner = calibration.get("positive_scanner")
+        if isinstance(pos_scanner, dict):
+            scanner_params = dict(pos_scanner)
+
     runtime_params: dict[str, Any] = {
         "camera": camera_params,
         "enlarger": enlarger_params,
-        "film_render": {
-            "grain": grain_preset,
-            "halation": halation_preset,
-        },
+        "scanner": scanner_params,
+        "film_render": film_render,
         "io": {
             "input_color_space": "ProPhoto RGB",
             "input_cctf_decoding": False,
