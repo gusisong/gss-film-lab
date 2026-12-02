@@ -1,16 +1,33 @@
 {
-  "version": "0.4.0-stage0-pure",
+  "version": "0.5.0-stage0-negs",
   "camera_baseline": "Leica M10",
   "lens_baseline": "Summicron-M 35mm f/2 ASPH (11879)",
   "film_format_mm": 36.0,
-  "libraw": {
+  "raw_decode": {
     "wb_mode": "daylight",
-    "color_filter_wb_scales": {
-      "none": [1.0, 1.0, 1.0, 1.0],
-      "80a": [0.68, 1.0, 1.52, 1.0],
-      "80b": [0.73, 1.0, 1.41, 1.0],
-      "85": [1.37, 1.0, 0.71, 1.0],
-      "85b": [1.47, 1.0, 0.66, 1.0]
+    "lens_correction_enabled": false,
+    "color_temp_filter_wb": {
+      "none": null,
+      "80a": {
+        "mode": "custom",
+        "temperature": 3200.0,
+        "tint": 1.0
+      },
+      "80b": {
+        "mode": "custom",
+        "temperature": 3400.0,
+        "tint": 1.0
+      },
+      "85": {
+        "mode": "custom",
+        "temperature": 8500.0,
+        "tint": 1.0
+      },
+      "85b": {
+        "mode": "custom",
+        "temperature": 10000.0,
+        "tint": 1.0
+      }
     }
   },
   "default_negative_paper": "kodak_portra_endura",
@@ -36,7 +53,14 @@
       "black_level": 0.01
     }
   },
-  "grain_base_area_um2": 0.2,
+  "stock_rms_granularity": {
+    "kodak_portra_160": 3.5,
+    "kodak_portra_400": 4.5,
+    "kodak_ektar_100": 4.0,
+    "fuji_provia_100f": 8.0,
+    "kodak_ektachrome_e100": 8.0,
+    "fuji_velvia_50": 9.0
+  },
   "exposure_rating_ev": {
     "box": 0.0,
     "over_2_3": 0.67,
@@ -44,16 +68,19 @@
   },
   "process_mode_presets": {
     "normal": {
-      "density_curve_gamma": 1.0,
-      "grain_area_scale": 1.0
+      "morph_active": false,
+      "gamma_factor": 1.0,
+      "rms_scale": 1.0
     },
     "push_1": {
-      "density_curve_gamma": 1.15,
-      "grain_area_scale": 1.35
+      "morph_active": true,
+      "gamma_factor": 1.15,
+      "rms_scale": 1.25
     },
     "push_2": {
-      "density_curve_gamma": 1.30,
-      "grain_area_scale": 1.75
+      "morph_active": true,
+      "gamma_factor": 1.30,
+      "rms_scale": 1.50
     }
   },
   "diffusion_filter_presets": {

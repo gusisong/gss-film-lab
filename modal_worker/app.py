@@ -19,7 +19,7 @@ import modal
 from fastapi import HTTPException
 from fastapi.responses import JSONResponse
 
-from modal_worker import SPEKTRAFILM_COMMIT, SPEKTRAFILM_REPO, WORKER_VERSION
+from modal_worker import NEGS_COMMIT, NEGS_REPO, WORKER_VERSION
 from modal_worker.pipeline import (
     MAX_UPLOAD_BYTES,
     InvalidDngError,
@@ -60,34 +60,25 @@ render_image = (
         "git",
         "curl",
         "ca-certificates",
-        "libraw-dev",
         "libopenblas-dev",
         "cuda-nvrtc-12-4",
     )
     .run_commands(
         "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --profile minimal",
-        f"git clone {SPEKTRAFILM_REPO} /tmp/spektrafilm-rs && cd /tmp/spektrafilm-rs && git checkout {SPEKTRAFILM_COMMIT}",
-        'export PATH="/root/.cargo/bin:$PATH" && cd /tmp/spektrafilm-rs && '
+        f"git clone {NEGS_REPO} /tmp/negs && cd /tmp/negs && git checkout {NEGS_COMMIT}",
+        'export PATH="/root/.cargo/bin:$PATH" && cd /tmp/negs && '
         "cargo build --release -p spektrafilm-cli --bin spektrafilm --features spektrafilm-gpu/cuda-backend && "
         "cargo build --release -p spektrafilm-cli --bin spektrafilm-f64 --features precision-f64 && "
         "cp target/release/spektrafilm /usr/local/bin/spektrafilm && "
         "cp target/release/spektrafilm-f64 /usr/local/bin/spektrafilm-f64 && "
         "mkdir -p /opt/spektrafilm && cp -r data /opt/spektrafilm/data && "
-        "rm -rf /tmp/spektrafilm-rs /root/.cargo /root/.rustup",
+        "rm -rf /tmp/negs /root/.cargo /root/.rustup",
     )
     .pip_install(
         "fastapi[standard]>=0.115,<1",
         "python-multipart>=0.0.9",
         "pydantic>=2.7,<3",
-        "rawpy>=0.21",
-        "numpy>=1.26,<3",
         "Pillow>=10.4",
-        "tifffile>=2024.5.22",
-    )
-    .add_local_file(
-        str(_LOCAL_DIR / "profiles" / "fujifilm_velvia_50.json"),
-        remote_path="/opt/spektrafilm/data/profiles/fujifilm_velvia_50.json",
-        copy=True,
     )
     .add_local_file(
         str(_LOCAL_DIR / "profiles" / "house_calibration.json"),
@@ -218,7 +209,7 @@ async def health_probe() -> dict[str, object]:
         "status": "ok",
         "app": APP_NAME,
         "worker_version": WORKER_VERSION,
-        "spektrafilm_commit": SPEKTRAFILM_COMMIT,
+        "negs_commit": NEGS_COMMIT,
     }
 
 

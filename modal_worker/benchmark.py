@@ -451,21 +451,34 @@ def build_calibration_cases(suite: str) -> list[CalibrationCase]:
                 CalibrationCase(
                     suite="wb",
                     case_id="portra400_daylight_wb",
-                    description="LibRaw daylight WB (bypass camera AWB)",
+                    description="negs daylight WB (bypass AWB, lens_correction=off)",
                     params=RenderParams(stock="kodak_portra_400", output_mode="contact"),
-                    calibration_overrides={"libraw": {"wb_mode": "daylight"}},
+                    calibration_overrides={
+                        "raw_decode": {"wb_mode": "daylight", "lens_correction_enabled": False}
+                    },
                 ),
                 CalibrationCase(
                     suite="wb",
-                    case_id="portra400_camera_wb",
-                    description="LibRaw camera AWB comparison",
+                    case_id="portra400_as_shot_wb",
+                    description="negs as_shot camera AWB comparison",
                     params=RenderParams(stock="kodak_portra_400", output_mode="contact"),
-                    calibration_overrides={"libraw": {"wb_mode": "camera_wb"}},
+                    calibration_overrides={
+                        "raw_decode": {"wb_mode": "as_shot", "lens_correction_enabled": False}
+                    },
+                ),
+                CalibrationCase(
+                    suite="wb",
+                    case_id="portra400_daylight_opcodelist_on",
+                    description="negs daylight WB + M10 DNG OpcodeList lens_correction=on",
+                    params=RenderParams(stock="kodak_portra_400", output_mode="contact"),
+                    calibration_overrides={
+                        "raw_decode": {"wb_mode": "daylight", "lens_correction_enabled": True}
+                    },
                 ),
                 CalibrationCase(
                     suite="wb",
                     case_id="portra400_daylight_80a",
-                    description="LibRaw daylight WB + Wratten 80A",
+                    description="negs daylight + 80A (3200K custom WB)",
                     params=RenderParams(
                         stock="kodak_portra_400",
                         lens_filter=LensFilterParams(color_temp="80a"),
@@ -475,7 +488,7 @@ def build_calibration_cases(suite: str) -> list[CalibrationCase]:
                 CalibrationCase(
                     suite="wb",
                     case_id="portra400_daylight_80b",
-                    description="LibRaw daylight WB + Wratten 80B",
+                    description="negs daylight + 80B (3400K custom WB)",
                     params=RenderParams(
                         stock="kodak_portra_400",
                         lens_filter=LensFilterParams(color_temp="80b"),

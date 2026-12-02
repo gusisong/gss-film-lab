@@ -1,4 +1,4 @@
-"""Stateless 16-bit linear DNG decode, spektrafilm-cli orchestration, and sRGB ICC encoding."""
+"""Stateless direct DNG -> noahhaasis/negs CLI orchestration and sRGB ICC verification."""
 
 from __future__ import annotations
 
@@ -8,13 +8,12 @@ import json
 import subprocess
 import tempfile
 import time
-from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from modal_worker import WORKER_VERSION
-from modal_worker.schema import ColorTempFilterId, RenderParams
+from modal_worker import NEGS_COMMIT, WORKER_VERSION
+from modal_worker.schema import RenderParams
 
 if TYPE_CHECKING:
     from PIL import Image
@@ -39,7 +38,7 @@ class InvalidDngError(ValueError):
 
 
 class RenderExecutionError(RuntimeError):
-    """Raised when rawpy decode or spektrafilm-cli subprocess fails."""
+    """Raised when noahhaasis/negs spektrafilm-cli subprocess fails."""
 
 
 @dataclass(frozen=True)
@@ -73,7 +72,7 @@ def validate_dng_bytes(data: bytes, max_bytes: int = MAX_UPLOAD_BYTES) -> None:
 
 @functools.lru_cache(maxsize=1)
 def get_srgb_icc_bytes() -> bytes:
-    """Return standard sRGB ICC profile bytes for embedding in all JPEGs (ADR-004)."""
+    """Return standard sRGB ICC profile bytes for embedding in JPEGs (ADR-004)."""
     from PIL import ImageCms
 
     profile = ImageCms.createProfile("sRGB")
@@ -120,63 +119,10 @@ def load_calibration(
     return cal
 
 
-def compute_libraw_postprocess_kwargs(
-    color_temp: ColorTempFilterId,
-    calibration: dict[str, Any],
-    daylight_wb: Sequence[float] | None,
-    *,
-    output_color: Any = None,
-    demosaic_algorithm: Any = None,
-) -> dict[str, Any]:
-    """Build native rawpy.postprocess kwargs using LibRaw daylight WB or user_wb scales."""
-    if output_color is None or demosaic_algorithm is None:
-        import rawpy
-
-        if output_color is None:
-            output_color = rawpy.ColorSpace.ProPhoto
-        if demosaic_algorithm is None:
-            demosaic_algorithm = rawpy.DemosaicAlgorithm.AHD
-
-    libraw_cfg = calibration.get("libraw", {})
-    wb_mode = str(libraw_cfg.get("wb_mode", "daylight"))
-
-    kwargs: dict[str, Any] = {
-        "half_size": False,
-        "no_auto_bright": True,
-        "output_bps": 16,
-        "gamma": (1, 1),
-        "output_color": output_color,
-        "demosaic_algorithm": demosaic_algorithm,
-    }
-
-    if wb_mode == "camera_wb" and color_temp == "none":
-        kwargs["use_camera_wb"] = True
-        kwargs["use_auto_wb"] = False
-        return kwargs
-
-    kwargs["use_camera_wb"] = False
-    kwargs["use_auto_wb"] = False
-
-    if color_temp != "none":
-        if daylight_wb is None or len(daylight_wb) < 3:
-            raise InvalidDngError(
-                "DNG missing daylight_whitebalance coefficients for color-conversion filter."
-            )
-        scales = libraw_cfg["color_filter_wb_scales"][color_temp]
-        base_wb = list(daylight_wb)
-        if len(base_wb) == 3:
-            base_wb.append(base_wb[1])
-        kwargs["user_wb"] = [
-            round(float(base_wb[i]) * float(scales[i]), 6) for i in range(4)
-        ]
-
-    return kwargs
-
-
 def build_spektrafilm_runtime_params(
     params: RenderParams, calibration: dict[str, Any]
 ) -> dict[str, Any]:
-    """Map the 5 physical darkroom controls + calibration to native spektrafilm-rs RuntimeParams."""
+    """Map the 5 physical darkroom controls + calibration to native noahhaasis/negs RuntimeParams."""
     configured_format = float(calibration.get("film_format_mm", LOCKED_FILM_FORMAT_MM))
     if abs(configured_format - LOCKED_FILM_FORMAT_MM) > 1e-6:
         raise ValueError(
@@ -190,13 +136,27 @@ def build_spektrafilm_runtime_params(
         calibration["diffusion_filter_presets"][params.lens_filter.diffusion]
     )
 
+    raw_decode = calibration.get("raw_decode", {})
+    filter_wb_map = raw_decode.get("color_temp_filter_wb", {})
+    selected_filter_wb = filter_wb_map.get(params.lens_filter.color_temp)
+    if isinstance(selected_filter_wb, dict):
+        raw_wb = dict(selected_filter_wb)
+    else:
+        raw_wb = {
+            "mode": str(raw_decode.get("wb_mode", "daylight")),
+            "temperature": 5500.0,
+            "tint": 1.0,
+        }
+    lens_correction = {
+        "enabled": bool(raw_decode.get("lens_correction_enabled", False))
+    }
+
     if not is_positive:
         neg_defaults = calibration["negative_defaults"]
         rating_ev = float(
             calibration["exposure_rating_ev"][params.effective_exposure_rating()]
         )
         process_cfg = calibration["process_mode_presets"][params.effective_process_mode()]
-        grain_base = float(calibration.get("grain_base_area_um2", 0.2))
 
         camera_params: dict[str, Any] = {
             "exposure_compensation_ev": round(rating_ev + stock_offset, 4),
@@ -213,14 +173,27 @@ def build_spektrafilm_runtime_params(
                 neg_defaults.get("normalize_print_exposure", True)
             ),
         }
-        film_render: dict[str, Any] = {
-            "density_curve_gamma": float(process_cfg["density_curve_gamma"]),
-            "grain": {
+
+        grain_cfg: dict[str, Any] = {"active": True}
+        if bool(process_cfg.get("morph_active", False)):
+            base_rms = float(
+                calibration.get("stock_rms_granularity", {}).get(params.stock, 4.5)
+            )
+            scaled_rms = round(base_rms * float(process_cfg.get("rms_scale", 1.0)), 3)
+            grain_cfg["rms_granularity"] = [scaled_rms, scaled_rms, scaled_rms]
+
+        morph_cfg: dict[str, Any] = (
+            {
                 "active": True,
-                "agx_particle_area_um2": round(
-                    grain_base * float(process_cfg["grain_area_scale"]), 6
-                ),
-            },
+                "gamma_factor": float(process_cfg["gamma_factor"]),
+            }
+            if bool(process_cfg.get("morph_active", False))
+            else {"active": False}
+        )
+
+        film_render: dict[str, Any] = {
+            "grain": grain_cfg,
+            "density_curves_morph": morph_cfg,
             "halation": dict(neg_defaults.get("halation", {"active": False})),
         }
         scanner_params: dict[str, Any] = {}
@@ -236,8 +209,8 @@ def build_spektrafilm_runtime_params(
         }
         enlarger_params = {}
         film_render = {
-            "density_curve_gamma": 1.0,
             "grain": {"active": True},
+            "density_curves_morph": {"active": False},
             "halation": dict(pos_defaults.get("halation", {"active": False})),
             "glare": dict(pos_defaults.get("glare", {"active": False})),
         }
@@ -253,46 +226,27 @@ def build_spektrafilm_runtime_params(
             else:
                 film_render[key] = value
 
+    io_params: dict[str, Any] = {
+        "raw_white_balance": raw_wb,
+        "lens_correction": lens_correction,
+        "output_color_space": "sRGB",
+        "output_cctf_encoding": True,
+        "scan_film": is_positive,
+    }
+    if params.output_mode == "contact":
+        io_params["photo_long_side_px"] = CONTACT_MAX_LONG_EDGE
+
     return {
         "camera": camera_params,
         "enlarger": enlarger_params,
         "scanner": scanner_params,
         "film_render": film_render,
-        "io": {
-            "input_color_space": "ProPhoto RGB",
-            "input_cctf_decoding": False,
-            "output_color_space": "sRGB",
-            "output_cctf_encoding": True,
-            "scan_film": is_positive,
-        },
+        "io": io_params,
         "settings": {
             "use_enlarger_lut": bool(params.use_luts),
             "use_scanner_lut": bool(params.use_luts),
         },
     }
-
-
-def _resize_linear_long_edge(rgb_f32: Any, max_long_edge: int) -> Any:
-    """Resize float32 linear RGB image in [0, 1] preserving aspect ratio."""
-    import numpy as np
-    from PIL import Image
-
-    h, w, _ = rgb_f32.shape
-    long_edge = max(w, h)
-    if long_edge <= max_long_edge:
-        return rgb_f32
-
-    scale = max_long_edge / float(long_edge)
-    new_w = max(1, round(w * scale))
-    new_h = max(1, round(h * scale))
-
-    # Resize each channel in 32-bit float mode ('F') to keep linear precision
-    channels = []
-    for c in range(3):
-        ch_img = Image.fromarray(rgb_f32[:, :, c], mode="F")
-        ch_resized = ch_img.resize((new_w, new_h), resample=Image.Resampling.LANCZOS)
-        channels.append(np.asarray(ch_resized, dtype=np.float32))
-    return np.clip(np.stack(channels, axis=-1), 0.0, 1.0)
 
 
 def render_dng_bytes(
@@ -305,12 +259,9 @@ def render_dng_bytes(
     calibration_path: str | Path | None = None,
     calibration_overrides: dict[str, Any] | None = None,
 ) -> RenderOutput:
-    """Decode DNG bytes in linear ProPhoto RGB, run spektrafilm-cli, and emit sRGB ICC JPEG."""
+    """Pass raw DNG directly to noahhaasis/negs spektrafilm-cli and return sRGB ICC JPEG."""
     import os
 
-    import numpy as np
-    import rawpy
-    import tifffile
     from PIL import Image
 
     validate_dng_bytes(dng_bytes)
@@ -321,57 +272,40 @@ def render_dng_bytes(
         if params.effective_scan_film()
         else str(calibration["default_negative_paper"])
     )
+    quality = (
+        CONTACT_JPEG_QUALITY
+        if params.output_mode == "contact"
+        else PRINT_JPEG_QUALITY
+    )
 
     t_total_start = time.perf_counter()
 
     with tempfile.TemporaryDirectory(prefix="filmlab_") as tmp_dir:
         tmp = Path(tmp_dir)
         dng_path = tmp / "input.DNG"
-        tiff_path = tmp / "linear.tiff"
         params_path = tmp / "params.json"
-        png_path = tmp / "output.png"
+        out_jpg_path = tmp / "output.jpg"
 
         dng_path.write_bytes(dng_bytes)
         params_path.write_text(json.dumps(runtime_params), encoding="utf-8")
 
-        # 1. 16-bit strict linear ProPhoto RGB decode via native LibRaw WB (bypassing AWB)
-        t_dec0 = time.perf_counter()
-        try:
-            with rawpy.imread(str(dng_path)) as raw:
-                postprocess_kwargs = compute_libraw_postprocess_kwargs(
-                    params.lens_filter.color_temp,
-                    calibration,
-                    getattr(raw, "daylight_whitebalance", None),
-                )
-                rgb_u16 = raw.postprocess(**postprocess_kwargs)
-        except InvalidDngError:
-            raise
-        except Exception as exc:
-            raise InvalidDngError(f"Failed to decode DNG via LibRaw: {exc}") from exc
-
-        if params.output_mode == "contact":
-            rgb_f32 = rgb_u16.astype(np.float32) / 65535.0
-            rgb_f32 = _resize_linear_long_edge(rgb_f32, CONTACT_MAX_LONG_EDGE)
-            out_u16 = np.clip(np.rint(rgb_f32 * 65535.0), 0, 65535).astype(np.uint16)
-        else:
-            out_u16 = rgb_u16
-
-        tifffile.imwrite(str(tiff_path), out_u16, photometric="rgb")
-        decode_seconds = time.perf_counter() - t_dec0
-
-        # 2. Invoke spektrafilm-cli (100% pure engine output)
         cmd = [
             binary_path,
             "process",
-            str(tiff_path),
+            str(dng_path),
             "-o",
-            str(png_path),
+            str(out_jpg_path),
             "--film",
             params.upstream_film_name(),
             "--params",
             str(params_path),
             "--data-dir",
             data_dir,
+            "--color-space",
+            "sRGB",
+            "--jpeg-quality",
+            str(quality),
+            "--no-metadata",
             "--timings",
         ]
         if params.effective_scan_film() or paper_name is None:
@@ -393,9 +327,9 @@ def render_dng_bytes(
         )
         engine_seconds = time.perf_counter() - t_eng0
 
-        if proc.returncode != 0 or not png_path.exists():
+        if proc.returncode != 0 or not out_jpg_path.exists():
             raise RenderExecutionError(
-                f"spektrafilm failed (rc={proc.returncode}): {proc.stderr[-800:]}"
+                f"negs spektrafilm failed (rc={proc.returncode}): {proc.stderr[-800:]}"
             )
 
         backend_used = backend
@@ -404,28 +338,27 @@ def render_dng_bytes(
                 backend_used = line.split(":", 1)[1].strip()
                 break
 
-        # 3. Direct sRGB JPEG encode with embedded ICC profile (ADR-004); zero post-processing
-        t_enc0 = time.perf_counter()
-        quality = (
-            CONTACT_JPEG_QUALITY
-            if params.output_mode == "contact"
-            else PRINT_JPEG_QUALITY
-        )
-        with Image.open(png_path) as rendered_img:
+        t_ver0 = time.perf_counter()
+        raw_jpg_bytes = out_jpg_path.read_bytes()
+        with Image.open(io.BytesIO(raw_jpg_bytes)) as rendered_img:
             width, height = rendered_img.size
-            jpeg_bytes = encode_srgb_jpeg(rendered_img, quality=quality)
-        encode_seconds = time.perf_counter() - t_enc0
+            icc = rendered_img.info.get("icc_profile", b"")
+            if icc:
+                jpeg_bytes = raw_jpg_bytes
+            else:
+                jpeg_bytes = encode_srgb_jpeg(rendered_img, quality=quality)
+        encode_seconds = time.perf_counter() - t_ver0
 
     compute_seconds = time.perf_counter() - t_total_start
     return RenderOutput(
         jpeg_bytes=jpeg_bytes,
         width=width,
         height=height,
-        decode_seconds=decode_seconds,
+        decode_seconds=0.0,
         engine_seconds=engine_seconds,
         encode_seconds=encode_seconds,
         compute_seconds=compute_seconds,
         backend_used=backend_used,
-        engine_version=f"spektrafilm-rs:{WORKER_VERSION}",
+        engine_version=f"negs:{NEGS_COMMIT[:10]}/{WORKER_VERSION}",
         profile_hash=params.profile_hash(paper_name=paper_name),
     )

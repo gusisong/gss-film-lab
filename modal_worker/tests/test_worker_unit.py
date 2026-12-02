@@ -1,4 +1,4 @@
-"""Offline unit tests and architectural guardrail audits for Stage 0 modal_worker."""
+"""Offline unit tests and architectural guardrail audits for Stage 0 modal_worker (negs base)."""
 
 from __future__ import annotations
 
@@ -14,12 +14,12 @@ from pydantic import ValidationError
 
 from modal_worker.benchmark import build_calibration_cases
 from modal_worker.pipeline import (
+    CONTACT_MAX_LONG_EDGE,
     LOCKED_FILM_FORMAT_MM,
     MAX_UPLOAD_BYTES,
     InvalidDngError,
     PayloadTooLargeError,
     build_spektrafilm_runtime_params,
-    compute_libraw_postprocess_kwargs,
     encode_srgb_jpeg,
     load_calibration,
     validate_dng_bytes,
@@ -38,6 +38,8 @@ FORBIDDEN_CUSTOM_MATH_SYMBOLS = {
     "apply_organic_film_grain",
     "apply_slide_shadow_tint",
     "apply_optical_cc_filter_linear",
+    "compute_libraw_postprocess_kwargs",
+    "_resize_linear_long_edge",
     "_srgb_to_linear",
     "_linear_to_srgb",
     "_norm_zero_mean_unit_std",
@@ -111,10 +113,11 @@ def test_authentic_velvia_50_profile_and_no_custom_builder() -> None:
         assert all(math.isfinite(v) and v >= 0.0 for v in row)
 
 
-def test_house_calibration_pure_stage0_baseline() -> None:
+def test_house_calibration_negs_stage0_baseline() -> None:
     cal = load_calibration()
     assert cal["film_format_mm"] == 36.0
-    assert cal["libraw"]["wb_mode"] == "daylight"
+    assert cal["raw_decode"]["wb_mode"] == "daylight"
+    assert cal["raw_decode"]["lens_correction_enabled"] is False
     assert cal["default_negative_paper"] == "kodak_portra_endura"
     assert cal["negative_defaults"]["halation"]["active"] is False
     assert cal["negative_defaults"]["auto_exposure"] is False
@@ -122,19 +125,18 @@ def test_house_calibration_pure_stage0_baseline() -> None:
     assert cal["positive_defaults"]["auto_exposure"] is False
     assert cal["positive_defaults"]["scanner"]["white_correction"] is True
     assert cal["positive_defaults"]["scanner"]["black_correction"] is False
-    assert cal["grain_base_area_um2"] == 0.2
+    assert cal["stock_rms_granularity"]["kodak_portra_400"] == 4.5
+    assert cal["process_mode_presets"]["push_2"]["gamma_factor"] == 1.30
+    assert cal["process_mode_presets"]["push_2"]["rms_scale"] == 1.50
     assert cal["stock_film_render_overrides"] == {}
-    assert "slide_shadow_tint" not in cal
-    assert "grain_presets" not in cal
-    assert "halation_presets" not in cal
 
-    merged = load_calibration(overrides={"libraw": {"wb_mode": "camera_wb"}})
-    assert merged["libraw"]["wb_mode"] == "camera_wb"
-    assert "80a" in merged["libraw"]["color_filter_wb_scales"]
+    merged = load_calibration(overrides={"raw_decode": {"wb_mode": "as_shot"}})
+    assert merged["raw_decode"]["wb_mode"] == "as_shot"
+    assert merged["raw_decode"]["color_temp_filter_wb"]["80a"]["temperature"] == 3200.0
 
 
 def test_pipeline_purity_ast_audit() -> None:
-    """Verify zero custom pixel-math functions remain in modal_worker/pipeline.py."""
+    """Verify zero custom pixel-math or duplicate RAW decoding remains in modal_worker/pipeline.py."""
     source = (WORKER_DIR / "pipeline.py").read_text(encoding="utf-8")
     tree = ast.parse(source)
     defined_names = {
@@ -144,79 +146,86 @@ def test_pipeline_purity_ast_audit() -> None:
     }
     assert FORBIDDEN_CUSTOM_MATH_SYMBOLS.isdisjoint(defined_names)
 
-
-def test_compute_libraw_postprocess_kwargs() -> None:
-    cal = load_calibration()
-    daylight_wb = (2.1, 1.0, 1.5, 1.0)
-    kw_args = {"output_color": "ProPhoto", "demosaic_algorithm": "AHD"}
-
-    kw_day = compute_libraw_postprocess_kwargs("none", cal, daylight_wb, **kw_args)
-    assert kw_day["use_camera_wb"] is False
-    assert kw_day["use_auto_wb"] is False
-    assert "user_wb" not in kw_day
-
-    kw_80a = compute_libraw_postprocess_kwargs("80a", cal, daylight_wb, **kw_args)
-    assert kw_80a["use_camera_wb"] is False
-    assert kw_80a["use_auto_wb"] is False
-    assert kw_80a["user_wb"] == pytest.approx([2.1 * 0.68, 1.0, 1.5 * 1.52, 1.0])
-
-    kw_85b = compute_libraw_postprocess_kwargs("85b", cal, daylight_wb, **kw_args)
-    assert kw_85b["user_wb"] == pytest.approx([2.1 * 1.47, 1.0, 1.5 * 0.66, 1.0])
-
-    cal_cam = load_calibration(overrides={"libraw": {"wb_mode": "camera_wb"}})
-    kw_cam = compute_libraw_postprocess_kwargs("none", cal_cam, daylight_wb, **kw_args)
-    assert kw_cam["use_camera_wb"] is True
-    assert kw_cam["use_auto_wb"] is False
-
-    with pytest.raises(InvalidDngError):
-        compute_libraw_postprocess_kwargs("80a", cal, None, **kw_args)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            assert all(alias.name not in ("rawpy", "tifffile", "numpy") for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            assert node.module not in ("rawpy", "tifffile", "numpy")
 
 
-def test_build_spektrafilm_runtime_params_mapping() -> None:
+def test_build_spektrafilm_runtime_params_negs_mapping() -> None:
     cal = load_calibration()
 
-    # Negative overexposed +1 stop with +1 EV print brightness, push_2, and BPM 1/8
-    neg = RenderParams(
+    # Normal negative uses grain.toml natively (no rms_granularity override) and inactive morph
+    neg_norm = RenderParams(stock="kodak_portra_160", output_mode="contact")
+    rt_norm = build_spektrafilm_runtime_params(neg_norm, cal)
+    assert rt_norm["io"]["raw_white_balance"]["mode"] == "daylight"
+    assert rt_norm["io"]["lens_correction"]["enabled"] is False
+    assert rt_norm["io"]["photo_long_side_px"] == CONTACT_MAX_LONG_EDGE
+    assert rt_norm["io"]["scan_film"] is False
+    assert rt_norm["film_render"]["grain"] == {"active": True}
+    assert rt_norm["film_render"]["density_curves_morph"] == {"active": False}
+
+    # Negative overexposed +1 stop, +1 EV print brightness, push_2, BPM 1/8, 80A filter, 24MP print
+    neg_push = RenderParams(
         stock="kodak_portra_400",
         exposure_rating="over_1",
         process_mode="push_2",
         lens_filter=LensFilterParams(diffusion="bpm_1_8", color_temp="80a"),
         exposure_ev=1.0,
+        output_mode="print",
     )
-    rt_neg = build_spektrafilm_runtime_params(neg, cal)
-    assert rt_neg["camera"]["film_format_mm"] == LOCKED_FILM_FORMAT_MM
-    assert rt_neg["camera"]["exposure_compensation_ev"] == 1.0
-    assert rt_neg["camera"]["auto_exposure"] is False
-    assert rt_neg["camera"]["diffusion_filter"] == {
+    rt_push = build_spektrafilm_runtime_params(neg_push, cal)
+    assert rt_push["camera"]["film_format_mm"] == LOCKED_FILM_FORMAT_MM
+    assert rt_push["camera"]["exposure_compensation_ev"] == 1.0
+    assert rt_push["camera"]["auto_exposure"] is False
+    assert rt_push["camera"]["diffusion_filter"] == {
         "active": True,
         "filter_family": "black_pro_mist",
         "strength": 0.25,
     }
-    assert rt_neg["enlarger"]["print_exposure"] == pytest.approx(0.5)
-    assert rt_neg["enlarger"]["print_exposure_compensation"] is True
-    assert rt_neg["enlarger"]["normalize_print_exposure"] is True
-    assert rt_neg["film_render"]["density_curve_gamma"] == 1.30
-    assert rt_neg["film_render"]["grain"]["active"] is True
-    assert rt_neg["film_render"]["grain"]["agx_particle_area_um2"] == pytest.approx(0.35)
-    assert rt_neg["film_render"]["halation"]["active"] is False
-    assert rt_neg["io"]["scan_film"] is False
-    assert rt_neg["scanner"] == {}
+    assert rt_push["enlarger"]["print_exposure"] == pytest.approx(0.5)
+    assert rt_push["enlarger"]["print_exposure_compensation"] is True
+    assert rt_push["enlarger"]["normalize_print_exposure"] is True
+    assert rt_push["film_render"]["density_curves_morph"] == {
+        "active": True,
+        "gamma_factor": 1.30,
+    }
+    assert rt_push["film_render"]["grain"] == {
+        "active": True,
+        "rms_granularity": [6.75, 6.75, 6.75],
+    }
+    assert rt_push["film_render"]["halation"]["active"] is False
+    assert rt_push["io"]["raw_white_balance"] == {
+        "mode": "custom",
+        "temperature": 3200.0,
+        "tint": 1.0,
+    }
+    assert "photo_long_side_px" not in rt_push["io"]
+    assert rt_push["scanner"] == {}
 
     # Positive film locks out negative rating/push and forces scan_film=True
     provia = RenderParams(
         stock="fuji_provia_100f",
         exposure_rating="over_1",
         process_mode="push_2",
+        lens_filter=LensFilterParams(color_temp="85b"),
         exposure_ev=-0.5,
+        output_mode="contact",
     )
     rt_provia = build_spektrafilm_runtime_params(provia, cal)
     assert rt_provia["io"]["scan_film"] is True
+    assert rt_provia["io"]["raw_white_balance"] == {
+        "mode": "custom",
+        "temperature": 10000.0,
+        "tint": 1.0,
+    }
     assert rt_provia["camera"]["exposure_compensation_ev"] == -0.5
     assert rt_provia["camera"]["auto_exposure"] is False
     assert rt_provia["enlarger"] == {}
     assert rt_provia["scanner"]["white_correction"] is True
     assert rt_provia["scanner"]["black_correction"] is False
-    assert rt_provia["film_render"]["density_curve_gamma"] == 1.0
+    assert rt_provia["film_render"]["density_curves_morph"] == {"active": False}
     assert rt_provia["film_render"]["grain"] == {"active": True}
     assert rt_provia["film_render"]["glare"]["active"] is False
     assert rt_provia["film_render"]["halation"]["active"] is False
@@ -224,7 +233,7 @@ def test_build_spektrafilm_runtime_params_mapping() -> None:
     # Reject any non-36mm format override (ADR-006)
     bad_cal = load_calibration(overrides={"film_format_mm": 56.0})
     with pytest.raises(ValueError, match="36.0mm"):
-        build_spektrafilm_runtime_params(neg, bad_cal)
+        build_spektrafilm_runtime_params(neg_push, bad_cal)
 
 
 def test_calibration_suites_construct_cleanly() -> None:
