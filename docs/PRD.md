@@ -32,7 +32,7 @@
 * **镜头光学配合哲学（现代高反差 ASPH 路线）**：
   * **现役主力**：Leica Summicron-M 35mm f/2 ASPH 一代（6-bit 编码 `11879`）。
   * **规划镜头**：Leica Summilux-M 50mm f/1.4 ASPH 一代（`11891`）。
-  * **配合原则**：现代 ASPH 镜头提供通透锐利的“骨”，物理光谱引擎提供柔顺的高光滚落与醇厚染料密度的“皮”。因此出厂默认**关闭光晕（`halation = off`）**，**默认颗粒设为极细（`grain = fine`）**，保留轻微物理银盐肌理同时绝不让厚重复古特效淹没 M 镜头的通透感（阶段 0 目视确认最终默认值）。
+  * **配合原则**：现代 ASPH 镜头提供通透锐利的“骨”，`spektrafilm-rs` 物理光谱引擎提供柔顺的高光滚落与醇厚染料密度的“皮”。底层引擎**严格忠于原版底座与各卷官方 Datasheet**（默认关闭防光晕或按极克制物理特性锁定、颗粒由各卷官方曲线原生决定，绝不在前端暴露颗粒/光晕/校色滑块，亦不在引擎外叠加自创后处理算法）。
 
 ### 2.2 移动端导卡链路（使用约定）
 * 少量应急单张可通过机身 Wi-Fi（Leica FOTOS 导出纯 DNG）；
@@ -43,21 +43,24 @@
 | :--- | :--- | :--- | :--- | :--- |
 | **彩色反转片** | `fuji_provia_100f` | Fuji Provia 100F | 富士绿蓝 | 正片染料透射光谱 + D50 观片灯箱 |
 | **彩色反转片** | `kodak_ektachrome_e100` | Kodak Ektachrome E100 | 柯达蓝 | 正片染料透射光谱 + D50 观片灯箱 |
-| **彩色反转片** | `fuji_velvia_50` | Fuji Velvia 50 | 富士品红 | 基于 RVP 50 官方 Datasheet 曲线构建，随实拍迭代微调 |
-| **彩色负片** | `kodak_portra_160` | Kodak Portra 160 | 暖金（主力日常） | 虚拟负片 + 放大机光源/滤色 + RA-4 相纸 |
-| **彩色负片** | `kodak_portra_400` | Kodak Portra 400 | 琥珀金 | 虚拟负片 + 放大机光源/滤色 + RA-4 相纸 |
-| **彩色负片** | `kodak_ektar_100` | Kodak Ektar 100 | 红金 | 虚拟负片 + 放大机光源/滤色 + RA-4 相纸 |
+| **彩色反转片** | `fuji_velvia_50` | Fuji Velvia 50 | 富士品红 | 采自 `noahhaasis/negs` 社区数字化官方 Datasheet（AF3-0221E2，CC BY-SA 4.0） |
+| **彩色负片** | `kodak_portra_160` | Kodak Portra 160 | 暖金（主力日常） | 虚拟负片 + 放大机光源 + 固化 RA-4 相纸 |
+| **彩色负片** | `kodak_portra_400` | Kodak Portra 400 | 琥珀金 | 虚拟负片 + 放大机光源 + 固化 RA-4 相纸 |
+| **彩色负片** | `kodak_ektar_100` | Kodak Ektar 100 | 红金 | 虚拟负片 + 放大机光源 + 固化 RA-4 相纸 |
 
-### 2.4 单张「极简暗房」微调参数（严格限定 5 项）
-1. **更换胶卷（`stock`）**：上述 6 选 1。
-2. **曝光补偿（`exposure_ev`）**：`-2.0` 至 `+2.0 EV`（步进 `0.1 EV`，默认依「私人暗房定标」）。
-3. **色温 / 暗房校色（`temp_shift`, `tint_shift`）**：黄-蓝（冷暖）与绿-品红（对应放大机 Y/M 滤色片校色）。
-4. **物理风味（`halation`, `grain`）**：
-   * `halation`: `off` | `light` | `standard`（**默认 `off`**）
-   * `grain`: `off` | `fine` | `standard`（**默认 `fine`**）
-5. **负片相纸 / 输出风格（`paper`）**：`kodak_endura` | `fuji_crystal_archive` | `direct_scan`（**当选用 3 款反转片时，前端自动隐藏且后端忽略该字段**）。
+### 2.4 单张物理拍摄与送冲决策项（严格限定 5 项，回归极致“赛博胶片体验”）
 
-> **显式触发原则**：任何参数改动仅停留在本地待提交态，只有用户点击**「重新出样」**才发起一次 1200px 接触印相小样渲染请求；已出 24MP 终稿的底片若重新出样，状态标记为 `print_dirty = true` 提示用户单独重冲覆盖 24MP 终稿。
+> **参数克制原则**：前端仅保留与真实胶片拍摄/送冲环节一一对应的 5 项物理决策；**明确移除**独立颗粒开关（`grain`）、独立光晕开关（`halation`）、前端相纸选择（`paper`）以及数码扫描校色（`temp_shift` / `tint_shift`）等所有数码修图/复古特效参数。所有底层物理基调参数均在阶段 0 目视定标后固化进 `profiles/house_calibration.json`。
+
+1. **胶卷型号（`stock`）**：上述 6 选 1（架构预留后续扩展 `CineStill 800T`、`Kodak Vision3 500T / 5219` 等灯光电影卷与黑白卷）。加载对应官方 Datasheet 光谱、原生色温、银盐颗粒、防光晕特性与专属冲扫基线。
+2. **彩负曝光定调（`exposure_rating`）**：`标准 (Box)` | `过曝 +2/3`（`over_2_3`） | `过曝 +1`（`over_1`）。**仅彩色负片显示**（反转片自动隐藏并强制锁定 `box`）。后端提高底片端 `camera.exposure_compensation_ev`（`+0.67` / `+1.0`）并开启放大机 `print_exposure_compensation` 自动抵消亮度，还原“彩负低 ISO 过曝拍摄、冲扫拉回正常亮度”的柔滑高光与细腻暗部。
+3. **冲洗工艺（`process_mode`）**：`标准 (N)`（`normal`） | `迫冲 +1`（`push_1`） | `迫冲 +2`（`push_2`）。**仅彩色负片开放迫冲**；**反转片锁定 `标准 E-6`**（前端仅展示只读工艺标牌）。彩负迫冲时联动提升原生 `density_curve_gamma` 并按比例放大原生 `grain.agx_particle_area_um2`。（*架构预留未来 P2 黑白卷显影液扩展位*）。
+4. **镜头前置滤镜（`lens_filter`）**：分两类独立/组合配置：
+   * **柔光镜（`diffusion`）**：`无`（`none`，默认） | `黑柔 1/8`（`bpm_1_8`） | `黑柔 1/4`（`bpm_1_4`），直接映射 `spektrafilm-rs` 原生 `camera.diffusion_filter`（`black_pro_mist`）；
+   * **色温转换滤镜（`color_temp`）**：`无`（`none`，默认） | `80A` / `80B`（日光卷室内钨丝灯去黄） | `85` / `85B`（预留供未来灯光卷日光去蓝），在 `LibRaw` 解码层通过原生 `user_wb` 基于标准日光参考施加物理滤镜倍率，配合“胶片原生色温”体系使用。
+5. **成片曝光补偿（`exposure_ev`）**：`-2.0` 至 `+2.0 EV`（步进 `0.1 EV`，默认 `0.0`）。仅用于修正实拍测光偏差：彩负优先调节放大机 `enlarger.print_exposure`；反转片调节正片曝光 `camera.exposure_compensation_ev`。
+
+> **显式触发原则**：任何参数改动仅停留在本地待提交态，只有用户点击**「重新出样」**才发起一次 1200px 接触印相小样渲染请求；已出 24MP 终稿的底片若重新出样，状态标记为 `print_dirty = true` 提示用户单独重冲覆盖 24MP 终稿。所有有效字段完整写入 `frames.params_json`、`prints/<stem>_<stock>.recipe.json` 与渲染幂等指纹中。
 
 ---
 
@@ -100,16 +103,21 @@ print_dirty ──(点击「重冲此张 24MP」)──────────�
 * **定制图标与启动屏（阶段 2 提供 2–3 套 SVG 方案选型）**：高分辨率 `apple-touch-icon`（180×180 及 iPad 规格）+ 炭黑主题 Splash Screen，图标融合 135 胶卷暗盒、观片放大镜（Loupe）或旁轴取景框框线元素，哑光炭黑底配琥珀/红蜡笔点缀。
 * **防误触与手势**：非图片区域禁用 `user-select: none` 与整页橡皮筋回弹；放大镜支持双指捏合与双击缩放。
 
-### 4.3 视觉语言与双端布局
+### 4.3 视觉语言、双端布局与五项“赛博胶片”体验原则
 * **色彩**：炭黑磨砂基底（`#0D0D0F` / `#141416` / `#1C1C20`）、安全灯琥珀（`#D98A2B`）、中国红蜡笔（`#E03C31`）与 6 款胶卷暗盒点缀色。
 * **字体**：正文干净无衬线体；帧号（`01A`）、镜头参数（`35mm f/2 · 1/500s`）、EV、余额、耗时统一使用 `tabular-nums` 等宽机械数字风格。
-* **iPad 横屏**：经典黑底接触印相纸多列大网格，极细齿孔/帧号隐喻边框；双击进 10x 观片放大镜 + 右侧磨砂玻璃 5 项暗房抽屉。
+* **iPad 横屏**：经典黑底接触印相纸多列大网格，极细齿孔/帧号隐喻边框；双击进 10x 观片放大镜 + 右侧磨砂玻璃 5 项物理暗房抽屉。
 * **iPhone 竖屏**：单手拇指热区集中在下半屏（换卷、红蜡笔挑片、重新出样、存相册），支持左右滑切底片与上滑暗房抽屉。
 * **动效与平滑过渡（交互刚性要求）**：所有前端交互必须具备克制、沉稳且跟手的平滑过渡动画，杜绝生硬闪切：
-  * 顶栏导航、分段/药丸选项（如光晕/颗粒档位、相纸/作用域切换）须采用滑动指示器或柔和态变过渡；
+  * 顶栏导航、分段/药丸选项（如曝光定调、冲洗工艺、滤镜档位、作用域切换）须采用滑动指示器或柔和态变过渡；
   * 视图/页面跳转（胶卷架 ↔ 接触印相工作台 ↔ 通道与账本）、10x 观片放大镜与抽屉/弹窗进出、红蜡笔斜杠挑片均须有统一时序的进退场过渡；
   * 全部动效时长与机械阻尼曲线统一收敛于 `frontend/src/tokens/tokens.css`，呈现 Leica 机械手感的顺滑阻尼（非夸张弹跳），同时尊重系统 `prefers-reduced-motion`。
-* **等待反馈**：显影等待展示安全灯呼吸微光 + 真实阶段文案（如 *“正在送入显影罐 · 模拟 Provia 100F 染料层...”*）。
+* **五项“赛博胶片”核心体验原则（阶段 1/2 渐进打磨基线）**：
+  1. **沉浸式“赛博胶片”观片隐喻（纯 UI 氛围，不污染成片）**：界面忠于炭黑暗房与 D50 背光灯箱，拒绝通用后台管理面板或修图软件风格；接触印相与放大镜可按卷型呈现物理隐喻——**彩色负片**呈现为带 135 齿孔与片边印字的 35mm 胶片条，**彩色反转片**呈现为铺在 D50 灯箱上的 **135 幻灯片框（Slide Mount）**；同时导出给相册的 24MP 终稿永远是无边框纯净全画幅（`5976×3992` sRGB）。
+  2. **物理人话注释（降低滤镜与工艺记忆负担）**：在前置色温/柔光滤镜与冲洗工艺选项下方，提供一行极克制的物理用途说明（如 *“80A · 蓝滤镜，修正日光卷在钨丝灯室内的暖黄偏色”*），无需死记硬背 Wratten 编号。
+  3. **传统暗房冲扫工序仿真**：将云端无状态渲染流水线映射到真实暗房步骤（`装罐上卷` → `显影槽·光谱乳剂` → `放大机印相 / D50 灯箱透射` → `水洗定影归档`），配合真实计时与工艺铭牌（`C-41` / `E-6`），让用户直观感知冲扫进展。
+  4. **底片生命周期状态强辨识**：接触印相与放大镜视图须让人**扫一眼毫无歧义地分辨** 5 种状态：`已精冲 · 24MP 终稿`、`1200px 接触印相小样（未精冲）`、`小样已改 · 需重冲 24MP`、`暗房冲扫中`、`红蜡笔已划除`。
+  5. **移动端抗中断与真实状态恢复**：针对 iOS/iPadOS 锁屏、息屏、切后台或误退页面的真实旅行场景，前端配合后端持久化任务状态，确保重新打开 PWA 时无缝还原当前停留现场与真实冲扫进度。
 
 ### 4.4 iOS Safari 实战上传与交付防坑
 * **Wake Lock**：批量上传期间调用 `navigator.wakeLock.request('screen')`，并在界面提示保持屏幕常亮及切后台断点续传说明。
@@ -161,9 +169,9 @@ print_dirty ──(点击「重冲此张 24MP」)──────────�
 
 ### 6.2 卷管理（Rolls）
 * `GET /api/v1/rolls`：列出所有卷（含张数、接触印相/精冲完成数、创建时间、默认胶卷）。
-* `POST /api/v1/rolls`：`{ "title": "Kyoto Day 1", "default_stock": "kodak_portra_160", "default_paper": "kodak_endura" }` -> 生成规范 `slug` 目录（如 `2026-12-01_Kyoto-Day1`）及 `raw/`、`contact/`、`prints/` 子目录。
+* `POST /api/v1/rolls`：`{ "title": "Kyoto Day 1", "default_stock": "kodak_portra_160" }` -> 生成规范 `slug` 目录（如 `2026-12-01_Kyoto-Day1`）及 `raw/`、`contact/`、`prints/` 子目录。
 * `GET /api/v1/rolls/{roll_id}`：返回卷详情与所属全部 `frames` 列表（含 `params_json`、`selected_for_print`、当前渲染阶段与遥测）。
-* `POST /api/v1/rolls/{roll_id}/apply-stock`：`{ "stock": "...", "paper": "...", "scope": "all|unprinted" }` -> 整卷批量重新出接触印相。
+* `POST /api/v1/rolls/{roll_id}/apply-stock`：`{ "stock": "...", "scope": "all|unprinted" }` -> 整卷批量重新出接触印相。
 * `POST /api/v1/rolls/{roll_id}/print`：将本卷所有 `selected_for_print=true` 且尚未出最新 24MP 终稿的底片送入正式冲洗队列。
 * `GET /api/v1/rolls/{roll_id}/prints.zip`：流式打包下载该卷全部已完成 24MP 终稿（不占大量内存）。
 * `GET /api/v1/rolls/{roll_id}/raw.zip`：打包下载该卷原始 DNG（供归档冷备）。
@@ -180,7 +188,7 @@ print_dirty ──(点击「重冲此张 24MP」)──────────�
 
 ### 6.4 底片操作与资产获取（Frames）
 * `PATCH /api/v1/frames/{frame_id}/selection`：`{ "selected_for_print": false }`（红蜡笔挑片状态切换）。
-* `POST /api/v1/frames/{frame_id}/preview`：`{ "stock", "exposure_ev", "temp_shift", "tint_shift", "halation", "grain", "paper" }` -> 显式「重新出样」（仅更新接触印相，若已有 24MP 终稿则置 `print_dirty = true`）。
+* `POST /api/v1/frames/{frame_id}/preview`：`{ "stock", "exposure_rating", "process_mode", "lens_filter": { "diffusion", "color_temp" }, "exposure_ev" }` -> 显式「重新出样」（仅更新接触印相，若已有 24MP 终稿则置 `print_dirty = true`；反转片自动强制 `exposure_rating = "box"`、`process_mode = "normal"`）。
 * `POST /api/v1/frames/{frame_id}/print`：单独将本张提交/重冲 24MP 终稿（覆盖旧终稿与 `recipe.json`）。
 * `GET /api/v1/frames/{frame_id}/contact`：返回 1200px 接触印相 JPEG（带缓存头）。
 * `GET /api/v1/frames/{frame_id}/print`：返回唯一 24MP 全尺寸终稿 JPEG（`Content-Disposition` 保留有意义的文件名）。
@@ -229,6 +237,10 @@ film-lab-data/
 ## 8. 阶段验收标准（Acceptance Criteria）
 
 * **阶段 -1**：私有仓库 `gusisong/gss-film-lab` 建立，`.gitignore`、`README.md`、`docs/PRD.md`、`agent.md`、`docs/DECISIONS.md` 已提交推送并获用户确认。
-* **阶段 0**：Modal 无状态镜像（`LibRaw` + `spektrafilm-rs` CLI）跑通真实 M10 + 11879 DNG；产出 8 vCPU CPU vs T4/L4 GPU 实测耗时与单张成本报告；用户目视确认 6 款主力胶卷（含 Velvia 50、Portra 160、Provia 100F）默认输出与 `grain = fine` / `halation = off` 定标参数。
+* **阶段 0**：Modal 无状态镜像（`LibRaw` + `spektrafilm-rs` CLI，严禁任何底座外自创像素后处理算法）跑通真实 M10 + `11879` DNG；产出 8 vCPU CPU vs T4/L4 GPU 实测耗时与单张成本报告；并产出 **4 项可视化参数对比评测集**经用户目视定稿固化进 `profiles/house_calibration.json`：
+  1. **`LibRaw` 白平衡输入基准与 M10 内嵌校正**：验证绕过机内 AWB、以标准日光基准输入及挂载 `80A/80B` 的色彩自然度，以及 M10 DNG 边缘色偏与暗角处理策略；
+  2. **反转片「D50 观片灯箱质感」专项标定**：评测 `glare`、`scanner.black_correction`、关闭 `auto_exposure` 与色域压缩在 `Velvia 50`（采自 `noahhaasis/negs` 官方数字化曲线）、`Provia 100F`、`E100` 上的通透感与 Dmax；
+  3. **彩负默认 RA-4 相纸定标**：对比 `Kodak Portra Endura` 与 `Fuji Crystal Archive II`，为彩负锁定唯一默认常驻相纸；
+  4. **现代 ASPH 镜头（`11879`）微反差、迫冲与滤镜全局标定**：在锁死 `film_format = 36.0mm` 下定稿原生颗粒/DIR 观感、彩负迫冲（`+1 / +2`）联动系数与黑柔滤镜（`1/8 / 1/4`）物理强度。
 * **阶段 1**：基于 `MockRenderProvider` 的后端静态检查与单元测试全绿；前端类型检查与构建通过；接入真实 Modal Endpoint 完成上传、接触印相、红蜡笔挑片、显式重新出样、24MP 精冲、EXIF 回写、`recipe.json`、四态灯与账本熔断闭环验证。
 * **阶段 2**：iPhone/iPad 通过 Tailscale Serve HTTPS 安装为桌面独立应用 `Film Lab`，定制 Icon 与深色启动屏生效；完成 5 张黄金样张回归测试、热备脚本验证、Dashboard 硬上限验证与真实 M10 实拍全链路演练，发布 `v1.0.0` Tag。
