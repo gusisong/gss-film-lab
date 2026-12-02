@@ -146,6 +146,7 @@ async def _handle_render_request(
             backend=backend,
             data_dir="/opt/spektrafilm/data",
             calibration_path="/opt/spektrafilm/house_calibration.json",
+            calibration_overrides=payload.calibration_overrides,
         )
 
         t_write0 = time.perf_counter()

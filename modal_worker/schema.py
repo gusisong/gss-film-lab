@@ -1,4 +1,4 @@
-"""Strict schemas, locked 6-stock/5-param catalogs, and Modal rate estimators."""
+"""Strict schemas, locked 6-stock/5-control catalogs, and Modal rate estimators."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -70,13 +70,6 @@ STOCK_CATALOG: dict[str, StockMeta] = {
     ),
 }
 
-# Strictly locked 3 paper/scan styles per docs/PRD.md §2.4.
-PAPER_CATALOG: dict[str, str | None] = {
-    "kodak_endura": "kodak_portra_endura",
-    "fuji_crystal_archive": "fujifilm_crystal_archive_typeii",
-    "direct_scan": None,
-}
-
 StockId = Literal[
     "fuji_provia_100f",
     "kodak_ektachrome_e100",
@@ -85,24 +78,32 @@ StockId = Literal[
     "kodak_portra_400",
     "kodak_ektar_100",
 ]
-HalationLevel = Literal["off", "light", "standard"]
-GrainLevel = Literal["off", "fine", "standard"]
-PaperId = Literal["kodak_endura", "fuji_crystal_archive", "direct_scan"]
+ExposureRating = Literal["box", "over_2_3", "over_1"]
+ProcessMode = Literal["normal", "push_1", "push_2"]
+DiffusionFilterId = Literal["none", "bpm_1_8", "bpm_1_4"]
+ColorTempFilterId = Literal["none", "80a", "80b", "85", "85b"]
 OutputMode = Literal["contact", "print"]
 
 
+class LensFilterParams(BaseModel):
+    """Physical lens-mounted filters applied before film exposure."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    diffusion: DiffusionFilterId = "none"
+    color_temp: ColorTempFilterId = "none"
+
+
 class RenderParams(BaseModel):
-    """Strictly the 5 darkroom controls + render output mode (ADR-005)."""
+    """Strictly the 5 physical darkroom/shooting controls + render output mode (ADR-005)."""
 
     model_config = ConfigDict(extra="forbid")
 
     stock: StockId = "kodak_portra_160"
+    exposure_rating: ExposureRating = "box"
+    process_mode: ProcessMode = "normal"
+    lens_filter: LensFilterParams = Field(default_factory=LensFilterParams)
     exposure_ev: float = Field(default=0.0, ge=-2.0, le=2.0)
-    temp_shift: float = Field(default=0.0, ge=-30.0, le=30.0)
-    tint_shift: float = Field(default=0.0, ge=-30.0, le=30.0)
-    halation: HalationLevel = "off"
-    grain: GrainLevel = "fine"
-    paper: PaperId = "kodak_endura"
     output_mode: OutputMode = "contact"
     use_luts: bool = True
 
@@ -110,29 +111,36 @@ class RenderParams(BaseModel):
         return STOCK_CATALOG[self.stock]
 
     def effective_scan_film(self) -> bool:
-        """Reversal films and direct_scan skip the enlarger/RA-4 paper stage."""
+        """Reversal films always use direct transmission scan; negatives always use RA-4 paper."""
+        return self.stock_meta().is_positive
+
+    def effective_exposure_rating(self) -> ExposureRating:
+        """Reversal films are locked to box speed."""
         if self.stock_meta().is_positive:
-            return True
-        return PAPER_CATALOG[self.paper] is None
+            return "box"
+        return self.exposure_rating
+
+    def effective_process_mode(self) -> ProcessMode:
+        """Reversal films are locked to standard E-6 (normal) processing."""
+        if self.stock_meta().is_positive:
+            return "normal"
+        return self.process_mode
 
     def upstream_film_name(self) -> str:
         return self.stock_meta().upstream_name
 
-    def upstream_paper_name(self) -> str | None:
-        if self.effective_scan_film():
-            return None
-        return PAPER_CATALOG[self.paper]
-
-    def effective_paper(self) -> PaperId | None:
-        if self.stock_meta().is_positive:
-            return None
-        return self.paper
-
-    def profile_hash(self) -> str:
+    def profile_hash(self, paper_name: str | None = None) -> str:
         payload = {
             "stock": self.upstream_film_name(),
-            "paper": self.upstream_paper_name(),
+            "paper": None if self.effective_scan_film() else paper_name,
             "scan_film": self.effective_scan_film(),
+            "exposure_rating": self.effective_exposure_rating(),
+            "process_mode": self.effective_process_mode(),
+            "lens_filter": {
+                "diffusion": self.lens_filter.diffusion,
+                "color_temp": self.lens_filter.color_temp,
+            },
+            "exposure_ev": round(float(self.exposure_ev), 4),
         }
         return hashlib.sha256(
             json.dumps(payload, sort_keys=True).encode("utf-8")
@@ -149,6 +157,7 @@ class RenderJobRequest(BaseModel):
     output_key: str
     params: RenderParams
     keep_staged: bool = False
+    calibration_overrides: dict[str, Any] | None = None
 
     @field_validator("staging_key")
     @classmethod

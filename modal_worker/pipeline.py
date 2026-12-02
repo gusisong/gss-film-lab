@@ -8,12 +8,13 @@ import json
 import subprocess
 import tempfile
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from modal_worker import WORKER_VERSION
-from modal_worker.schema import RenderParams
+from modal_worker.schema import ColorTempFilterId, RenderParams
 
 if TYPE_CHECKING:
     from PIL import Image
@@ -22,6 +23,7 @@ MAX_UPLOAD_BYTES = 62_914_560  # 60 MiB hard limit
 CONTACT_MAX_LONG_EDGE = 1200
 CONTACT_JPEG_QUALITY = 88
 PRINT_JPEG_QUALITY = 95
+LOCKED_FILM_FORMAT_MM = 36.0
 
 DEFAULT_CALIBRATION_PATH = (
     Path(__file__).resolve().parent / "profiles" / "house_calibration.json"
@@ -93,96 +95,165 @@ def encode_srgb_jpeg(pil_image: Image.Image, quality: int = PRINT_JPEG_QUALITY) 
     return buf.getvalue()
 
 
-def load_calibration(calibration_path: str | Path | None = None) -> dict[str, Any]:
+def _deep_merge(base: dict[str, Any], overrides: dict[str, Any]) -> dict[str, Any]:
+    """Recursively merge dict overrides into a copy of base for Stage 0 calibration."""
+    merged: dict[str, Any] = {}
+    for key, val in base.items():
+        merged[key] = dict(val) if isinstance(val, dict) else val
+    for key, val in overrides.items():
+        if isinstance(val, dict) and isinstance(merged.get(key), dict):
+            merged[key] = _deep_merge(merged[key], val)
+        else:
+            merged[key] = val
+    return merged
+
+
+def load_calibration(
+    calibration_path: str | Path | None = None,
+    overrides: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Load house_calibration.json with optional Stage 0 runtime overrides."""
     path = Path(calibration_path) if calibration_path else DEFAULT_CALIBRATION_PATH
-    return json.loads(path.read_text(encoding="utf-8"))
+    cal = json.loads(path.read_text(encoding="utf-8"))
+    if overrides:
+        cal = _deep_merge(cal, overrides)
+    return cal
 
 
-def apply_optical_cc_filter_linear(
-    rgb_f32: Any, temp_shift: float, tint_shift: float
-) -> Any:
-    """Apply luminance-preserving linear RGB CC filtration for direct-scan/slide films.
+def compute_libraw_postprocess_kwargs(
+    color_temp: ColorTempFilterId,
+    calibration: dict[str, Any],
+    daylight_wb: Sequence[float] | None,
+    *,
+    output_color: Any = None,
+    demosaic_algorithm: Any = None,
+) -> dict[str, Any]:
+    """Build native rawpy.postprocess kwargs using LibRaw daylight WB or user_wb scales."""
+    if output_color is None or demosaic_algorithm is None:
+        import rawpy
 
-    Positive temp_shift warms the image (boost R, attenuate B).
-    Positive tint_shift shifts toward magenta (boost R/B slightly, attenuate G).
-    """
-    import numpy as np
+        if output_color is None:
+            output_color = rawpy.ColorSpace.ProPhoto
+        if demosaic_algorithm is None:
+            demosaic_algorithm = rawpy.DemosaicAlgorithm.AHD
 
-    if abs(temp_shift) < 1e-6 and abs(tint_shift) < 1e-6:
-        return rgb_f32
+    libraw_cfg = calibration.get("libraw", {})
+    wb_mode = str(libraw_cfg.get("wb_mode", "daylight"))
 
-    # Gentle physical optical filtration step (~1.2% per unit shift)
-    temp_gain = float(np.exp(temp_shift * 0.012))
-    tint_gain = float(np.exp(tint_shift * 0.010))
+    kwargs: dict[str, Any] = {
+        "half_size": False,
+        "no_auto_bright": True,
+        "output_bps": 16,
+        "gamma": (1, 1),
+        "output_color": output_color,
+        "demosaic_algorithm": demosaic_algorithm,
+    }
 
-    r_scale = temp_gain * (tint_gain ** 0.35)
-    g_scale = 1.0 / (tint_gain ** 0.65)
-    b_scale = (1.0 / temp_gain) * (tint_gain ** 0.35)
+    if wb_mode == "camera_wb" and color_temp == "none":
+        kwargs["use_camera_wb"] = True
+        kwargs["use_auto_wb"] = False
+        return kwargs
 
-    scales = np.array([r_scale, g_scale, b_scale], dtype=np.float32)
-    # Normalize gain around Rec.709 luminance weights to preserve exposure EV
-    luma_norm = float(0.2126 * scales[0] + 0.7152 * scales[1] + 0.0722 * scales[2])
-    scales /= luma_norm
+    kwargs["use_camera_wb"] = False
+    kwargs["use_auto_wb"] = False
 
-    return np.clip(rgb_f32 * scales[None, None, :], 0.0, 1.0)
+    if color_temp != "none":
+        if daylight_wb is None or len(daylight_wb) < 3:
+            raise InvalidDngError(
+                "DNG missing daylight_whitebalance coefficients for color-conversion filter."
+            )
+        scales = libraw_cfg["color_filter_wb_scales"][color_temp]
+        base_wb = list(daylight_wb)
+        if len(base_wb) == 3:
+            base_wb.append(base_wb[1])
+        kwargs["user_wb"] = [
+            round(float(base_wb[i]) * float(scales[i]), 6) for i in range(4)
+        ]
+
+    return kwargs
 
 
 def build_spektrafilm_runtime_params(
     params: RenderParams, calibration: dict[str, Any]
 ) -> dict[str, Any]:
-    """Map the 5 darkroom controls + calibration to spektrafilm-core RuntimeParams."""
+    """Map the 5 physical darkroom controls + calibration to native spektrafilm-rs RuntimeParams."""
+    configured_format = float(calibration.get("film_format_mm", LOCKED_FILM_FORMAT_MM))
+    if abs(configured_format - LOCKED_FILM_FORMAT_MM) > 1e-6:
+        raise ValueError(
+            f"film_format_mm must be locked to {LOCKED_FILM_FORMAT_MM}mm (ADR-006), got {configured_format}"
+        )
+
+    is_positive = params.stock_meta().is_positive
     stock_offsets = calibration.get("stock_exposure_offsets_ev", {})
     stock_offset = float(stock_offsets.get(params.stock, 0.0))
+    diffusion_cfg = dict(
+        calibration["diffusion_filter_presets"][params.lens_filter.diffusion]
+    )
 
-    halation_preset = calibration["halation_presets"][params.halation]
+    if not is_positive:
+        neg_defaults = calibration["negative_defaults"]
+        rating_ev = float(
+            calibration["exposure_rating_ev"][params.effective_exposure_rating()]
+        )
+        process_cfg = calibration["process_mode_presets"][params.effective_process_mode()]
+        grain_base = float(calibration.get("grain_base_area_um2", 0.2))
 
-    film_format_mm = float(calibration.get("film_format_mm", 36.0))
-    scan_film = params.effective_scan_film()
-
-    camera_params: dict[str, Any] = {
-        "exposure_compensation_ev": round(float(params.exposure_ev) + stock_offset, 4),
-        "auto_exposure": bool(calibration.get("auto_exposure", True)),
-        "auto_exposure_method": str(
-            calibration.get("auto_exposure_method", "center_weighted")
-        ),
-        "film_format_mm": film_format_mm,
-    }
-
-    enlarger_params: dict[str, Any] = {}
-    if not scan_film:
-        # Enlarger subtractive Y/M filtration:
-        # Less Y filter warms the print; less M filter shifts toward magenta.
-        enlarger_params = {
-            "y_filter_shift": round(-float(params.temp_shift), 4),
-            "m_filter_shift": round(-float(params.tint_shift), 4),
+        camera_params: dict[str, Any] = {
+            "exposure_compensation_ev": round(rating_ev + stock_offset, 4),
+            "auto_exposure": bool(neg_defaults.get("auto_exposure", False)),
+            "film_format_mm": LOCKED_FILM_FORMAT_MM,
+            "diffusion_filter": diffusion_cfg,
         }
+        enlarger_params: dict[str, Any] = {
+            "print_exposure": round(2.0 ** (-float(params.exposure_ev)), 6),
+            "print_exposure_compensation": bool(
+                neg_defaults.get("print_exposure_compensation", True)
+            ),
+            "normalize_print_exposure": bool(
+                neg_defaults.get("normalize_print_exposure", True)
+            ),
+        }
+        film_render: dict[str, Any] = {
+            "density_curve_gamma": float(process_cfg["density_curve_gamma"]),
+            "grain": {
+                "active": True,
+                "agx_particle_area_um2": round(
+                    grain_base * float(process_cfg["grain_area_scale"]), 6
+                ),
+            },
+            "halation": dict(neg_defaults.get("halation", {"active": False})),
+        }
+        scanner_params: dict[str, Any] = {}
+    else:
+        pos_defaults = calibration["positive_defaults"]
+        camera_params = {
+            "exposure_compensation_ev": round(
+                float(params.exposure_ev) + stock_offset, 4
+            ),
+            "auto_exposure": bool(pos_defaults.get("auto_exposure", False)),
+            "film_format_mm": LOCKED_FILM_FORMAT_MM,
+            "diffusion_filter": diffusion_cfg,
+        }
+        enlarger_params = {}
+        film_render = {
+            "density_curve_gamma": 1.0,
+            "grain": {"active": True},
+            "halation": dict(pos_defaults.get("halation", {"active": False})),
+            "glare": dict(pos_defaults.get("glare", {"active": False})),
+        }
+        scanner_params = dict(pos_defaults.get("scanner", {}))
 
-    # Disable spektrafilm-rs's 3-channel RGB rainbow grain & whole-image blur;
-    # achromatic multi-scale organic grain is applied post-scan cleanly.
-    film_render: dict[str, Any] = {
-        "grain": {"active": False},
-        "halation": halation_preset,
-    }
     overrides = calibration.get("stock_film_render_overrides", {}).get(params.stock)
     if isinstance(overrides, dict):
         for key, value in overrides.items():
-            if isinstance(value, dict):
+            if isinstance(value, dict) and isinstance(film_render.get(key), dict):
+                film_render[key] = _deep_merge(film_render[key], value)
+            elif isinstance(value, dict):
                 film_render[key] = dict(value)
             else:
                 film_render[key] = value
 
-    if scan_film:
-        glare_cfg = calibration.get("scan_film_glare")
-        if isinstance(glare_cfg, dict):
-            film_render["glare"] = glare_cfg
-
-    scanner_params: dict[str, Any] = {}
-    if params.stock_meta().is_positive:
-        pos_scanner = calibration.get("positive_scanner")
-        if isinstance(pos_scanner, dict):
-            scanner_params = dict(pos_scanner)
-
-    runtime_params: dict[str, Any] = {
+    return {
         "camera": camera_params,
         "enlarger": enlarger_params,
         "scanner": scanner_params,
@@ -192,147 +263,13 @@ def build_spektrafilm_runtime_params(
             "input_cctf_decoding": False,
             "output_color_space": "sRGB",
             "output_cctf_encoding": True,
-            "scan_film": scan_film,
+            "scan_film": is_positive,
         },
         "settings": {
             "use_enlarger_lut": bool(params.use_luts),
             "use_scanner_lut": bool(params.use_luts),
         },
     }
-    return runtime_params
-
-
-def _srgb_to_linear(c: Any) -> Any:
-    import numpy as np
-
-    return np.where(
-        c <= 0.04045,
-        c / 12.92,
-        ((np.maximum(c, 0.0) + 0.055) / 1.055) ** 2.4,
-    )
-
-
-def _linear_to_srgb(c: Any) -> Any:
-    import numpy as np
-
-    c = np.clip(c, 0.0, 1.0)
-    return np.where(
-        c <= 0.0031308,
-        12.92 * c,
-        1.055 * (np.maximum(c, 0.0) ** (1.0 / 2.4)) - 0.055,
-    )
-
-
-def apply_slide_shadow_tint(rgb_srgb_f32: Any, strength: float) -> Any:
-    """Apply subtle E-6 cool blue-violet optical transmission tint to reversal shadows."""
-    import numpy as np
-
-    if strength <= 0.0:
-        return rgb_srgb_f32
-
-    lin = _srgb_to_linear(np.clip(rgb_srgb_f32, 0.0, 1.0))
-    r = lin[:, :, 0]
-    g = lin[:, :, 1]
-    b = lin[:, :, 2]
-
-    y = 0.2126 * r + 0.7152 * g + 0.0722 * b
-    t = np.clip((0.26 - y) / 0.26, 0.0, 1.0)
-    w = (t * t * (3.0 - 2.0 * t)) * np.clip((y + 0.003) / 0.015, 0.0, 1.0)
-
-    r_out = r * (1.0 + 0.01 * strength * w) + 0.0010 * strength * w
-    g_out = g * (1.0 - 0.03 * strength * w) - 0.0012 * strength * w
-    b_out = b * (1.0 + 0.16 * strength * w) + 0.0090 * strength * w
-
-    lin_out = np.clip(np.stack([r_out, g_out, b_out], axis=-1), 0.0, 1.0)
-    return np.clip(_linear_to_srgb(lin_out), 0.0, 1.0).astype(np.float32)
-
-
-def _norm_zero_mean_unit_std(arr: Any) -> Any:
-    import numpy as np
-
-    arr = arr - float(np.mean(arr))
-    std = float(np.std(arr))
-    if std > 1e-6:
-        arr = arr / std
-    return arr.astype(np.float32)
-
-
-def _gaussian_blur_f32(arr: Any, sigma: float) -> Any:
-    """Fast C-accelerated 2D Gaussian blur for zero-mean unit-std noise fields."""
-    import numpy as np
-    from PIL import Image, ImageFilter
-
-    if sigma <= 0.05:
-        return arr
-    u8 = np.clip(np.rint(arr * 36.0 + 127.5), 0, 255).astype(np.uint8)
-    blurred = Image.fromarray(u8, mode="L").filter(
-        ImageFilter.GaussianBlur(radius=float(sigma))
-    )
-    return (np.asarray(blurred, dtype=np.float32) - 127.5) / 36.0
-
-
-def apply_organic_film_grain(
-    rgb_srgb_f32: Any,
-    grain_cfg: dict[str, Any],
-    output_mode: str,
-    seed: int = 42,
-) -> Any:
-    """Apply zero-chroma-noise irregular multi-scale organic silver/dye grain."""
-    import numpy as np
-
-    if not grain_cfg.get("active", False):
-        return rgb_srgb_f32
-
-    strength = float(grain_cfg.get("strength", 0.0))
-    if strength <= 0.0:
-        return rgb_srgb_f32
-
-    h, w, _ = rgb_srgb_f32.shape
-    res_scale = 1.0 if output_mode == "print" else 0.55
-    rng = np.random.default_rng(seed)
-
-    sigmas = [
-        float(grain_cfg.get("fine_sigma", 0.45)),
-        float(grain_cfg.get("medium_sigma", 1.1)),
-        float(grain_cfg.get("coarse_sigma", 2.1)),
-    ]
-    weights = [float(x) for x in grain_cfg.get("weights", [0.42, 0.40, 0.18])]
-    skew = float(grain_cfg.get("positive_skew", 0.18))
-
-    octaves = []
-    for idx, sigma in enumerate(sigmas):
-        field = rng.standard_normal((h, w), dtype=np.float32)
-        radius = sigma * res_scale
-        if radius > 0.05:
-            field = _gaussian_blur_f32(field, radius)
-        field = _norm_zero_mean_unit_std(field)
-        if idx == 2:
-            # Irregular organic clumping for coarse grain clusters
-            field = np.sign(field) * (np.abs(field) ** 1.35)
-            field = _norm_zero_mean_unit_std(field)
-        octaves.append(field)
-
-    blended = (
-        weights[0] * octaves[0] + weights[1] * octaves[1] + weights[2] * octaves[2]
-    )
-    blended = _norm_zero_mean_unit_std(blended)
-
-    if skew > 0.0:
-        blended = blended + skew * (np.maximum(blended, 0.0) ** 1.4 - 0.45)
-        blended = blended - float(np.mean(blended))
-
-    luma = (
-        0.2126 * rgb_srgb_f32[:, :, 0]
-        + 0.7152 * rgb_srgb_f32[:, :, 1]
-        + 0.0722 * rgb_srgb_f32[:, :, 2]
-    )
-    env = np.power(np.clip(4.0 * luma * (1.0 - luma), 0.0, 1.0), 0.60) * (
-        1.0 - 0.30 * luma
-    ) + 0.12 * np.clip(luma / 0.15, 0.0, 1.0) * (1.0 - luma)
-
-    eff_strength = strength if output_mode == "print" else strength * 0.72
-    delta = (eff_strength * env * blended)[:, :, None]
-    return np.clip(rgb_srgb_f32 + delta, 0.0, 1.0).astype(np.float32)
 
 
 def _resize_linear_long_edge(rgb_f32: Any, max_long_edge: int) -> Any:
@@ -366,6 +303,7 @@ def render_dng_bytes(
     backend: str = "cuda",
     data_dir: str = "/opt/spektrafilm/data",
     calibration_path: str | Path | None = None,
+    calibration_overrides: dict[str, Any] | None = None,
 ) -> RenderOutput:
     """Decode DNG bytes in linear ProPhoto RGB, run spektrafilm-cli, and emit sRGB ICC JPEG."""
     import os
@@ -376,8 +314,13 @@ def render_dng_bytes(
     from PIL import Image
 
     validate_dng_bytes(dng_bytes)
-    calibration = load_calibration(calibration_path)
+    calibration = load_calibration(calibration_path, overrides=calibration_overrides)
     runtime_params = build_spektrafilm_runtime_params(params, calibration)
+    paper_name = (
+        None
+        if params.effective_scan_film()
+        else str(calibration["default_negative_paper"])
+    )
 
     t_total_start = time.perf_counter()
 
@@ -391,36 +334,32 @@ def render_dng_bytes(
         dng_path.write_bytes(dng_bytes)
         params_path.write_text(json.dumps(runtime_params), encoding="utf-8")
 
-        # 1. 16-bit strict linear ProPhoto RGB decode (no camera curve, auto-oriented)
+        # 1. 16-bit strict linear ProPhoto RGB decode via native LibRaw WB (bypassing AWB)
         t_dec0 = time.perf_counter()
         try:
             with rawpy.imread(str(dng_path)) as raw:
-                rgb_u16 = raw.postprocess(
-                    use_camera_wb=True,
-                    half_size=False,
-                    no_auto_bright=True,
-                    output_bps=16,
-                    gamma=(1, 1),
-                    output_color=rawpy.ColorSpace.ProPhoto,
-                    demosaic_algorithm=rawpy.DemosaicAlgorithm.AHD,
+                postprocess_kwargs = compute_libraw_postprocess_kwargs(
+                    params.lens_filter.color_temp,
+                    calibration,
+                    getattr(raw, "daylight_whitebalance", None),
                 )
+                rgb_u16 = raw.postprocess(**postprocess_kwargs)
+        except InvalidDngError:
+            raise
         except Exception as exc:
             raise InvalidDngError(f"Failed to decode DNG via LibRaw: {exc}") from exc
 
-        rgb_f32 = rgb_u16.astype(np.float32) / 65535.0
         if params.output_mode == "contact":
+            rgb_f32 = rgb_u16.astype(np.float32) / 65535.0
             rgb_f32 = _resize_linear_long_edge(rgb_f32, CONTACT_MAX_LONG_EDGE)
+            out_u16 = np.clip(np.rint(rgb_f32 * 65535.0), 0, 65535).astype(np.uint16)
+        else:
+            out_u16 = rgb_u16
 
-        if params.effective_scan_film():
-            rgb_f32 = apply_optical_cc_filter_linear(
-                rgb_f32, params.temp_shift, params.tint_shift
-            )
-
-        out_u16 = np.clip(np.rint(rgb_f32 * 65535.0), 0, 65535).astype(np.uint16)
         tifffile.imwrite(str(tiff_path), out_u16, photometric="rgb")
         decode_seconds = time.perf_counter() - t_dec0
 
-        # 2. Invoke spektrafilm-cli
+        # 2. Invoke spektrafilm-cli (100% pure engine output)
         cmd = [
             binary_path,
             "process",
@@ -435,7 +374,6 @@ def render_dng_bytes(
             data_dir,
             "--timings",
         ]
-        paper_name = params.upstream_paper_name()
         if params.effective_scan_film() or paper_name is None:
             cmd.append("--scan-film")
         else:
@@ -466,38 +404,16 @@ def render_dng_bytes(
                 backend_used = line.split(":", 1)[1].strip()
                 break
 
-        # 3. Optional E-6 shadow transmission tint + achromatic organic grain,
-        # then encode sRGB JPEG with embedded ICC profile (ADR-004)
+        # 3. Direct sRGB JPEG encode with embedded ICC profile (ADR-004); zero post-processing
         t_enc0 = time.perf_counter()
         quality = (
             CONTACT_JPEG_QUALITY
             if params.output_mode == "contact"
             else PRINT_JPEG_QUALITY
         )
-        slide_tint_strength = (
-            float(calibration.get("slide_shadow_tint", {}).get(params.stock, 0.0))
-            if params.stock_meta().is_positive
-            else 0.0
-        )
-        grain_preset = calibration["grain_presets"][params.grain]
         with Image.open(png_path) as rendered_img:
             width, height = rendered_img.size
-            final_img: Image.Image = rendered_img
-            if slide_tint_strength > 0.0 or grain_preset.get("active", False):
-                rgb_srgb = (
-                    np.asarray(rendered_img.convert("RGB"), dtype=np.float32) / 255.0
-                )
-                if slide_tint_strength > 0.0:
-                    rgb_srgb = apply_slide_shadow_tint(rgb_srgb, slide_tint_strength)
-                if grain_preset.get("active", False):
-                    rgb_srgb = apply_organic_film_grain(
-                        rgb_srgb,
-                        grain_preset,
-                        params.output_mode,
-                    )
-                final_u8 = np.clip(np.rint(rgb_srgb * 255.0), 0, 255).astype(np.uint8)
-                final_img = Image.fromarray(final_u8, mode="RGB")
-            jpeg_bytes = encode_srgb_jpeg(final_img, quality=quality)
+            jpeg_bytes = encode_srgb_jpeg(rendered_img, quality=quality)
         encode_seconds = time.perf_counter() - t_enc0
 
     compute_seconds = time.perf_counter() - t_total_start
@@ -511,5 +427,5 @@ def render_dng_bytes(
         compute_seconds=compute_seconds,
         backend_used=backend_used,
         engine_version=f"spektrafilm-rs:{WORKER_VERSION}",
-        profile_hash=params.profile_hash(),
+        profile_hash=params.profile_hash(paper_name=paper_name),
     )

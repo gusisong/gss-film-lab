@@ -1,77 +1,74 @@
 {
-  "version": "0.3.0-stage0",
+  "version": "0.4.0-stage0-pure",
   "camera_baseline": "Leica M10",
   "lens_baseline": "Summicron-M 35mm f/2 ASPH (11879)",
   "film_format_mm": 36.0,
-  "auto_exposure": true,
-  "auto_exposure_method": "center_weighted",
-  "default_halation": "off",
-  "default_grain": "fine",
-  "default_paper": "kodak_endura",
-  "positive_scanner": {
-    "white_correction": true,
-    "black_correction": false
-  },
-  "scan_film_glare": {
-    "active": false
-  },
-  "stock_film_render_overrides": {
-    "fuji_provia_100f": {
-      "density_curve_gamma": 1.22,
-      "dir_couplers": {
-        "active": true,
-        "amount": 1.35
-      }
-    },
-    "kodak_ektachrome_e100": {
-      "density_curve_gamma": 1.14,
-      "dir_couplers": {
-        "active": true,
-        "amount": 1.15
-      }
+  "libraw": {
+    "wb_mode": "daylight",
+    "color_filter_wb_scales": {
+      "none": [1.0, 1.0, 1.0, 1.0],
+      "80a": [0.68, 1.0, 1.52, 1.0],
+      "80b": [0.73, 1.0, 1.41, 1.0],
+      "85": [1.37, 1.0, 0.71, 1.0],
+      "85b": [1.47, 1.0, 0.66, 1.0]
     }
   },
-  "slide_shadow_tint": {
-    "fuji_provia_100f": 1.0,
-    "kodak_ektachrome_e100": 0.85,
-    "fuji_velvia_50": 0.65
-  },
-  "grain_presets": {
-    "off": {
+  "default_negative_paper": "kodak_portra_endura",
+  "negative_defaults": {
+    "auto_exposure": false,
+    "print_exposure_compensation": true,
+    "normalize_print_exposure": true,
+    "halation": {
       "active": false
-    },
-    "fine": {
-      "active": true,
-      "strength": 0.013,
-      "fine_sigma": 0.40,
-      "medium_sigma": 0.85,
-      "coarse_sigma": 1.45,
-      "weights": [0.55, 0.33, 0.12],
-      "positive_skew": 0.22
-    },
-    "standard": {
-      "active": true,
-      "strength": 0.024,
-      "fine_sigma": 0.45,
-      "medium_sigma": 1.00,
-      "coarse_sigma": 1.65,
-      "weights": [0.50, 0.35, 0.15],
-      "positive_skew": 0.24
     }
   },
-  "halation_presets": {
-    "off": {
+  "positive_defaults": {
+    "auto_exposure": false,
+    "halation": {
       "active": false
     },
-    "light": {
-      "active": true,
-      "scatter_amount": 0.5,
-      "halation_amount": 0.45
+    "glare": {
+      "active": false
     },
-    "standard": {
+    "scanner": {
+      "white_correction": true,
+      "black_correction": false,
+      "black_level": 0.01
+    }
+  },
+  "grain_base_area_um2": 0.2,
+  "exposure_rating_ev": {
+    "box": 0.0,
+    "over_2_3": 0.67,
+    "over_1": 1.0
+  },
+  "process_mode_presets": {
+    "normal": {
+      "density_curve_gamma": 1.0,
+      "grain_area_scale": 1.0
+    },
+    "push_1": {
+      "density_curve_gamma": 1.15,
+      "grain_area_scale": 1.35
+    },
+    "push_2": {
+      "density_curve_gamma": 1.30,
+      "grain_area_scale": 1.75
+    }
+  },
+  "diffusion_filter_presets": {
+    "none": {
+      "active": false
+    },
+    "bpm_1_8": {
       "active": true,
-      "scatter_amount": 1.0,
-      "halation_amount": 1.0
+      "filter_family": "black_pro_mist",
+      "strength": 0.25
+    },
+    "bpm_1_4": {
+      "active": true,
+      "filter_family": "black_pro_mist",
+      "strength": 0.50
     }
   },
   "stock_exposure_offsets_ev": {
@@ -81,5 +78,6 @@
     "kodak_portra_160": 0.0,
     "kodak_portra_400": 0.0,
     "kodak_ektar_100": 0.0
-  }
+  },
+  "stock_film_render_overrides": {}
 }

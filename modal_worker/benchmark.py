@@ -9,7 +9,8 @@ Supports:
   --mode auth-check   : verify edge 401 without Proxy Auth and 200 on health probe
   --mode upload-probe : measure Volume upload throughput ($0 compute) then clean up
   --mode hardware     : benchmark 8 vCPU CPU vs NVIDIA T4 vs NVIDIA L4 (cold + warm)
-  --mode stocks       : render all 6 locked stocks + grain triptych for visual review
+  --mode stocks       : render all 6 locked stocks with pure Stage 0 defaults
+  --mode calibrate    : generate Stage 0 visual calibration comparison suites (wb, slide, paper, process)
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import httpx
 import modal
@@ -31,6 +33,7 @@ from PIL import Image, ImageCms
 from modal_worker.schema import (
     STAGING_VOLUME_NAME,
     STOCK_CATALOG,
+    LensFilterParams,
     RenderJobRequest,
     RenderParams,
     estimate_render_cost_usd,
@@ -63,6 +66,15 @@ class BenchRun:
     jpeg_mib: float
     single_cost_usd: float
     batch20_cost_usd: float
+
+
+@dataclass(frozen=True)
+class CalibrationCase:
+    suite: str
+    case_id: str
+    description: str
+    params: RenderParams
+    calibration_overrides: dict[str, Any] | None = None
 
 
 def _load_dotenv_into_env(dotenv_path: Path) -> None:
@@ -147,6 +159,7 @@ def _post_render(
     volume_name: str,
     *,
     shared_staging_key: str | None = None,
+    calibration_overrides: dict[str, Any] | None = None,
 ) -> tuple[bytes, httpx.Headers, float, float, float, float, float]:
     job_id = f"bench-{uuid.uuid4().hex[:12]}"
     output_key = f"{job_id}.jpg"
@@ -165,6 +178,7 @@ def _post_render(
         output_key=output_key,
         params=params,
         keep_staged=keep_staged,
+        calibration_overrides=calibration_overrides,
     )
     t0 = time.perf_counter()
     try:
@@ -225,7 +239,7 @@ def run_upload_probe(dng_path: Path, volume_name: str) -> None:
 
 def run_hardware_benchmark(
     dng_path: Path,
-    endpoints: list[tuple[str, str, str]],  # (label, url, hardware_profile)
+    endpoints: list[tuple[str, str, str]],
     out_dir: Path,
     volume_name: str,
 ) -> list[BenchRun]:
@@ -249,9 +263,8 @@ def run_hardware_benchmark(
                     for phase in ("cold", "warm"):
                         params = RenderParams(
                             stock="kodak_portra_160",
-                            halation="off",
-                            grain="fine",
-                            paper="kodak_endura",
+                            exposure_rating="box",
+                            process_mode="normal",
                             output_mode=mode,
                         )
                         print(
@@ -376,12 +389,12 @@ def run_stocks_calibration(
     stocks_dir.mkdir(parents=True, exist_ok=True)
 
     summary_lines = [
-        "# Stage 0 Film Stock & Grain Calibration Outputs",
+        "# Stage 0 Pure Baseline Stock Outputs",
         "",
         f"Sample DNG: `{dng_path.name}`",
         "",
-        "| File | Stock | Halation | Grain | Paper | Backend | Dimensions | sRGB ICC | Compute (s) |",
-        "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | ---: |",
+        "| File | Stock | Path | Rating | Process | Filter | Backend | Dimensions | sRGB ICC | Compute (s) |",
+        "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | ---: |",
     ]
 
     shared_key = f"stocks-{uuid.uuid4().hex[:10]}.DNG"
@@ -394,12 +407,11 @@ def run_stocks_calibration(
             for stock_id in STOCK_CATALOG:
                 params = RenderParams(
                     stock=stock_id,  # type: ignore[arg-type]
-                    halation="off",
-                    grain="fine",
-                    paper="kodak_endura",
+                    exposure_rating="box",
+                    process_mode="normal",
                     output_mode="contact",
                 )
-                print(f"-> Rendering stock={stock_id} (default calibration) ...", flush=True)
+                print(f"-> Rendering stock={stock_id} (pure native default) ...", flush=True)
                 jpeg_bytes, resp_headers, _, _, _, _, _ = _post_render(
                     client,
                     render_url,
@@ -414,37 +426,11 @@ def run_stocks_calibration(
                 backend_used = resp_headers.get("X-Backend-Used", "unknown")
                 fname = f"{stock_id}_default.jpg"
                 (stocks_dir / fname).write_bytes(jpeg_bytes)
+                path_desc = "scan_film" if params.effective_scan_film() else "ra4_default"
                 summary_lines.append(
-                    f"| `{fname}` | {stock_id} | off | fine | {params.effective_paper() or 'scan_film'} | "
-                    f"{backend_used} | {dims} | {'Yes' if icc_ok else 'NO'} | {compute_s:.2f} |"
-                )
-
-            for grain_lvl in ("off", "fine", "standard"):
-                params = RenderParams(
-                    stock="kodak_portra_160",
-                    halation="off",
-                    grain=grain_lvl,  # type: ignore[arg-type]
-                    paper="kodak_endura",
-                    output_mode="print",
-                )
-                print(f"-> Rendering Portra 160 24MP grain={grain_lvl} ...", flush=True)
-                jpeg_bytes, resp_headers, _, _, _, _, _ = _post_render(
-                    client,
-                    render_url,
-                    dng_path,
-                    params,
-                    headers,
-                    volume_name,
-                    shared_staging_key=shared_key,
-                )
-                dims, icc_ok = _verify_jpeg_srgb(jpeg_bytes)
-                compute_s = float(resp_headers.get("X-Compute-Seconds", "0"))
-                backend_used = resp_headers.get("X-Backend-Used", "unknown")
-                fname = f"kodak_portra_160_24mp_grain_{grain_lvl}.jpg"
-                (stocks_dir / fname).write_bytes(jpeg_bytes)
-                summary_lines.append(
-                    f"| `{fname}` | kodak_portra_160 | off | {grain_lvl} | kodak_endura | "
-                    f"{backend_used} | {dims} | {'Yes' if icc_ok else 'NO'} | {compute_s:.2f} |"
+                    f"| `{fname}` | {stock_id} | {path_desc} | "
+                    f"{params.effective_exposure_rating()} | {params.effective_process_mode()} | "
+                    f"none | {backend_used} | {dims} | {'Yes' if icc_ok else 'NO'} | {compute_s:.2f} |"
                 )
     finally:
         _cleanup_staging(shared_key, volume_name)
@@ -455,15 +441,225 @@ def run_stocks_calibration(
     print(f"\nSaved stock calibration report -> {report_path}", flush=True)
 
 
+def build_calibration_cases(suite: str) -> list[CalibrationCase]:
+    """Build Stage 0 visual calibration comparison suites per upgrade guide §3."""
+    all_cases: list[CalibrationCase] = []
+
+    if suite in ("all", "wb"):
+        all_cases.extend(
+            [
+                CalibrationCase(
+                    suite="wb",
+                    case_id="portra400_daylight_wb",
+                    description="LibRaw daylight WB (bypass camera AWB)",
+                    params=RenderParams(stock="kodak_portra_400", output_mode="contact"),
+                    calibration_overrides={"libraw": {"wb_mode": "daylight"}},
+                ),
+                CalibrationCase(
+                    suite="wb",
+                    case_id="portra400_camera_wb",
+                    description="LibRaw camera AWB comparison",
+                    params=RenderParams(stock="kodak_portra_400", output_mode="contact"),
+                    calibration_overrides={"libraw": {"wb_mode": "camera_wb"}},
+                ),
+                CalibrationCase(
+                    suite="wb",
+                    case_id="portra400_daylight_80a",
+                    description="LibRaw daylight WB + Wratten 80A",
+                    params=RenderParams(
+                        stock="kodak_portra_400",
+                        lens_filter=LensFilterParams(color_temp="80a"),
+                        output_mode="contact",
+                    ),
+                ),
+                CalibrationCase(
+                    suite="wb",
+                    case_id="portra400_daylight_80b",
+                    description="LibRaw daylight WB + Wratten 80B",
+                    params=RenderParams(
+                        stock="kodak_portra_400",
+                        lens_filter=LensFilterParams(color_temp="80b"),
+                        output_mode="contact",
+                    ),
+                ),
+            ]
+        )
+
+    if suite in ("all", "slide"):
+        for stock_id in ("fuji_provia_100f", "fuji_velvia_50", "kodak_ektachrome_e100"):
+            all_cases.extend(
+                [
+                    CalibrationCase(
+                        suite="slide",
+                        case_id=f"{stock_id}_glare_off_black_off_ae_off",
+                        description="D50 lightbox baseline (glare=off, black_corr=off, AE=off)",
+                        params=RenderParams(stock=stock_id, output_mode="contact"),  # type: ignore[arg-type]
+                    ),
+                    CalibrationCase(
+                        suite="slide",
+                        case_id=f"{stock_id}_glare_on_black_off_ae_off",
+                        description="Scanner glare ON comparison",
+                        params=RenderParams(stock=stock_id, output_mode="contact"),  # type: ignore[arg-type]
+                        calibration_overrides={"positive_defaults": {"glare": {"active": True}}},
+                    ),
+                    CalibrationCase(
+                        suite="slide",
+                        case_id=f"{stock_id}_glare_off_black_on_ae_off",
+                        description="Scanner black_correction ON comparison",
+                        params=RenderParams(stock=stock_id, output_mode="contact"),  # type: ignore[arg-type]
+                        calibration_overrides={
+                            "positive_defaults": {"scanner": {"black_correction": True}}
+                        },
+                    ),
+                    CalibrationCase(
+                        suite="slide",
+                        case_id=f"{stock_id}_glare_off_black_off_ae_on",
+                        description="Camera auto_exposure ON comparison",
+                        params=RenderParams(stock=stock_id, output_mode="contact"),  # type: ignore[arg-type]
+                        calibration_overrides={"positive_defaults": {"auto_exposure": True}},
+                    ),
+                ]
+            )
+
+    if suite in ("all", "paper"):
+        for stock_id in ("kodak_portra_160", "kodak_portra_400"):
+            for paper_id, paper_label in (
+                ("kodak_portra_endura", "endura"),
+                ("fujifilm_crystal_archive_typeii", "crystal_archive"),
+            ):
+                all_cases.append(
+                    CalibrationCase(
+                        suite="paper",
+                        case_id=f"{stock_id}_{paper_label}",
+                        description=f"RA-4 paper comparison: {paper_id}",
+                        params=RenderParams(stock=stock_id, output_mode="contact"),  # type: ignore[arg-type]
+                        calibration_overrides={"default_negative_paper": paper_id},
+                    )
+                )
+
+    if suite in ("all", "process"):
+        for rating in ("box", "over_2_3", "over_1"):
+            all_cases.append(
+                CalibrationCase(
+                    suite="process",
+                    case_id=f"portra400_rating_{rating}",
+                    description=f"Negative exposure rating: {rating} (auto print comp)",
+                    params=RenderParams(
+                        stock="kodak_portra_400",
+                        exposure_rating=rating,  # type: ignore[arg-type]
+                        output_mode="print",
+                    ),
+                )
+            )
+        for proc in ("normal", "push_1", "push_2"):
+            all_cases.append(
+                CalibrationCase(
+                    suite="process",
+                    case_id=f"portra400_process_{proc}",
+                    description=f"C-41 process mode: {proc}",
+                    params=RenderParams(
+                        stock="kodak_portra_400",
+                        process_mode=proc,  # type: ignore[arg-type]
+                        output_mode="print",
+                    ),
+                )
+            )
+        for diff in ("none", "bpm_1_8", "bpm_1_4"):
+            all_cases.append(
+                CalibrationCase(
+                    suite="process",
+                    case_id=f"portra400_diffusion_{diff}",
+                    description=f"Camera Black Pro-Mist diffusion: {diff}",
+                    params=RenderParams(
+                        stock="kodak_portra_400",
+                        lens_filter=LensFilterParams(diffusion=diff),  # type: ignore[arg-type]
+                        output_mode="print",
+                    ),
+                )
+            )
+
+    return all_cases
+
+
+def run_visual_calibration(
+    dng_path: Path,
+    render_url: str,
+    out_dir: Path,
+    volume_name: str,
+    suite: str,
+) -> None:
+    headers = _proxy_auth_headers()
+    cases = build_calibration_cases(suite)
+    cal_root = out_dir / "calibration"
+    cal_root.mkdir(parents=True, exist_ok=True)
+
+    report_lines = [
+        "# Stage 0 Visual Calibration Report",
+        "",
+        f"Sample DNG: `{dng_path.name}` · Suite: `{suite}` · Cases: `{len(cases)}`",
+        "",
+        "| Suite | File | Description | Stock | Mode | Backend | Dimensions | sRGB ICC | Compute (s) |",
+        "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | ---: |",
+    ]
+
+    shared_key = f"cal-{uuid.uuid4().hex[:10]}.DNG"
+    print(f"Staging {dng_path.name} once to '{volume_name}' as {shared_key} ...", flush=True)
+    up_s, up_mbps = _upload_to_staging(dng_path, shared_key, volume_name)
+    print(f"Staged in {up_s:.2f}s ({up_mbps:.2f} Mbps).", flush=True)
+
+    try:
+        with httpx.Client(timeout=130.0, follow_redirects=True) as client:
+            for case in cases:
+                suite_dir = cal_root / case.suite
+                suite_dir.mkdir(parents=True, exist_ok=True)
+                print(
+                    f"-> [{case.suite}] {case.case_id} ({case.description}) ...",
+                    flush=True,
+                )
+                jpeg_bytes, resp_headers, _, _, _, _, _ = _post_render(
+                    client,
+                    render_url,
+                    dng_path,
+                    case.params,
+                    headers,
+                    volume_name,
+                    shared_staging_key=shared_key,
+                    calibration_overrides=case.calibration_overrides,
+                )
+                dims, icc_ok = _verify_jpeg_srgb(jpeg_bytes)
+                compute_s = float(resp_headers.get("X-Compute-Seconds", "0"))
+                backend_used = resp_headers.get("X-Backend-Used", "unknown")
+                fname = f"{case.case_id}.jpg"
+                (suite_dir / fname).write_bytes(jpeg_bytes)
+                report_lines.append(
+                    f"| {case.suite} | `{case.suite}/{fname}` | {case.description} | "
+                    f"{case.params.stock} | {case.params.output_mode} | {backend_used} | "
+                    f"{dims} | {'Yes' if icc_ok else 'NO'} | {compute_s:.2f} |"
+                )
+    finally:
+        _cleanup_staging(shared_key, volume_name)
+        print(f"Cleaned up staged file {shared_key}.", flush=True)
+
+    report_path = cal_root / "calibration_report.md"
+    report_path.write_text("\n".join(report_lines) + "\n", encoding="utf-8")
+    print(f"\nSaved visual calibration report -> {report_path}", flush=True)
+
+
 def main() -> None:
     _load_dotenv_into_env(Path.cwd() / ".env")
 
     parser = argparse.ArgumentParser(description="Stage 0 Modal Film Lab benchmark harness.")
     parser.add_argument(
         "--mode",
-        choices=["auth-check", "upload-probe", "hardware", "stocks"],
+        choices=["auth-check", "upload-probe", "hardware", "stocks", "calibrate"],
         required=True,
         help="Benchmark mode to run.",
+    )
+    parser.add_argument(
+        "--suite",
+        choices=["all", "wb", "slide", "paper", "process"],
+        default="all",
+        help="Calibration suite when --mode calibrate is selected.",
     )
     parser.add_argument("--dng", type=Path, help="Path to Leica M10 sample DNG.")
     parser.add_argument("--probe-url", default=os.environ.get("MODAL_HEALTH_URL", ""))
@@ -503,6 +699,10 @@ def main() -> None:
         if not args.t4_url:
             raise SystemExit("--t4-url (or MODAL_ENDPOINT_URL) is required for stocks mode")
         run_stocks_calibration(args.dng, args.t4_url, args.out_dir, args.volume)
+    elif args.mode == "calibrate":
+        if not args.t4_url:
+            raise SystemExit("--t4-url (or MODAL_ENDPOINT_URL) is required for calibrate mode")
+        run_visual_calibration(args.dng, args.t4_url, args.out_dir, args.volume, args.suite)
 
 
 if __name__ == "__main__":
