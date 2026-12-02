@@ -1,0 +1,112 @@
+"""Application settings loaded from environment variables."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _env_int(name: str, default: int) -> int:
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    return int(raw.strip())
+
+
+def _env_float(name: str, default: float) -> float:
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    return float(raw.strip())
+
+
+@dataclass
+class Settings:
+    app_env: str
+    app_port: int
+    data_root: Path
+    disk_min_free_gb: float
+    upload_chunk_size_bytes: int
+    max_dng_bytes: int
+    upload_session_ttl_hours: int
+    lab_pin_hash: str
+    session_secret: str
+    session_ttl_days: int
+    cookie_secure: bool
+    render_provider: str
+    modal_endpoint_url: str
+    modal_health_url: str
+    modal_proxy_key: str
+    modal_proxy_secret: str
+    modal_staging_volume: str
+    modal_max_concurrency: int
+    modal_timeout_seconds: int
+    modal_scaledown_window_seconds: int
+    modal_monthly_budget_usd: float
+    modal_warn_ratio: float
+    modal_halt_ratio: float
+    modal_billing_dashboard_url: str
+    film35_cli_path: str
+    retry_backoff_seconds: tuple[float, ...] = (5.0, 15.0, 45.0)
+
+    @property
+    def db_dir(self) -> Path:
+        return self.data_root / "db"
+
+    @property
+    def db_path(self) -> Path:
+        return self.db_dir / "lab.sqlite"
+
+    @property
+    def rolls_dir(self) -> Path:
+        return self.data_root / "rolls"
+
+    @property
+    def tmp_uploads_dir(self) -> Path:
+        return self.data_root / "tmp_uploads"
+
+    @property
+    def profiles_dir(self) -> Path:
+        return self.data_root / "profiles"
+
+    @classmethod
+    def from_env(cls) -> Settings:
+        return cls(
+            app_env=os.environ.get("APP_ENV", "development").strip(),
+            app_port=_env_int("APP_PORT", 8090),
+            data_root=Path(os.environ.get("DATA_ROOT", "/data")).resolve(),
+            disk_min_free_gb=_env_float("DISK_MIN_FREE_GB", 20.0),
+            upload_chunk_size_bytes=_env_int("UPLOAD_CHUNK_SIZE_BYTES", 4 * 1024 * 1024),
+            max_dng_bytes=_env_int("MAX_DNG_BYTES", 60 * 1024 * 1024),
+            upload_session_ttl_hours=_env_int("UPLOAD_SESSION_TTL_HOURS", 24),
+            lab_pin_hash=os.environ.get("LAB_PIN_HASH", "").strip(),
+            session_secret=os.environ.get("SESSION_SECRET", "").strip(),
+            session_ttl_days=_env_int("SESSION_TTL_DAYS", 90),
+            cookie_secure=_env_bool("COOKIE_SECURE", False),
+            render_provider=os.environ.get("RENDER_PROVIDER", "mock").strip().lower(),
+            modal_endpoint_url=os.environ.get("MODAL_ENDPOINT_URL", "").strip(),
+            modal_health_url=os.environ.get("MODAL_HEALTH_URL", "").strip(),
+            modal_proxy_key=os.environ.get("MODAL_PROXY_KEY", "").strip(),
+            modal_proxy_secret=os.environ.get("MODAL_PROXY_SECRET", "").strip(),
+            modal_staging_volume=os.environ.get(
+                "MODAL_STAGING_VOLUME", "gss-film-lab-staging"
+            ).strip(),
+            modal_max_concurrency=_env_int("MODAL_MAX_CONCURRENCY", 4),
+            modal_timeout_seconds=_env_int("MODAL_TIMEOUT_SECONDS", 120),
+            modal_scaledown_window_seconds=_env_int("MODAL_SCALEDOWN_WINDOW_SECONDS", 20),
+            modal_monthly_budget_usd=_env_float("MODAL_MONTHLY_BUDGET_USD", 30.0),
+            modal_warn_ratio=_env_float("MODAL_WARN_RATIO", 0.80),
+            modal_halt_ratio=_env_float("MODAL_HALT_RATIO", 0.90),
+            modal_billing_dashboard_url=os.environ.get(
+                "MODAL_BILLING_DASHBOARD_URL", "https://modal.com/settings/usage"
+            ).strip(),
+            film35_cli_path=os.environ.get("FILM35_CLI_PATH", "").strip(),
+        )

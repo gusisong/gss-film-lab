@@ -1,0 +1,29 @@
+services:
+  film-lab-backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: gss-film-lab-backend
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DATA_ROOT: /data
+      APP_PORT: ${APP_PORT:-8090}
+    ports:
+      - "127.0.0.1:${APP_PORT:-8090}:8090"
+    volumes:
+      - ~/film-lab-data:/data
+    mem_limit: 1g
+    cpus: "1.5"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8090/api/v1/system/ping"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

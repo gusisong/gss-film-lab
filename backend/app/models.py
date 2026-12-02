@@ -1,0 +1,169 @@
+"""SQLAlchemy 2.0 ORM models for Film Lab control plane."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from uuid import uuid4
+
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db import Base
+
+
+def utcnow() -> datetime:
+    """Return timezone-aware UTC timestamp."""
+    return datetime.now(UTC)
+
+
+def new_id() -> str:
+    """Return a compact hex UUID primary key."""
+    return uuid4().hex
+
+
+class Roll(Base):
+    __tablename__ = "rolls"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    slug: Mapped[str] = mapped_column(String(160), unique=True, index=True, nullable=False)
+    title: Mapped[str] = mapped_column(String(120), nullable=False)
+    default_stock: Mapped[str] = mapped_column(String(64), nullable=False, default="kodak_portra_160")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+    frames: Mapped[list[Frame]] = relationship(
+        "Frame",
+        back_populates="roll",
+        cascade="all, delete-orphan",
+        order_by="Frame.frame_index",
+    )
+
+
+class Frame(Base):
+    __tablename__ = "frames"
+    __table_args__ = (
+        UniqueConstraint("roll_id", "sha256", name="uq_frames_roll_sha256"),
+        UniqueConstraint("roll_id", "frame_index", name="uq_frames_roll_index"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    roll_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("rolls.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    frame_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    frame_number: Mapped[str] = mapped_column(String(8), nullable=False)
+    original_filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    file_size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    camera_model: Mapped[str] = mapped_column(String(120), nullable=False, default="Leica M10")
+    lens_model: Mapped[str] = mapped_column(String(160), nullable=False, default="")
+    lens_code_6bit: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    shutter_speed: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    aperture: Mapped[str] = mapped_column(String(32), nullable=False, default="")
+    iso: Mapped[int] = mapped_column(Integer, nullable=False, default=100)
+    captured_at: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    width: Mapped[int] = mapped_column(Integer, nullable=False, default=5976)
+    height: Mapped[int] = mapped_column(Integer, nullable=False, default=3992)
+
+    selected_for_print: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    params_json: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="latent_ready", index=True)
+    print_dirty: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+    raw_relpath: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    latent_relpath: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    contact_relpath: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    print_relpath: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    recipe_relpath: Mapped[str | None] = mapped_column(String(512), nullable=True)
+
+    last_compute_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+    roll: Mapped[Roll] = relationship("Roll", back_populates="frames")
+
+
+class UploadSession(Base):
+    __tablename__ = "upload_sessions"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    roll_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("rolls.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    target_roll_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("rolls.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    total_size: Mapped[int] = mapped_column(Integer, nullable=False)
+    chunk_size: Mapped[int] = mapped_column(Integer, nullable=False)
+    total_chunks: Mapped[int] = mapped_column(Integer, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    uploaded_chunks_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="uploading", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class RenderJob(Base):
+    __tablename__ = "render_jobs"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=new_id)
+    frame_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("frames.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    output_mode: Mapped[str] = mapped_column(String(16), nullable=False)
+    params_json: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="queued", index=True)
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    hardware_profile: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    compute_seconds: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    cold_start_seconds: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    estimated_cost_usd: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class ModalUsageLedger(Base):
+    __tablename__ = "modal_usage_ledger"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    billing_month: Mapped[str] = mapped_column(String(7), index=True, nullable=False)
+    job_id: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    frame_id: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    output_mode: Mapped[str] = mapped_column(String(16), nullable=False)
+    hardware_profile: Mapped[str] = mapped_column(String(64), nullable=False)
+    compute_seconds: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    cold_start_seconds: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    estimated_cost_usd: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class SystemState(Base):
+    __tablename__ = "system_state"
+
+    key: Mapped[str] = mapped_column(String(128), primary_key=True)
+    value_json: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
