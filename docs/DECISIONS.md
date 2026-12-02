@@ -117,7 +117,7 @@
 * **决策**：
   1. **统一复用 `noahhaasis/negs` 三大基座能力**：
      * **渲染引擎基座**：以 `noahhaasis/negs` 优化后的渲染内核/CLI 为核心目标底座（兼容并参考 `turbasvin/spektrafilm-rs` 与 `andreavolpato/spektrafilm`），降低 Modal GPU 显存占用与单张渲染耗时；
-     * **官方数字化胶卷资料库**：直接复用 `noahhaasis/negs` 的 `data/profiles/*.json`（CC BY-SA 4.0）作为首批 6 卷及后续扩充卷（`CineStill 800T`、`Vision3 500T` 等）的权威档案来源；
+     * **官方数字化胶卷资料库**：直接复用 `noahhaasis/negs` 的 `data/profiles/*.json`（CC BY-SA 4.0）作为当前 12 款常用胶卷库（6 款主力 + 6 款电影/黑白备选）及后续扩充卷的权威档案来源；
      * **ISO 1007 齿孔边条引擎**：直接复用 `noahhaasis/negs` 的 `film35` 引擎及实拍扫描片基底纹（`data/borders/35mm/`），按 `ADR-013` 在本地解耦合成。
   2. **上游优先检索铁律（禁止从头造轮子）**：后续所有涉及光谱渲染、RAW 解码、胶卷档案、物理光学滤镜（如色温滤镜、黑柔）或齿孔边条的开发任务，**必须优先**在 `noahhaasis/negs`、`andreavolpato/spektrafilm`、`turbasvin/spektrafilm-rs` 三个上游项目库中检索已有成熟解决方案并直接复用，严禁擅自手写重复实现。
   3. **许可合规说明**：`gss-film-lab` 为纯个人私有自托管项目，复用 GPL-3.0 / CC BY-SA 4.0 上游组件完全合规，同时须在仓库与元数据中完整保留上游原始版权与许可署名。

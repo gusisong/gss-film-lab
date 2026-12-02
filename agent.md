@@ -33,13 +33,13 @@ gss-film-lab/
 ├── README.md
 ├── .gitignore
 ├── .env.example
-├── docker-compose.yml               # 阶段 1 创建
+├── docker-compose.yml               # 已创建（阶段 1）：mac-server 本地控制面编排
 ├── docs/
 │   ├── PRD.md
 │   └── DECISIONS.md
-├── modal_worker/                    # 阶段 0 创建：Modal 无状态渲染镜像与实测脚本
-├── backend/                         # 阶段 1 创建：mac-server 控制面、Alembic、Tests
-├── frontend/                        # 阶段 1 创建：React + TS + Vite 暗房 PWA
+├── modal_worker/                    # 已封板（阶段 0）：Modal 无状态渲染镜像与实测脚本
+├── backend/                         # 已创建（阶段 1）：mac-server 控制面、Alembic、Tests
+├── frontend/                        # 进行中（阶段 1）：React + TS + Vite 暗房 PWA
 │   └── src/tokens/tokens.css        # 独立 Design Tokens 视觉层
 └── scripts/                         # 阶段 2 创建：热备、黄金样张回归、Tag 部署脚本
 ```

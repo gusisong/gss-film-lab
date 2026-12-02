@@ -14,14 +14,14 @@
 
 * [`docs/PRD.md`](./docs/PRD.md) — 产品需求规格、严格裁剪边界、API 契约与验收标准
 * [`agent.md`](./agent.md) — AI Agent 与工程开发唯一操作手册与不可逾越红线
-* [`docs/DECISIONS.md`](./docs/DECISIONS.md) — 关键架构决策记录（ADR-001 至 ADR-012）
+* [`docs/DECISIONS.md`](./docs/DECISIONS.md) — 关键架构决策记录（ADR-001 至 ADR-014）
 
 ## 阶段路线图
 
 | 阶段 | 目标 | 状态 |
 | :--- | :--- | :--- |
-| **阶段 -1** | 仓库初始化、安全 `.gitignore` 与前置三份治理文档定稿 | **已完成（待审阅确认）** |
-| **阶段 0** | Modal 无状态渲染镜像部署、CPU vs GPU 实测与首次「私人暗房定标」 | 待启动 |
-| **阶段 1** | P0 核心控制面、`ModalRenderProvider`、账本熔断与暗房 PWA 骨架 | 待启动 |
+| **阶段 -1** | 仓库初始化、安全 `.gitignore` 与前置三份治理文档定稿 | **已完成** |
+| **阶段 0** | Modal 无状态渲染镜像部署（`noahhaasis/negs`）、12 卷与 `as_shot` 白平衡定标封板 | **已完成** |
+| **阶段 1** | P0 核心控制面（`backend/`）、`ModalRenderProvider`、账本熔断与暗房 PWA 联调 | **进行中**（`backend/` 与离线单测已完成，待 `frontend/` 对齐联调） |
 | **阶段 2** | P1 iOS/iPadOS 原生桌面化（`Film Lab`）、Icon 定稿、热备、黄金样张与 `v1.0.0` 演练 | 待启动 |
 | **阶段 3** | P2 长周期演进（UI 渐进打磨、`archived` 冷热归档、推送通知、CI、多镜头统计标定） | 规划预留 |
