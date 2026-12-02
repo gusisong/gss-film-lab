@@ -38,28 +38,34 @@
 * 少量应急单张可通过机身 Wi-Fi（Leica FOTOS 导出纯 DNG）；
 * 旅行整卷优先通过外接 SD 读卡器直连 iPhone/iPad，使用 iOS「文件（Files）」App 批量选图上传，规避 iOS「照片」App 将 `DNG+JPG` 合并导致误传 JPG 的问题。
 
-### 2.3 首批 6 款主力胶卷（严格锁定）
+### 2.3 首批 12 款常用胶卷库（严格锁定）
 > **上游底座与资料库复用原则（`ADR-014`）**：光谱渲染基座、官方数字化胶卷资料库（`data/profiles/*.json`，CC BY-SA 4.0）以及 ISO 1007 齿孔边条引擎（`film35`）均直接复用 **`noahhaasis/negs`**（并参考上游 `andreavolpato/spektrafilm` 与 `turbasvin/spektrafilm-rs`），不从头造轮子。
 
-| 分类 | 胶卷代号（ID） | 展示名称 | 暗盒微标色点 | 物理建模路径 |
+| 分类 | 胶卷代号（ID） | 展示名称 | 暗盒微标色点 | 物理建模路径与相纸配对 |
 | :--- | :--- | :--- | :--- | :--- |
 | **彩色反转片** | `fuji_provia_100f` | Fuji Provia 100F | 富士绿蓝 | 正片染料透射光谱 + D50 观片灯箱 |
 | **彩色反转片** | `kodak_ektachrome_e100` | Kodak Ektachrome E100 | 柯达蓝 | 正片染料透射光谱 + D50 观片灯箱 |
 | **彩色反转片** | `fuji_velvia_50` | Fuji Velvia 50 | 富士品红 | 采自 `noahhaasis/negs` 社区数字化官方 Datasheet（AF3-0221E2，CC BY-SA 4.0） |
-| **彩色负片** | `kodak_portra_160` | Kodak Portra 160 | 暖金（主力日常） | 虚拟负片 + 放大机光源 + 固化 RA-4 相纸 |
-| **彩色负片** | `kodak_portra_400` | Kodak Portra 400 | 琥珀金 | 虚拟负片 + 放大机光源 + 固化 RA-4 相纸 |
-| **彩色负片** | `kodak_ektar_100` | Kodak Ektar 100 | 红金 | 虚拟负片 + 放大机光源 + 固化 RA-4 相纸 |
+| **彩色负片** | `kodak_portra_160` | Kodak Portra 160 | 暖金（主力日常） | 虚拟负片 + `kodak_portra_endura` |
+| **彩色负片** | `kodak_portra_400` | Kodak Portra 400 | 琥珀金 | 虚拟负片 + `kodak_portra_endura` |
+| **彩色负片** | `kodak_ektar_100` | Kodak Ektar 100 | 红金 | 虚拟负片 + `kodak_portra_endura` |
+| **电影改/灯光卷** | `cinestill_800t` | CineStill 800T | 霓虹青蓝 | 虚拟负片 + `kodak_portra_endura` |
+| **电影负片** | `kodak_vision3_250d` | Kodak Vision3 250D (5207) | 日光琥珀 | 虚拟负片 + `kodak_2383` 电影正片打印 |
+| **电影负片** | `kodak_vision3_500t` | Kodak Vision3 500T (5219) | 钨丝钢蓝 | 虚拟负片 + `kodak_2383` 电影正片打印 |
+| **电影负片** | `kodak_vision3_50d` | Kodak Vision3 50D (5203) | 阳光金 | 虚拟负片 + `kodak_2383` 电影正片打印 |
+| **黑白负片** | `ilford_hp5_plus` | Ilford HP5 Plus 400 | 银盐灰 | 虚拟黑白负片 + `ilford_mgrc_deluxe_grade2` |
+| **黑白负片** | `kodak_trix_400` | Kodak Tri-X 400 (TX400) | 经典暗黄 | 虚拟黑白负片 + `ilford_mgrc_deluxe_grade2` |
 
 ### 2.4 单张物理拍摄与送冲决策项（严格限定 5 项，回归极致“赛博胶片体验”）
 
-> **参数克制原则**：前端仅保留与真实胶片拍摄/送冲环节一一对应的 5 项物理决策；**明确移除**独立颗粒开关（`grain`）、独立光晕开关（`halation`）、前端相纸选择（`paper`）以及数码扫描校色（`temp_shift` / `tint_shift`）等所有数码修图/复古特效参数。所有底层物理基调参数均在阶段 0 目视定标后固化进 `profiles/house_calibration.json`。
+> **参数克制原则**：前端仅保留与真实胶片拍摄/送冲环节一一对应的 5 项物理决策；**明确移除**独立颗粒开关（`grain`）、独立光晕开关（`halation`）、前端相纸选择（`paper`，后端按品牌与片种自动匹配专属相纸）以及数码扫描校色（`temp_shift` / `tint_shift`）等所有数码修图/复古特效参数。所有底层物理基调参数均在阶段 0 目视定标后固化进 `profiles/house_calibration.json`。
 
-1. **胶卷型号（`stock`）**：上述 6 选 1（架构预留后续扩展 `CineStill 800T`、`Kodak Vision3 500T / 5219` 等灯光电影卷与黑白卷）。加载对应官方 Datasheet 光谱、原生色温、银盐颗粒、防光晕特性与专属冲扫基线。
+1. **胶卷型号（`stock`）**：上述 12 选 1。加载对应官方 Datasheet 光谱、银盐颗粒、防光晕特性及自动匹配的品牌/片种冲印相纸基线。
 2. **彩负曝光定调（`exposure_rating`）**：`标准 (Box)` | `过曝 +2/3`（`over_2_3`） | `过曝 +1`（`over_1`）。**仅彩色负片显示**（反转片自动隐藏并强制锁定 `box`）。后端提高底片端 `camera.exposure_compensation_ev`（`+0.67` / `+1.0`）并开启放大机 `print_exposure_compensation` 自动抵消亮度，还原“彩负低 ISO 过曝拍摄、冲扫拉回正常亮度”的柔滑高光与细腻暗部。
 3. **冲洗工艺（`process_mode`）**：`标准 (N)`（`normal`） | `迫冲 +1`（`push_1`） | `迫冲 +2`（`push_2`）。**仅彩色负片开放迫冲**；**反转片锁定 `标准 E-6`**（前端仅展示只读工艺标牌）。彩负迫冲时联动提升原生 `density_curve_gamma` 并按比例放大原生 `grain.agx_particle_area_um2`。（*架构预留未来 P2 黑白卷显影液扩展位*）。
 4. **镜头前置滤镜（`lens_filter`）**：分两类独立/组合配置：
    * **柔光镜（`diffusion`）**：`无`（`none`，默认） | `黑柔 1/8`（`bpm_1_8`） | `黑柔 1/4`（`bpm_1_4`），直接映射 `spektrafilm-rs` 原生 `camera.diffusion_filter`（`black_pro_mist`）；
-   * **色温转换滤镜（`color_temp`）**：`无`（`none`，默认） | `80A` / `80B`（日光卷室内钨丝灯去黄） | `85` / `85B`（预留供未来灯光卷日光去蓝），在 `LibRaw` 解码层通过原生 `user_wb` 基于标准日光参考施加物理滤镜倍率，配合“胶片原生色温”体系使用。
+   * **色温转换滤镜（`color_temp`）**：`无`（`none`，默认，使用相机实拍 `as_shot` 白平衡保障成片率） | `80A` / `80B`（日光卷室内钨丝灯去黄） | `85` / `85B`（灯光卷日光去蓝），在解码层通过原生 `io.raw_white_balance` 施加物理滤镜色温覆盖。
 5. **成片曝光补偿（`exposure_ev`）**：`-2.0` 至 `+2.0 EV`（步进 `0.1 EV`，默认 `0.0`）。仅用于修正实拍测光偏差：彩负优先调节放大机 `enlarger.print_exposure`；反转片调节正片曝光 `camera.exposure_compensation_ev`。
 
 > **显式触发原则**：任何参数改动仅停留在本地待提交态，只有用户点击**「重新出样」**才发起一次 1200px 接触印相小样渲染请求；已出 24MP 终稿的底片若重新出样，状态标记为 `print_dirty = true` 提示用户单独重冲覆盖 24MP 终稿。所有有效字段完整写入 `frames.params_json`、`prints/<stem>_<stock>.recipe.json` 与渲染幂等指纹中。
@@ -250,9 +256,9 @@ film-lab-data/
 
 * **阶段 -1**：私有仓库 `gusisong/gss-film-lab` 建立，`.gitignore`、`README.md`、`docs/PRD.md`、`agent.md`、`docs/DECISIONS.md` 已提交推送并获用户确认。
 * **阶段 0**：Modal 无状态镜像（`LibRaw` + `spektrafilm-rs` CLI，严禁任何底座外自创像素后处理算法）跑通真实 M10 + `11879` DNG；产出 8 vCPU CPU vs T4/L4 GPU 实测耗时与单张成本报告；并产出 **4 项可视化参数对比评测集**经用户目视定稿固化进 `profiles/house_calibration.json`：
-  1. **`LibRaw` 白平衡输入基准与 M10 内嵌校正**：验证绕过机内 AWB、以标准日光基准输入及挂载 `80A/80B` 的色彩自然度，以及 M10 DNG 边缘色偏与暗角处理策略；
+  1. **白平衡输入基准与 M10 内嵌校正**：对比 `as_shot` 与 `daylight`（及 `80A/80B` 物理滤镜覆盖），验证确认以 `as_shot` 为默认基线保障成片率，并确认 M10 DNG `OpcodeList` 校正策略；
   2. **反转片「D50 观片灯箱质感」专项标定**：评测 `glare`、`scanner.black_correction`、关闭 `auto_exposure` 与色域压缩在 `Velvia 50`（采自 `noahhaasis/negs` 官方数字化曲线）、`Provia 100F`、`E100` 上的通透感与 Dmax；
-  3. **彩负默认 RA-4 相纸定标**：对比 `Kodak Portra Endura` 与 `Fuji Crystal Archive II`，为彩负锁定唯一默认常驻相纸；
+  3. **品牌/片种自动相纸配对**：按品牌与片种自动匹配专属冲印相纸（柯达彩负/CineStill 配 `kodak_portra_endura`、富士彩负配 `fujifilm_crystal_archive_typeii`、Vision3 电影卷配 `kodak_2383`、黑白卷配 `ilford_mgrc_deluxe_grade2`）；
   4. **现代 ASPH 镜头（`11879`）微反差、迫冲与滤镜全局标定**：在锁死 `film_format = 36.0mm` 下定稿原生颗粒/DIR 观感、彩负迫冲（`+1 / +2`）联动系数与黑柔滤镜（`1/8 / 1/4`）物理强度。
 * **阶段 1**：基于 `MockRenderProvider` 的后端静态检查与单元测试全绿；前端类型检查与构建通过；接入真实 Modal Endpoint 完成上传、接触印相、红蜡笔挑片、显式重新出样、24MP 精冲、EXIF 回写、`recipe.json`、四态灯与账本熔断闭环验证。
 * **阶段 2**：iPhone/iPad 通过 Tailscale Serve HTTPS 安装为桌面独立应用 `Film Lab`，定制 Icon 与深色启动屏生效；完成 5 张黄金样张回归测试、热备脚本验证、Dashboard 硬上限验证与真实 M10 实拍全链路演练，发布 `v1.0.0` Tag。

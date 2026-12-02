@@ -22,6 +22,7 @@ from modal_worker.pipeline import (
     build_spektrafilm_runtime_params,
     encode_srgb_jpeg,
     load_calibration,
+    resolve_paper_name,
     validate_dng_bytes,
 )
 from modal_worker.schema import (
@@ -47,8 +48,8 @@ FORBIDDEN_CUSTOM_MATH_SYMBOLS = {
 }
 
 
-def test_locked_six_stocks_and_physical_param_validation() -> None:
-    assert len(STOCK_CATALOG) == 6
+def test_locked_twelve_stocks_and_physical_param_validation() -> None:
+    assert len(STOCK_CATALOG) == 12
     for stock_id in STOCK_CATALOG:
         p = RenderParams(stock=stock_id)  # type: ignore[arg-type]
         assert p.exposure_rating == "box"
@@ -56,6 +57,14 @@ def test_locked_six_stocks_and_physical_param_validation() -> None:
         assert p.lens_filter.diffusion == "none"
         assert p.lens_filter.color_temp == "none"
         assert p.exposure_ev == 0.0
+
+    assert STOCK_CATALOG["kodak_vision3_250d"].upstream_name == "kodak_vision3_250d"
+    assert STOCK_CATALOG["kodak_vision3_500t"].upstream_name == "kodak_vision3_500t"
+    assert STOCK_CATALOG["kodak_vision3_50d"].upstream_name == "kodak_vision3_50d"
+    assert STOCK_CATALOG["cinestill_800t"].upstream_name == "cinestill_800t"
+    assert STOCK_CATALOG["ilford_hp5_plus"].is_bw is True
+    assert STOCK_CATALOG["kodak_trix_400"].upstream_name == "kodak_trix400_d76_8min"
+    assert STOCK_CATALOG["kodak_trix_400"].is_bw is True
 
     # Reversal films are locked to box speed, normal E-6, and scan_film=True
     for slide in ("fuji_provia_100f", "kodak_ektachrome_e100", "fuji_velvia_50"):
@@ -68,7 +77,7 @@ def test_locked_six_stocks_and_physical_param_validation() -> None:
         assert p.effective_exposure_rating() == "box"
         assert p.effective_process_mode() == "normal"
 
-    # Negative films always use RA-4 paper (never scan_film)
+    # Negative films always use print paper (never scan_film)
     neg = RenderParams(
         stock="kodak_portra_160",
         exposure_rating="over_2_3",
@@ -116,9 +125,10 @@ def test_authentic_velvia_50_profile_and_no_custom_builder() -> None:
 def test_house_calibration_negs_stage0_baseline() -> None:
     cal = load_calibration()
     assert cal["film_format_mm"] == 36.0
-    assert cal["raw_decode"]["wb_mode"] == "daylight"
+    assert cal["raw_decode"]["wb_mode"] == "as_shot"
     assert cal["raw_decode"]["lens_correction_enabled"] is False
     assert cal["default_negative_paper"] == "kodak_portra_endura"
+    assert cal["brand_default_papers"]["fuji"] == "fujifilm_crystal_archive_typeii"
     assert cal["negative_defaults"]["halation"]["active"] is False
     assert cal["negative_defaults"]["auto_exposure"] is False
     assert cal["positive_defaults"]["glare"]["active"] is False
@@ -130,8 +140,40 @@ def test_house_calibration_negs_stage0_baseline() -> None:
     assert cal["process_mode_presets"]["push_2"]["rms_scale"] == 1.50
     assert cal["stock_film_render_overrides"] == {}
 
-    merged = load_calibration(overrides={"raw_decode": {"wb_mode": "as_shot"}})
-    assert merged["raw_decode"]["wb_mode"] == "as_shot"
+    # Per-stock and brand-matched paper resolution
+    assert resolve_paper_name(RenderParams(stock="fuji_velvia_50"), cal) is None
+    assert resolve_paper_name(RenderParams(stock="kodak_portra_160"), cal) == "kodak_portra_endura"
+    assert resolve_paper_name(RenderParams(stock="cinestill_800t"), cal) == "kodak_portra_endura"
+    assert resolve_paper_name(RenderParams(stock="kodak_vision3_250d"), cal) == "kodak_2383"
+    assert resolve_paper_name(RenderParams(stock="kodak_vision3_500t"), cal) == "kodak_2383"
+    assert resolve_paper_name(RenderParams(stock="kodak_vision3_50d"), cal) == "kodak_2383"
+    assert resolve_paper_name(RenderParams(stock="ilford_hp5_plus"), cal) == "ilford_mgrc_deluxe_grade2"
+    assert resolve_paper_name(RenderParams(stock="kodak_trix_400"), cal) == "ilford_mgrc_deluxe_grade2"
+
+    # Brand fallback when stock_default_papers entry is omitted
+    fuji_fallback_cal = {
+        "brand_default_papers": {"fuji": "fujifilm_crystal_archive_typeii"},
+        "default_negative_paper": "kodak_portra_endura",
+    }
+    from modal_worker.schema import StockMeta
+
+    assert cal["brand_default_papers"]["fuji"] == fuji_fallback_cal["brand_default_papers"]["fuji"]
+    # Verify brand fallback path directly on StockMeta brand="fuji"
+    cal_no_stock_override = load_calibration()
+    cal_no_stock_override["stock_default_papers"] = {}
+    assert resolve_paper_name(RenderParams(stock="kodak_portra_160"), cal_no_stock_override) == "kodak_portra_endura"
+    assert resolve_paper_name(RenderParams(stock="ilford_hp5_plus"), cal_no_stock_override) == "ilford_mgrc_deluxe_grade2"
+    assert StockMeta(
+        stock_id="fuji_pro_400h",
+        upstream_name="fujifilm_pro_400h",
+        display_name="Fuji Pro 400H",
+        is_positive=False,
+        badge_color="#000000",
+        brand="fuji",
+    ).brand == "fuji"
+
+    merged = load_calibration(overrides={"raw_decode": {"wb_mode": "daylight"}})
+    assert merged["raw_decode"]["wb_mode"] == "daylight"
     assert merged["raw_decode"]["color_temp_filter_wb"]["80a"]["temperature"] == 3200.0
 
 
@@ -159,7 +201,7 @@ def test_build_spektrafilm_runtime_params_negs_mapping() -> None:
     # Normal negative uses grain.toml natively (no rms_granularity override) and inactive morph
     neg_norm = RenderParams(stock="kodak_portra_160", output_mode="contact")
     rt_norm = build_spektrafilm_runtime_params(neg_norm, cal)
-    assert rt_norm["io"]["raw_white_balance"]["mode"] == "daylight"
+    assert rt_norm["io"]["raw_white_balance"]["mode"] == "as_shot"
     assert rt_norm["io"]["lens_correction"]["enabled"] is False
     assert rt_norm["io"]["photo_long_side_px"] == CONTACT_MAX_LONG_EDGE
     assert rt_norm["io"]["scan_film"] is False

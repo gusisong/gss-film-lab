@@ -32,23 +32,25 @@
 * **状态**：Accepted（2026-11-30；2026-12-02 赛博胶片体验升级修订）
 * **背景**：工具若滑向全功能修图软件，或保留数码调色/自定义后处理滤镜，会毁掉与 Leica M 旁轴配合的专注胶片节奏，并破坏 `spektrafilm-rs` 物理光谱与银盐化学模拟的真实性。
 * **决策**：
-  1. **严格锁死首批 6 款主力胶卷**：`Fuji Provia 100F`、`Kodak Ektachrome E100`、`Fuji Velvia 50`（直接采用 `noahhaasis/negs` 社区数字化 AF3-0221E2 官方 Datasheet，CC BY-SA 4.0，禁止脚本手工改写曲线）、`Kodak Portra 160`、`Kodak Portra 400`、`Kodak Ektar 100`（架构预留后续扩充 `CineStill 800T`、`Kodak Vision3 500T / 5219` 及黑白卷）。
+  1. **严格锁死 12 款常用胶卷库（6 款主力 + 6 款电影/黑白备选）**：
+     * **主力 6 卷**：`Fuji Provia 100F`、`Kodak Ektachrome E100`、`Fuji Velvia 50`（直接采用 `noahhaasis/negs` 社区数字化 AF3-0221E2 官方 Datasheet，CC BY-SA 4.0，禁止脚本手工改写曲线）、`Kodak Portra 160`、`Kodak Portra 400`、`Kodak Ektar 100`；
+     * **常用备选 6 卷**：`CineStill 800T`、`Kodak Vision3 250D (5207)`、`Kodak Vision3 500T (5219)`、`Kodak Vision3 50D (5203)`、`Ilford HP5 Plus 400`、`Kodak Tri-X 400 (TX400)`（均直接复用 `noahhaasis/negs` 官方档案）。
   2. **前端控制项严格收敛为 5 项纯粹物理拍摄/送冲决策**：
      * `stock`：胶卷型号；
      * `exposure_rating`：彩负曝光定调（`box` | `over_2_3` | `over_1`，反转片自动隐藏并锁定 `box`）；
      * `process_mode`：冲洗工艺（`normal` | `push_1` | `push_2`，仅彩负开放迫冲，反转片锁定 `E-6`）；
      * `lens_filter`：镜头前置滤镜（柔光镜 `none | bpm_1_8 | bpm_1_4` + 色温转换镜 `none | 80a | 80b | 85 | 85b`）；
      * `exposure_ev`：成片曝光补偿（`-2.0..+2.0 EV`）。
-  3. **明确移除 4 类数码化配置**：彻底移除前端独立的颗粒开关/档位（`grain`）、光晕开关/档位（`halation`）、相纸选择器（`paper`，彩负在阶段 0 锁定唯一默认 RA-4 相纸，反转片强制走正片透射路径）、扫描校色（`temp_shift` / `tint_shift`）及任何通用修图/花哨装饰边框或水印贴纸功能（*注：解耦的 ISO 1007 物理 135 齿孔边条合成 `negs/film35` 按 `ADR-013` 执行，不在禁止之列*）。
+  3. **明确移除 4 类数码化配置**：彻底移除前端独立的颗粒开关/档位（`grain`）、光晕开关/档位（`halation`）、前端相纸选择器（`paper`，后端按品牌与片种自动匹配专属相纸：柯达彩负/CineStill 配 `kodak_portra_endura`、富士彩负配 `fujifilm_crystal_archive_typeii`、Vision3 电影卷配 `kodak_2383`、黑白负片配 `ilford_mgrc_deluxe_grade2`，反转片强制走正片透射路径）、扫描校色（`temp_shift` / `tint_shift`）及任何通用修图/花哨装饰边框或水印贴纸功能（*注：解耦的 ISO 1007 物理 135 齿孔边条合成 `negs/film35` 按 `ADR-013` 执行，不在禁止之列*）。
   4. **底座纯净红线（Engine Purity）**：严禁在 `spektrafilm-rs` 与 `LibRaw` 原生参数体系之外自行编写像素级颗粒、暗部偏色或滤色后处理函数；所有底层基调参数经阶段 0 对比评测定稿后固化进 `profiles/house_calibration.json`。
   5. **显式触发原则**：调整参数绝不自动发请求，必须显式点击「重新出样」。
 * **影响**：界面极度克制，完全对齐真实暗房与拍摄/送冲心流，同时确保物理光谱与银盐模拟 100% 源自官方 Datasheet 与原生底座。
 
-## ADR-006：胶片原生色温基线、全画幅 35mm（36.0mm）锁定与本地 `ExifTool` 闭环
-* **状态**：Accepted（2026-11-30；2026-12-02 赛博胶片体验升级修订）
-* **背景**：若 `LibRaw` 盲从数码相机自动白平衡（AWB）会抹平现场环境光色温，使日光卷、灯光卷丧失胶片原生色温响应；若小样与终稿不锁死 135 物理画幅，或允许切换 120/Super 8 尺寸，会导致颗粒与光学散射尺度失真；同时需完整保留徕卡 EXIF 元数据。
+## ADR-006：原生 `as_shot` 白平衡基线、全画幅 35mm（36.0mm）锁定与本地 `ExifTool` 闭环
+* **状态**：Accepted（2026-11-30；2026-12-03 阶段 0 实测修订）
+* **背景**：阶段 0 实测对比显示，强行关闭 `as_shot` 锁定 `daylight` 白平衡会在室内外复杂光源下导致严重的冷暖偏色及反转片整体偏黄，而 `noahhaasis/negs` 默认采用 `io.raw_white_balance.mode = "as_shot"` 以保障稳定成片率；同时若小样与终稿不锁死 135 物理画幅，或允许切换 120/Super 8 尺寸，会导致颗粒与光学散射尺度失真；且需完整保留徕卡 EXIF 元数据。
 * **决策**：
-  1. **遵循胶片原生色温响应（绕过相机 AWB）**：后端 `LibRaw` 解码 M10 DNG 时默认关闭 `use_camera_wb` 与 `use_auto_wb`，以统一标准日光参考输入 `spektrafilm-rs`；前置色温转换滤镜（`80A/80B`、`85/85B`）仅通过 `LibRaw` 原生 `user_wb` 对 `daylight_whitebalance` 施加物理滤镜倍率，不引入自创 RGB 后处理。
+  1. **对齐 `negs` 默认 `as_shot` 白平衡基线**：解码 M10 DNG 时默认使用 `io.raw_white_balance.mode = "as_shot"` 以还原现场真实白平衡并确保高成片率；当用户显式挂载前置色温转换滤镜（`80A/80B`、`85/85B`）时，仅通过原生 `io.raw_white_balance`（`custom` 色温）施加物理滤镜倍率，不引入自创 RGB 后处理。
   2. **严格锁定 35mm（`36.0mm`）物理画幅**：1200px 接触印相与 24MP 终稿均硬性锁死 `film_format_mm = 36.0` 传入引擎，绝不提供人为切换 120 中画幅或更小画幅的选项。
   3. **本地 `ExifTool` 与 `recipe.json` 闭环**：Modal 仅回传纯净 sRGB ICC JPEG，`mac-server` 本地调用 `ExifTool` 从原始 DNG 无损拷贝完整 EXIF 并追加胶片说明，同步落盘 `prints/<stem>_<stock>.recipe.json`。
 * **影响**：真实还原每款胶卷对现场光源的物理色温响应与 135 旁轴的光学/银盐尺度，成片具备完整可追溯性与多年后的精确复现能力。

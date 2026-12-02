@@ -22,9 +22,11 @@ class StockMeta:
     display_name: str
     is_positive: bool
     badge_color: str
+    brand: str
+    is_bw: bool = False
 
 
-# Strictly locked 6 film stocks per docs/PRD.md §2.3 & ADR-005.
+# Strictly locked 12 film stocks per docs/PRD.md §2.3, ADR-005 & ADR-014.
 STOCK_CATALOG: dict[str, StockMeta] = {
     "fuji_provia_100f": StockMeta(
         stock_id="fuji_provia_100f",
@@ -32,6 +34,7 @@ STOCK_CATALOG: dict[str, StockMeta] = {
         display_name="Fuji Provia 100F",
         is_positive=True,
         badge_color="#008B8B",
+        brand="fuji",
     ),
     "kodak_ektachrome_e100": StockMeta(
         stock_id="kodak_ektachrome_e100",
@@ -39,6 +42,7 @@ STOCK_CATALOG: dict[str, StockMeta] = {
         display_name="Kodak Ektachrome E100",
         is_positive=True,
         badge_color="#0055A4",
+        brand="kodak",
     ),
     "fuji_velvia_50": StockMeta(
         stock_id="fuji_velvia_50",
@@ -46,6 +50,7 @@ STOCK_CATALOG: dict[str, StockMeta] = {
         display_name="Fuji Velvia 50",
         is_positive=True,
         badge_color="#B22266",
+        brand="fuji",
     ),
     "kodak_portra_160": StockMeta(
         stock_id="kodak_portra_160",
@@ -53,6 +58,7 @@ STOCK_CATALOG: dict[str, StockMeta] = {
         display_name="Kodak Portra 160",
         is_positive=False,
         badge_color="#E5A93C",
+        brand="kodak",
     ),
     "kodak_portra_400": StockMeta(
         stock_id="kodak_portra_400",
@@ -60,6 +66,7 @@ STOCK_CATALOG: dict[str, StockMeta] = {
         display_name="Kodak Portra 400",
         is_positive=False,
         badge_color="#D98A2B",
+        brand="kodak",
     ),
     "kodak_ektar_100": StockMeta(
         stock_id="kodak_ektar_100",
@@ -67,6 +74,57 @@ STOCK_CATALOG: dict[str, StockMeta] = {
         display_name="Kodak Ektar 100",
         is_positive=False,
         badge_color="#C83E2B",
+        brand="kodak",
+    ),
+    "cinestill_800t": StockMeta(
+        stock_id="cinestill_800t",
+        upstream_name="cinestill_800t",
+        display_name="CineStill 800T",
+        is_positive=False,
+        badge_color="#1E90A8",
+        brand="cinestill",
+    ),
+    "kodak_vision3_250d": StockMeta(
+        stock_id="kodak_vision3_250d",
+        upstream_name="kodak_vision3_250d",
+        display_name="Kodak Vision3 250D (5207)",
+        is_positive=False,
+        badge_color="#D4892A",
+        brand="kodak",
+    ),
+    "kodak_vision3_500t": StockMeta(
+        stock_id="kodak_vision3_500t",
+        upstream_name="kodak_vision3_500t",
+        display_name="Kodak Vision3 500T (5219)",
+        is_positive=False,
+        badge_color="#2D6E9E",
+        brand="kodak",
+    ),
+    "kodak_vision3_50d": StockMeta(
+        stock_id="kodak_vision3_50d",
+        upstream_name="kodak_vision3_50d",
+        display_name="Kodak Vision3 50D (5203)",
+        is_positive=False,
+        badge_color="#E6B84C",
+        brand="kodak",
+    ),
+    "ilford_hp5_plus": StockMeta(
+        stock_id="ilford_hp5_plus",
+        upstream_name="ilford_hp5_plus",
+        display_name="Ilford HP5 Plus 400",
+        is_positive=False,
+        badge_color="#7E848C",
+        brand="ilford",
+        is_bw=True,
+    ),
+    "kodak_trix_400": StockMeta(
+        stock_id="kodak_trix_400",
+        upstream_name="kodak_trix400_d76_8min",
+        display_name="Kodak Tri-X 400 (TX400)",
+        is_positive=False,
+        badge_color="#C9A43B",
+        brand="kodak",
+        is_bw=True,
     ),
 }
 
@@ -77,6 +135,12 @@ StockId = Literal[
     "kodak_portra_160",
     "kodak_portra_400",
     "kodak_ektar_100",
+    "cinestill_800t",
+    "kodak_vision3_250d",
+    "kodak_vision3_500t",
+    "kodak_vision3_50d",
+    "ilford_hp5_plus",
+    "kodak_trix_400",
 ]
 ExposureRating = Literal["box", "over_2_3", "over_1"]
 ProcessMode = Literal["normal", "push_1", "push_2"]

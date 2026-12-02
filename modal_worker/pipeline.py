@@ -143,7 +143,7 @@ def build_spektrafilm_runtime_params(
         raw_wb = dict(selected_filter_wb)
     else:
         raw_wb = {
-            "mode": str(raw_decode.get("wb_mode", "daylight")),
+            "mode": str(raw_decode.get("wb_mode", "as_shot")),
             "temperature": 5500.0,
             "tint": 1.0,
         }
@@ -249,6 +249,22 @@ def build_spektrafilm_runtime_params(
     }
 
 
+def resolve_paper_name(
+    params: RenderParams, calibration: dict[str, Any]
+) -> str | None:
+    """Resolve print paper per stock/brand; reversal stocks return None (--scan-film)."""
+    if params.effective_scan_film():
+        return None
+    stock_papers = calibration.get("stock_default_papers", {})
+    if isinstance(stock_papers, dict) and params.stock in stock_papers:
+        return str(stock_papers[params.stock])
+    brand_papers = calibration.get("brand_default_papers", {})
+    brand = params.stock_meta().brand
+    if isinstance(brand_papers, dict) and brand in brand_papers:
+        return str(brand_papers[brand])
+    return str(calibration["default_negative_paper"])
+
+
 def render_dng_bytes(
     dng_bytes: bytes,
     params: RenderParams,
@@ -267,11 +283,7 @@ def render_dng_bytes(
     validate_dng_bytes(dng_bytes)
     calibration = load_calibration(calibration_path, overrides=calibration_overrides)
     runtime_params = build_spektrafilm_runtime_params(params, calibration)
-    paper_name = (
-        None
-        if params.effective_scan_film()
-        else str(calibration["default_negative_paper"])
-    )
+    paper_name = resolve_paper_name(params, calibration)
     quality = (
         CONTACT_JPEG_QUALITY
         if params.output_mode == "contact"

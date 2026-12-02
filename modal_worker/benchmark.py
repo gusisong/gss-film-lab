@@ -30,6 +30,7 @@ import httpx
 import modal
 from PIL import Image, ImageCms
 
+from modal_worker.pipeline import load_calibration, resolve_paper_name
 from modal_worker.schema import (
     STAGING_VOLUME_NAME,
     STOCK_CATALOG,
@@ -402,6 +403,7 @@ def run_stocks_calibration(
     up_s, up_mbps = _upload_to_staging(dng_path, shared_key, volume_name)
     print(f"Staged in {up_s:.2f}s ({up_mbps:.2f} Mbps).", flush=True)
 
+    cal = load_calibration()
     try:
         with httpx.Client(timeout=130.0, follow_redirects=True) as client:
             for stock_id in STOCK_CATALOG:
@@ -426,7 +428,8 @@ def run_stocks_calibration(
                 backend_used = resp_headers.get("X-Backend-Used", "unknown")
                 fname = f"{stock_id}_default.jpg"
                 (stocks_dir / fname).write_bytes(jpeg_bytes)
-                path_desc = "scan_film" if params.effective_scan_film() else "ra4_default"
+                resolved_paper = resolve_paper_name(params, cal)
+                path_desc = "scan_film" if resolved_paper is None else resolved_paper
                 summary_lines.append(
                     f"| `{fname}` | {stock_id} | {path_desc} | "
                     f"{params.effective_exposure_rating()} | {params.effective_process_mode()} | "
@@ -546,7 +549,10 @@ def build_calibration_cases(suite: str) -> list[CalibrationCase]:
                         case_id=f"{stock_id}_{paper_label}",
                         description=f"RA-4 paper comparison: {paper_id}",
                         params=RenderParams(stock=stock_id, output_mode="contact"),  # type: ignore[arg-type]
-                        calibration_overrides={"default_negative_paper": paper_id},
+                        calibration_overrides={
+                            "stock_default_papers": {stock_id: paper_id},
+                            "default_negative_paper": paper_id,
+                        },
                     )
                 )
 

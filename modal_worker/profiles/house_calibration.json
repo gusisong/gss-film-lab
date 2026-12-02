@@ -1,10 +1,10 @@
 {
-  "version": "0.5.0-stage0-negs",
+  "version": "0.6.0-stage0-negs-as-shot",
   "camera_baseline": "Leica M10",
   "lens_baseline": "Summicron-M 35mm f/2 ASPH (11879)",
   "film_format_mm": 36.0,
   "raw_decode": {
-    "wb_mode": "daylight",
+    "wb_mode": "as_shot",
     "lens_correction_enabled": false,
     "color_temp_filter_wb": {
       "none": null,
@@ -31,6 +31,23 @@
     }
   },
   "default_negative_paper": "kodak_portra_endura",
+  "stock_default_papers": {
+    "kodak_portra_160": "kodak_portra_endura",
+    "kodak_portra_400": "kodak_portra_endura",
+    "kodak_ektar_100": "kodak_portra_endura",
+    "cinestill_800t": "kodak_portra_endura",
+    "kodak_vision3_250d": "kodak_2383",
+    "kodak_vision3_500t": "kodak_2383",
+    "kodak_vision3_50d": "kodak_2383",
+    "ilford_hp5_plus": "ilford_mgrc_deluxe_grade2",
+    "kodak_trix_400": "ilford_mgrc_deluxe_grade2"
+  },
+  "brand_default_papers": {
+    "kodak": "kodak_portra_endura",
+    "fuji": "fujifilm_crystal_archive_typeii",
+    "cinestill": "kodak_portra_endura",
+    "ilford": "ilford_mgrc_deluxe_grade2"
+  },
   "negative_defaults": {
     "auto_exposure": false,
     "print_exposure_compensation": true,
@@ -59,7 +76,13 @@
     "kodak_ektar_100": 4.0,
     "fuji_provia_100f": 8.0,
     "kodak_ektachrome_e100": 8.0,
-    "fuji_velvia_50": 9.0
+    "fuji_velvia_50": 9.0,
+    "cinestill_800t": 5.0,
+    "kodak_vision3_250d": 4.0,
+    "kodak_vision3_500t": 5.0,
+    "kodak_vision3_50d": 3.0,
+    "ilford_hp5_plus": 6.5,
+    "kodak_trix_400": 6.5
   },
   "exposure_rating_ev": {
     "box": 0.0,
@@ -104,7 +127,13 @@
     "fuji_velvia_50": 0.0,
     "kodak_portra_160": 0.0,
     "kodak_portra_400": 0.0,
-    "kodak_ektar_100": 0.0
+    "kodak_ektar_100": 0.0,
+    "cinestill_800t": 0.0,
+    "kodak_vision3_250d": 0.0,
+    "kodak_vision3_500t": 0.0,
+    "kodak_vision3_50d": 0.0,
+    "ilford_hp5_plus": 0.0,
+    "kodak_trix_400": 0.0
   },
   "stock_film_render_overrides": {}
 }

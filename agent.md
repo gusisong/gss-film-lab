@@ -22,7 +22,7 @@
 
 ## 2. 标准技术栈与代码目录结构
 
-* **云端算力面（`modal_worker/`）**：Python Modal App + `LibRaw`/`rawpy`（16-bit 线性解码，原生日光基准与 `user_wb` 滤镜倍率）+ 优先复用 `noahhaasis/negs` 优化渲染基座与官方数字化胶卷库（现行阶段 0 兼容 `turbasvin/spektrafilm-rs` CLI 与 `andreavolpato/spektrafilm` 协议）+ `sRGB.icc` + 6 款官方物理胶卷 Profile JSON（含 `noahhaasis/negs` 的 `fujifilm_velvia_50.json`）+ 阶段 0 参数对比评测脚本（`benchmark.py --mode calibrate`）。
+* **云端算力面（`modal_worker/`）**：Python Modal App + `LibRaw`/`rawpy`（16-bit 线性解码，默认 `as_shot` 白平衡基线与 `80A/80B/85/85B` 物理滤镜覆盖）+ 优先复用 `noahhaasis/negs` 优化渲染基座与官方数字化胶卷库（现行阶段 0 兼容 `turbasvin/spektrafilm-rs` CLI 与 `andreavolpato/spektrafilm` 协议）+ `sRGB.icc` + 12 款官方物理胶卷 Profile（6 款主力 + CineStill 800T、Vision3 5207/5219/5203、Ilford HP5 Plus、Kodak Tri-X 400）+ 阶段 0 参数对比评测脚本（`benchmark.py --mode calibrate`）。
 * **本地控制面（`backend/`）**：Python 3.12+ / FastAPI / SQLAlchemy + Alembic / SQLite (WAL) / `httpx` / `exiftool` / `pytest` / `ruff`；阶段 1/2 负责 36 张自动拆卷、本地 DNG 内嵌预览提取（方案 B 安全灯单色潜影）以及通过 `noahhaasis/negs` `film35` 本地毫秒级合成 ISO 1007 齿孔边条（仅处理已出图的纯净 sRGB 24MP 母版，不触碰 RAW 解码渲染）。
 * **前端应用（`frontend/`）**：React + TypeScript + Vite（PWA）；纯 CSS Variables 独立维护于 `frontend/src/tokens/tokens.css`；严格通过 `/api/v1/*` RESTful JSON 通信；所有交互切换（药丸/分段选项滑动、页面跳转、PrintFile 35-6B 底片袋与潜影渐显、放大镜与抽屉/弹窗进出、红蜡笔状态变化）必须统一使用 `tokens.css` 的平滑过渡变量，避免生硬闪切。
 * **运维脚本（`scripts/`）**：每日热备脚本、黄金样张回归脚本、部署脚本。
