@@ -39,6 +39,8 @@
 * 旅行整卷优先通过外接 SD 读卡器直连 iPhone/iPad，使用 iOS「文件（Files）」App 批量选图上传，规避 iOS「照片」App 将 `DNG+JPG` 合并导致误传 JPG 的问题。
 
 ### 2.3 首批 6 款主力胶卷（严格锁定）
+> **上游底座与资料库复用原则（`ADR-014`）**：光谱渲染基座、官方数字化胶卷资料库（`data/profiles/*.json`，CC BY-SA 4.0）以及 ISO 1007 齿孔边条引擎（`film35`）均直接复用 **`noahhaasis/negs`**（并参考上游 `andreavolpato/spektrafilm` 与 `turbasvin/spektrafilm-rs`），不从头造轮子。
+
 | 分类 | 胶卷代号（ID） | 展示名称 | 暗盒微标色点 | 物理建模路径 |
 | :--- | :--- | :--- | :--- | :--- |
 | **彩色反转片** | `fuji_provia_100f` | Fuji Provia 100F | 富士绿蓝 | 正片染料透射光谱 + D50 观片灯箱 |
@@ -135,6 +137,7 @@ print_dirty ──(点击「重冲此张 24MP」)──────────�
 
 ### 5.1 `RenderProvider` 与物理渲染一致性
 * 后端只依赖 `RenderProvider` 接口，`ModalRenderProvider` 为生产实现，`MockRenderProvider` 用于本地单测与离线开发。
+* **上游基座复用与不重复造轮子（`ADR-014`）**：云端物理渲染基座、胶卷资料库与本地 `film35` 齿孔引擎统一优先复用 `noahhaasis/negs`（兼容参考 `spektrafilm-rs` / `spektrafilm`），所有后续渲染、解码、档案与光学滤镜需求须先检索上述上游成熟方案，禁止自研重复实现。
 * **两段式零 GPU 空转传输 + 幂等**：DNG 上传与 24MP 成片回传均走临时中转卷 `gss-film-lab-staging` 高速数据面（禁止 Base64，上传期零 GPU 计费、单张上限 `60MB`），Proxy-Auth HTTP 端点仅收发轻量 JSON 控制与遥测头（`job_id`、`staging_key`、`output_key`、5 项参数），超时 `120s`；容器删输入写输出后 `commit()`，`mac-server` 拉取成片后立即删除输出对象，确保云端零持久化。
 * **Modal 安全与防烧钱参数（强制写死）**：
   * 启用 **Modal Proxy Auth（`requires_proxy_auth=True`）**，由 Modal 边缘网关直接拦截非法请求，绝不唤醒容器；
