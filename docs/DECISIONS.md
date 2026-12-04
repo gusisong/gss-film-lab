@@ -35,11 +35,11 @@
   1. **严格锁死 12 款常用胶卷库（6 款主力 + 6 款电影/黑白备选）**：
      * **主力 6 卷**：`Fuji Provia 100F`、`Kodak Ektachrome E100`、`Fuji Velvia 50`（直接采用 `noahhaasis/negs` 社区数字化 AF3-0221E2 官方 Datasheet，CC BY-SA 4.0，禁止脚本手工改写曲线）、`Kodak Portra 160`、`Kodak Portra 400`、`Kodak Ektar 100`；
      * **常用备选 6 卷**：`CineStill 800T`、`Kodak Vision3 250D (5207)`、`Kodak Vision3 500T (5219)`、`Kodak Vision3 50D (5203)`、`Ilford HP5 Plus 400`、`Kodak Tri-X 400 (TX400)`（均直接复用 `noahhaasis/negs` 官方档案）。
-  2. **前端控制项严格收敛为 5 项纯粹物理拍摄/送冲决策**：
+  2. **前端控制项严格收敛为 5 项纯粹物理拍摄/送冲决策（配合 12 款卷能力位矩阵）**：
      * `stock`：胶卷型号；
-     * `exposure_rating`：彩负曝光定调（`box` | `over_2_3` | `over_1`，反转片自动隐藏并锁定 `box`）；
-     * `process_mode`：冲洗工艺（`normal` | `push_1` | `push_2`，仅彩负开放迫冲，反转片锁定 `E-6`）；
-     * `lens_filter`：镜头前置滤镜（柔光镜 `none | bpm_1_8 | bpm_1_4` + 色温转换镜 `none | 80a | 80b | 85 | 85b`）；
+     * `exposure_rating`：曝光定调（`box` | `over_2_3` | `over_1`，彩色负片/电影负片/黑白负片开放，彩色反转片隐藏并锁定 `box`）；
+     * `process_mode`：冲洗工艺（`normal` | `push_1` | `push_2`，彩色负片/电影负片/黑白负片开放，反转片锁定 `E-6`）；
+     * `lens_filter`：镜头前置滤镜（柔光镜 `none | bpm_1_8 | bpm_1_4` + 色温转换镜 `none | 80a | 80b | 85 | 85b`，彩色卷开放、黑白负片 v1.0 先关闭）；
      * `exposure_ev`：成片曝光补偿（`-2.0..+2.0 EV`）。
   3. **明确移除 4 类数码化配置**：彻底移除前端独立的颗粒开关/档位（`grain`）、光晕开关/档位（`halation`）、前端相纸选择器（`paper`，后端按品牌与片种自动匹配专属相纸：柯达彩负/CineStill 配 `kodak_portra_endura`、富士彩负配 `fujifilm_crystal_archive_typeii`、Vision3 电影卷配 `kodak_2383`、黑白负片配 `ilford_mgrc_deluxe_grade2`，反转片强制走正片透射路径）、扫描校色（`temp_shift` / `tint_shift`）及任何通用修图/花哨装饰边框或水印贴纸功能（*注：解耦的 ISO 1007 物理 135 齿孔边条合成 `negs/film35` 按 `ADR-013` 执行，不在禁止之列*）。
   4. **底座纯净红线（Engine Purity）**：严禁在 `spektrafilm-rs` 与 `LibRaw` 原生参数体系之外自行编写像素级颗粒、暗部偏色或滤色后处理函数；所有底层基调参数经阶段 0 对比评测定稿后固化进 `profiles/house_calibration.json`。
@@ -50,7 +50,7 @@
 * **状态**：Accepted（2026-11-30；2026-12-03 阶段 0 实测修订）
 * **背景**：阶段 0 实测对比显示，强行关闭 `as_shot` 锁定 `daylight` 白平衡会在室内外复杂光源下导致严重的冷暖偏色及反转片整体偏黄，而 `noahhaasis/negs` 默认采用 `io.raw_white_balance.mode = "as_shot"` 以保障稳定成片率；同时若小样与终稿不锁死 135 物理画幅，或允许切换 120/Super 8 尺寸，会导致颗粒与光学散射尺度失真；且需完整保留徕卡 EXIF 元数据。
 * **决策**：
-  1. **对齐 `negs` 默认 `as_shot` 白平衡基线**：解码 M10 DNG 时默认使用 `io.raw_white_balance.mode = "as_shot"` 以还原现场真实白平衡并确保高成片率；当用户显式挂载前置色温转换滤镜（`80A/80B`、`85/85B`）时，仅通过原生 `io.raw_white_balance`（`custom` 色温）施加物理滤镜倍率，不引入自创 RGB 后处理。
+  1. **对齐 `negs` 默认 `as_shot` 白平衡基线**：解码 M10 DNG 时默认使用 `io.raw_white_balance.mode = "as_shot"` 以还原现场真实白平衡并确保高成片率；当用户显式挂载前置色温转换滤镜（`80A/80B`、`85/85B`）时，基于原图 `as_shot` 估算色温施加相对 Mired 偏移（`80A/80B` 必定变冷、`85/85B` 必定变暖），仅通过原生 `io.raw_white_balance`（`custom` 色温）传参，不引入自创 RGB 后处理。
   2. **严格锁定 35mm（`36.0mm`）物理画幅**：1200px 接触印相与 24MP 终稿均硬性锁死 `film_format_mm = 36.0` 传入引擎，绝不提供人为切换 120 中画幅或更小画幅的选项。
   3. **本地 `ExifTool` 与 `recipe.json` 闭环**：Modal 仅回传纯净 sRGB ICC JPEG，`mac-server` 本地调用 `ExifTool` 从原始 DNG 无损拷贝完整 EXIF 并追加胶片说明，同步落盘 `prints/<stem>_<stock>.recipe.json`。
 * **影响**：真实还原每款胶卷对现场光源的物理色温响应与 135 旁轴的光学/银盐尺度，成片具备完整可追溯性与多年后的精确复现能力。
@@ -59,9 +59,9 @@
 * **状态**：Accepted（2026-11-30；2026-12-01 阶段 0 实测修订）
 * **背景**：Base64 编码会使 30MB DNG 膨胀约 33% 并浪费服务端内存；iOS Safari 一次性把多张 30MB DNG 读入内存会触发标签页 OOM；海外弱网切后台极易断传。且阶段 0 实测显示，若直接通过 `@modal.fastapi_endpoint` 向 GPU 容器 `POST` 上传 25–33MB DNG，在跨境链路较慢时会触发 120s/150s HTTP 超时并在收包期间白白消耗 GPU 空转算力。
 * **决策**：
-  1. 前端调用 Wake Lock 并严格串行读取单个 `4 MiB` 切片（内存同时只持有一块），配合文件特征与 SHA-256 实现断点续传与卷内零重复。
+  1. 前端调用 Wake Lock 并严格按文件名自然递增排序，一张接一张串行读取单个 `4 MiB` 切片（内存同时只持有一块）；**严禁在前端计算整张 DNG 的 SHA-256**，`uploads/init` 阶段仅传 `filename` + `total_size` 做快速去重与断点续传匹配，分片合并落盘 `mac-server` 后由后端在磁盘流式计算真实 SHA-256 完成最终去重。
   2. `mac-server` 向 Modal 发送 DNG 采用**两段式零 GPU 空转传输**（上限 `60 MiB`，严禁 Base64）：
-     * **阶段 A（上传暂存）**：通过 `modal.Volume.batch_upload` 将原始二进制 DNG 写入临时中转卷 `gss-film-lab-staging`（上传期间零容器唤醒、`$0` GPU/CPU 计费、不受 150s HTTP 单次超时限制）。
+     * **阶段 A（上传暂存）**：通过 **Modal Volume v2** `modal.Volume.batch_upload` 将原始二进制 DNG 写入 `gss-film-lab-staging` 隔离单任务路径 `jobs/{job_id}/input.DNG`（并在启动/发新任务时搭便车清理 `mtime > 2 小时` 的残留孤儿目录，上传期间零容器唤醒、`$0` GPU/CPU 计费、不受 150s HTTP 单次超时限制）。
      * **阶段 B（边缘鉴权触发与成片取回）**：携带 `Modal-Key` / `Modal-Secret`（`requires_proxy_auth=True`）发送极轻 JSON 触发请求（`{job_id, staging_key, output_key, params}`）；容器内 `reload` 读取并在渲染后将内嵌 `sRGB` ICC 的 JPEG 写回 `gss-film-lab-staging`、同时删除输入 DNG 并 `commit()`，仅通过 HTTP 回传轻量 JSON 与遥测头；`mac-server` 经 `modal.Volume.read_file_into_fileobj` 高速拉取成片后立即删除临时输出对象，确保云端零持久化与零 GPU 空转损耗。
 * **影响**：彻底消除 Safari OOM、重复存储与跨国慢速上传导致的 GPU 空转计费及超时风险，同时保留 `ADR-002` 边缘 `401` 防盗刷能力。
 
@@ -103,10 +103,10 @@
 * **状态**：Accepted（2026-12-02）
 * **背景**：旅行单天拍摄常超过 36 张，若全塞入单卷会丧失 135 胶卷的物理节律；导入 DNG 后直接展示数码预览会剧透原色并破坏暗房等待感；用户期望在接触印相阶段看到 **PrintFile 35-6B** 式的 6×6 无酸底片袋，并在 24MP 交付时默认附带真实 135 齿孔、动态帧号、胶卷型号边字与片基底纹（且支持一键切换无齿孔纯净版），同时不能产生重复边框的虚假感或额外的云端 GPU 费用。
 * **决策**：
-  1. **单卷严格 `<= 36` 帧物理上限与自动拆卷**：导入/追加按 EXIF `DateTimeOriginal`（回退文件名）排序，满 36 张自动顺延生成下一卷（如 `Kyoto-Day1 #2`）；红蜡笔划除废片不释放帧数额度，保证 `01A`–`36A` 物理帧号恒定。
-  2. **导入后未显影前呈现方案 B「安全灯微弱单色潜影」**：`mac-server` 本地从 DNG 提取内嵌缩略图生成低反差单色潜影（零 Modal 消耗），嵌于片门内直到用户确认胶卷并触发显影后才平滑渐显出胶片色彩。
-  3. **PrintFile 35-6B 虚拟无酸底片袋接触印相**：一卷最多 6 条横向 6 格胶片条铺在磨砂无酸底片袋 + D50 灯箱上；iPad/桌面支持整页捏合缩放与拖拽，iPhone 额外支持单条横向滑动；红蜡笔斜杠直接画在对应底片格上。
-  4. **彻底解耦的 `noahhaasis/negs` `film35` ISO 1007 齿孔合成（零 Modal GPU 费用）**：Modal 永远只渲染并回传无边框纯净全画幅母版（`5976×3992` sRGB），`mac-server` 持久化保存纯净母版 + ExifTool 元数据 + `recipe.json`；24MP 交付与接触印相边条由本地编译好的 `negs/film35`（Rust CLI 或前端 WASM）按真实帧号（`01A`–`36A`）与独立片基纹理偏移毫秒级合成（真实扫描 `material.png` 底纹、KS/BH 齿孔、负片黑边琥珀字+白尘 vs 反转片深黑边黄字），交付默认输出带齿孔版（`border=35mm`）并支持一键毫秒级切换无齿孔纯净版（`border=none`），零重新渲染等待与零云端费用。
+  1. **单卷严格 `<= 36` 帧物理上限与帧号冻结**：多选文件按文件名自然递增排序逐张串行上传，服务端按接收顺序分配 `01A`–`36A`，满 36 张自动顺延生成下一卷（如 `Kyoto-Day1 #2`）；物理帧号一旦入库永久不可更改，红蜡笔划除废片绝不释放格数。
+  2. **导入后未显影前呈现方案 B「安全灯微弱单色潜影」**：`mac-server` 本地从 DNG 提取内嵌缩略图执行 EXIF 物理旋正（`Orientation = 1`）并对齐 `3:2` 生成 800px 低反差单色潜影与 320px 缩略图（零 Modal 消耗），确保横/竖拍底片渐显为 `contact` 图时零 90° 旋转或构图跳动。
+  3. **PrintFile 35-6B 三级渐进式检视（取代整页捏合缩放）**：Level 1 为 6×6 固定比例 `320px` 无文字缩略总览；Level 2 为点击单条居中放大的 6 帧 1200px 胶片带（`scroll-snap-type: x mandatory` + `上一条/下一条`）；Level 3 为 10× 放大镜与 5 项物理暗房台。
+  4. **精冲后后台低优先级预合成 `negs/film35`（零现场合成峰值）**：Modal 永远只渲染并回传无边框纯净全画幅母版（`5976×3992` sRGB），`mac-server` 完成 `ExifTool` 归档与 `recipe.json`（含 `engine_commit`）后，后台以 `nice -n 15` + 全局 `Semaphore(1)` 串行预合成 `border=35mm` 版并紧接调用 `ExifTool` 完整继承母版 EXIF 与 `sRGB` ICC（不覆盖新画布宽高）。单张分享与 60s 一次性 Ticket 整卷 `prints.zip` 均走纯静态读取/流式打包。
   5. **P1 后期/P2 演进预留（单解码试条与双硬件路由、AI 暗房技师）**：整卷默认统一 1 款胶卷保持仪式感；关键单张可在 10x 放大镜按需触发「6 卷试条」单次 DNG 解码批处理（1200px 接触印相与试条优先路由至 8 vCPU CPU 约 `$0.00063/张`，24MP 终稿保留 T4 GPU）；可选 AI 视觉模型仅读取本地内嵌预览拼图总结并推荐 1 款胶卷（零 Modal 算力）。
   6. **分期推进纪律**：阶段 0 仍严格保持纯无边框样张完成色彩与曲线定标；`negs/film35` 边条合成、36 张底片袋与方案 B 潜影在阶段 1/2 接入。
 * **影响**：在零额外云端 GPU 费用与零污染母版的前提下，完整还原“装卷→潜影→无酸底片袋审片→带/无齿孔翻拍扫描”的极致赛博胶片体验。
@@ -122,3 +122,12 @@
   2. **上游优先检索铁律（禁止从头造轮子）**：后续所有涉及光谱渲染、RAW 解码、胶卷档案、物理光学滤镜（如色温滤镜、黑柔）或齿孔边条的开发任务，**必须优先**在 `noahhaasis/negs`、`andreavolpato/spektrafilm`、`turbasvin/spektrafilm-rs` 三个上游项目库中检索已有成熟解决方案并直接复用，严禁擅自手写重复实现。
   3. **许可合规说明**：`gss-film-lab` 为纯个人私有自托管项目，复用 GPL-3.0 / CC BY-SA 4.0 上游组件完全合规，同时须在仓库与元数据中完整保留上游原始版权与许可署名。
 * **影响**：将工程精力 100% 聚焦于个人赛博胶片工作流与移动暗房体验，彻底杜绝底层重复造轮子与多上游碎片化维护。
+
+## ADR-015：35mm 暗盒资产采用 1:1 实拍参考矢量标签 + 3D 圆柱微俯视渲染管线（禁止 AI 绘制）
+* **状态**：Accepted（2026-12-04）
+* **背景**：AI 绘制或低分辨率网络拼接的暗盒素材容易出现排版文字畸变、透视与光影不统一的问题；经检索，`noahhaasis/negs` 上游仓库仅包含 `data/borders/35mm/` 齿孔边条与胶卷参数档案，不含暗盒包装资产。
+* **决策**：
+  1. **1:1 实拍参考矢量标签库（`scripts/canister_labels/`）**：由 `scripts/emit_canister_labels.py` 代码化生成并维护 12 套自包含 `viewBox="0 0 1000 560"` 展开包装 SVG（基于真实商业暗盒多角度实拍参考图，内嵌官方品牌矢量 Logo 存放于 `scripts/canister_labels/logos/`）；针对无官方 135 商业暗盒的 Kodak Vision3（`5203/5207/5219`）采用柯达电影片盘黄黑工业美学样式，并配合 1 张纯黑哑光未定卷暗盒（`unexposed_black.png`）。
+  2. **确定性 3D 圆柱渲染管线（`scripts/generate_canisters.py`）**：通过系统 `/usr/bin/magick`（内置 `Librsvg` `RSVG:`）栅格化 SVG 后，由 `.venv` Pillow 在 2× 超采样（`1320×1680`）下执行柱面 UV 映射（Lanczos 下采样输出 `660×840` RGBA）：统一微俯视三维透视（`PERSP_TOP = 0.112`、`PERSP_BOT = 0.155`）、逆时针旋转以突出正面核心视觉并把右侧 ISO 1007 DX 码藏于背面、左侧保留朝向背面的防光植绒出片口边缘、在总高度不变前提下将上下压接封边厚度增加 50%、并按 ISO 1007 实拍比例加粗中心卷片轴。
+  3. **零前端契约破坏与禁止回退 AI 绘制**：严格锁定输出为 `frontend/public/canisters/` 下的 13 个既定文件名（`660×840` RGBA），不改动前端接口；严禁将暗盒资产替换为 AI 生成位图，亦不为此管线引入额外重型系统依赖。
+* **影响**：所有 13 张暗盒拥有完全一致的摄影棚光影、俯视透视与零件比例；后续微调单卷排版或几何参数可低成本确定性重算复现。

@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 560" width="1000" height="560">
+
+  <defs>
+    <linearGradient id="dxSilver" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#D7DCE2"/>
+      <stop offset="50%" stop-color="#EEF1F5"/>
+      <stop offset="100%" stop-color="#B9C0C8"/>
+    </linearGradient>
+    <pattern id="brushedSilver" width="40" height="4" patternUnits="userSpaceOnUse">
+      <rect width="40" height="4" fill="#E3E6EA"/>
+      <rect y="0" width="40" height="1" fill="#ECEEF1" opacity="0.7"/>
+      <rect y="2" width="40" height="1" fill="#D4D8DE" opacity="0.5"/>
+    </pattern>
+  </defs>
+
+  <rect x="0" y="0" width="1000" height="560" fill="#DA1E26"/>
+  <rect x="818" y="0" width="182" height="560" fill="#141517"/>
+  <rect x="104" y="24" width="54" height="48" rx="8" fill="#141517"/>
+  <rect x="104" y="488" width="54" height="48" rx="8" fill="#141517"/>
+  <rect x="206" y="24" width="54" height="48" rx="8" fill="#141517"/>
+  <rect x="206" y="488" width="54" height="48" rx="8" fill="#141517"/>
+  <rect x="308" y="24" width="54" height="48" rx="8" fill="#141517"/>
+  <rect x="308" y="488" width="54" height="48" rx="8" fill="#141517"/>
+  <rect x="410" y="24" width="54" height="48" rx="8" fill="#141517"/>
+  <rect x="410" y="488" width="54" height="48" rx="8" fill="#141517"/>
+  <rect x="512" y="24" width="54" height="48" rx="8" fill="#141517"/>
+  <rect x="512" y="488" width="54" height="48" rx="8" fill="#141517"/>
+  <rect x="614" y="24" width="54" height="48" rx="8" fill="#141517"/>
+  <rect x="614" y="488" width="54" height="48" rx="8" fill="#141517"/>
+  <rect x="716" y="24" width="54" height="48" rx="8" fill="#141517"/>
+  <rect x="716" y="488" width="54" height="48" rx="8" fill="#141517"/>
+
+  <!-- Line 1: Centered cleanly at x=439 with CineStill film, total width ~424px (< 456px) -->
+  <g transform="translate(226,107)">
+    <rect x="0" y="2" width="24" height="19" rx="2" fill="none" stroke="#FFFFFF" stroke-width="2"/>
+    <text x="12" y="15.5" text-anchor="middle" font-family="Liberation Sans" font-weight="700" font-size="11.5" fill="#FFFFFF">EI</text>
+    <text x="32" y="19" font-family="Liberation Sans" font-weight="400" font-size="26.5" letter-spacing="2.4" fill="#FFFFFF">800/30° Tungsten 3200K</text>
+  </g>
+
+  <!-- Line 2: CineStill film (~456px wide, centered at x=439) -->
+  <g transform="translate(206,152) scale(1.24)">
+      <g fill="#FFFFFF">
+        <!-- C -->
+        <path d="M 38,6 C 18,6 4,20 4,39 C 4,58 18,72 38,72 C 49,72 58,67 64,59 L 57,53 C 52,60 46,64 38,64 C 23,64 13,54 13,39 C 13,24 23,14 38,14 C 46,14 52,18 57,24 L 64,18 C 58,10 49,6 38,6 Z"/>
+        <!-- dotless i -->
+        <rect x="74" y="26" width="7.5" height="45" rx="1"/>
+        <!-- n -->
+        <path d="M 93,26 H 100 V 33 C 103,28 109,25 116,25 C 127,25 134,32 134,43 V 71 H 126.5 V 45 C 126.5,37 122,32 114.5,32 C 106.5,32 100.5,38 100.5,47 V 71 H 93 Z"/>
+        <!-- e -->
+        <path d="M 164,25 C 151,25 142,35 142,48.5 C 142,62.5 151,72 165,72 C 174,72 181,68 185,62 L 179,57.5 C 175,62 170,65 165,65 C 156,65 150,59 149.5,51 H 186 C 186.5,35 177,25 164,25 Z M 149.5,45 C 151,37 156,31.5 164,31.5 C 172,31.5 177,37 178.5,45 Z"/>
+        <!-- S -->
+        <path d="M 218,72 C 232,72 242,64.5 242,53 C 242,42 234,37 220,33.5 C 208,30.5 204,27.5 204,22 C 204,16.5 209.5,12.5 217.5,12.5 C 224.5,12.5 230,15.5 234.5,20 L 240,14 C 234,8.5 226.5,5.5 217.5,5.5 C 204,5.5 195,13 195,23 C 195,33.5 202.5,38.5 216.5,42 C 228.5,45 233,48 233,53.5 C 233,60 227,64.5 218,64.5 C 209.5,64.5 202.5,61 197.5,55 L 191.5,61 C 198,68 207,72 218,72 Z"/>
+        <!-- t -->
+        <path d="M 255,14 V 26 H 246 V 32.5 H 255 V 57 C 255,66 259.5,71.5 268.5,71.5 C 272.5,71.5 276,70.5 278.5,69.5 V 63 C 276.5,63.8 273.5,64.3 271,64.3 C 265.5,64.3 262.5,61.5 262.5,56 V 32.5 H 277.5 V 26 H 262.5 V 14 Z"/>
+        <!-- dotless i -->
+        <rect x="287" y="26" width="7.5" height="45" rx="1"/>
+        <!-- l -->
+        <rect x="306" y="7" width="7.5" height="64" rx="1"/>
+        <!-- l -->
+        <rect x="324" y="7" width="7.5" height="64" rx="1"/>
+        <!-- clockwise (+90 top-to-bottom) 'film' matching exact height of 'l' (64 units from y=7 to y=71) -->
+        <text transform="translate(342,6) rotate(90) scale(1.08,0.92)" font-family="Montserrat" font-weight="600" font-size="34" letter-spacing="0.5" fill="#FFFFFF">film</text>
+      </g></g>
+
+  <!-- Line 3: Italic 800T centered at x=439 -->
+  <g transform="translate(439,376) skewX(-9) scale(1.02,1.12)">
+    <text x="0" y="0" text-anchor="middle" font-family="Montserrat" font-weight="400" font-size="148" letter-spacing="-3" fill="#FFFFFF">800T</text>
+  </g>
+
+  <!-- Line 4: color film for low light aligned flush with CineStill film (~456px wide, centered at x=439) -->
+  <text x="439" y="442" text-anchor="middle" font-family="Liberation Sans" font-weight="400" font-size="37" letter-spacing="4.2" fill="#FFFFFF">color film for low light</text>
+
+  <rect x="847" y="44" width="76" height="472" fill="#141517"/>
+  <rect x="855" y="55" width="26" height="70" rx="2" fill="url(#dxSilver)"/><rect x="855" y="55" width="3" height="70" fill="#F0F3F7" opacity="0.7"/>
+  <rect x="889" y="55" width="26" height="70" rx="2" fill="url(#dxSilver)"/><rect x="889" y="55" width="3" height="70" fill="#F0F3F7" opacity="0.7"/>
+  <rect x="855" y="131" width="26" height="70" rx="2" fill="#17181B"/>
+  <rect x="889" y="131" width="26" height="70" rx="2" fill="#17181B"/>
+  <rect x="855" y="207" width="26" height="70" rx="2" fill="url(#dxSilver)"/><rect x="855" y="207" width="3" height="70" fill="#F0F3F7" opacity="0.7"/>
+  <rect x="889" y="207" width="26" height="70" rx="2" fill="url(#dxSilver)"/><rect x="889" y="207" width="3" height="70" fill="#F0F3F7" opacity="0.7"/>
+  <rect x="855" y="283" width="26" height="70" rx="2" fill="#17181B"/>
+  <rect x="889" y="283" width="26" height="70" rx="2" fill="url(#dxSilver)"/><rect x="889" y="283" width="3" height="70" fill="#F0F3F7" opacity="0.7"/>
+  <rect x="855" y="359" width="26" height="70" rx="2" fill="#17181B"/>
+  <rect x="889" y="359" width="26" height="70" rx="2" fill="#17181B"/>
+  <rect x="855" y="435" width="26" height="70" rx="2" fill="url(#dxSilver)"/><rect x="855" y="435" width="3" height="70" fill="#F0F3F7" opacity="0.7"/>
+  <rect x="889" y="435" width="26" height="70" rx="2" fill="url(#dxSilver)"/><rect x="889" y="435" width="3" height="70" fill="#F0F3F7" opacity="0.7"/>
+
+</svg>

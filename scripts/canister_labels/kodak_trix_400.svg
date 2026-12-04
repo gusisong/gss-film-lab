@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 560" width="1000" height="560">
+
+  <defs>
+    <linearGradient id="dxSilver" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#D7DCE2"/>
+      <stop offset="50%" stop-color="#EEF1F5"/>
+      <stop offset="100%" stop-color="#B9C0C8"/>
+    </linearGradient>
+    <pattern id="brushedSilver" width="40" height="4" patternUnits="userSpaceOnUse">
+      <rect width="40" height="4" fill="#E3E6EA"/>
+      <rect y="0" width="40" height="1" fill="#ECEEF1" opacity="0.7"/>
+      <rect y="2" width="40" height="1" fill="#D4D8DE" opacity="0.5"/>
+    </pattern>
+  </defs>
+
+  <rect x="0" y="0" width="1000" height="560" fill="#141517"/>
+  <rect x="76" y="0" width="734" height="560" fill="url(#brushedSilver)"/>
+  <!-- Center-left Kodak Yellow NOTES rectangle -->
+  <rect x="242" y="78" width="310" height="460" fill="#F7B900"/>
+
+  <!-- Upright B&W directly above top-right corner of yellow NOTES block -->
+  <text x="536" y="62" text-anchor="end" font-family="Montserrat" font-weight="900" font-size="38" letter-spacing="-1" fill="#141517">B&amp;W</text>
+
+  <!-- Left edge near lip: bold black 400TX (+90) -->
+  <text transform="translate(132,68) rotate(90)" font-family="Liberation Serif" font-weight="700" font-size="112" letter-spacing="-2" fill="#161719">400TX</text>
+
+  <!-- Inside Yellow NOTES block (+90) -->
+  <text transform="translate(274,228) rotate(90)" font-family="Montserrat" font-weight="600" font-size="24" fill="#161719">400TX • 36</text>
+  <text transform="translate(518,102) rotate(90)" font-family="Liberation Sans" font-weight="600" font-size="24" letter-spacing="1" fill="#161719">NOTES</text>
+
+  <!-- Right silver-white panel: BLACK & WHITE NEGATIVE FILM + huge 400TX (+90) -->
+  <text transform="translate(580,86) rotate(90)" font-family="Liberation Sans" font-weight="700" font-size="23" letter-spacing="1.2" fill="#161719">BLACK &amp; WHITE NEGATIVE FILM</text>
+  <text transform="translate(640,84) rotate(90)" font-family="Liberation Serif" font-weight="700" font-size="114" letter-spacing="-2" fill="#161719">400TX</text>
+
+  <rect x="847" y="44" width="76" height="472" fill="#141517"/>
+  <rect x="855" y="55" width="26" height="70" rx="2" fill="url(#dxSilver)"/><rect x="855" y="55" width="3" height="70" fill="#F0F3F7" opacity="0.7"/>
+  <rect x="889" y="55" width="26" height="70" rx="2" fill="url(#dxSilver)"/><rect x="889" y="55" width="3" height="70" fill="#F0F3F7" opacity="0.7"/>
+  <rect x="855" y="131" width="26" height="70" rx="2" fill="url(#dxSilver)"/><rect x="855" y="131" width="3" height="70" fill="#F0F3F7" opacity="0.7"/>
+  <rect x="889" y="131" width="26" height="70" rx="2" fill="#17181B"/>
+  <rect x="855" y="207" width="26" height="70" rx="2" fill="url(#dxSilver)"/><rect x="855" y="207" width="3" height="70" fill="#F0F3F7" opacity="0.7"/>
+  <rect x="889" y="207" width="26" height="70" rx="2" fill="url(#dxSilver)"/><rect x="889" y="207" width="3" height="70" fill="#F0F3F7" opacity="0.7"/>
+  <rect x="855" y="283" width="26" height="70" rx="2" fill="#17181B"/>
+  <rect x="889" y="283" width="26" height="70" rx="2" fill="url(#dxSilver)"/><rect x="889" y="283" width="3" height="70" fill="#F0F3F7" opacity="0.7"/>
+  <rect x="855" y="359" width="26" height="70" rx="2" fill="#17181B"/>
+  <rect x="889" y="359" width="26" height="70" rx="2" fill="url(#dxSilver)"/><rect x="889" y="359" width="3" height="70" fill="#F0F3F7" opacity="0.7"/>
+  <rect x="855" y="435" width="26" height="70" rx="2" fill="url(#dxSilver)"/><rect x="855" y="435" width="3" height="70" fill="#F0F3F7" opacity="0.7"/>
+  <rect x="889" y="435" width="26" height="70" rx="2" fill="url(#dxSilver)"/><rect x="889" y="435" width="3" height="70" fill="#F0F3F7" opacity="0.7"/>
+
+</svg>
