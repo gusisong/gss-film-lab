@@ -63,13 +63,10 @@ def generate_all() -> list[Path]:
                 else master.resize((size, size), Image.Resampling.LANCZOS)
             )
             out_path = OUT_DIR / f"{variant}-{size}.png"
-            if size == 180:
-                # iOS apple-touch-icon requires an opaque background without alpha holes.
-                canvas = Image.new("RGB", (size, size), IOS_BG_RGB)
-                canvas.paste(resized, (0, 0), mask=resized.getchannel("A"))
-                canvas.save(out_path, format="PNG", optimize=True)
-            else:
-                resized.save(out_path, format="PNG", optimize=True)
+            # All iOS/iPadOS & PWA icons must be opaque pure-square RGB (#0D0D0F) with zero rounded corners.
+            canvas = Image.new("RGB", (size, size), IOS_BG_RGB)
+            canvas.paste(resized, (0, 0), mask=resized.getchannel("A"))
+            canvas.save(out_path, format="PNG", optimize=True)
             written.append(out_path)
 
     return written

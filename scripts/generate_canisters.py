@@ -464,7 +464,12 @@ def main() -> None:
         img = render_canister(spec)
         dest = OUT_DIR / spec.filename
         img.save(dest, format="PNG", optimize=True)
-        print(f"Generated {dest.relative_to(ROOT)} ({img.size[0]}x{img.size[1]}, {dest.stat().st_size // 1024} KB)")
+        webp_dest = dest.with_suffix(".webp")
+        img.save(webp_dest, format="WEBP", quality=90, method=6)
+        print(
+            f"Generated {dest.relative_to(ROOT)} ({img.size[0]}x{img.size[1]}, "
+            f"png={dest.stat().st_size // 1024} KB, webp={webp_dest.stat().st_size // 1024} KB)"
+        )
 
 
 if __name__ == "__main__":

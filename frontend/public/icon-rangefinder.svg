@@ -1,33 +1,34 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
-    <linearGradient id="bg-a" x1="0%" y1="0%" x2="100%" y2="100%">
+    <linearGradient id="bg-rf" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#19191D" />
-      <stop offset="100%" stop-color="#0B0B0D" />
+      <stop offset="100%" stop-color="#0D0D0F" />
     </linearGradient>
-    <radialGradient id="amber-glow-a" cx="50%" cy="50%" r="45%">
-      <stop offset="0%" stop-color="#D98A2B" stop-opacity="0.34" />
+    <radialGradient id="amber-glow-rf" cx="50%" cy="50%" r="42%">
+      <stop offset="0%" stop-color="#D98A2B" stop-opacity="0.28" />
       <stop offset="100%" stop-color="#D98A2B" stop-opacity="0" />
     </radialGradient>
   </defs>
-  <rect width="512" height="512" rx="112" fill="url(#bg-a)" />
-  <circle cx="256" cy="256" r="190" fill="url(#amber-glow-a)" />
-  <!-- 35mm Brightline Rangefinder Frame -->
-  <g fill="none" stroke="#F2F0EB" stroke-width="14" stroke-linecap="square" opacity="0.92">
-    <path d="M96 176 V112 H176" />
-    <path d="M336 112 H416 V176" />
-    <path d="M416 336 V400 H336" />
-    <path d="M176 400 H96 V336" />
+  <!-- Full-bleed pure square anodized aluminum background (iOS clips Squircle) -->
+  <rect width="512" height="512" fill="url(#bg-rf)" />
+  <circle cx="256" cy="256" r="184" fill="url(#amber-glow-rf)" />
+  <!-- Leica M 35mm Brightline Frame: strictly 3:2 horizontal rectangle (348x232 within 72% safe zone) -->
+  <g fill="none" stroke="#F2F0EB" stroke-width="11" stroke-linecap="square" opacity="0.94">
+    <path d="M82 192 V140 H156" />
+    <path d="M356 140 H430 V192" />
+    <path d="M430 320 V372 H356" />
+    <path d="M156 372 H82 V320" />
   </g>
-  <!-- Inner 50mm tick marks -->
-  <g fill="none" stroke="#9E9B93" stroke-width="6" opacity="0.55">
-    <path d="M156 196 V164 H188" />
-    <path d="M324 164 H356 V196" />
-    <path d="M356 316 V348 H324" />
-    <path d="M188 348 H156 V316" />
+  <!-- Inner 50mm tick marks: 3:2 horizontal rectangle (246x164) -->
+  <g fill="none" stroke="#9E9B93" stroke-width="5" stroke-linecap="square" opacity="0.58">
+    <path d="M133 206 V174 H173" />
+    <path d="M339 174 H379 V206" />
+    <path d="M379 306 V338 H339" />
+    <path d="M173 338 H133 V306" />
   </g>
-  <!-- Coincident Rangefinder Patch -->
-  <rect x="214" y="222" width="84" height="68" rx="6" fill="#D98A2B" fill-opacity="0.22" stroke="#D98A2B" stroke-width="8" />
-  <circle cx="256" cy="256" r="10" fill="#D98A2B" />
-  <!-- Leica/China Red cue -->
-  <circle cx="384" cy="144" r="10" fill="#E03C31" />
+  <!-- Coincident Rangefinder Patch (3:2 proportion) -->
+  <rect x="214" y="228" width="84" height="56" rx="4" fill="#D98A2B" fill-opacity="0.22" stroke="#D98A2B" stroke-width="7" />
+  <circle cx="256" cy="256" r="8" fill="#D98A2B" />
+  <!-- Leica / China-Red index dot inside top-right 35mm corner -->
+  <circle cx="400" cy="168" r="9" fill="#E03C31" />
 </svg>

@@ -9,3 +9,16 @@ createRoot(document.getElementById("root")!).render(
     <App />
   </StrictMode>
 );
+
+const splash = document.getElementById("boot-splash");
+if (splash) {
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  requestAnimationFrame(() => {
+    if (reducedMotion) {
+      splash.remove();
+      return;
+    }
+    splash.classList.add("is-leaving");
+    window.setTimeout(() => splash.remove(), 240);
+  });
+}
