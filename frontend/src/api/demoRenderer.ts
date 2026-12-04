@@ -1,10 +1,9 @@
 /**
  * Procedural HTML5 Canvas renderer for Demo Mode (zero cloud cost).
- * Produces 8 Leica M10-inspired scenes and applies distinct film-stock curves,
- * EV, CC temp/tint shifts, subtle halation, and fine grain.
+ * Supports all 12 locked stocks, 5 physical darkroom parameters, and Option B safelight latent previews.
  */
 
-import { DarkroomParams, StockId } from "../types/api";
+import { DarkroomParams, StockId, getStockMeta, normalizeDarkroomParams } from "../types/api";
 
 export type DemoSceneKey =
   | "kyoto_torii"
@@ -24,6 +23,7 @@ interface StockGrade {
   bMul: number;
   shadowTint: [number, number, number];
   highlightRoll: number;
+  isBw?: boolean;
 }
 
 const STOCK_GRADES: Record<StockId, StockGrade> = {
@@ -81,6 +81,62 @@ const STOCK_GRADES: Record<StockId, StockGrade> = {
     shadowTint: [5, 2, 0],
     highlightRoll: 0.94,
   },
+  cinestill_800t: {
+    contrast: 1.06,
+    saturation: 1.08,
+    rMul: 0.94,
+    gMul: 1.01,
+    bMul: 1.12,
+    shadowTint: [0, 8, 12],
+    highlightRoll: 0.95,
+  },
+  kodak_vision3_250d: {
+    contrast: 0.97,
+    saturation: 1.02,
+    rMul: 1.04,
+    gMul: 1.02,
+    bMul: 0.95,
+    shadowTint: [4, 5, 2],
+    highlightRoll: 0.98,
+  },
+  kodak_vision3_500t: {
+    contrast: 1.02,
+    saturation: 1.04,
+    rMul: 0.93,
+    gMul: 1.0,
+    bMul: 1.11,
+    shadowTint: [1, 6, 11],
+    highlightRoll: 0.97,
+  },
+  kodak_vision3_50d: {
+    contrast: 1.04,
+    saturation: 1.06,
+    rMul: 1.05,
+    gMul: 1.02,
+    bMul: 0.94,
+    shadowTint: [5, 4, 0],
+    highlightRoll: 0.97,
+  },
+  ilford_hp5_plus: {
+    contrast: 1.05,
+    saturation: 0.0,
+    rMul: 1.0,
+    gMul: 1.0,
+    bMul: 1.0,
+    shadowTint: [2, 2, 2],
+    highlightRoll: 0.97,
+    isBw: true,
+  },
+  kodak_trix_400: {
+    contrast: 1.22,
+    saturation: 0.0,
+    rMul: 1.0,
+    gMul: 1.0,
+    bMul: 1.0,
+    shadowTint: [0, 0, 0],
+    highlightRoll: 0.94,
+    isBw: true,
+  },
 };
 
 const renderCache = new Map<string, string>();
@@ -100,7 +156,6 @@ function paintBaseScene(
       ctx.fillStyle = sky;
       ctx.fillRect(0, 0, w, h);
 
-      // Vermilion torii pillars & lintels
       ctx.fillStyle = "#ba3224";
       ctx.fillRect(w * 0.28, h * 0.24, w * 0.065, h * 0.76);
       ctx.fillRect(w * 0.655, h * 0.24, w * 0.065, h * 0.76);
@@ -110,7 +165,6 @@ function paintBaseScene(
       ctx.fillStyle = "#19181d";
       ctx.fillRect(w * 0.15, h * 0.19, w * 0.7, h * 0.025);
 
-      // Warm twilight lantern glow
       const glow = ctx.createRadialGradient(w * 0.5, h * 0.58, 4, w * 0.5, h * 0.58, w * 0.22);
       glow.addColorStop(0, "rgba(255, 198, 118, 0.92)");
       glow.addColorStop(0.4, "rgba(235, 132, 54, 0.35)");
@@ -120,163 +174,105 @@ function paintBaseScene(
       break;
     }
     case "rain_alley": {
-      sky.addColorStop(0, "#151a22");
-      sky.addColorStop(0.55, "#232a35");
-      sky.addColorStop(1, "#0d1016");
+      sky.addColorStop(0, "#101824");
+      sky.addColorStop(1, "#221a1e");
       ctx.fillStyle = sky;
       ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = "#141821";
+      ctx.fillRect(0, 0, w * 0.26, h);
+      ctx.fillRect(w * 0.74, 0, w * 0.26, h);
 
-      // Narrow alley walls
-      ctx.fillStyle = "#111419";
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(w * 0.38, h * 0.22);
-      ctx.lineTo(w * 0.38, h * 0.78);
-      ctx.lineTo(0, h);
-      ctx.closePath();
-      ctx.fill();
+      const neon1 = ctx.createRadialGradient(w * 0.28, h * 0.36, 4, w * 0.28, h * 0.36, w * 0.24);
+      neon1.addColorStop(0, "rgba(255, 102, 74, 0.9)");
+      neon1.addColorStop(1, "rgba(255, 102, 74, 0)");
+      ctx.fillStyle = neon1;
+      ctx.fillRect(0, 0, w, h);
 
-      ctx.beginPath();
-      ctx.moveTo(w, 0);
-      ctx.lineTo(w * 0.62, h * 0.22);
-      ctx.lineTo(w * 0.62, h * 0.78);
-      ctx.lineTo(w, h);
-      ctx.closePath();
-      ctx.fill();
-
-      // Warm neon signage + wet pavement reflection
-      ctx.fillStyle = "rgba(240, 146, 54, 0.85)";
-      ctx.fillRect(w * 0.26, h * 0.34, w * 0.05, h * 0.15);
-      ctx.fillStyle = "rgba(74, 178, 194, 0.78)";
-      ctx.fillRect(w * 0.67, h * 0.28, w * 0.04, h * 0.18);
-
-      const refl = ctx.createLinearGradient(0, h * 0.66, 0, h);
-      refl.addColorStop(0, "rgba(235, 152, 72, 0.36)");
-      refl.addColorStop(1, "rgba(38, 92, 112, 0.12)");
-      ctx.fillStyle = refl;
-      ctx.fillRect(w * 0.3, h * 0.66, w * 0.4, h * 0.34);
+      const neon2 = ctx.createRadialGradient(w * 0.72, h * 0.44, 4, w * 0.72, h * 0.44, w * 0.26);
+      neon2.addColorStop(0, "rgba(64, 212, 218, 0.85)");
+      neon2.addColorStop(1, "rgba(64, 212, 218, 0)");
+      ctx.fillStyle = neon2;
+      ctx.fillRect(0, 0, w, h);
       break;
     }
     case "concrete_shadow": {
-      sky.addColorStop(0, "#75889c");
-      sky.addColorStop(1, "#435160");
+      sky.addColorStop(0, "#5e748b");
+      sky.addColorStop(1, "#a9b7c4");
       ctx.fillStyle = sky;
       ctx.fillRect(0, 0, w, h);
-
-      // Sunlit architectural concrete wall & harsh diagonal shadow
-      ctx.fillStyle = "#c8c2b8";
-      ctx.fillRect(0, h * 0.18, w, h * 0.82);
-
-      ctx.fillStyle = "#2b2f36";
+      ctx.fillStyle = "#b8b0a3";
+      ctx.fillRect(w * 0.14, h * 0.18, w * 0.72, h * 0.82);
+      ctx.fillStyle = "#2b2b30";
       ctx.beginPath();
-      ctx.moveTo(0, h * 0.35);
-      ctx.lineTo(w * 0.72, h * 0.86);
-      ctx.lineTo(w * 0.72, h);
-      ctx.lineTo(0, h);
+      ctx.moveTo(w * 0.14, h * 0.48);
+      ctx.lineTo(w * 0.86, h * 0.24);
+      ctx.lineTo(w * 0.86, h);
+      ctx.lineTo(w * 0.14, h);
       ctx.closePath();
       ctx.fill();
-
-      // Sunlit warm pillar highlight
-      ctx.fillStyle = "#e6dfd3";
-      ctx.fillRect(w * 0.62, h * 0.18, w * 0.14, h * 0.65);
       break;
     }
     case "pacific_horizon": {
-      sky.addColorStop(0, "#243b5c");
-      sky.addColorStop(0.48, "#cc7a54");
-      sky.addColorStop(0.62, "#f0b97a");
-      sky.addColorStop(0.63, "#1b3347");
-      sky.addColorStop(1, "#0d1a26");
+      sky.addColorStop(0, "#2b527a");
+      sky.addColorStop(0.55, "#87adc9");
+      sky.addColorStop(0.56, "#244963");
+      sky.addColorStop(1, "#13293a");
       ctx.fillStyle = sky;
       ctx.fillRect(0, 0, w, h);
-
-      // Sun orb on horizon
-      const sun = ctx.createRadialGradient(w * 0.62, h * 0.56, 4, w * 0.62, h * 0.56, w * 0.25);
-      sun.addColorStop(0, "rgba(255, 240, 200, 0.96)");
-      sun.addColorStop(0.25, "rgba(247, 166, 94, 0.55)");
-      sun.addColorStop(1, "rgba(247, 166, 94, 0)");
+      const sun = ctx.createRadialGradient(w * 0.66, h * 0.43, 6, w * 0.66, h * 0.43, w * 0.28);
+      sun.addColorStop(0, "rgba(255, 236, 198, 0.96)");
+      sun.addColorStop(0.35, "rgba(255, 190, 128, 0.48)");
+      sun.addColorStop(1, "rgba(255, 190, 128, 0)");
       ctx.fillStyle = sun;
       ctx.fillRect(0, 0, w, h);
-
-      // Shimmering ocean path
-      ctx.fillStyle = "rgba(250, 198, 128, 0.38)";
-      for (let i = 0; i < 8; i++) {
-        const y = h * (0.64 + i * 0.042);
-        const span = w * (0.16 - i * 0.012);
-        ctx.fillRect(w * 0.62 - span / 2, y, span, 3);
-      }
       break;
     }
     case "cafe_silhouette": {
-      sky.addColorStop(0, "#1c1512");
-      sky.addColorStop(1, "#0c0908");
+      sky.addColorStop(0, "#1c1816");
+      sky.addColorStop(1, "#0f0d0c");
       ctx.fillStyle = sky;
       ctx.fillRect(0, 0, w, h);
-
-      // Warm window light square
-      const win = ctx.createLinearGradient(w * 0.18, h * 0.14, w * 0.68, h * 0.72);
-      win.addColorStop(0, "#f2cf9b");
-      win.addColorStop(1, "#c7884b");
-      ctx.fillStyle = win;
-      ctx.fillRect(w * 0.2, h * 0.15, w * 0.45, h * 0.58);
-
-      // Window mullion & cup silhouette
-      ctx.fillStyle = "#15100e";
-      ctx.fillRect(w * 0.41, h * 0.15, w * 0.025, h * 0.58);
-      ctx.fillRect(w * 0.2, h * 0.42, w * 0.45, h * 0.025);
-      ctx.fillRect(0, h * 0.72, w, h * 0.28);
+      ctx.fillStyle = "#3c3127";
+      ctx.fillRect(w * 0.2, h * 0.16, w * 0.6, h * 0.62);
+      const lamp = ctx.createRadialGradient(w * 0.5, h * 0.4, 8, w * 0.5, h * 0.4, w * 0.3);
+      lamp.addColorStop(0, "rgba(255, 212, 150, 0.9)");
+      lamp.addColorStop(1, "rgba(255, 180, 96, 0)");
+      ctx.fillStyle = lamp;
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = "#121010";
       ctx.beginPath();
-      ctx.arc(w * 0.52, h * 0.65, w * 0.045, 0, Math.PI, false);
+      ctx.arc(w * 0.48, h * 0.62, Math.min(w, h) * 0.14, 0, Math.PI * 2);
       ctx.fill();
       break;
     }
     case "shinjuku_rain": {
-      sky.addColorStop(0, "#0b111e");
-      sky.addColorStop(0.6, "#171f33");
-      sky.addColorStop(1, "#090b12");
+      sky.addColorStop(0, "#101420");
+      sky.addColorStop(1, "#1e202c");
       ctx.fillStyle = sky;
       ctx.fillRect(0, 0, w, h);
-
-      // Bokeh neon circles
-      const lights: [number, number, number, string][] = [
-        [0.24, 0.3, 28, "rgba(232, 62, 74, 0.8)"],
-        [0.36, 0.24, 22, "rgba(72, 206, 214, 0.78)"],
-        [0.54, 0.36, 32, "rgba(244, 178, 72, 0.85)"],
-        [0.72, 0.28, 26, "rgba(232, 62, 74, 0.7)"],
-        [0.64, 0.48, 18, "rgba(116, 220, 165, 0.7)"],
+      const signs: Array<[number, number, number, string]> = [
+        [0.24, 0.3, 0.22, "rgba(255, 92, 64, 0.8)"],
+        [0.54, 0.4, 0.25, "rgba(246, 198, 92, 0.72)"],
+        [0.78, 0.28, 0.2, "rgba(74, 198, 224, 0.78)"],
       ];
-      for (const [cx, cy, r, col] of lights) {
-        const g = ctx.createRadialGradient(w * cx, h * cy, 2, w * cx, h * cy, r * 1.4);
+      for (const [sx, sy, sr, col] of signs) {
+        const g = ctx.createRadialGradient(w * sx, h * sy, 4, w * sx, h * sy, w * sr);
         g.addColorStop(0, col);
         g.addColorStop(1, "rgba(0,0,0,0)");
         ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(w * cx, h * cy, r * 1.4, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.fillRect(0, 0, w, h);
       }
-      // Umbrella pedestrian silhouette
-      ctx.fillStyle = "#08090d";
-      ctx.beginPath();
-      ctx.arc(w * 0.48, h * 0.62, w * 0.13, Math.PI, 0);
-      ctx.fill();
-      ctx.fillRect(w * 0.465, h * 0.62, w * 0.03, h * 0.26);
       break;
     }
     case "crimson_maple": {
-      sky.addColorStop(0, "#1c332d");
-      sky.addColorStop(1, "#121f1c");
+      sky.addColorStop(0, "#8fa7b8");
+      sky.addColorStop(1, "#5c6c78");
       ctx.fillStyle = sky;
       ctx.fillRect(0, 0, w, h);
-
-      // Emerald moss temple roof & maple foliage clusters
-      ctx.fillStyle = "#26473d";
-      ctx.fillRect(0, h * 0.68, w, h * 0.32);
-
-      const foliage: [number, number, number, string][] = [
-        [0.25, 0.32, 0.22, "#b83124"],
-        [0.52, 0.26, 0.25, "#cf4428"],
-        [0.75, 0.38, 0.2, "#9e251d"],
-        [0.42, 0.44, 0.18, "#e0662e"],
+      const foliage: Array<[number, number, number, string]> = [
+        [0.3, 0.35, 0.24, "#9e2d24"],
+        [0.52, 0.3, 0.28, "#bf3b2b"],
+        [0.72, 0.38, 0.22, "#cf5a2e"],
       ];
       for (const [fx, fy, fr, col] of foliage) {
         ctx.fillStyle = col;
@@ -294,11 +290,8 @@ function paintBaseScene(
       sky.addColorStop(1, "#e8edf2");
       ctx.fillStyle = sky;
       ctx.fillRect(0, 0, w, h);
-
-      // Crisp snow bank + dark cedar shrine gate
       ctx.fillStyle = "#f2f4f7";
       ctx.fillRect(0, h * 0.64, w, h * 0.36);
-
       ctx.fillStyle = "#2b2523";
       ctx.fillRect(w * 0.33, h * 0.28, w * 0.05, h * 0.48);
       ctx.fillRect(w * 0.62, h * 0.28, w * 0.05, h * 0.48);
@@ -309,12 +302,40 @@ function paintBaseScene(
   }
 }
 
+export function renderDemoLatent(scene: DemoSceneKey, width: number, height: number): string {
+  const key = `latent:${scene}:${width}x${height}`;
+  const cached = renderCache.get(key);
+  if (cached) return cached;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return "";
+
+  paintBaseScene(ctx, width, height, scene);
+  const imgData = ctx.getImageData(0, 0, width, height);
+  const d = imgData.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const lum = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) / 255;
+    const soft = Math.max(0, Math.min(1, (lum - 0.5) * 0.55 + 0.5)) * 0.45;
+    d[i] = Math.round(13 + soft * (122 - 13));
+    d[i + 1] = Math.round(11 + soft * (86 - 11));
+    d[i + 2] = Math.round(9 + soft * (41 - 9));
+  }
+  ctx.putImageData(imgData, 0, 0);
+  const url = canvas.toDataURL("image/jpeg", 0.82);
+  renderCache.set(key, url);
+  return url;
+}
+
 export function renderDemoScene(
   scene: DemoSceneKey,
-  params: DarkroomParams,
+  rawParams: DarkroomParams,
   width: number,
   height: number
 ): string {
+  const params = normalizeDarkroomParams(rawParams);
   const key = JSON.stringify({ scene, params, width, height });
   const cached = renderCache.get(key);
   if (cached) return cached;
@@ -330,63 +351,82 @@ export function renderDemoScene(
   const imgData = ctx.getImageData(0, 0, width, height);
   const data = imgData.data;
   const grade = STOCK_GRADES[params.stock];
+  const meta = getStockMeta(params.stock);
+
+  const ratingBoost =
+    params.exposure_rating === "over_1" ? 0.12 : params.exposure_rating === "over_2_3" ? 0.07 : 0;
+  const pushContrast =
+    params.process_mode === "push_2" ? 1.18 : params.process_mode === "push_1" ? 1.09 : 1.0;
   const evGain = Math.pow(2, params.exposure_ev);
-  const tempGainR = Math.exp(params.temp_shift * 0.012);
-  const tempGainB = Math.exp(-params.temp_shift * 0.012);
-  const tintGainG = Math.exp(-params.tint_shift * 0.01);
 
-  const paperWarm =
-    params.paper === "kodak_endura"
-      ? [1.02, 1.0, 0.97]
-      : params.paper === "fuji_crystal_archive"
-        ? [0.98, 1.01, 1.02]
-        : [1.0, 1.0, 1.0];
+  // Relative color temp filter gains: 80A/80B cool, 85/85B warm
+  let wbR = 1.0;
+  let wbB = 1.0;
+  if (params.lens_filter.color_temp === "80a") {
+    wbR = 0.84;
+    wbB = 1.22;
+  } else if (params.lens_filter.color_temp === "80b") {
+    wbR = 0.89;
+    wbB = 1.14;
+  } else if (params.lens_filter.color_temp === "85") {
+    wbR = 1.15;
+    wbB = 0.86;
+  } else if (params.lens_filter.color_temp === "85b") {
+    wbR = 1.22;
+    wbB = 0.8;
+  }
 
-  const grainSigma = params.grain === "off" ? 0 : params.grain === "fine" ? 4.2 : 9.5;
+  const bpmAmt =
+    params.lens_filter.diffusion === "bpm_1_4"
+      ? 0.2
+      : params.lens_filter.diffusion === "bpm_1_8"
+        ? 0.09
+        : 0;
+  const grainSigma =
+    (meta.isBw ? 6.5 : 3.5) *
+    (params.process_mode === "push_2" ? 1.5 : params.process_mode === "push_1" ? 1.25 : 1.0);
   let seed = 1337;
 
   for (let i = 0; i < data.length; i += 4) {
-    let r = (data[i] / 255) * evGain * grade.rMul * tempGainR * paperWarm[0];
-    let g = (data[i + 1] / 255) * evGain * grade.gMul * tintGainG * paperWarm[1];
-    let b = (data[i + 2] / 255) * evGain * grade.bMul * tempGainB * paperWarm[2];
+    let r = (data[i] / 255) * evGain * grade.rMul * wbR;
+    let g = (data[i + 1] / 255) * evGain * grade.gMul;
+    let b = (data[i + 2] / 255) * evGain * grade.bMul * wbB;
 
-    // Soft highlight shoulder roll-off
-    r = r / (1 + r * (1 - grade.highlightRoll) * 0.45);
-    g = g / (1 + g * (1 - grade.highlightRoll) * 0.45);
-    b = b / (1 + b * (1 - grade.highlightRoll) * 0.45);
+    // Soft highlight shoulder (enhanced by negative overexposure rating)
+    const roll = grade.highlightRoll - ratingBoost * 0.05;
+    r = r / (1 + r * (1 - roll) * 0.45);
+    g = g / (1 + g * (1 - roll) * 0.45);
+    b = b / (1 + b * (1 - roll) * 0.45);
 
-    // S-curve contrast around mid-gray
-    r = (r - 0.5) * grade.contrast + 0.5;
-    g = (g - 0.5) * grade.contrast + 0.5;
-    b = (b - 0.5) * grade.contrast + 0.5;
+    const effContrast = grade.contrast * pushContrast;
+    r = (r - 0.5) * effContrast + 0.5;
+    g = (g - 0.5) * effContrast + 0.5;
+    b = (b - 0.5) * effContrast + 0.5;
 
-    // Saturation
     const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
     r = luma + (r - luma) * grade.saturation;
     g = luma + (g - luma) * grade.saturation;
     b = luma + (b - luma) * grade.saturation;
 
-    // Shadow tint
-    const shadowWeight = Math.max(0, 1 - luma * 2.4);
-    r += (grade.shadowTint[0] / 255) * shadowWeight;
-    g += (grade.shadowTint[1] / 255) * shadowWeight;
-    b += (grade.shadowTint[2] / 255) * shadowWeight;
-
-    // Halation red-orange bloom in bright highlights
-    if (params.halation !== "off" && luma > 0.72) {
-      const haloAmt = params.halation === "light" ? 0.09 : 0.2;
-      r += (luma - 0.72) * haloAmt * 1.4;
-      g += (luma - 0.72) * haloAmt * 0.45;
+    if (!grade.isBw) {
+      const shadowWeight = Math.max(0, 1 - luma * 2.4);
+      r += (grade.shadowTint[0] / 255) * shadowWeight;
+      g += (grade.shadowTint[1] / 255) * shadowWeight;
+      b += (grade.shadowTint[2] / 255) * shadowWeight;
     }
 
-    // Deterministic fast grain
-    if (grainSigma > 0) {
-      seed = (seed * 1664525 + 1013904223) | 0;
-      const noise = (((seed >>> 16) & 0xff) / 255 - 0.5) * (grainSigma / 255);
-      r += noise;
-      g += noise * 0.92;
-      b += noise * 1.05;
+    if (bpmAmt > 0 && luma > 0.68) {
+      const glow = (luma - 0.68) * bpmAmt;
+      r += glow;
+      g += glow * 0.96;
+      b += glow * 0.9;
     }
+
+    seed = (seed * 1664525 + 1013904223) | 0;
+    const noise = (((seed >>> 16) & 0xff) / 255 - 0.5) * (grainSigma / 255);
+    r += noise;
+    g += noise * (grade.isBw ? 1.0 : 0.92);
+    b += noise * (grade.isBw ? 1.0 : 1.05);
 
     data[i] = Math.max(0, Math.min(255, Math.round(r * 255)));
     data[i + 1] = Math.max(0, Math.min(255, Math.round(g * 255)));

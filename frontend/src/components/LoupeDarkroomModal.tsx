@@ -11,15 +11,20 @@ import {
   ZoomOut,
 } from "lucide-react";
 import {
+  BorderMode,
+  COLOR_TEMP_FILTER_OPTIONS,
+  ColorTempFilterId,
+  DIFFUSION_FILTER_OPTIONS,
   DarkroomParams,
+  DiffusionFilterId,
+  EXPOSURE_RATING_OPTIONS,
+  ExposureRating,
   FrameRecord,
-  GrainLevel,
-  HalationLevel,
-  PAPER_CATALOG,
-  PaperId,
+  PROCESS_MODE_OPTIONS,
+  ProcessMode,
   STOCK_CATALOG,
   getStockMeta,
-  isPositiveStock,
+  normalizeDarkroomParams,
 } from "../types/api";
 import { ChinaRedSlash } from "./ChinaRedSlash";
 import { DevelopingOverlay } from "./DevelopingOverlay";
@@ -27,6 +32,8 @@ import { DevelopingOverlay } from "./DevelopingOverlay";
 interface LoupeDarkroomModalProps {
   frames: FrameRecord[];
   activeIndex: number;
+  rawPurged: boolean;
+  isDemoMode: boolean;
   onSelectIndex: (idx: number) => void;
   onClose: () => void;
   onToggleSelection: (frame: FrameRecord) => Promise<void>;
@@ -35,20 +42,23 @@ interface LoupeDarkroomModalProps {
 }
 
 function paramsEqual(a: DarkroomParams, b: DarkroomParams): boolean {
+  const na = normalizeDarkroomParams(a);
+  const nb = normalizeDarkroomParams(b);
   return (
-    a.stock === b.stock &&
-    Math.abs(a.exposure_ev - b.exposure_ev) < 1e-4 &&
-    Math.abs(a.temp_shift - b.temp_shift) < 1e-4 &&
-    Math.abs(a.tint_shift - b.tint_shift) < 1e-4 &&
-    a.halation === b.halation &&
-    a.grain === b.grain &&
-    a.paper === b.paper
+    na.stock === nb.stock &&
+    na.exposure_rating === nb.exposure_rating &&
+    na.process_mode === nb.process_mode &&
+    na.lens_filter.diffusion === nb.lens_filter.diffusion &&
+    na.lens_filter.color_temp === nb.lens_filter.color_temp &&
+    Math.abs(na.exposure_ev - nb.exposure_ev) < 1e-4
   );
 }
 
 export function LoupeDarkroomModal({
   frames,
   activeIndex,
+  rawPurged,
+  isDemoMode,
   onSelectIndex,
   onClose,
   onToggleSelection,
@@ -56,15 +66,17 @@ export function LoupeDarkroomModal({
   onPrintFrame,
 }: LoupeDarkroomModalProps) {
   const frame = frames[activeIndex];
-  const [draft, setDraft] = useState<DarkroomParams>(frame.params);
+  const [draft, setDraft] = useState<DarkroomParams>(() => normalizeDarkroomParams(frame.params));
+  const [borderMode, setBorderMode] = useState<BorderMode>("35mm");
   const [isReproofing, setIsReproofing] = useState(false);
   const [isPrinting, setIsPrinting] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [zoom, setZoom] = useState<number>(1);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const dragRef = useRef<{ x: number; y: number; startX: number; startY: number } | null>(null);
 
   useEffect(() => {
-    setDraft({ ...frame.params });
+    setDraft(normalizeDarkroomParams(frame.params));
     setZoom(1);
     setPan({ x: 0, y: 0 });
   }, [frame.id, frame.params]);
@@ -89,19 +101,28 @@ export function LoupeDarkroomModal({
     [draft, frame.params]
   );
 
-  const isPositive = isPositiveStock(draft.stock);
   const activeStockMeta = getStockMeta(draft.stock);
+  const activeRatingNote =
+    EXPOSURE_RATING_OPTIONS.find((o) => o.id === draft.exposure_rating)?.note ?? "";
+  const activeProcessNote =
+    PROCESS_MODE_OPTIONS.find((o) => o.id === draft.process_mode)?.note ?? "";
+  const activeDiffusionNote =
+    DIFFUSION_FILTER_OPTIONS.find((o) => o.id === draft.lens_filter.diffusion)?.note ?? "";
+  const activeColorTempNote =
+    COLOR_TEMP_FILTER_OPTIONS.find((o) => o.id === draft.lens_filter.color_temp)?.note ?? "";
 
   const handleReproofClick = async () => {
+    if (rawPurged) return;
     setIsReproofing(true);
     try {
-      await onReproof(frame, draft);
+      await onReproof(frame, normalizeDarkroomParams(draft));
     } finally {
       setIsReproofing(false);
     }
   };
 
   const handlePrintClick = async () => {
+    if (rawPurged) return;
     setIsPrinting(true);
     try {
       await onPrintFrame(frame);
@@ -110,13 +131,43 @@ export function LoupeDarkroomModal({
     }
   };
 
-  const handleDownloadDemo = () => {
-    const src = frame.print_url ?? frame.contact_url;
-    const link = document.createElement("a");
-    link.href = src;
-    link.download = `${frame.original_filename.replace(/\.dng$/i, "")}_${frame.params.stock}.jpg`;
-    link.click();
+  const handleSaveOrShare = async () => {
+    setIsSaving(true);
+    try {
+      const baseUrl = frame.print_url ?? frame.contact_url ?? frame.latent_url ?? "";
+      if (!baseUrl) return;
+      const targetUrl =
+        !isDemoMode && frame.print_url
+          ? `/api/v1/frames/${encodeURIComponent(frame.id)}/print?border=${borderMode}&v=${frame.render_generation}`
+          : baseUrl;
+      const stem = frame.original_filename.replace(/\.dng$/i, "");
+      const filename = `${stem}_${frame.params.stock}${borderMode === "35mm" ? "_35mm" : ""}.jpg`;
+
+      if (!isDemoMode && typeof navigator.share === "function") {
+        const resp = await fetch(targetUrl, { credentials: "include" });
+        if (resp.ok) {
+          const blob = await resp.blob();
+          const file = new File([blob], filename, { type: "image/jpeg" });
+          const nav = navigator as Navigator & {
+            canShare?: (data: ShareData) => boolean;
+          };
+          if (!nav.canShare || nav.canShare({ files: [file] })) {
+            await navigator.share({ files: [file], title: filename });
+            return;
+          }
+        }
+      }
+
+      const link = document.createElement("a");
+      link.href = targetUrl;
+      link.download = filename;
+      link.click();
+    } finally {
+      setIsSaving(false);
+    }
   };
+
+  const displayImgUrl = frame.contact_url ?? frame.latent_url ?? "";
 
   return (
     <div className="loupe-backdrop" role="dialog" aria-modal="true" aria-label="10x 暗房观片放大镜">
@@ -126,7 +177,7 @@ export function LoupeDarkroomModal({
           <div style={{ display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap" }}>
             <span className="mono frame-num">{frame.frame_number}</span>
             <span className="mono" style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
-              {frame.original_filename} · {frame.camera_model} · {frame.lens_model} ({frame.lens_code_6bit})
+              {frame.original_filename} · {frame.camera_model} · {frame.lens_model}
             </span>
             <span className="mono" style={{ fontSize: "12px", color: "var(--text-muted)" }}>
               {frame.aperture} · {frame.shutter_speed} · ISO {frame.iso}
@@ -202,45 +253,49 @@ export function LoupeDarkroomModal({
             dragRef.current = null;
           }}
         >
-          <img
-            src={frame.contact_url}
-            alt={frame.original_filename}
-            className="loupe-img"
-            style={{
-              transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
-              cursor: zoom > 1 ? "grab" : "zoom-in",
-              filter: frame.selected_for_print ? undefined : "grayscale(0.75) brightness(0.45)",
-            }}
-            draggable={false}
-          />
+          {displayImgUrl && (
+            <img
+              src={displayImgUrl}
+              alt={frame.original_filename}
+              className="loupe-img"
+              style={{
+                transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
+                cursor: zoom > 1 ? "grab" : "zoom-in",
+                filter: frame.selected_for_print ? undefined : "grayscale(0.75) brightness(0.45)",
+              }}
+              draggable={false}
+            />
+          )}
           {!frame.selected_for_print && <ChinaRedSlash />}
           {(isReproofing || isPrinting) && (
             <DevelopingOverlay
               message={
                 isPrinting
-                  ? `正在精冲 24MP 成片 · ${activeStockMeta.displayName} + ExifTool 回写...`
-                  : `正在送入显影罐 · 模拟 ${activeStockMeta.displayName} 染料层...`
+                  ? `水洗定影归档中 · 精冲 24MP ${activeStockMeta.displayName} + ExifTool 回写...`
+                  : `入罐显影（${activeStockMeta.processLabel}）· 光谱乳剂模拟 ${activeStockMeta.displayName}...`
               }
             />
           )}
         </div>
       </div>
 
-      {/* Right: Strictly Locked 5-Param Darkroom Drawer (ADR-005) */}
+      {/* Right: Strictly Locked 5 Physical Darkroom Controls (ADR-005 + Capability Matrix) */}
       <aside className="loupe-drawer">
         <div className="loupe-drawer-scroll">
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
             <div>
-              <div style={{ fontSize: "14px", fontWeight: 600 }}>极简暗房参数（5 项）</div>
+              <div style={{ fontSize: "14px", fontWeight: 600 }}>物理暗房工作台（5 项）</div>
               <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>
-                拖动滑块零算力消耗 · 仅点击「重新出样」送云端计算
+                {rawPurged
+                  ? "原片已清理 · 仅可浏览与导出终稿"
+                  : "改参零算力消耗 · 仅点击「重新出样」送云端"}
               </div>
             </div>
-            {hasPendingChanges && (
+            {hasPendingChanges && !rawPurged && (
               <button
                 type="button"
                 className="btn btn-sm"
-                onClick={() => setDraft({ ...frame.params })}
+                onClick={() => setDraft(normalizeDarkroomParams(frame.params))}
                 title="还原为当前小样参数"
               >
                 <RotateCcw size={12} />
@@ -248,12 +303,12 @@ export function LoupeDarkroomModal({
             )}
           </div>
 
-          {/* 1. Stock (6 locked stocks) */}
+          {/* 1. Stock (12 locked stocks) */}
           <div className="control-block">
             <div className="control-label">
-              <span>1. 更换胶卷（6 款物理定标）</span>
-              <span className="mono" style={{ fontSize: "11px", color: "var(--text-muted)" }}>
-                {isPositive ? "反转片 · D50" : "彩色负片"}
+              <span>1. 胶卷型号（12 款锁定）</span>
+              <span className="mono" style={{ fontSize: "11px", color: "var(--accent-safelight-bright)" }}>
+                {activeStockMeta.processLabel}
               </span>
             </div>
             <div className="stock-selector-grid">
@@ -261,8 +316,9 @@ export function LoupeDarkroomModal({
                 <button
                   key={s.id}
                   type="button"
+                  disabled={rawPurged}
                   className={`stock-chip ${draft.stock === s.id ? "selected" : ""}`}
-                  onClick={() => setDraft((prev) => ({ ...prev, stock: s.id }))}
+                  onClick={() => setDraft((prev) => normalizeDarkroomParams({ ...prev, stock: s.id }))}
                 >
                   <span className="stock-dot" style={{ background: s.badgeVar }} />
                   <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
@@ -271,12 +327,149 @@ export function LoupeDarkroomModal({
                 </button>
               ))}
             </div>
+            <div className="control-note">{activeStockMeta.shortNote}</div>
           </div>
 
-          {/* 2. Exposure Compensation EV */}
+          {/* 2. Exposure Rating (capability-gated) */}
+          {activeStockMeta.supportsOverexposureRating ? (
+            <div className="control-block" data-testid="exposure-rating-control">
+              <div className="control-label">
+                <span>2. 曝光定调（过曝拉回）</span>
+              </div>
+              <div className="segmented-row">
+                {EXPOSURE_RATING_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    disabled={rawPurged}
+                    className={`seg-btn ${draft.exposure_rating === opt.id ? "active" : ""}`}
+                    onClick={() =>
+                      setDraft((prev) => ({ ...prev, exposure_rating: opt.id as ExposureRating }))
+                    }
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              <div className="control-note">{activeRatingNote}</div>
+            </div>
+          ) : (
+            <div className="control-block">
+              <div className="control-label">
+                <span>2. 曝光定调</span>
+                <span className="mono" style={{ fontSize: "11px", color: "var(--text-muted)" }}>
+                  反转片锁定 Box
+                </span>
+              </div>
+              <div className="control-note">彩色反转片宽容度窄，按标准额定感光度（Box）直冲正片</div>
+            </div>
+          )}
+
+          {/* 3. Process Mode (capability-gated) */}
+          {activeStockMeta.supportsPushProcess ? (
+            <div className="control-block" data-testid="process-mode-control">
+              <div className="control-label">
+                <span>3. 冲洗工艺（{activeStockMeta.processLabel}）</span>
+              </div>
+              <div className="segmented-row">
+                {PROCESS_MODE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    disabled={rawPurged}
+                    className={`seg-btn ${draft.process_mode === opt.id ? "active" : ""}`}
+                    onClick={() =>
+                      setDraft((prev) => ({ ...prev, process_mode: opt.id as ProcessMode }))
+                    }
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              <div className="control-note">{activeProcessNote}</div>
+            </div>
+          ) : (
+            <div className="control-block">
+              <div className="control-label">
+                <span>3. 冲洗工艺</span>
+                <span className="mono" style={{ fontSize: "11px", color: "var(--text-muted)" }}>
+                  标准 E-6
+                </span>
+              </div>
+              <div className="control-note">反转片锁定标准 E-6 首显与彩显，保留 D50 透射质感</div>
+            </div>
+          )}
+
+          {/* 4. Lens Front Filters (Diffusion + capability-gated Color Temp) */}
           <div className="control-block">
             <div className="control-label">
-              <span>2. 曝光补偿（EV）</span>
+              <span>4. 镜头前置滤镜</span>
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+              <div>
+                <div style={{ fontSize: "11px", color: "var(--text-muted)", marginBottom: "4px" }}>
+                  光学柔光镜（Black Pro-Mist）
+                </div>
+                <div className="segmented-row">
+                  {DIFFUSION_FILTER_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      disabled={rawPurged}
+                      className={`seg-btn ${draft.lens_filter.diffusion === opt.id ? "active" : ""}`}
+                      onClick={() =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          lens_filter: { ...prev.lens_filter, diffusion: opt.id as DiffusionFilterId },
+                        }))
+                      }
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="control-note">{activeDiffusionNote}</div>
+              </div>
+
+              {activeStockMeta.supportsColorTempFilter ? (
+                <div data-testid="color-temp-control">
+                  <div style={{ fontSize: "11px", color: "var(--text-muted)", marginBottom: "4px" }}>
+                    色温转换滤镜（相对 As-Shot 光学偏移）
+                  </div>
+                  <div className="segmented-row" style={{ gridTemplateColumns: "repeat(5, 1fr)" }}>
+                    {COLOR_TEMP_FILTER_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        disabled={rawPurged}
+                        className={`seg-btn ${draft.lens_filter.color_temp === opt.id ? "active" : ""}`}
+                        onClick={() =>
+                          setDraft((prev) => ({
+                            ...prev,
+                            lens_filter: {
+                              ...prev.lens_filter,
+                              color_temp: opt.id as ColorTempFilterId,
+                            },
+                          }))
+                        }
+                      >
+                        {opt.id === "none" ? "无" : opt.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="control-note">{activeColorTempNote}</div>
+                </div>
+              ) : (
+                <div className="control-note">黑白负片 v1.0 暂不开放光学色温转换镜</div>
+              )}
+            </div>
+          </div>
+
+          {/* 5. Print Exposure Compensation EV */}
+          <div className="control-block">
+            <div className="control-label">
+              <span>5. 成片曝光补偿（EV）</span>
               <span className="mono" style={{ color: "var(--accent-safelight-bright)" }}>
                 {draft.exposure_ev > 0 ? `+${draft.exposure_ev.toFixed(1)}` : draft.exposure_ev.toFixed(1)} EV
               </span>
@@ -288,125 +481,40 @@ export function LoupeDarkroomModal({
               min={-2}
               max={2}
               step={0.1}
+              disabled={rawPurged}
               value={draft.exposure_ev}
               onChange={(e) =>
                 setDraft((prev) => ({ ...prev, exposure_ev: Number(e.target.value) }))
               }
             />
+            <div className="control-note">仅微调实拍测光偏差（负片调放大机曝光，正片调透射曝光）</div>
           </div>
 
-          {/* 3. Enlarger Y/M Color Calibration */}
+          {/* Decoupled 35mm border export toggle */}
           <div className="control-block">
             <div className="control-label">
-              <span>3. 暗房校色（冷暖 / 绿品）</span>
-              <span className="mono">
-                {draft.temp_shift > 0 ? `+${draft.temp_shift}` : draft.temp_shift} /{" "}
-                {draft.tint_shift > 0 ? `+${draft.tint_shift}` : draft.tint_shift}
-              </span>
-            </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-              <label style={{ fontSize: "11px", color: "var(--text-muted)" }}>
-                冷蓝 ← 冷暖（Y 滤色）→ 暖黄
-                <input
-                  type="range"
-                  className="darkroom-slider"
-                  aria-label="暗房冷暖校色"
-                  min={-20}
-                  max={20}
-                  step={1}
-                  value={draft.temp_shift}
-                  onChange={(e) =>
-                    setDraft((prev) => ({ ...prev, temp_shift: Number(e.target.value) }))
-                  }
-                />
-              </label>
-              <label style={{ fontSize: "11px", color: "var(--text-muted)" }}>
-                翠绿 ← 绿品（M 滤色）→ 品红
-                <input
-                  type="range"
-                  className="darkroom-slider"
-                  aria-label="暗房绿品校色"
-                  min={-20}
-                  max={20}
-                  step={1}
-                  value={draft.tint_shift}
-                  onChange={(e) =>
-                    setDraft((prev) => ({ ...prev, tint_shift: Number(e.target.value) }))
-                  }
-                />
-              </label>
-            </div>
-          </div>
-
-          {/* 4. Physical Flavor: Halation & Grain */}
-          <div className="control-block">
-            <div className="control-label">
-              <span>4. 物理风味（光晕 / 银盐颗粒）</span>
+              <span>导出版式（零算力静态读取）</span>
               <span className="mono" style={{ fontSize: "11px", color: "var(--text-muted)" }}>
-                默认 off / fine
+                {frame.border_35mm_status === "ready" ? "35mm 已预合成" : "纯净母版"}
               </span>
             </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-              <div>
-                <div style={{ fontSize: "11px", color: "var(--text-muted)", marginBottom: "4px" }}>
-                  光晕（Halation）
-                </div>
-                <div className="segmented-row">
-                  {(["off", "light", "standard"] as HalationLevel[]).map((lvl) => (
-                    <button
-                      key={lvl}
-                      type="button"
-                      className={`seg-btn ${draft.halation === lvl ? "active" : ""}`}
-                      onClick={() => setDraft((prev) => ({ ...prev, halation: lvl }))}
-                    >
-                      {lvl}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div>
-                <div style={{ fontSize: "11px", color: "var(--text-muted)", marginBottom: "4px" }}>
-                  颗粒（Grain · 36mm 等比）
-                </div>
-                <div className="segmented-row">
-                  {(["off", "fine", "standard"] as GrainLevel[]).map((lvl) => (
-                    <button
-                      key={lvl}
-                      type="button"
-                      className={`seg-btn ${draft.grain === lvl ? "active" : ""}`}
-                      onClick={() => setDraft((prev) => ({ ...prev, grain: lvl }))}
-                    >
-                      {lvl}
-                    </button>
-                  ))}
-                </div>
-              </div>
+            <div className="segmented-row" style={{ gridTemplateColumns: "1fr 1fr" }}>
+              <button
+                type="button"
+                className={`seg-btn ${borderMode === "35mm" ? "active" : ""}`}
+                onClick={() => setBorderMode("35mm")}
+              >
+                带 135 齿孔边条
+              </button>
+              <button
+                type="button"
+                className={`seg-btn ${borderMode === "none" ? "active" : ""}`}
+                onClick={() => setBorderMode("none")}
+              >
+                无齿孔纯净全画幅
+              </button>
             </div>
           </div>
-
-          {/* 5. Print Paper (strictly hidden for reversal slide films) */}
-          {!isPositive && (
-            <div className="control-block" data-testid="paper-control">
-              <div className="control-label">
-                <span>5. 负片相纸 / 输出风格</span>
-              </div>
-              <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                {PAPER_CATALOG.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    className={`stock-chip ${draft.paper === p.id ? "selected" : ""}`}
-                    onClick={() => setDraft((prev) => ({ ...prev, paper: p.id as PaperId }))}
-                  >
-                    <div style={{ display: "flex", justifyContent: "space-between", width: "100%" }}>
-                      <span>{p.displayName}</span>
-                      <span style={{ fontSize: "11px", color: "var(--text-muted)" }}>{p.shortNote}</span>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
 
           {/* Read-only EXIF & Recipe traceability card */}
           <div
@@ -423,7 +531,7 @@ export function LoupeDarkroomModal({
               EXIF &amp; 伴生配方（只读）
             </div>
             <div className="mono">
-              {frame.width}×{frame.height} · sRGB ICC · 36.0mm
+              {frame.width}×{frame.height} · sRGB ICC · 36.0mm · Gen #{frame.render_generation}
             </div>
             <div className="mono">
               {frame.original_filename.replace(/\.dng$/i, "")}_{frame.params.stock}.recipe.json
@@ -431,20 +539,22 @@ export function LoupeDarkroomModal({
           </div>
         </div>
 
-        {/* Drawer Footer: Explicit Reproof & 24MP Print */}
+        {/* Drawer Footer */}
         <div className="loupe-drawer-footer">
           <button
             type="button"
             className="btn btn-primary"
-            disabled={!hasPendingChanges || isReproofing || isPrinting}
+            disabled={rawPurged || !hasPendingChanges || isReproofing || isPrinting}
             onClick={() => void handleReproofClick()}
           >
             <Sparkles size={14} />
-            {isReproofing
-              ? "正在重新出样..."
-              : hasPendingChanges
-                ? "重新出样（1200px）"
-                : "参数未修改（零算力消耗）"}
+            {rawPurged
+              ? "原片已清理 · 不可重出样"
+              : isReproofing
+                ? "正在重新出样..."
+                : hasPendingChanges
+                  ? "重新出样（1200px）"
+                  : "参数未修改（零算力消耗）"}
           </button>
 
           <div style={{ display: "flex", gap: "8px" }}>
@@ -452,7 +562,7 @@ export function LoupeDarkroomModal({
               type="button"
               className="btn"
               style={{ flex: 1 }}
-              disabled={isReproofing || isPrinting}
+              disabled={rawPurged || isReproofing || isPrinting}
               onClick={() => void handlePrintClick()}
             >
               <Flame size={14} />
@@ -465,11 +575,12 @@ export function LoupeDarkroomModal({
             <button
               type="button"
               className="btn"
-              onClick={handleDownloadDemo}
-              title="保存当前样片/成片"
+              disabled={isSaving || !displayImgUrl}
+              onClick={() => void handleSaveOrShare()}
+              title="保存 / 分享到相册"
             >
               <Download size={14} />
-              保存
+              {isSaving ? "准备中..." : "存相册"}
             </button>
           </div>
         </div>

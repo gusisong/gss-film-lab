@@ -1,40 +1,52 @@
 /**
- * FilmLabApi abstraction: HttpFilmLabApi (Stage 1 backend) & DemoFilmLabApi (interactive demo).
+ * FilmLabApi abstraction: HttpFilmLabApi (Stage 1/2 backend) & DemoFilmLabApi (interactive demo).
+ * Zero frontend SHA-256 computation; serial 4 MiB chunk slicing sorted naturally by filename.
  */
 
 import {
+  BorderMode,
   DarkroomParams,
   FrameRecord,
   ModalStatusResponse,
-  PaperId,
+  PrintsZipTicketResponse,
   RollDetail,
   RollSummary,
   StockId,
   StorageStatusResponse,
+  UploadInitResponse,
+  UploadProgress,
 } from "../types/api";
 import { DemoFilmLabApi } from "./demoApi";
 
 export interface CreateRollInput {
   title: string;
   default_stock: StockId;
-  default_paper: PaperId;
 }
 
 export interface FilmLabApi {
   readonly isDemoMode: boolean;
+  getSession(): Promise<boolean>;
+  login(pin: string): Promise<boolean>;
   listRolls(): Promise<RollSummary[]>;
   createRoll(input: CreateRollInput): Promise<RollDetail>;
   getRoll(rollId: string): Promise<RollDetail>;
+  developRoll(rollId: string, stock?: StockId): Promise<RollDetail>;
   applyRollStock(
     rollId: string,
     stock: StockId,
-    paper: PaperId,
     scope: "all" | "unprinted"
   ): Promise<RollDetail>;
   printRoll(rollId: string): Promise<RollDetail>;
+  createPrintsZipTicket(rollId: string, border: BorderMode): Promise<PrintsZipTicketResponse>;
+  deleteRollRaw(rollId: string): Promise<{ deleted_files: number; freed_bytes: number }>;
   toggleSelection(frameId: string, selectedForPrint: boolean): Promise<FrameRecord>;
   reproofFrame(frameId: string, params: DarkroomParams): Promise<FrameRecord>;
   printFrame(frameId: string): Promise<FrameRecord>;
+  uploadFilesSerial(
+    rollId: string,
+    files: File[],
+    onProgress?: (progress: UploadProgress) => void
+  ): Promise<{ uploaded: number; skippedDuplicates: number; targetRollIds: string[] }>;
   simulateUploadDng(rollId: string, rejectAsJpg?: boolean): Promise<RollDetail>;
   getModalStatus(): Promise<ModalStatusResponse>;
   probeModal(): Promise<ModalStatusResponse>;
@@ -42,6 +54,15 @@ export interface FilmLabApi {
   unlockCircuitBreaker(): Promise<ModalStatusResponse>;
   simulateBudgetThreshold(ratio: 0.82 | 0.92): Promise<ModalStatusResponse>;
   getStorageStatus(): Promise<StorageStatusResponse>;
+}
+
+const naturalCollator = new Intl.Collator(undefined, {
+  numeric: true,
+  sensitivity: "base",
+});
+
+export function sortFilesNaturally(files: File[]): File[] {
+  return [...files].sort((a, b) => naturalCollator.compare(a.name, b.name));
 }
 
 async function jsonFetch<T>(url: string, init?: RequestInit): Promise<T> {
@@ -63,6 +84,24 @@ async function jsonFetch<T>(url: string, init?: RequestInit): Promise<T> {
 export class HttpFilmLabApi implements FilmLabApi {
   readonly isDemoMode = false;
 
+  async getSession(): Promise<boolean> {
+    const data = await jsonFetch<{ authenticated: boolean }>("/api/v1/auth/session");
+    return data.authenticated;
+  }
+
+  async login(pin: string): Promise<boolean> {
+    const resp = await fetch("/api/v1/auth/login", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pin }),
+    });
+    if (resp.status === 401) return false;
+    if (!resp.ok) throw new Error(await resp.text());
+    const data = (await resp.json()) as { authenticated: boolean };
+    return data.authenticated;
+  }
+
   listRolls(): Promise<RollSummary[]> {
     return jsonFetch<RollSummary[]>("/api/v1/rolls");
   }
@@ -78,15 +117,21 @@ export class HttpFilmLabApi implements FilmLabApi {
     return jsonFetch<RollDetail>(`/api/v1/rolls/${encodeURIComponent(rollId)}`);
   }
 
+  developRoll(rollId: string, stock?: StockId): Promise<RollDetail> {
+    return jsonFetch<RollDetail>(`/api/v1/rolls/${encodeURIComponent(rollId)}/develop`, {
+      method: "POST",
+      body: JSON.stringify(stock ? { stock } : {}),
+    });
+  }
+
   applyRollStock(
     rollId: string,
     stock: StockId,
-    paper: PaperId,
     scope: "all" | "unprinted"
   ): Promise<RollDetail> {
     return jsonFetch<RollDetail>(`/api/v1/rolls/${encodeURIComponent(rollId)}/apply-stock`, {
       method: "POST",
-      body: JSON.stringify({ stock, paper, scope }),
+      body: JSON.stringify({ stock, scope }),
     });
   }
 
@@ -94,6 +139,23 @@ export class HttpFilmLabApi implements FilmLabApi {
     return jsonFetch<RollDetail>(`/api/v1/rolls/${encodeURIComponent(rollId)}/print`, {
       method: "POST",
     });
+  }
+
+  createPrintsZipTicket(rollId: string, border: BorderMode): Promise<PrintsZipTicketResponse> {
+    return jsonFetch<PrintsZipTicketResponse>(
+      `/api/v1/rolls/${encodeURIComponent(rollId)}/prints-zip-ticket?border=${encodeURIComponent(border)}`,
+      { method: "POST" }
+    );
+  }
+
+  deleteRollRaw(rollId: string): Promise<{ deleted_files: number; freed_bytes: number }> {
+    return jsonFetch<{ deleted_files: number; freed_bytes: number }>(
+      `/api/v1/rolls/${encodeURIComponent(rollId)}/raw`,
+      {
+        method: "DELETE",
+        body: JSON.stringify({ confirm: true }),
+      }
+    );
   }
 
   toggleSelection(frameId: string, selectedForPrint: boolean): Promise<FrameRecord> {
@@ -116,8 +178,115 @@ export class HttpFilmLabApi implements FilmLabApi {
     });
   }
 
+  async uploadFilesSerial(
+    rollId: string,
+    files: File[],
+    onProgress?: (progress: UploadProgress) => void
+  ): Promise<{ uploaded: number; skippedDuplicates: number; targetRollIds: string[] }> {
+    const ordered = sortFilesNaturally(files);
+    const targetIds = new Set<string>();
+    let uploaded = 0;
+    let skippedDuplicates = 0;
+
+    // Request Screen Wake Lock if supported by Safari/iOS
+    let wakeLock: { release: () => Promise<void> } | null = null;
+    try {
+      const nav = navigator as Navigator & {
+        wakeLock?: { request: (type: "screen") => Promise<{ release: () => Promise<void> }> };
+      };
+      if (nav.wakeLock) {
+        wakeLock = await nav.wakeLock.request("screen");
+      }
+    } catch {
+      wakeLock = null;
+    }
+
+    try {
+      for (let i = 0; i < ordered.length; i += 1) {
+        const file = ordered[i];
+        onProgress?.({
+          fileIndex: i,
+          totalFiles: ordered.length,
+          filename: file.name,
+          chunkIndex: 0,
+          totalChunks: 1,
+          statusLabel: `初始化分片 ${file.name}...`,
+        });
+
+        const initResp = await jsonFetch<UploadInitResponse>("/api/v1/uploads/init", {
+          method: "POST",
+          body: JSON.stringify({
+            roll_id: rollId,
+            filename: file.name,
+            total_size: file.size,
+          }),
+        });
+        targetIds.add(initResp.target_roll_id);
+
+        if (initResp.status === "duplicate" || !initResp.session_id) {
+          skippedDuplicates += 1;
+          continue;
+        }
+
+        const doneChunks = new Set(initResp.uploaded_chunks);
+        for (let c = 0; c < initResp.total_chunks; c += 1) {
+          if (doneChunks.has(c)) continue;
+          const start = c * initResp.chunk_size;
+          const end = Math.min(file.size, start + initResp.chunk_size);
+          // Strictly slice & send one 4 MiB chunk at a time (zero whole-DNG memory load or SHA-256)
+          const sliceBlob = file.slice(start, end);
+          const putResp = await fetch(
+            `/api/v1/uploads/${encodeURIComponent(initResp.session_id)}/chunks/${c}`,
+            {
+              method: "PUT",
+              credentials: "include",
+              headers: { "Content-Type": "application/octet-stream" },
+              body: sliceBlob,
+            }
+          );
+          if (!putResp.ok) {
+            throw new Error((await putResp.text()) || `Chunk ${c} failed (${putResp.status})`);
+          }
+          onProgress?.({
+            fileIndex: i,
+            totalFiles: ordered.length,
+            filename: file.name,
+            chunkIndex: c + 1,
+            totalChunks: initResp.total_chunks,
+            statusLabel: `串行上传 ${file.name} (${c + 1}/${initResp.total_chunks})`,
+          });
+        }
+
+        onProgress?.({
+          fileIndex: i,
+          totalFiles: ordered.length,
+          filename: file.name,
+          chunkIndex: initResp.total_chunks,
+          totalChunks: initResp.total_chunks,
+          statusLabel: `服务端验真与生成潜影 ${file.name}...`,
+        });
+        const frame = await jsonFetch<FrameRecord>(
+          `/api/v1/uploads/${encodeURIComponent(initResp.session_id)}/complete`,
+          { method: "POST" }
+        );
+        targetIds.add(frame.roll_id);
+        uploaded += 1;
+      }
+    } finally {
+      if (wakeLock) {
+        await wakeLock.release().catch(() => {});
+      }
+    }
+
+    return {
+      uploaded,
+      skippedDuplicates,
+      targetRollIds: Array.from(targetIds),
+    };
+  }
+
   async simulateUploadDng(): Promise<RollDetail> {
-    throw new Error("Live chunked uploader uses /api/v1/uploads/* endpoints.");
+    throw new Error("Live mode uses uploadFilesSerial().");
   }
 
   getModalStatus(): Promise<ModalStatusResponse> {

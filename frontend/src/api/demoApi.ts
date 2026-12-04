@@ -1,21 +1,24 @@
 /**
- * Stateful in-memory DemoFilmLabApi mirroring all Stage 1 REST contracts
- * so the user can experience the full darkroom workflow before Stage 1 backend exists.
+ * Stateful in-memory DemoFilmLabApi mirroring all Stage 1/2 REST contracts
+ * (12 stocks, 5 physical darkroom params, 36-frame auto-split, latent->develop, raw_purged).
  */
 
 import {
+  BorderMode,
   DarkroomParams,
   FrameRecord,
   ModalStatusResponse,
-  PaperId,
+  PrintsZipTicketResponse,
   RollDetail,
   RollSummary,
   StockId,
   StorageStatusResponse,
+  UploadProgress,
   getStockMeta,
+  normalizeDarkroomParams,
 } from "../types/api";
-import { CreateRollInput, FilmLabApi } from "./client";
-import { DemoSceneKey, renderDemoScene } from "./demoRenderer";
+import { CreateRollInput, FilmLabApi, sortFilesNaturally } from "./client";
+import { DemoSceneKey, renderDemoLatent, renderDemoScene } from "./demoRenderer";
 
 interface InternalFrame extends FrameRecord {
   scene: DemoSceneKey;
@@ -26,21 +29,55 @@ interface InternalRoll {
   slug: string;
   title: string;
   default_stock: StockId;
-  default_paper: PaperId;
+  raw_purged: boolean;
   created_at: string;
   frames: InternalFrame[];
 }
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function buildContactThumb(
+const SCENES: DemoSceneKey[] = [
+  "kyoto_torii",
+  "rain_alley",
+  "concrete_shadow",
+  "pacific_horizon",
+  "cafe_silhouette",
+  "shinjuku_rain",
+  "crimson_maple",
+  "snow_shrine",
+];
+
+function renderFrameAssets(
   scene: DemoSceneKey,
   params: DarkroomParams,
   width: number,
-  height: number
-): string {
-  const isPortrait = height > width;
-  return renderDemoScene(scene, params, isPortrait ? 420 : 630, isPortrait ? 630 : 420);
+  height: number,
+  isLatent: boolean
+): {
+  latentUrl: string;
+  latentThumbUrl: string;
+  contactUrl: string | null;
+  contactThumbUrl: string | null;
+} {
+  const portrait = height > width;
+  const lw = portrait ? 534 : 800;
+  const lh = portrait ? 800 : 534;
+  const tw = portrait ? 214 : 320;
+  const th = portrait ? 320 : 214;
+  const cw = portrait ? 600 : 900;
+  const ch = portrait ? 900 : 600;
+
+  const latentUrl = renderDemoLatent(scene, lw, lh);
+  const latentThumbUrl = renderDemoLatent(scene, tw, th);
+  if (isLatent) {
+    return { latentUrl, latentThumbUrl, contactUrl: null, contactThumbUrl: null };
+  }
+  return {
+    latentUrl,
+    latentThumbUrl,
+    contactUrl: renderDemoScene(scene, params, cw, ch),
+    contactThumbUrl: renderDemoScene(scene, params, tw, th),
+  };
 }
 
 export class DemoFilmLabApi implements FilmLabApi {
@@ -69,9 +106,11 @@ export class DemoFilmLabApi implements FilmLabApi {
       warn_80_triggered: false,
       halted_90_triggered: false,
       circuit_breaker_unlocked: false,
+      queue_halted: false,
       contact_count_month: 26,
       print_count_month: 8,
       avg_cost_per_print_usd: 0.0085,
+      billing_dashboard_url: "https://modal.com/settings/usage",
       last_probe_at: "2026-12-01T00:05:00Z",
       last_probe_latency_ms: 142,
       last_telemetry: {
@@ -83,262 +122,235 @@ export class DemoFilmLabApi implements FilmLabApi {
       },
     };
 
-    const seedKyotoFrames: Array<{
-      id: string;
-      num: string;
-      file: string;
-      scene: DemoSceneKey;
-      shutter: string;
-      aperture: string;
-      iso: number;
-      w: number;
-      h: number;
-      selected: boolean;
-      status: FrameRecord["status"];
-      params: DarkroomParams;
-    }> = [
-      {
-        id: "fr-kyoto-01",
-        num: "01A",
-        file: "L1001021.DNG",
-        scene: "kyoto_torii",
-        shutter: "1/250s",
-        aperture: "f/2.8",
+    const kyotoFrames: InternalFrame[] = Array.from({ length: 14 }, (_, idx) => {
+      const i = idx + 1;
+      const scene = SCENES[idx % SCENES.length];
+      const portrait = idx === 2 || idx === 7;
+      const w = portrait ? 3992 : 5976;
+      const h = portrait ? 5976 : 3992;
+      const params: DarkroomParams = normalizeDarkroomParams({
+        stock: idx === 5 ? "kodak_vision3_500t" : "kodak_portra_160",
+        exposure_rating: idx % 3 === 0 ? "over_2_3" : "box",
+        process_mode: "normal",
+        lens_filter: {
+          diffusion: idx === 1 ? "bpm_1_8" : "none",
+          color_temp: idx === 5 ? "85" : "none",
+        },
+        exposure_ev: idx === 4 ? 0.3 : 0.0,
+      });
+      const status: FrameRecord["status"] =
+        idx < 4 ? "print_ready" : idx === 4 ? "print_dirty" : "contact_ready";
+      const assets = renderFrameAssets(scene, params, w, h, false);
+      return {
+        id: `fr-kyoto-${i}`,
+        roll_id: "roll-kyoto-01",
+        frame_index: i,
+        frame_number: `${String(i).padStart(2, "0")}A`,
+        original_filename: `L10010${20 + i}.DNG`,
+        camera_model: "Leica M10",
+        lens_model: "Summicron-M 35mm f/2 ASPH.",
+        lens_code_6bit: "11879",
+        shutter_speed: idx % 2 === 0 ? "1/250s" : "1/60s",
+        aperture: idx % 2 === 0 ? "f/2.8" : "f/2",
         iso: 200,
-        w: 5976,
-        h: 3992,
-        selected: true,
-        status: "print_ready",
-        params: {
-          stock: "kodak_portra_160",
-          exposure_ev: 0.0,
-          temp_shift: 2,
-          tint_shift: 0,
-          halation: "off",
-          grain: "fine",
-          paper: "kodak_endura",
-        },
-      },
-      {
-        id: "fr-kyoto-02",
-        num: "02A",
-        file: "L1001022.DNG",
-        scene: "crimson_maple",
-        shutter: "1/500s",
-        aperture: "f/4.0",
-        iso: 100,
-        w: 5976,
-        h: 3992,
-        selected: true,
-        status: "contact_ready",
-        params: {
-          stock: "fuji_velvia_50",
-          exposure_ev: -0.2,
-          temp_shift: 0,
-          tint_shift: 0,
-          halation: "off",
-          grain: "fine",
-          paper: "kodak_endura",
-        },
-      },
-      {
-        id: "fr-kyoto-03",
-        num: "03A",
-        file: "L1001023.DNG",
-        scene: "rain_alley",
-        shutter: "1/125s",
-        aperture: "f/2.0",
+        captured_at: `2026-12-01 16:${String(10 + i).padStart(2, "0")}:00`,
+        width: w,
+        height: h,
+        selected_for_print: idx !== 6 && idx !== 11,
+        params,
+        status,
+        render_generation: 2,
+        border_35mm_status: status === "print_ready" || status === "print_dirty" ? "ready" : "none",
+        latent_url: assets.latentUrl,
+        latent_thumb_url: assets.latentThumbUrl,
+        contact_url: assets.contactUrl,
+        contact_thumb_url: assets.contactThumbUrl,
+        print_url:
+          status === "print_ready" || status === "print_dirty" ? assets.contactUrl : null,
+        print_dirty: status === "print_dirty",
+        last_compute_seconds: 3.4,
+        last_error: null,
+        scene,
+      };
+    });
+
+    const shinjukuFrames: InternalFrame[] = [0, 1, 2, 3, 4, 5].map((idx) => {
+      const i = idx + 1;
+      const scene = SCENES[(idx + 1) % SCENES.length];
+      const params: DarkroomParams = normalizeDarkroomParams({
+        stock: "kodak_vision3_500t",
+        exposure_rating: "box",
+        process_mode: idx === 2 ? "push_1" : "normal",
+        lens_filter: { diffusion: "bpm_1_8", color_temp: "none" },
+        exposure_ev: 0.0,
+      });
+      const assets = renderFrameAssets(scene, params, 5976, 3992, false);
+      return {
+        id: `fr-shinjuku-${i}`,
+        roll_id: "roll-shinjuku-02",
+        frame_index: i,
+        frame_number: `${String(i).padStart(2, "0")}A`,
+        original_filename: `L10020${10 + i}.DNG`,
+        camera_model: "Leica M10",
+        lens_model: "Summicron-M 35mm f/2 ASPH.",
+        lens_code_6bit: "11879",
+        shutter_speed: "1/125s",
+        aperture: "f/2",
         iso: 400,
-        w: 3992,
-        h: 5976,
-        selected: false,
-        status: "contact_ready",
-        params: {
-          stock: "kodak_portra_400",
-          exposure_ev: 0.3,
-          temp_shift: -2,
-          tint_shift: 0,
-          halation: "off",
-          grain: "fine",
-          paper: "kodak_endura",
-        },
-      },
-      {
-        id: "fr-kyoto-04",
-        num: "04A",
-        file: "L1001024.DNG",
-        scene: "concrete_shadow",
-        shutter: "1/1000s",
+        captured_at: `2026-12-02 20:${String(10 + i).padStart(2, "0")}:00`,
+        width: 5976,
+        height: 3992,
+        selected_for_print: true,
+        params,
+        status: idx < 3 ? "print_ready" : "contact_ready",
+        render_generation: 1,
+        border_35mm_status: idx < 3 ? "ready" : "none",
+        latent_url: assets.latentUrl,
+        latent_thumb_url: assets.latentThumbUrl,
+        contact_url: assets.contactUrl,
+        contact_thumb_url: assets.contactThumbUrl,
+        print_url: idx < 3 ? assets.contactUrl : null,
+        print_dirty: false,
+        last_compute_seconds: 3.9,
+        last_error: null,
+        scene,
+      };
+    });
+
+    // Undeveloped latent_ready roll -> displays as pure matte black bulk canister
+    const latentFrames: InternalFrame[] = [0, 1, 2, 3, 4, 5].map((idx) => {
+      const i = idx + 1;
+      const scene = SCENES[(idx + 3) % SCENES.length];
+      const params: DarkroomParams = normalizeDarkroomParams({
+        stock: "fuji_velvia_50",
+        exposure_rating: "box",
+        process_mode: "normal",
+        lens_filter: { diffusion: "none", color_temp: "none" },
+        exposure_ev: 0.0,
+      });
+      const assets = renderFrameAssets(scene, params, 5976, 3992, true);
+      return {
+        id: `fr-hakone-${i}`,
+        roll_id: "roll-hakone-03",
+        frame_index: i,
+        frame_number: `${String(i).padStart(2, "0")}A`,
+        original_filename: `L10030${10 + i}.DNG`,
+        camera_model: "Leica M10",
+        lens_model: "Summicron-M 35mm f/2 ASPH.",
+        lens_code_6bit: "11879",
+        shutter_speed: "1/500s",
+        aperture: "f/4",
+        iso: 100,
+        captured_at: `2026-12-03 08:${String(10 + i).padStart(2, "0")}:00`,
+        width: 5976,
+        height: 3992,
+        selected_for_print: true,
+        params,
+        status: "latent_ready",
+        render_generation: 1,
+        border_35mm_status: "none",
+        latent_url: assets.latentUrl,
+        latent_thumb_url: assets.latentThumbUrl,
+        contact_url: null,
+        contact_thumb_url: null,
+        print_url: null,
+        print_dirty: false,
+        last_compute_seconds: null,
+        last_error: null,
+        scene,
+      };
+    });
+
+    // B&W Tri-X roll
+    const trixFrames: InternalFrame[] = [0, 1, 2, 3].map((idx) => {
+      const i = idx + 1;
+      const scene = SCENES[(idx + 2) % SCENES.length];
+      const params: DarkroomParams = normalizeDarkroomParams({
+        stock: "kodak_trix_400",
+        exposure_rating: "box",
+        process_mode: "push_1",
+        lens_filter: { diffusion: "none", color_temp: "none" },
+        exposure_ev: 0.0,
+      });
+      const assets = renderFrameAssets(scene, params, 5976, 3992, false);
+      return {
+        id: `fr-ginza-${i}`,
+        roll_id: "roll-ginza-04",
+        frame_index: i,
+        frame_number: `${String(i).padStart(2, "0")}A`,
+        original_filename: `L10040${10 + i}.DNG`,
+        camera_model: "Leica M10",
+        lens_model: "Summicron-M 35mm f/2 ASPH.",
+        lens_code_6bit: "11879",
+        shutter_speed: "1/1000s",
         aperture: "f/5.6",
-        iso: 100,
-        w: 5976,
-        h: 3992,
-        selected: true,
-        status: "print_ready",
-        params: {
-          stock: "fuji_provia_100f",
-          exposure_ev: 0.0,
-          temp_shift: 0,
-          tint_shift: 0,
-          halation: "off",
-          grain: "fine",
-          paper: "kodak_endura",
-        },
-      },
-      {
-        id: "fr-kyoto-05",
-        num: "05A",
-        file: "L1001025.DNG",
-        scene: "cafe_silhouette",
-        shutter: "1/60s",
-        aperture: "f/2.0",
         iso: 400,
-        w: 5976,
-        h: 3992,
-        selected: true,
+        captured_at: `2026-12-03 14:${String(10 + i).padStart(2, "0")}:00`,
+        width: 5976,
+        height: 3992,
+        selected_for_print: true,
+        params,
         status: "contact_ready",
-        params: {
-          stock: "kodak_portra_160",
-          exposure_ev: 0.1,
-          temp_shift: 4,
-          tint_shift: 1,
-          halation: "light",
-          grain: "fine",
-          paper: "kodak_endura",
-        },
-      },
-      {
-        id: "fr-kyoto-06",
-        num: "06A",
-        file: "L1001026.DNG",
-        scene: "snow_shrine",
-        shutter: "1/1000s",
-        aperture: "f/8.0",
-        iso: 100,
-        w: 3992,
-        h: 5976,
-        selected: true,
-        status: "contact_ready",
-        params: {
-          stock: "kodak_ektachrome_e100",
-          exposure_ev: 0.2,
-          temp_shift: 0,
-          tint_shift: 0,
-          halation: "off",
-          grain: "fine",
-          paper: "kodak_endura",
-        },
-      },
-    ];
+        render_generation: 1,
+        border_35mm_status: "none",
+        latent_url: assets.latentUrl,
+        latent_thumb_url: assets.latentThumbUrl,
+        contact_url: assets.contactUrl,
+        contact_thumb_url: assets.contactThumbUrl,
+        print_url: null,
+        print_dirty: false,
+        last_compute_seconds: 2.8,
+        last_error: null,
+        scene,
+      };
+    });
 
     this.rolls = [
       {
-        id: "roll-kyoto-1",
-        slug: "2026-12-01_Kyoto-Day1",
-        title: "Kyoto Day 1 · 伏见与岚山",
-        default_stock: "kodak_portra_160",
-        default_paper: "kodak_endura",
-        created_at: "2026-12-01T09:20:00+08:00",
-        frames: seedKyotoFrames.map((f, idx) => ({
-          id: f.id,
-          roll_id: "roll-kyoto-1",
-          frame_number: f.num,
-          original_filename: f.file,
-          camera_model: "Leica M10",
-          lens_model: "Summicron-M 35mm f/2 ASPH",
-          lens_code_6bit: "11879",
-          shutter_speed: f.shutter,
-          aperture: f.aperture,
-          iso: f.iso,
-          captured_at: `2026-12-01T09:${10 + idx * 4}:18+08:00`,
-          width: f.w,
-          height: f.h,
-          selected_for_print: f.selected,
-          params: f.params,
-          scene: f.scene,
-          contact_url: buildContactThumb(f.scene, f.params, f.w, f.h),
-          print_url:
-            f.status === "print_ready"
-              ? buildContactThumb(f.scene, f.params, f.w, f.h)
-              : null,
-          print_dirty: false,
-          status: f.status,
-          last_compute_seconds: f.status === "print_ready" ? 3.84 : 0.72,
-        })),
+        id: "roll-hakone-03",
+        slug: "2026-12-03_Hakone-Dawn",
+        title: "Hakone Dawn · 未定卷潜影",
+        default_stock: "fuji_velvia_50",
+        raw_purged: false,
+        created_at: "2026-12-03T08:00:00Z",
+        frames: latentFrames,
       },
       {
-        id: "roll-tokyo-1",
-        slug: "2026-11-28_Tokyo-Evening",
-        title: "Tokyo Evening · 新宿夜雨",
-        default_stock: "fuji_provia_100f",
-        default_paper: "kodak_endura",
-        created_at: "2026-11-28T20:15:00+08:00",
-        frames: (
-          [
-            {
-              id: "fr-tyo-01",
-              num: "01A",
-              file: "L1000988.DNG",
-              scene: "shinjuku_rain" as DemoSceneKey,
-              shutter: "1/125s",
-              aperture: "f/2.0",
-              iso: 800,
-            },
-            {
-              id: "fr-tyo-02",
-              num: "02A",
-              file: "L1000989.DNG",
-              scene: "pacific_horizon" as DemoSceneKey,
-              shutter: "1/500s",
-              aperture: "f/5.6",
-              iso: 100,
-            },
-            {
-              id: "fr-tyo-03",
-              num: "03A",
-              file: "L1000990.DNG",
-              scene: "rain_alley" as DemoSceneKey,
-              shutter: "1/60s",
-              aperture: "f/2.0",
-              iso: 400,
-            },
-          ] as const
-        ).map((f, idx) => {
-          const p: DarkroomParams = {
-            stock: "fuji_provia_100f",
-            exposure_ev: 0,
-            temp_shift: 0,
-            tint_shift: 0,
-            halation: "off",
-            grain: "fine",
-            paper: "kodak_endura",
-          };
-          return {
-            id: f.id,
-            roll_id: "roll-tokyo-1",
-            frame_number: f.num,
-            original_filename: f.file,
-            camera_model: "Leica M10",
-            lens_model: "Summicron-M 35mm f/2 ASPH",
-            lens_code_6bit: "11879",
-            shutter_speed: f.shutter,
-            aperture: f.aperture,
-            iso: f.iso,
-            captured_at: `2026-11-28T19:${20 + idx * 7}:02+08:00`,
-            width: 5976,
-            height: 3992,
-            selected_for_print: true,
-            params: p,
-            scene: f.scene,
-            contact_url: buildContactThumb(f.scene, p, 5976, 3992),
-            print_url: null,
-            print_dirty: false,
-            status: "contact_ready",
-            last_compute_seconds: 0.74,
-          };
-        }),
+        id: "roll-kyoto-01",
+        slug: "2026-12-01_Kyoto-Arashiyama",
+        title: "Kyoto · 岚山暮色",
+        default_stock: "kodak_portra_160",
+        raw_purged: false,
+        created_at: "2026-12-01T16:10:00Z",
+        frames: kyotoFrames,
+      },
+      {
+        id: "roll-shinjuku-02",
+        slug: "2026-12-02_Shinjuku-Night",
+        title: "Shinjuku · 霓虹雨夜",
+        default_stock: "kodak_vision3_500t",
+        raw_purged: false,
+        created_at: "2026-12-02T20:10:00Z",
+        frames: shinjukuFrames,
+      },
+      {
+        id: "roll-ginza-04",
+        slug: "2026-12-03_Ginza-Monochrome",
+        title: "Ginza · 银盐街拍",
+        default_stock: "kodak_trix_400",
+        raw_purged: false,
+        created_at: "2026-12-03T14:10:00Z",
+        frames: trixFrames,
       },
     ];
+  }
+
+  async getSession(): Promise<boolean> {
+    return true;
+  }
+
+  async login(): Promise<boolean> {
+    return true;
   }
 
   private toSummary(r: InternalRoll): RollSummary {
@@ -347,171 +359,246 @@ export class DemoFilmLabApi implements FilmLabApi {
       slug: r.slug,
       title: r.title,
       default_stock: r.default_stock,
-      default_paper: r.default_paper,
+      raw_purged: r.raw_purged,
       created_at: r.created_at,
       total_frames: r.frames.length,
+      max_frames: 36,
+      is_full: r.frames.length >= 36,
       selected_count: r.frames.filter((f) => f.selected_for_print).length,
-      contact_ready_count: r.frames.filter((f) => f.status !== "uploading").length,
+      latent_count: r.frames.filter((f) => f.status === "latent_ready").length,
+      contact_ready_count: r.frames.filter((f) => !!f.contact_url).length,
       print_ready_count: r.frames.filter((f) => f.status === "print_ready").length,
-      preview_urls: r.frames.slice(0, 3).map((f) => f.contact_url),
+      preview_urls: r.frames
+        .slice(0, 4)
+        .map((f) => f.contact_thumb_url ?? f.latent_thumb_url ?? ""),
     };
   }
 
   private toDetail(r: InternalRoll): RollDetail {
     return {
       ...this.toSummary(r),
-      frames: r.frames.map((f) => ({ ...f, params: { ...f.params } })),
+      frames: r.frames.map(({ scene: _scene, ...rest }) => ({ ...rest })),
     };
   }
 
-  private assertNotHalted(): void {
+  private assertNotHalted() {
     if (this.modalStatus.halted_90_triggered && !this.modalStatus.circuit_breaker_unlocked) {
-      throw new Error("本月算力已触及 90% 软件熔断线，请前往「通道与账本」知情解锁后再试。");
+      throw new Error(
+        "已触发 Modal 月度 90%（$27.00）软件熔断，请先在「通道与账本」确认解锁。"
+      );
     }
   }
 
-  private recordSpend(mode: "contact" | "print", computeSec: number): void {
-    const cost = mode === "contact" ? 0.0018 : 0.0086;
-    const used = +(this.modalStatus.calibrated_used_usd + cost).toFixed(4);
-    const ratio = used / this.modalStatus.monthly_budget_usd;
-    this.modalStatus.estimated_used_usd = +(this.modalStatus.estimated_used_usd + cost).toFixed(4);
-    this.modalStatus.calibrated_used_usd = used;
-    this.modalStatus.remaining_usd = +Math.max(0, this.modalStatus.monthly_budget_usd - used).toFixed(4);
+  private chargeMock(costUsd: number, mode: "contact" | "print", computeSeconds: number) {
+    this.modalStatus.estimated_used_usd = +(this.modalStatus.estimated_used_usd + costUsd).toFixed(4);
+    this.modalStatus.calibrated_used_usd = +(this.modalStatus.calibrated_used_usd + costUsd).toFixed(4);
+    this.modalStatus.remaining_usd = +Math.max(
+      0,
+      this.modalStatus.monthly_budget_usd - this.modalStatus.calibrated_used_usd
+    ).toFixed(4);
+    if (mode === "contact") this.modalStatus.contact_count_month += 1;
+    else this.modalStatus.print_count_month += 1;
+
+    const ratio = this.modalStatus.calibrated_used_usd / this.modalStatus.monthly_budget_usd;
     this.modalStatus.warn_80_triggered = ratio >= 0.8;
     this.modalStatus.halted_90_triggered = ratio >= 0.9;
-    if (mode === "contact") {
-      this.modalStatus.contact_count_month += 1;
-    } else {
-      this.modalStatus.print_count_month += 1;
-    }
+    this.modalStatus.health_state =
+      this.modalStatus.halted_90_triggered && !this.modalStatus.circuit_breaker_unlocked
+        ? "halted"
+        : "ready";
     this.modalStatus.last_telemetry = {
-      job_id: `demo-${Math.random().toString(16).slice(2, 8)}`,
+      job_id: `demo-${Date.now().toString(36)}`,
       hardware_profile: "gpu_t4_cuda",
-      compute_seconds: computeSec,
+      compute_seconds: computeSeconds,
       cold_start_seconds: 0,
       output_mode: mode,
     };
   }
 
   async listRolls(): Promise<RollSummary[]> {
-    await wait(90);
     return this.rolls.map((r) => this.toSummary(r));
   }
 
   async createRoll(input: CreateRollInput): Promise<RollDetail> {
-    await wait(140);
-    const dateStr = new Date().toISOString().slice(0, 10);
-    const slugSafe = input.title.trim().replace(/\s+/g, "-") || "New-Roll";
-    const newRoll: InternalRoll = {
-      id: `roll-${Date.now()}`,
-      slug: `${dateStr}_${slugSafe}`,
-      title: input.title.trim() || "未命名胶卷",
+    const id = `roll-${Date.now().toString(36)}`;
+    const today = new Date().toISOString().slice(0, 10);
+    const clean = input.title.trim().replace(/[^a-zA-Z0-9\u4e00-\u9fa5_-]+/g, "-");
+    const created: InternalRoll = {
+      id,
+      slug: `${today}_${clean || "Roll"}`,
+      title: input.title.trim(),
       default_stock: input.default_stock,
-      default_paper: input.default_paper,
+      raw_purged: false,
       created_at: new Date().toISOString(),
       frames: [],
     };
-    this.rolls.unshift(newRoll);
-    return this.toDetail(newRoll);
+    this.rolls.unshift(created);
+    return this.toDetail(created);
   }
 
   async getRoll(rollId: string): Promise<RollDetail> {
-    await wait(70);
-    const r = this.rolls.find((item) => item.id === rollId);
-    if (!r) throw new Error("Roll not found");
-    return this.toDetail(r);
+    const roll = this.rolls.find((r) => r.id === rollId);
+    if (!roll) throw new Error("Roll not found");
+    return this.toDetail(roll);
+  }
+
+  async developRoll(rollId: string, stock?: StockId): Promise<RollDetail> {
+    this.assertNotHalted();
+    const roll = this.rolls.find((r) => r.id === rollId);
+    if (!roll) throw new Error("Roll not found");
+    if (roll.raw_purged) throw new Error("原片已清理，无法显影");
+
+    const chosenStock = stock ?? roll.default_stock;
+    roll.default_stock = chosenStock;
+    const meta = getStockMeta(chosenStock);
+    this.modalStatus.health_state = "active";
+    this.modalStatus.active_containers = Math.min(4, roll.frames.length);
+
+    await wait(550);
+    for (const f of roll.frames) {
+      if (f.status !== "latent_ready") continue;
+      f.params = normalizeDarkroomParams({ ...f.params, stock: chosenStock });
+      const assets = renderFrameAssets(f.scene, f.params, f.width, f.height, false);
+      f.contact_url = assets.contactUrl;
+      f.contact_thumb_url = assets.contactThumbUrl;
+      f.status = "contact_ready";
+      f.render_generation += 1;
+      f.last_compute_seconds = 1.6;
+      this.chargeMock(0.001, "contact", 1.6);
+    }
+    this.modalStatus.active_containers = 0;
+    this.modalStatus.health_state = "ready";
+    this.modalStatus.last_telemetry = {
+      job_id: `dev-${meta.id}`,
+      hardware_profile: "gpu_t4_cuda",
+      compute_seconds: 1.6,
+      cold_start_seconds: 0,
+      output_mode: "contact",
+    };
+    return this.toDetail(roll);
   }
 
   async applyRollStock(
     rollId: string,
     stock: StockId,
-    paper: PaperId,
     scope: "all" | "unprinted"
   ): Promise<RollDetail> {
     this.assertNotHalted();
-    const r = this.rolls.find((item) => item.id === rollId);
-    if (!r) throw new Error("Roll not found");
-    r.default_stock = stock;
-    r.default_paper = paper;
-    this.modalStatus.health_state = "active";
-    this.modalStatus.active_containers = Math.min(4, r.frames.length || 1);
+    const roll = this.rolls.find((r) => r.id === rollId);
+    if (!roll) throw new Error("Roll not found");
+    if (roll.raw_purged) throw new Error("原片已清理，无法重出样");
 
-    await wait(850);
-    for (const f of r.frames) {
+    roll.default_stock = stock;
+    this.modalStatus.health_state = "active";
+    this.modalStatus.active_containers = Math.min(4, roll.frames.length);
+    await wait(500);
+
+    for (const f of roll.frames) {
       if (scope === "unprinted" && f.status === "print_ready") continue;
-      f.params = { ...f.params, stock, paper };
-      f.contact_url = buildContactThumb(f.scene, f.params, f.width, f.height);
+      f.params = normalizeDarkroomParams({ ...f.params, stock });
+      const assets = renderFrameAssets(f.scene, f.params, f.width, f.height, false);
+      f.contact_url = assets.contactUrl;
+      f.contact_thumb_url = assets.contactThumbUrl;
+      f.render_generation += 1;
       if (f.print_url) {
         f.print_dirty = true;
         f.status = "print_dirty";
       } else {
         f.status = "contact_ready";
       }
-      this.recordSpend("contact", 0.68);
+      this.chargeMock(0.0012, "contact", 1.5);
     }
-    this.modalStatus.health_state = this.modalStatus.halted_90_triggered ? "halted" : "ready";
+
     this.modalStatus.active_containers = 0;
-    return this.toDetail(r);
+    this.modalStatus.health_state = "ready";
+    return this.toDetail(roll);
   }
 
   async printRoll(rollId: string): Promise<RollDetail> {
     this.assertNotHalted();
-    const r = this.rolls.find((item) => item.id === rollId);
-    if (!r) throw new Error("Roll not found");
-    const targets = r.frames.filter(
+    const roll = this.rolls.find((r) => r.id === rollId);
+    if (!roll) throw new Error("Roll not found");
+    if (roll.raw_purged) throw new Error("原片已清理，无法精冲");
+
+    const targets = roll.frames.filter(
       (f) => f.selected_for_print && (f.status !== "print_ready" || f.print_dirty)
     );
-    if (targets.length === 0) return this.toDetail(r);
-
     this.modalStatus.health_state = "active";
     this.modalStatus.active_containers = Math.min(4, targets.length);
-    await wait(950);
+    await wait(650);
 
     for (const f of targets) {
-      f.print_url = buildContactThumb(f.scene, f.params, f.width, f.height);
+      f.print_url = f.contact_url;
       f.print_dirty = false;
       f.status = "print_ready";
-      f.last_compute_seconds = 3.76;
-      this.recordSpend("print", 3.76);
+      f.border_35mm_status = "ready";
+      f.last_compute_seconds = 3.6;
+      this.chargeMock(0.0085, "print", 3.6);
     }
-    this.modalStatus.health_state = this.modalStatus.halted_90_triggered ? "halted" : "ready";
     this.modalStatus.active_containers = 0;
-    return this.toDetail(r);
+    this.modalStatus.health_state = "ready";
+    return this.toDetail(roll);
+  }
+
+  async createPrintsZipTicket(
+    rollId: string,
+    border: BorderMode
+  ): Promise<PrintsZipTicketResponse> {
+    return {
+      ticket: `demo-ticket-${Date.now().toString(36)}`,
+      expires_in: 60,
+      download_url: `/api/v1/rolls/${encodeURIComponent(rollId)}/prints.zip?border=${border}&ticket=demo`,
+    };
+  }
+
+  async deleteRollRaw(rollId: string): Promise<{ deleted_files: number; freed_bytes: number }> {
+    const roll = this.rolls.find((r) => r.id === rollId);
+    if (!roll) throw new Error("Roll not found");
+    roll.raw_purged = true;
+    return {
+      deleted_files: roll.frames.length,
+      freed_bytes: roll.frames.length * 29 * 1024 * 1024,
+    };
   }
 
   async toggleSelection(frameId: string, selectedForPrint: boolean): Promise<FrameRecord> {
-    await wait(40);
     for (const r of this.rolls) {
-      const f = r.frames.find((item) => item.id === frameId);
+      const f = r.frames.find((x) => x.id === frameId);
       if (f) {
         f.selected_for_print = selectedForPrint;
-        return { ...f, params: { ...f.params } };
+        const { scene: _scene, ...rest } = f;
+        return { ...rest };
       }
     }
     throw new Error("Frame not found");
   }
 
-  async reproofFrame(frameId: string, params: DarkroomParams): Promise<FrameRecord> {
+  async reproofFrame(frameId: string, rawParams: DarkroomParams): Promise<FrameRecord> {
     this.assertNotHalted();
     for (const r of this.rolls) {
-      const f = r.frames.find((item) => item.id === frameId);
+      const f = r.frames.find((x) => x.id === frameId);
       if (f) {
+        if (r.raw_purged) throw new Error("原片已清理，仅可浏览与导出终稿");
         this.modalStatus.health_state = "active";
         this.modalStatus.active_containers = 1;
-        await wait(950);
-        f.params = { ...params };
-        f.contact_url = buildContactThumb(f.scene, f.params, f.width, f.height);
-        f.last_compute_seconds = 0.71;
+        await wait(380);
+        const norm = normalizeDarkroomParams(rawParams);
+        f.params = norm;
+        const assets = renderFrameAssets(f.scene, norm, f.width, f.height, false);
+        f.contact_url = assets.contactUrl;
+        f.contact_thumb_url = assets.contactThumbUrl;
+        f.render_generation += 1;
         if (f.print_url) {
           f.print_dirty = true;
           f.status = "print_dirty";
         } else {
           f.status = "contact_ready";
         }
-        this.recordSpend("contact", 0.71);
-        this.modalStatus.health_state = this.modalStatus.halted_90_triggered ? "halted" : "ready";
+        f.last_compute_seconds = 1.6;
         this.modalStatus.active_containers = 0;
-        return { ...f, params: { ...f.params } };
+        this.chargeMock(0.0012, "contact", 1.6);
+        const { scene: _scene, ...rest } = f;
+        return { ...rest };
       }
     }
     throw new Error("Frame not found");
@@ -520,124 +607,162 @@ export class DemoFilmLabApi implements FilmLabApi {
   async printFrame(frameId: string): Promise<FrameRecord> {
     this.assertNotHalted();
     for (const r of this.rolls) {
-      const f = r.frames.find((item) => item.id === frameId);
+      const f = r.frames.find((x) => x.id === frameId);
       if (f) {
+        if (r.raw_purged) throw new Error("原片已清理，仅可浏览与导出终稿");
         this.modalStatus.health_state = "active";
         this.modalStatus.active_containers = 1;
-        await wait(950);
-        f.print_url = buildContactThumb(f.scene, f.params, f.width, f.height);
+        await wait(480);
+        f.print_url = f.contact_url;
         f.print_dirty = false;
         f.status = "print_ready";
-        f.last_compute_seconds = 3.82;
-        this.recordSpend("print", 3.82);
-        this.modalStatus.health_state = this.modalStatus.halted_90_triggered ? "halted" : "ready";
+        f.border_35mm_status = "ready";
+        f.last_compute_seconds = 3.7;
         this.modalStatus.active_containers = 0;
-        return { ...f, params: { ...f.params } };
+        this.chargeMock(0.0085, "print", 3.7);
+        const { scene: _scene, ...rest } = f;
+        return { ...rest };
       }
     }
     throw new Error("Frame not found");
   }
 
-  async simulateUploadDng(rollId: string, rejectAsJpg = false): Promise<RollDetail> {
-    if (rejectAsJpg) {
+  async uploadFilesSerial(
+    rollId: string,
+    files: File[],
+    onProgress?: (progress: UploadProgress) => void
+  ): Promise<{ uploaded: number; skippedDuplicates: number; targetRollIds: string[] }> {
+    const ordered = sortFilesNaturally(files);
+    let uploaded = 0;
+    const targetRollIds = new Set<string>([rollId]);
+
+    for (let i = 0; i < ordered.length; i += 1) {
+      const file = ordered[i];
+      if (!file.name.toLowerCase().endsWith(".dng")) {
+        throw new Error(`HTTP 422: ${file.name} 不是有效 Leica M10 DNG（5976×3992），已拦截。`);
+      }
+      onProgress?.({
+        fileIndex: i,
+        totalFiles: ordered.length,
+        filename: file.name,
+        chunkIndex: 1,
+        totalChunks: 1,
+        statusLabel: `4MB 串行分片上传 ${file.name} (${i + 1}/${ordered.length})...`,
+      });
       await wait(160);
+      const res = await this.simulateUploadDng(rollId, false, file.name);
+      targetRollIds.add(res.id);
+      uploaded += 1;
+    }
+
+    return { uploaded, skippedDuplicates: 0, targetRollIds: Array.from(targetRollIds) };
+  }
+
+  async simulateUploadDng(
+    rollId: string,
+    rejectAsJpg = false,
+    overrideFilename?: string
+  ): Promise<RollDetail> {
+    await wait(240);
+    if (rejectAsJpg) {
       throw new Error(
-        "422 Unprocessable Entity：检测到误传机内 JPG（5952×3968，缺少 DNGVersion 标签），已拦截入库。"
+        "HTTP 422 Unprocessable Entity: 缺少 DNGVersion (0xC612) 标签且尺寸为 5952×3968 机内 JPG，已坚决拦截。"
       );
     }
-    this.assertNotHalted();
-    const r = this.rolls.find((item) => item.id === rollId);
-    if (!r) throw new Error("Roll not found");
+    let roll = this.rolls.find((r) => r.id === rollId);
+    if (!roll) throw new Error("Roll not found");
+    if (roll.raw_purged) throw new Error("HTTP 409 Conflict: 原片已清理，不可继续导入 DNG。");
 
-    const scenes: DemoSceneKey[] = [
-      "pacific_horizon",
-      "kyoto_torii",
-      "shinjuku_rain",
-      "snow_shrine",
-      "concrete_shadow",
-    ];
-    const scene = scenes[r.frames.length % scenes.length];
-    const nextIdx = r.frames.length + 1;
-    const frameNum = `${String(nextIdx).padStart(2, "0")}A`;
-    const fileNum = 1026 + nextIdx;
-    const params: DarkroomParams = {
-      stock: r.default_stock,
+    if (roll.frames.length >= 36) {
+      const overflowTitle = `${roll.title.replace(/\s+#\d+$/, "")} #2`;
+      let overflow = this.rolls.find((r) => r.title === overflowTitle);
+      if (!overflow) {
+        overflow = {
+          id: `${roll.id}-2`,
+          slug: `${roll.slug}-2`,
+          title: overflowTitle,
+          default_stock: roll.default_stock,
+          raw_purged: false,
+          created_at: new Date().toISOString(),
+          frames: [],
+        };
+        this.rolls.unshift(overflow);
+      }
+      roll = overflow;
+    }
+
+    const nextIdx = roll.frames.length + 1;
+    const frameNumber = `${String(nextIdx).padStart(2, "0")}A`;
+    const scene = SCENES[nextIdx % SCENES.length];
+    const params: DarkroomParams = normalizeDarkroomParams({
+      stock: roll.default_stock,
+      exposure_rating: "box",
+      process_mode: "normal",
+      lens_filter: { diffusion: "none", color_temp: "none" },
       exposure_ev: 0.0,
-      temp_shift: 0,
-      tint_shift: 0,
-      halation: "off",
-      grain: "fine",
-      paper: r.default_paper,
-    };
-
-    this.modalStatus.health_state = "active";
-    this.modalStatus.active_containers = 1;
-    await wait(900);
-
-    r.frames.push({
-      id: `fr-${Date.now()}`,
-      roll_id: r.id,
-      frame_number: frameNum,
-      original_filename: `L100${fileNum}.DNG`,
+    });
+    const assets = renderFrameAssets(scene, params, 5976, 3992, true);
+    roll.frames.push({
+      id: `fr-up-${Date.now().toString(36)}-${nextIdx}`,
+      roll_id: roll.id,
+      frame_index: nextIdx,
+      frame_number: frameNumber,
+      original_filename: overrideFilename ?? `L100${1030 + nextIdx}.DNG`,
       camera_model: "Leica M10",
-      lens_model: "Summicron-M 35mm f/2 ASPH",
+      lens_model: "Summicron-M 35mm f/2 ASPH.",
       lens_code_6bit: "11879",
       shutter_speed: "1/500s",
-      aperture: "f/2.8",
+      aperture: "f/2",
       iso: 200,
-      captured_at: new Date().toISOString(),
+      captured_at: new Date().toISOString().slice(0, 19).replace("T", " "),
       width: 5976,
       height: 3992,
       selected_for_print: true,
       params,
-      scene,
-      contact_url: buildContactThumb(scene, params, 5976, 3992),
+      status: "latent_ready",
+      render_generation: 1,
+      border_35mm_status: "none",
+      latent_url: assets.latentUrl,
+      latent_thumb_url: assets.latentThumbUrl,
+      contact_url: null,
+      contact_thumb_url: null,
       print_url: null,
       print_dirty: false,
-      status: "contact_ready",
-      developing_message: `正在模拟 ${getStockMeta(r.default_stock).displayName} 染料层...`,
-      last_compute_seconds: 0.74,
+      last_compute_seconds: null,
+      last_error: null,
+      scene,
     });
-    this.recordSpend("contact", 0.74);
-    this.modalStatus.health_state = this.modalStatus.halted_90_triggered ? "halted" : "ready";
-    this.modalStatus.active_containers = 0;
-    return this.toDetail(r);
+    return this.toDetail(roll);
   }
 
   async getModalStatus(): Promise<ModalStatusResponse> {
-    await wait(40);
     return { ...this.modalStatus };
   }
 
   async probeModal(): Promise<ModalStatusResponse> {
-    const t0 = performance.now();
-    await wait(150);
+    await wait(200);
     this.modalStatus.last_probe_at = new Date().toISOString();
-    this.modalStatus.last_probe_latency_ms = Math.round(performance.now() - t0);
-    if (!this.modalStatus.halted_90_triggered || this.modalStatus.circuit_breaker_unlocked) {
-      this.modalStatus.health_state = "ready";
-    }
+    this.modalStatus.last_probe_latency_ms = 128;
     return { ...this.modalStatus };
   }
 
   async calibrateLedger(officialUsedUsd: number): Promise<ModalStatusResponse> {
-    await wait(80);
-    const val = Math.max(0, +officialUsedUsd.toFixed(2));
-    const ratio = val / this.modalStatus.monthly_budget_usd;
-    this.modalStatus.calibrated_used_usd = val;
-    this.modalStatus.remaining_usd = +Math.max(0, this.modalStatus.monthly_budget_usd - val).toFixed(2);
+    this.modalStatus.calibrated_used_usd = +officialUsedUsd.toFixed(2);
+    this.modalStatus.remaining_usd = +Math.max(
+      0,
+      this.modalStatus.monthly_budget_usd - officialUsedUsd
+    ).toFixed(2);
+    const ratio = officialUsedUsd / this.modalStatus.monthly_budget_usd;
     this.modalStatus.warn_80_triggered = ratio >= 0.8;
     this.modalStatus.halted_90_triggered = ratio >= 0.9;
-    if (this.modalStatus.halted_90_triggered && !this.modalStatus.circuit_breaker_unlocked) {
-      this.modalStatus.health_state = "halted";
-    } else {
-      this.modalStatus.health_state = "ready";
-    }
+    this.modalStatus.health_state =
+      this.modalStatus.halted_90_triggered && !this.modalStatus.circuit_breaker_unlocked
+        ? "halted"
+        : "ready";
     return { ...this.modalStatus };
   }
 
   async unlockCircuitBreaker(): Promise<ModalStatusResponse> {
-    await wait(80);
     this.modalStatus.circuit_breaker_unlocked = true;
     this.modalStatus.health_state = "ready";
     return { ...this.modalStatus };
@@ -645,11 +770,10 @@ export class DemoFilmLabApi implements FilmLabApi {
 
   async simulateBudgetThreshold(ratio: 0.82 | 0.92): Promise<ModalStatusResponse> {
     this.modalStatus.circuit_breaker_unlocked = false;
-    return this.calibrateLedger(+(this.modalStatus.monthly_budget_usd * ratio).toFixed(2));
+    return this.calibrateLedger(this.modalStatus.monthly_budget_usd * ratio);
   }
 
   async getStorageStatus(): Promise<StorageStatusResponse> {
-    await wait(40);
     return { ...this.storageStatus };
   }
 }

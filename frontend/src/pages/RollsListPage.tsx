@@ -1,15 +1,8 @@
 import { FormEvent, useState } from "react";
-import { Film, Plus, X } from "lucide-react";
-import {
-  PAPER_CATALOG,
-  PaperId,
-  RollSummary,
-  STOCK_CATALOG,
-  StockId,
-  getStockMeta,
-  isPositiveStock,
-} from "../types/api";
+import { Plus, X } from "lucide-react";
 import { CreateRollInput } from "../api/client";
+import { RollSummary, STOCK_CATALOG, StockId } from "../types/api";
+import { CanisterCard } from "../components/CanisterCard";
 
 interface RollsListPageProps {
   rolls: RollSummary[];
@@ -25,7 +18,6 @@ export function RollsListPage({
   const [showCreate, setShowCreate] = useState(false);
   const [title, setTitle] = useState("");
   const [stock, setStock] = useState<StockId>("kodak_portra_160");
-  const [paper, setPaper] = useState<PaperId>("kodak_endura");
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async (e: FormEvent) => {
@@ -35,7 +27,6 @@ export function RollsListPage({
       await onCreateRoll({
         title: title.trim() || "Kyoto Roll",
         default_stock: stock,
-        default_paper: paper,
       });
       setTitle("");
       setShowCreate(false);
@@ -48,9 +39,9 @@ export function RollsListPage({
     <section>
       <div className="page-header">
         <div>
-          <h1 className="page-title">胶卷架（Film Rolls）</h1>
+          <h1 className="page-title">暗房片库（Roll Shelf）</h1>
           <p className="page-subtitle">
-            装卷上传 → 1200px 接触印相审片（红蜡笔挑片）→ 唯一 24MP sRGB 成片交付
+            35mm 商业暗盒片库 · 单卷 36 格物理封顶 · 纯黑暗盒为未显影潜影卷
           </p>
         </div>
 
@@ -64,89 +55,10 @@ export function RollsListPage({
         </button>
       </div>
 
-      <div className="rolls-grid">
-        {rolls.map((roll) => {
-          const stockMeta = getStockMeta(roll.default_stock);
-          return (
-            <button
-              key={roll.id}
-              type="button"
-              className="roll-card"
-              onClick={() => onOpenRoll(roll.id)}
-            >
-              <div className="roll-strip-preview">
-                {roll.preview_urls.length > 0 ? (
-                  roll.preview_urls.map((url, idx) => (
-                    <img
-                      key={`${roll.id}-prev-${idx}`}
-                      src={url}
-                      alt=""
-                      className="roll-strip-thumb"
-                    />
-                  ))
-                ) : (
-                  <div
-                    style={{
-                      gridColumn: "1 / -1",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      color: "var(--text-muted)",
-                      fontSize: "12px",
-                      gap: "6px",
-                    }}
-                  >
-                    <Film size={15} />
-                    空暗盒 · 等待上传 Leica M10 DNG
-                  </div>
-                )}
-              </div>
-
-              <div className="roll-card-body">
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: "8px",
-                  }}
-                >
-                  <span style={{ fontSize: "15px", fontWeight: 600 }}>{roll.title}</span>
-                  <span className="stock-badge">
-                    <span className="stock-dot" style={{ background: stockMeta.badgeVar }} />
-                    {stockMeta.shortName}
-                  </span>
-                </div>
-
-                <div
-                  className="mono"
-                  style={{ fontSize: "11px", color: "var(--text-muted)" }}
-                >
-                  {roll.slug}
-                </div>
-
-                <div
-                  className="mono"
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    fontSize: "12px",
-                    color: "var(--text-secondary)",
-                    borderTop: "1px solid var(--border-subtle)",
-                    paddingTop: "10px",
-                  }}
-                >
-                  <span>底片 {roll.total_frames} 张</span>
-                  <span>已选 {roll.selected_count}</span>
-                  <span style={{ color: "var(--state-ready)" }}>
-                    终稿 {roll.print_ready_count}
-                  </span>
-                </div>
-              </div>
-            </button>
-          );
-        })}
+      <div className="canister-shelf-grid">
+        {rolls.map((roll) => (
+          <CanisterCard key={roll.id} roll={roll} onOpenRoll={onOpenRoll} />
+        ))}
       </div>
 
       {showCreate && (
@@ -180,7 +92,7 @@ export function RollsListPage({
 
             <div className="control-block">
               <div className="control-label">
-                <span>默认胶卷（6 款锁定）</span>
+                <span>默认胶卷（12 款锁定物理档案）</span>
               </div>
               <div className="stock-selector-grid">
                 {STOCK_CATALOG.map((s) => (
@@ -191,31 +103,13 @@ export function RollsListPage({
                     onClick={() => setStock(s.id)}
                   >
                     <span className="stock-dot" style={{ background: s.badgeVar }} />
-                    <span>{s.shortName}</span>
+                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      {s.shortName}
+                    </span>
                   </button>
                 ))}
               </div>
             </div>
-
-            {!isPositiveStock(stock) && (
-              <div className="control-block">
-                <div className="control-label">
-                  <span>默认负片相纸</span>
-                </div>
-                <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                  {PAPER_CATALOG.map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      className={`stock-chip ${paper === p.id ? "selected" : ""}`}
-                      onClick={() => setPaper(p.id)}
-                    >
-                      <span>{p.displayName}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
 
             <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
               <button
