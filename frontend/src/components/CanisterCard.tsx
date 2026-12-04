@@ -1,6 +1,6 @@
 /**
- * Decoupled 35mm Canister Card component for the Roll Shelf.
- * P2 extension boundary: keep canister visual & route invocation isolated here.
+ * Decoupled 35mm Canister display for the de-carded Roll Shelf (ADR-015 & PWA Guide §2.1).
+ * Uses <picture> with companion .webp + fallback .png, shelf hairline, contact shadow, and 4px LED.
  */
 
 import {
@@ -19,14 +19,24 @@ export function isRollUndeveloped(roll: RollSummary): boolean {
 }
 
 function formatRollDate(iso: string): string {
-  const d = iso.slice(0, 10);
-  return d.replace(/-/g, ".");
+  return iso.slice(0, 10).replace(/-/g, ".");
 }
 
 export function CanisterCard({ roll, onOpenRoll }: CanisterCardProps) {
   const undeveloped = isRollUndeveloped(roll);
   const stockMeta = getStockMeta(roll.default_stock);
-  const canisterSrc = undeveloped ? UNEXPOSED_CANISTER_IMAGE : stockMeta.canisterImage;
+  const canisterPng = undeveloped ? UNEXPOSED_CANISTER_IMAGE : stockMeta.canisterImage;
+  const canisterWebp = canisterPng.replace(/\.png$/i, ".webp");
+
+  const ledClass = roll.raw_purged
+    ? "purged"
+    : undeveloped
+      ? "latent"
+      : roll.print_ready_count > 0
+        ? "printed"
+        : roll.contact_ready_count > 0
+          ? "contact"
+          : "empty";
 
   const statusText = roll.raw_purged
     ? "原片已清"
@@ -38,14 +48,6 @@ export function CanisterCard({ roll, onOpenRoll }: CanisterCardProps) {
           ? "空暗盒"
           : `小样 ${roll.contact_ready_count}`;
 
-  const statusTone = roll.raw_purged
-    ? "var(--text-muted)"
-    : undeveloped
-      ? "var(--accent-safelight-bright)"
-      : roll.print_ready_count > 0
-        ? "var(--state-ready)"
-        : "var(--text-secondary)";
-
   return (
     <button
       type="button"
@@ -54,13 +56,18 @@ export function CanisterCard({ roll, onOpenRoll }: CanisterCardProps) {
       aria-label={`${roll.title} · ${undeveloped ? "未定卷潜影" : stockMeta.shortName}`}
     >
       <div className="canister-stage">
-        <img
-          src={canisterSrc}
-          alt={undeveloped ? "未定卷纯黑分装暗盒" : stockMeta.displayName}
-          className="canister-asset"
-          loading="lazy"
-          draggable={false}
-        />
+        <picture className="canister-picture">
+          <source srcSet={canisterWebp} type="image/webp" />
+          <img
+            src={canisterPng}
+            alt={undeveloped ? "未定卷纯黑分装暗盒" : stockMeta.displayName}
+            className="canister-asset"
+            loading="lazy"
+            draggable={false}
+          />
+        </picture>
+        {undeveloped && <span className="canister-unexposed-tag mono">待指定胶卷</span>}
+        <span className="canister-contact-shadow" aria-hidden="true" />
       </div>
 
       <div className="canister-caption mono">
@@ -68,14 +75,17 @@ export function CanisterCard({ roll, onOpenRoll }: CanisterCardProps) {
           {roll.title}
         </div>
         <div className="canister-line-stock">
-          <span>{undeveloped ? "未定卷 · 潜影" : stockMeta.shortName}</span>
+          <span>{undeveloped ? "UNEXPOSED" : stockMeta.shortName.toUpperCase()}</span>
           <span>
             {roll.total_frames}/{roll.max_frames}
           </span>
         </div>
         <div className="canister-line-status">
           <span>{formatRollDate(roll.created_at)}</span>
-          <span style={{ color: statusTone }}>{statusText}</span>
+          <span className="canister-led-group">
+            <i className={`shelf-led ${ledClass}`} aria-hidden="true" />
+            <span>{statusText}</span>
+          </span>
         </div>
       </div>
     </button>

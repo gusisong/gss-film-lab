@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { CSSProperties, PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -54,6 +54,154 @@ function paramsEqual(a: DarkroomParams, b: DarkroomParams): boolean {
   );
 }
 
+interface SegOption<T extends string> {
+  id: T;
+  label: string;
+}
+
+function SegmentedDetentControl<T extends string>({
+  options,
+  value,
+  disabled,
+  onChange,
+}: {
+  options: readonly SegOption<T>[];
+  value: T;
+  disabled?: boolean;
+  onChange: (next: T) => void;
+}) {
+  const activeIdx = Math.max(
+    0,
+    options.findIndex((opt) => opt.id === value)
+  );
+  const style = {
+    "--seg-count": options.length,
+    "--seg-index": activeIdx,
+  } as CSSProperties;
+
+  return (
+    <div className="segmented-row" style={style}>
+      <span className="seg-thumb" aria-hidden="true" />
+      {options.map((opt) => (
+        <button
+          key={opt.id}
+          type="button"
+          disabled={disabled}
+          className={`seg-btn ${value === opt.id ? "active" : ""}`}
+          onClick={() => onChange(opt.id)}
+        >
+          {opt.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+const EV_TICKS = Array.from({ length: 41 }, (_, idx) => Number((-2.0 + idx * 0.1).toFixed(1)));
+
+function VernierEvDial({
+  value,
+  disabled,
+  onChange,
+}: {
+  value: number;
+  disabled?: boolean;
+  onChange: (ev: number) => void;
+}) {
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const lastTapRef = useRef<number>(0);
+
+  const clampStep = (raw: number) => {
+    const clamped = Math.max(-2.0, Math.min(2.0, raw));
+    return Number((Math.round(clamped * 10) / 10).toFixed(1));
+  };
+
+  const updateFromClientX = (clientX: number) => {
+    const el = trackRef.current;
+    if (!el || disabled) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    onChange(clampStep(-2.0 + ratio * 4.0));
+  };
+
+  const handlePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (disabled) return;
+    const now = performance.now();
+    if (now - lastTapRef.current < 280) {
+      onChange(0);
+      lastTapRef.current = 0;
+      return;
+    }
+    lastTapRef.current = now;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    updateFromClientX(e.clientX);
+  };
+
+  const handlePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (disabled || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+    updateFromClientX(e.clientX);
+  };
+
+  const pct = ((value + 2.0) / 4.0) * 100;
+
+  return (
+    <div
+      ref={trackRef}
+      role="slider"
+      tabIndex={disabled ? -1 : 0}
+      aria-label="曝光补偿 EV"
+      aria-valuemin={-2}
+      aria-valuemax={2}
+      aria-valuenow={value}
+      className={`ev-vernier-dial ${disabled ? "is-disabled" : ""}`}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onDoubleClick={() => {
+        if (!disabled) onChange(0);
+      }}
+      onKeyDown={(e) => {
+        if (disabled) return;
+        if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
+          e.preventDefault();
+          onChange(clampStep(value - 0.1));
+        } else if (e.key === "ArrowRight" || e.key === "ArrowUp") {
+          e.preventDefault();
+          onChange(clampStep(value + 0.1));
+        } else if (e.key === "0" || e.key === "Home") {
+          e.preventDefault();
+          onChange(0);
+        }
+      }}
+      title="拖拽或点击刻度调节 EV · 双击归零"
+    >
+      <div className="ev-vernier-zero-notch" aria-hidden="true" />
+      <div className="ev-vernier-ticks" aria-hidden="true">
+        {EV_TICKS.map((t) => {
+          const isInt = Math.abs(t - Math.round(t)) < 0.01;
+          const isHalf = !isInt && Math.abs((t * 2) - Math.round(t * 2)) < 0.01;
+          return (
+            <span
+              key={t}
+              className={`ev-tick ${isInt ? "major" : isHalf ? "half" : "minor"} ${
+                t === 0 ? "zero" : ""
+              }`}
+            />
+          );
+        })}
+      </div>
+      <div className="ev-vernier-labels mono" aria-hidden="true">
+        <span>-2</span>
+        <span>-1</span>
+        <span className="zero-label">0</span>
+        <span>+1</span>
+        <span>+2</span>
+      </div>
+      <div className="ev-vernier-needle" style={{ left: `${pct}%` }} aria-hidden="true" />
+    </div>
+  );
+}
+
 export function LoupeDarkroomModal({
   frames,
   activeIndex,
@@ -73,13 +221,27 @@ export function LoupeDarkroomModal({
   const [isSaving, setIsSaving] = useState(false);
   const [zoom, setZoom] = useState<number>(1);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [comparingOriginal, setComparingOriginal] = useState(false);
+  const [prevContactMap, setPrevContactMap] = useState<Record<string, string>>({});
+  const lastSeenContactRef = useRef<Record<string, string>>({});
   const dragRef = useRef<{ x: number; y: number; startX: number; startY: number } | null>(null);
 
   useEffect(() => {
     setDraft(normalizeDarkroomParams(frame.params));
     setZoom(1);
     setPan({ x: 0, y: 0 });
+    setComparingOriginal(false);
   }, [frame.id, frame.params]);
+
+  useEffect(() => {
+    const cur = frame.contact_url;
+    if (!cur) return;
+    const prevSeen = lastSeenContactRef.current[frame.id];
+    if (prevSeen && prevSeen !== cur) {
+      setPrevContactMap((m) => ({ ...m, [frame.id]: prevSeen }));
+    }
+    lastSeenContactRef.current[frame.id] = cur;
+  }, [frame.id, frame.contact_url]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -167,7 +329,9 @@ export function LoupeDarkroomModal({
     }
   };
 
-  const displayImgUrl = frame.contact_url ?? frame.latent_url ?? "";
+  const prevContactUrl = prevContactMap[frame.id] ?? null;
+  const activeUrl = frame.contact_url ?? frame.latent_url ?? "";
+  const displayImgUrl = comparingOriginal && prevContactUrl ? prevContactUrl : activeUrl;
 
   return (
     <div className="loupe-backdrop" role="dialog" aria-modal="true" aria-label="10x 暗房观片放大镜">
@@ -261,12 +425,28 @@ export function LoupeDarkroomModal({
               style={{
                 transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
                 cursor: zoom > 1 ? "grab" : "zoom-in",
-                filter: frame.selected_for_print ? undefined : "grayscale(0.75) brightness(0.45)",
+                opacity: frame.selected_for_print ? 1 : 0.35,
+                filter: frame.selected_for_print ? undefined : "saturate(0.2)",
               }}
               draggable={false}
             />
           )}
           {!frame.selected_for_print && <ChinaRedSlash />}
+          {prevContactUrl && (
+            <button
+              type="button"
+              className={`compare-original-pill mono ${comparingOriginal ? "is-holding" : ""}`}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                setComparingOriginal(true);
+              }}
+              onPointerUp={() => setComparingOriginal(false)}
+              onPointerLeave={() => setComparingOriginal(false)}
+              onPointerCancel={() => setComparingOriginal(false)}
+            >
+              {comparingOriginal ? "正在显示上一版原样" : "按住对比原样"}
+            </button>
+          )}
           {(isReproofing || isPrinting) && (
             <DevelopingOverlay
               message={
@@ -336,21 +516,12 @@ export function LoupeDarkroomModal({
               <div className="control-label">
                 <span>2. 曝光定调（过曝拉回）</span>
               </div>
-              <div className="segmented-row">
-                {EXPOSURE_RATING_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    disabled={rawPurged}
-                    className={`seg-btn ${draft.exposure_rating === opt.id ? "active" : ""}`}
-                    onClick={() =>
-                      setDraft((prev) => ({ ...prev, exposure_rating: opt.id as ExposureRating }))
-                    }
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
+              <SegmentedDetentControl<ExposureRating>
+                options={EXPOSURE_RATING_OPTIONS}
+                value={draft.exposure_rating}
+                disabled={rawPurged}
+                onChange={(next) => setDraft((prev) => ({ ...prev, exposure_rating: next }))}
+              />
               <div className="control-note">{activeRatingNote}</div>
             </div>
           ) : (
@@ -371,21 +542,12 @@ export function LoupeDarkroomModal({
               <div className="control-label">
                 <span>3. 冲洗工艺（{activeStockMeta.processLabel}）</span>
               </div>
-              <div className="segmented-row">
-                {PROCESS_MODE_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    disabled={rawPurged}
-                    className={`seg-btn ${draft.process_mode === opt.id ? "active" : ""}`}
-                    onClick={() =>
-                      setDraft((prev) => ({ ...prev, process_mode: opt.id as ProcessMode }))
-                    }
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
+              <SegmentedDetentControl<ProcessMode>
+                options={PROCESS_MODE_OPTIONS}
+                value={draft.process_mode}
+                disabled={rawPurged}
+                onChange={(next) => setDraft((prev) => ({ ...prev, process_mode: next }))}
+              />
               <div className="control-note">{activeProcessNote}</div>
             </div>
           ) : (
@@ -411,24 +573,17 @@ export function LoupeDarkroomModal({
                 <div style={{ fontSize: "11px", color: "var(--text-muted)", marginBottom: "4px" }}>
                   光学柔光镜（Black Pro-Mist）
                 </div>
-                <div className="segmented-row">
-                  {DIFFUSION_FILTER_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      disabled={rawPurged}
-                      className={`seg-btn ${draft.lens_filter.diffusion === opt.id ? "active" : ""}`}
-                      onClick={() =>
-                        setDraft((prev) => ({
-                          ...prev,
-                          lens_filter: { ...prev.lens_filter, diffusion: opt.id as DiffusionFilterId },
-                        }))
-                      }
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
+                <SegmentedDetentControl<DiffusionFilterId>
+                  options={DIFFUSION_FILTER_OPTIONS}
+                  value={draft.lens_filter.diffusion}
+                  disabled={rawPurged}
+                  onChange={(next) =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      lens_filter: { ...prev.lens_filter, diffusion: next },
+                    }))
+                  }
+                />
                 <div className="control-note">{activeDiffusionNote}</div>
               </div>
 
@@ -437,27 +592,20 @@ export function LoupeDarkroomModal({
                   <div style={{ fontSize: "11px", color: "var(--text-muted)", marginBottom: "4px" }}>
                     色温转换滤镜（相对 As-Shot 光学偏移）
                   </div>
-                  <div className="segmented-row" style={{ gridTemplateColumns: "repeat(5, 1fr)" }}>
-                    {COLOR_TEMP_FILTER_OPTIONS.map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        disabled={rawPurged}
-                        className={`seg-btn ${draft.lens_filter.color_temp === opt.id ? "active" : ""}`}
-                        onClick={() =>
-                          setDraft((prev) => ({
-                            ...prev,
-                            lens_filter: {
-                              ...prev.lens_filter,
-                              color_temp: opt.id as ColorTempFilterId,
-                            },
-                          }))
-                        }
-                      >
-                        {opt.id === "none" ? "无" : opt.label}
-                      </button>
-                    ))}
-                  </div>
+                  <SegmentedDetentControl<ColorTempFilterId>
+                    options={COLOR_TEMP_FILTER_OPTIONS.map((opt) => ({
+                      id: opt.id,
+                      label: opt.id === "none" ? "无" : opt.label,
+                    }))}
+                    value={draft.lens_filter.color_temp}
+                    disabled={rawPurged}
+                    onChange={(next) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        lens_filter: { ...prev.lens_filter, color_temp: next },
+                      }))
+                    }
+                  />
                   <div className="control-note">{activeColorTempNote}</div>
                 </div>
               ) : (
@@ -466,7 +614,7 @@ export function LoupeDarkroomModal({
             </div>
           </div>
 
-          {/* 5. Print Exposure Compensation EV */}
+          {/* 5. Print Exposure Compensation EV (Mechanical Vernier Dial) */}
           <div className="control-block">
             <div className="control-label">
               <span>5. 成片曝光补偿（EV）</span>
@@ -474,20 +622,12 @@ export function LoupeDarkroomModal({
                 {draft.exposure_ev > 0 ? `+${draft.exposure_ev.toFixed(1)}` : draft.exposure_ev.toFixed(1)} EV
               </span>
             </div>
-            <input
-              type="range"
-              className="darkroom-slider"
-              aria-label="曝光补偿 EV"
-              min={-2}
-              max={2}
-              step={0.1}
-              disabled={rawPurged}
+            <VernierEvDial
               value={draft.exposure_ev}
-              onChange={(e) =>
-                setDraft((prev) => ({ ...prev, exposure_ev: Number(e.target.value) }))
-              }
+              disabled={rawPurged}
+              onChange={(ev) => setDraft((prev) => ({ ...prev, exposure_ev: ev }))}
             />
-            <div className="control-note">仅微调实拍测光偏差（负片调放大机曝光，正片调透射曝光）</div>
+            <div className="control-note">拖拽/点击机械刻度调节（双击归零 · 仅微调测光偏差）</div>
           </div>
 
           {/* Decoupled 35mm border export toggle */}
@@ -498,22 +638,14 @@ export function LoupeDarkroomModal({
                 {frame.border_35mm_status === "ready" ? "35mm 已预合成" : "纯净母版"}
               </span>
             </div>
-            <div className="segmented-row" style={{ gridTemplateColumns: "1fr 1fr" }}>
-              <button
-                type="button"
-                className={`seg-btn ${borderMode === "35mm" ? "active" : ""}`}
-                onClick={() => setBorderMode("35mm")}
-              >
-                带 135 齿孔边条
-              </button>
-              <button
-                type="button"
-                className={`seg-btn ${borderMode === "none" ? "active" : ""}`}
-                onClick={() => setBorderMode("none")}
-              >
-                无齿孔纯净全画幅
-              </button>
-            </div>
+            <SegmentedDetentControl<BorderMode>
+              options={[
+                { id: "35mm", label: "带 135 齿孔边条" },
+                { id: "none", label: "无齿孔纯净全画幅" },
+              ]}
+              value={borderMode}
+              onChange={setBorderMode}
+            />
           </div>
 
           {/* Read-only EXIF & Recipe traceability card */}

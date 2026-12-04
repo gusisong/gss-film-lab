@@ -1,4 +1,4 @@
-import { ChangeEvent, useRef, useState } from "react";
+import { ChangeEvent, useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   Download,
@@ -68,7 +68,42 @@ export function RollWorkspacePage({
   const [zipBorder, setZipBorder] = useState<BorderMode>("35mm");
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ kind: "warn" | "info"; text: string } | null>(null);
+  const [emergingIds, setEmergingIds] = useState<Record<string, boolean>>({});
+  const prevStatusRef = useRef<Record<string, string>>({});
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const newlyEmerged: string[] = [];
+    const nextStatuses: Record<string, string> = {};
+    for (const f of roll.frames) {
+      nextStatuses[f.id] = f.status;
+      const prev = prevStatusRef.current[f.id];
+      if (
+        (prev === "latent_ready" || prev === "contact_queued") &&
+        f.status === "contact_ready"
+      ) {
+        newlyEmerged.push(f.id);
+      }
+    }
+    prevStatusRef.current = nextStatuses;
+
+    if (newlyEmerged.length > 0) {
+      setEmergingIds((prev) => {
+        const next = { ...prev };
+        for (const id of newlyEmerged) next[id] = true;
+        return next;
+      });
+      const timer = window.setTimeout(() => {
+        setEmergingIds((prev) => {
+          const next = { ...prev };
+          for (const id of newlyEmerged) delete next[id];
+          return next;
+        });
+      }, 720);
+      return () => window.clearTimeout(timer);
+    }
+    return undefined;
+  }, [roll.frames]);
 
   const selectedPendingPrintCount = roll.frames.filter(
     (f) => f.selected_for_print && (f.status !== "print_ready" || f.print_dirty)
@@ -190,6 +225,15 @@ export function RollWorkspacePage({
   };
 
   const defaultMeta = getStockMeta(roll.default_stock);
+  const processBathLabel =
+    defaultMeta.processLabel === "E-6"
+      ? "E-6 · 38.0°C"
+      : defaultMeta.processLabel === "B&W"
+        ? "B&W · 20.0°C"
+        : "C-41 · 38.0°C";
+  const hasQueuedFrames = roll.frames.some(
+    (f) => f.status === "contact_queued" || f.status === "print_queued"
+  );
 
   return (
     <section>
@@ -381,19 +425,26 @@ export function RollWorkspacePage({
         </div>
       )}
 
-      {busyLabel && (
+      {(busyLabel || hasQueuedFrames) && (
         <div
           className="panel"
           style={{
             marginBottom: "var(--space-5)",
             display: "flex",
             alignItems: "center",
+            justifyContent: "space-between",
             gap: "14px",
+            flexWrap: "wrap",
             borderColor: "rgba(217, 138, 43, 0.45)",
           }}
         >
-          <div className="safelight-orb" style={{ width: "24px", height: "24px", flexShrink: 0 }} />
-          <span style={{ color: "#f4d6ad", fontSize: "13px" }}>{busyLabel}</span>
+          <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
+            <div className="safelight-orb" style={{ width: "24px", height: "24px", flexShrink: 0 }} />
+            <span style={{ color: "#f4d6ad", fontSize: "13px" }}>
+              {busyLabel ?? `暗房显影槽处理中 · ${defaultMeta.displayName}`}
+            </span>
+          </div>
+          <span className="mono process-temp-badge">{processBathLabel}</span>
         </div>
       )}
 
@@ -405,10 +456,22 @@ export function RollWorkspacePage({
           </p>
         </div>
       ) : (
-        <div className="printfile-sleeve-sheet">
+        <div
+          className={`printfile-sleeve-sheet ${
+            !isUndevelopedRoll && defaultMeta.category === "positive" ? "is-reversal" : "is-negative"
+          }`}
+        >
+          <div className="printfile-vertical-watermark mono" aria-hidden="true">
+            PRINT FILE 35-6B · ARCHIVAL
+          </div>
+
           <div className="printfile-sleeve-header mono">
-            <span>PRINTFILE 35-6B · ACID-FREE ARCHIVAL SLEEVE</span>
-            <span>点击任意一条胶片带进入 1200px 放大审片</span>
+            <span>PRINT FILE 35-6B · ACID-FREE ARCHIVAL SLEEVE</span>
+            <span>
+              {!isUndevelopedRoll && defaultMeta.category === "positive"
+                ? "D50 观片灯箱 · E-6 反转片"
+                : "点击任意一条胶片带进入 1200px 放大审片"}
+            </span>
           </div>
 
           <div className="sleeve-strips-list">
@@ -430,12 +493,9 @@ export function RollWorkspacePage({
                     if (!frame) {
                       return <div key={`empty-${sIdx}-${slotIdx}`} className="sleeve-cell empty" />;
                     }
-                    const thumbSrc =
-                      frame.contact_thumb_url ??
-                      frame.latent_thumb_url ??
-                      frame.contact_url ??
-                      frame.latent_url ??
-                      "";
+                    const contactSrc = frame.contact_thumb_url ?? frame.contact_url ?? "";
+                    const latentSrc = frame.latent_thumb_url ?? frame.latent_url ?? "";
+                    const thumbSrc = contactSrc || latentSrc;
                     const isCulled = !frame.selected_for_print;
                     const isQueued =
                       frame.status === "uploading" ||
@@ -443,18 +503,28 @@ export function RollWorkspacePage({
                       frame.status === "print_queued";
                     const isPrintReady = frame.status === "print_ready" && !frame.print_dirty;
                     const isDirty = frame.print_dirty || frame.status === "print_dirty";
+                    const isEmerging = !!emergingIds[frame.id];
 
                     return (
                       <div
                         key={frame.id}
-                        className={`sleeve-cell ${isCulled ? "culled" : ""}`}
+                        className={`sleeve-cell ${isCulled ? "culled" : ""} ${isQueued ? "is-developing" : ""}`}
                         data-testid={`sleeve-frame-${frame.frame_number}`}
                       >
+                        {latentSrc && contactSrc && (
+                          <img
+                            src={latentSrc}
+                            alt=""
+                            className="sleeve-thumb-img sleeve-latent-underlay"
+                            loading="lazy"
+                            draggable={false}
+                          />
+                        )}
                         {thumbSrc && (
                           <img
                             src={thumbSrc}
                             alt=""
-                            className="sleeve-thumb-img"
+                            className={`sleeve-thumb-img ${isEmerging ? "is-emerging" : ""}`}
                             loading="lazy"
                             draggable={false}
                           />

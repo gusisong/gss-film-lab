@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { ChevronLeft, ChevronRight, ZoomIn, X } from "lucide-react";
+import { ZoomIn, X } from "lucide-react";
 import { FrameRecord, getStockMeta } from "../types/api";
 import { ChinaRedSlash } from "./ChinaRedSlash";
 import { DevelopingOverlay } from "./DevelopingOverlay";
@@ -80,29 +80,24 @@ export function FilmStripModal({
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-          <button
-            type="button"
-            className="btn btn-sm"
-            disabled={stripIndex <= 0}
-            onClick={() => onSelectStrip(stripIndex - 1)}
-          >
-            <ChevronLeft size={14} />
-            上一条
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm"
-            disabled={stripIndex >= totalStrips - 1}
-            onClick={() => onSelectStrip(stripIndex + 1)}
-          >
-            下一条
-            <ChevronRight size={14} />
-          </button>
           <button type="button" className="btn btn-sm" onClick={onClose} aria-label="返回 6×6 底片袋">
             <X size={14} />
             返回底片袋
           </button>
         </div>
+      </div>
+
+      {/* Top Spotlight Rail: ▲ STRIP */}
+      <div className="strip-rail-bar">
+        <button
+          type="button"
+          className="strip-rail-btn mono"
+          disabled={stripIndex <= 0}
+          onClick={() => onSelectStrip(stripIndex - 1)}
+          aria-label="上一条胶片带"
+        >
+          ▲ STRIP {stripIndex > 0 ? `${stripIndex}/${totalStrips}` : "—"}
+        </button>
       </div>
 
       {/* Authentic 35mm Strip Viewport with CSS Scroll-Snap */}
@@ -202,8 +197,21 @@ export function FilmStripModal({
         </div>
       </div>
 
+      {/* Bottom Spotlight Rail: ▼ STRIP */}
+      <div className="strip-rail-bar">
+        <button
+          type="button"
+          className="strip-rail-btn mono"
+          disabled={stripIndex >= totalStrips - 1}
+          onClick={() => onSelectStrip(stripIndex + 1)}
+          aria-label="下一条胶片带"
+        >
+          ▼ STRIP {stripIndex < totalStrips - 1 ? `${stripIndex + 2}/${totalStrips}` : "—"}
+        </button>
+      </div>
+
       <div className="strip-modal-hint mono">
-        左右滑动审视 6 帧 · 点击「保留 / 跳过」红蜡笔挑片 · 点击画面进入 10× 放大镜
+        左右滑动审视 6 帧 · 上下导轨切换 STRIP · 点击「保留 / 跳过」红蜡笔挑片 · 点击画面进入 10× 放大镜
       </div>
     </div>
   );

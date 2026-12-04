@@ -13,6 +13,8 @@
 *.p12
 *secret*
 *token*
+!frontend/src/tokens/
+!frontend/src/tokens/tokens.css
 .modal.toml
 
 # Local Data Vault & Media Assets
