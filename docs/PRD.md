@@ -85,7 +85,7 @@
 2. **虚拟无酸底片袋审片（PrintFile 35-6B 三级渐进式检视）**：
    * **Level 1（6×6 无酸底片袋全局概览）**：固定比例展示 6 条横向 6 格胶片带，仅加载 `320px` 轻量缩略图（总纹理内存约 10MB），图上严禁覆盖文字角标，仅以翠绿/琥珀/脉冲点与红蜡笔斜杠区分状态；
    * **Level 2（单条 6 帧居中放大检视）**：点击任意一条胶片带压暗背景居中放大该条 6 帧（按需加载 `1200px` 接触印相与完整 ISO 1007 齿孔边字），支持 CSS `scroll-snap-type: x mandatory` 左右滑动、红蜡笔挑片与 `上一条 / 下一条`（`STRIP 1/6`–`6/6`）切换；
-   * **Level 3（10× 观片放大镜与 5 项物理暗房台）**：点击单帧进入 10× 放大镜与 5 项物理暗房控制，前置滤镜与工艺选项下方附单行物理人话注释，严格显式点击「重新出样」。
+   * **Level 3（10× 观片放大镜与单张光学暗房台）**：点击单帧进入 10× 放大镜，顶部只读展示本卷统一胶卷/定调/工艺铭文，下方调整单张前置滤镜与成片曝光 EV（附单行物理人话注释），严格显式点击「重新出样」。
 3. **正式放大精冲与后台预合成双形态交付（Print & Background Pre-Composite）**：
    * 点击「正式冲洗（已选 N 张）」，后端调度 Modal（T4 GPU）将选中底片逐张渲染为唯一 **24MP 全尺寸无边框纯净 sRGB 母版（`5976×3992`）**；
    * 回传后在 `mac-server` 本地通过 `ExifTool` 无损拷贝完整原始元数据并写入胶片名称注释，同时落盘伴生 `recipe.json`（含 `engine_commit`）；
@@ -215,7 +215,7 @@ print_dirty ──(点击「重冲此张 24MP」)──────────�
 
 ### 6.4 底片操作与资产获取（Frames）
 * `PATCH /api/v1/frames/{frame_id}/selection`：`{ "selected_for_print": false }`（红蜡笔挑片状态切换；不释放 `36` 张物理帧号额度）。
-* `POST /api/v1/frames/{frame_id}/preview`：`{ "stock", "exposure_rating", "process_mode", "lens_filter": { "diffusion", "color_temp" }, "exposure_ev" }` -> 显式「重新出样」并递增 `render_generation` 乐观锁（仅更新接触印相 + 320px 缩略图，若已有 24MP 终稿则置 `print_dirty = true`；按 12 款卷能力位矩阵规范化参数）。
+* `POST /api/v1/frames/{frame_id}/preview`：`{ "stock", "exposure_rating", "process_mode", "lens_filter": { "diffusion", "color_temp" }, "exposure_ev" }` -> 显式「重新出样」并递增 `render_generation` 乐观锁（当前前端 UI 锁定整卷 `stock`/`exposure_rating`/`process_mode`，单张仅传当前卷值并调整 `lens_filter` 与 `exposure_ev`；仅更新接触印相 + 320px 缩略图，若已有 24MP 终稿则置 `print_dirty = true`；按 12 款卷能力位矩阵规范化参数）。
 * *(P1 后期/P2 预留)* `POST /api/v1/frames/{frame_id}/test-strip`：在 10x 放大镜对单张底片触发单次 DNG 解码连跑 6 款胶卷 1200px 试条对比（优先路由 8 vCPU CPU）。
 * `POST /api/v1/frames/{frame_id}/print`：单独将本张提交/重冲 24MP 纯净母版并触发后台 `Semaphore(1)` 预合成 35mm 齿孔版（覆盖旧母版与 `recipe.json`）。
 * `GET /api/v1/frames/{frame_id}/latent?size=full|thumb&v={gen}`：返回 800px 潜影或 320px 缩略图 JPEG（带 `?v=` 时返回 `immutable` 缓存头）。
@@ -279,5 +279,5 @@ film-lab-data/
 * **阶段 1**：基于 `MockRenderProvider` 的后端静态检查与单元测试全绿；前端类型检查与构建通过；接入真实 Modal Volume v2 与 Endpoint 完成真实 M10 DNG 上传、潜影、接触印相、显式重新出样、24MP 精冲、EXIF 回写、`recipe.json`、四态灯、账本熔断与多阶段 Docker 镜像构建闭环验证（**已完成**）。
 * **阶段 2（拆分为 2A / 2B / 2C 推进，验收标准详见 [`docs/PWA_UX_AND_QA_GUIDE.md`](./PWA_UX_AND_QA_GUIDE.md)）**：
   * **阶段 2A（PWA 图标与资产规范）**：3 套无圆角纯净正方形 PNG 图标（默认 `rangefinder` 内嵌 **3:2 横向长方形** 35mm 亮线取景框，主视觉收敛中心 72% 安全区）、`#0D0D0F` 无缝暗色启动屏及 13 张暗盒伴生 WebP 优化落地；
-  * **阶段 2B（暗房器材美学与四大核心交互）**：完成 `tokens.css` 扩充、去卡片化暗盒托架与 4px LED、PrintFile 热压封口纹与正负片情绪区分、`#161618` 放大镜衬底与机械游标 EV 刻度尺，以及 650ms 潜影化学浮现、`▲/▼ STRIP` 聚光灯切条、180ms SVG 红蜡笔、零成本「按住对比原样」与 35mm/纯净秒切；
+  * **阶段 2B（暗房器材美学与四大核心交互）**：完成 `tokens.css` 扩充、干燥箱贯通搁板与暗盒背面探出胶带状态贴纸（右下角帧数 + 2 行铭文）、无外框无水印 PrintFile D50 灯箱与反转片情绪区分、连续 ISO 1007 35mm KS 齿孔胶片带（带内零遮挡）、`#161618` 放大镜衬底与机械游标 EV 刻度尺（一卷一味约束），以及 650ms 潜影化学浮现、`▲/▼ STRIP` 聚光灯切条、180ms SVG 红蜡笔、零成本「按住对比原样」与单张/批量直存 iOS 相册。
   * **阶段 2C（宿主机部署、真机 QA Gate 与 `v1.0.0` 发布）**：部署 `mac-server` 统一容器与每日 `VACUUM INTO` 定时热备，通过 5 张 M10 黄金样张回归与 `mac-server-telemetry.jsonl` 负载/温度持久化基准门禁；iPhone/iPad 通过 Tailscale Serve HTTPS 安装为 `Film Lab`，逐项通过 `docs/PWA_UX_AND_QA_GUIDE.md` 第 4 节全部真机 QA Gate（低光视觉、伪原生边界、单手大拇指链路、锁屏抗中断与相册 EXIF/sRGB 一致性）后，发布不可变 `v1.0.0` Tag。

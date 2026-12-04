@@ -16,6 +16,7 @@
 * [`agent.md`](./agent.md) — AI Agent 与工程开发唯一操作手册与不可逾越红线
 * [`docs/DECISIONS.md`](./docs/DECISIONS.md) — 关键架构决策记录（ADR-001 至 ADR-015）
 * [`docs/PWA_UX_AND_QA_GUIDE.md`](./docs/PWA_UX_AND_QA_GUIDE.md) — PWA 前端器材感体验、四大交互亮点与真机/`mac-server` 验收剧本
+* [`docs/REAL_DEVICE_TEST_MANUAL.md`](./docs/REAL_DEVICE_TEST_MANUAL.md) — 摄影师视角 iPhone / iPad 实机暗房验收手册
 
 ## 阶段路线图
 
@@ -24,11 +25,11 @@
 | **阶段 -1** | 仓库初始化、安全 `.gitignore` 与前置三份治理文档定稿 | **已完成** |
 | **阶段 0** | Modal 无状态渲染镜像部署（`noahhaasis/negs`）、12 卷与 `as_shot` 白平衡定标封板 | **已完成** |
 | **阶段 1** | P0 核心控制面（`backend/`）、`ModalRenderProvider`、账本熔断与暗房 PWA 联调 | **已完成**（离线单测、真实 Modal Volume v2 + M10 DNG 三段式全链路联调与多阶段 Docker 镜像构建全部通过） |
-| **阶段 2** | P1 宿主机部署、PWA 器材感精雕、Icon 定稿、热备、黄金样张、真机 QA Gate 与 `v1.0.0` 发布 | **进行中**（统一 Docker 镜像、WAL 热备与黄金回归脚本已就绪；按原定流程推进 `mac-server` 宿主机部署与真机实测并持续持久化 CPU/内存/温度遥测，后续衔接阶段 2A 3:2 旁轴直角图标/启动屏与 2B 去卡片化暗房交互精雕，通过全部 QA Gate 后发布 `v1.0.0`） |
+| **阶段 2** | P1 宿主机部署、PWA 器材感精雕、Icon 定稿、热备、黄金样张、真机 QA Gate 与 `v1.0.0` 发布 | **待真机终验后发布 `v1.0.0`**（阶段 2A 3:2 旁轴图标/WebP、阶段 2B 干燥箱搁板/背面胶带贴纸/D50 灯箱/纯净 35mm 胶片带/一卷一味重塑与直存相册、`mac-server` 宿主机部署、Tailscale Serve HTTPS、5/5 黄金样张回归、每日 `VACUUM INTO` 热备与初始 PIN 均已落地；现仅待 iPhone/iPad 真机 QA Gate 终验后打不可变 `v1.0.0` Tag） |
 | **阶段 3** | P2 长周期演进（UI 渐进打磨、`archived` 冷热归档、推送通知、CI、多镜头统计标定） | 规划预留 |
 
 ## 部署与运维（阶段 2）
 
-* **统一前后端容器部署（`mac-server`）**：`docker compose up -d --build` 使用多阶段 `backend/Dockerfile` 构建 Vite 前端并在 FastAPI 单进程（`--workers 1`）中通过 `FRONTEND_DIST_DIR=/app/frontend_dist` 统一提供 SPA 与 `/api/v1/*` 服务。
+* **统一前后端容器部署（`mac-server`）**：开发机本地执行 `docker compose build` 构建包含 Vite 前端（`FRONTEND_DIST_DIR=/app/frontend_dist`）与 FastAPI 单进程（`--workers 1`）的一体化镜像，通过 `docker save ... | gzip -1 | ssh mac-server ... docker load` 零编译流式传输并执行 `docker compose up -d --no-build`；宿主机端口可通过 `.env` 的 `APP_PORT`（如 `8091` 避让同机已占用的 `8090` 端口）独立映射至容器 `8090`，由 Tailscale Serve 对外提供自动 HTTPS。
 * **SQLite WAL 在线热备（ADR-009）**：通过 `scripts/backup_db.sh`（严格使用 `VACUUM INTO` 与 `PRAGMA integrity_check`）打包 `lab.sqlite` 与 `profiles/`；可安装 `scripts/systemd/film-lab-backup.{service,timer}` 每日凌晨自动热备。
-* **黄金样张回归门禁（ADR-012）**：升级渲染镜像或参数前执行 `.venv/bin/python scripts/run_golden_suite.py --provider modal --strict`（离线验证可用 `--provider mock`）生成 `summary.json` 与 `golden-report.html`。
+* **黄金样张回归门禁与宿主机遥测（ADR-010 / ADR-012）**：升级渲染镜像或参数前执行 `.venv/bin/python scripts/run_golden_suite.py --provider modal --strict`（离线验证可用 `--provider mock`）生成 `summary.json` 与 `golden-report.html`；`mac-server` 实机压测前后运行 `python3 scripts/collect_host_telemetry.py --data-root ~/film-lab-data --phase <stage>` 持久化采集 CPU 负载、内存与温度。

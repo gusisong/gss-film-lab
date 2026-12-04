@@ -19,7 +19,7 @@
 ## ADR-003：前端采用 React + TypeScript + Vite，与后端彻底解耦并独立抽离 Design Tokens
 * **状态**：Accepted（2026-11-30；2026-12-04 阶段 2 前端精雕与真机 QA 基线修订）
 * **背景**：用户对暗房视觉与旁轴机械手感品味要求高，需要在真机使用中持续收集灵感并渐进式微调前端细节，同时绝不希望前端改版波及稳定的渲染控制面。
-* **决策**：前端采用 React + TypeScript + Vite 构建独立 SPA/PWA，仅通过 RESTful JSON API（`/api/v1/*`）与后端通信；所有颜色、字体、间距、圆角、动效曲线集中抽离至 `frontend/src/tokens/tokens.css`。同时将**平滑交互动效**与**精密光学器材感**确立为一级基线：药丸/分段选项滑动切换（`--ease-detent: cubic-bezier(0.2, 0, 0, 1)`）、页面与视图跳转、10x 放大镜及抽屉/弹窗进出均须具备统一机械阻尼过渡（兼容 `prefers-reduced-motion`）；片库去卡片化立于 `#0E0E10` 托架线与接触阴影之上、Level 3 放大镜衬底锁定 `#161618`（禁止纯黑 `#000000` 以防 OLED 暗部发闷误判）；iOS/iPadOS 桌面图标采用**无自带圆角的纯净直角正方形 PNG**（主视觉收敛于中心 72% 安全区），默认挂载 `rangefinder` 图标内部 Leica M 35mm 亮线框**必须呈 3:2 横向长方形（36×24mm 比例）**，详见 [`docs/PWA_UX_AND_QA_GUIDE.md`](./PWA_UX_AND_QA_GUIDE.md)。
+* **决策**：前端采用 React + TypeScript + Vite 构建独立 SPA/PWA，仅通过 RESTful JSON API（`/api/v1/*`）与后端通信；所有颜色、字体、间距、圆角、动效曲线集中抽离至 `frontend/src/tokens/tokens.css`。同时将**平滑交互动效**与**精密光学器材感**确立为一级基线：药丸/分段选项滑动切换（`--ease-detent: cubic-bezier(0.2, 0, 0, 1)`）、页面与视图跳转、10x 放大镜及抽屉/弹窗进出均须具备统一机械阻尼过渡（兼容 `prefers-reduced-motion`）；片库去卡片化齐底站立于干燥箱贯通水平搁板与接触阴影之上，暗盒右上角背面探出牛皮胶带状态贴纸、右下角悬置帧数角标、搁板下方保留两行极简铭文；Level 2 连续 35mm 胶片带（每帧上下 8 枚 ISO 1007 KS 齿孔）片基与齿孔区内严禁放置任何文字或按钮遮挡；Level 3 放大镜衬底锁定 `#161618`（禁止纯黑 `#000000` 以防 OLED 暗部发闷误判）；iOS/iPadOS 桌面图标采用**无自带圆角的纯净直角正方形 PNG**（主视觉收敛于中心 72% 安全区），默认挂载 `rangefinder` 图标内部 Leica M 35mm 亮线框**必须呈 3:2 横向长方形（36×24mm 比例）**，详见 [`docs/PWA_UX_AND_QA_GUIDE.md`](./PWA_UX_AND_QA_GUIDE.md)。
 * **影响**：视觉与手势迭代完全局限在前端展示层，开发期无重构波及风险。
 
 ## ADR-004：统一输出色彩空间锁定 `sRGB` 并强制大小图内嵌 ICC Profile
@@ -35,12 +35,14 @@
   1. **严格锁死 12 款常用胶卷库（6 款主力 + 6 款电影/黑白备选）**：
      * **主力 6 卷**：`Fuji Provia 100F`、`Kodak Ektachrome E100`、`Fuji Velvia 50`（直接采用 `noahhaasis/negs` 社区数字化 AF3-0221E2 官方 Datasheet，CC BY-SA 4.0，禁止脚本手工改写曲线）、`Kodak Portra 160`、`Kodak Portra 400`、`Kodak Ektar 100`；
      * **常用备选 6 卷**：`CineStill 800T`、`Kodak Vision3 250D (5207)`、`Kodak Vision3 500T (5219)`、`Kodak Vision3 50D (5203)`、`Ilford HP5 Plus 400`、`Kodak Tri-X 400 (TX400)`（均直接复用 `noahhaasis/negs` 官方档案）。
-  2. **前端控制项严格收敛为 5 项纯粹物理拍摄/送冲决策（配合 12 款卷能力位矩阵）**：
-     * `stock`：胶卷型号；
-     * `exposure_rating`：曝光定调（`box` | `over_2_3` | `over_1`，彩色负片/电影负片/黑白负片开放，彩色反转片隐藏并锁定 `box`）；
-     * `process_mode`：冲洗工艺（`normal` | `push_1` | `push_2`，彩色负片/电影负片/黑白负片开放，反转片锁定 `E-6`）；
-     * `lens_filter`：镜头前置滤镜（柔光镜 `none | bpm_1_8 | bpm_1_4` + 色温转换镜 `none | 80a | 80b | 85 | 85b`，彩色卷开放、黑白负片 v1.0 先关闭）；
-     * `exposure_ev`：成片曝光补偿（`-2.0..+2.0 EV`）。
+  2. **前端控制项严格收敛为 5 项纯粹物理决策（严格区分“整卷化学定调”与“单张光学微调”，配合 12 款卷能力位矩阵）**：
+     * **整卷级化学决策（入罐显影 / 整卷重冲，一卷一味）**：
+       * `stock`：胶卷型号；
+       * `exposure_rating`：曝光定调（`box` | `over_2_3` | `over_1`，彩色负片/电影负片/黑白负片开放，彩色反转片隐藏并锁定 `box`）；
+       * `process_mode`：冲洗工艺（`normal` | `push_1` | `push_2`，彩色负片/电影负片/黑白负片开放，反转片锁定 `E-6`）。
+     * **单张级光学微调（Level 3 放大镜：仅调整拍摄前置镜与放大机曝光）**：
+       * `lens_filter`：镜头前置滤镜（柔光镜 `none | bpm_1_8 | bpm_1_4` + 色温转换镜 `none | 80a | 80b | 85 | 85b`，彩色卷开放、黑白负片 v1.0 先关闭）；
+       * `exposure_ev`：成片曝光补偿（`-2.0..+2.0 EV`）。
   3. **明确移除 4 类数码化配置**：彻底移除前端独立的颗粒开关/档位（`grain`）、光晕开关/档位（`halation`）、前端相纸选择器（`paper`，后端按品牌与片种自动匹配专属相纸：柯达彩负/CineStill 配 `kodak_portra_endura`、富士彩负配 `fujifilm_crystal_archive_typeii`、Vision3 电影卷配 `kodak_2383`、黑白负片配 `ilford_mgrc_deluxe_grade2`，反转片强制走正片透射路径）、扫描校色（`temp_shift` / `tint_shift`）及任何通用修图/花哨装饰边框或水印贴纸功能（*注：解耦的 ISO 1007 物理 135 齿孔边条合成 `negs/film35` 按 `ADR-013` 执行，不在禁止之列*）。
   4. **底座纯净红线（Engine Purity）**：严禁在 `spektrafilm-rs` 与 `LibRaw` 原生参数体系之外自行编写像素级颗粒、暗部偏色或滤色后处理函数；所有底层基调参数经阶段 0 对比评测定稿后固化进 `profiles/house_calibration.json`。
   5. **显式触发原则**：调整参数绝不自动发请求，必须显式点击「重新出样」。
@@ -105,8 +107,8 @@
 * **决策**：
   1. **单卷严格 `<= 36` 帧物理上限与帧号冻结**：多选文件按文件名自然递增排序逐张串行上传，服务端按接收顺序分配 `01A`–`36A`，满 36 张自动顺延生成下一卷（如 `Kyoto-Day1 #2`）；物理帧号一旦入库永久不可更改，红蜡笔划除废片绝不释放格数。
   2. **导入后未显影前呈现方案 B「安全灯微弱单色潜影」**：`mac-server` 本地从 DNG 提取内嵌缩略图执行 EXIF 物理旋正（`Orientation = 1`）并对齐 `3:2` 生成 800px 低反差单色潜影与 320px 缩略图（零 Modal 消耗），确保横/竖拍底片渐显为 `contact` 图时零 90° 旋转或构图跳动。
-  3. **PrintFile 35-6B 三级渐进式检视（取代整页捏合缩放）**：Level 1 为 6×6 固定比例 `320px` 无文字缩略总览；Level 2 为点击单条居中放大的 6 帧 1200px 胶片带（`scroll-snap-type: x mandatory` + `上一条/下一条`）；Level 3 为 10× 放大镜与 5 项物理暗房台。
-  4. **精冲后后台低优先级预合成 `negs/film35`（零现场合成峰值）**：Modal 永远只渲染并回传无边框纯净全画幅母版（`5976×3992` sRGB），`mac-server` 完成 `ExifTool` 归档与 `recipe.json`（含 `engine_commit`）后，后台以 `nice -n 15` + 全局 `Semaphore(1)` 串行预合成 `border=35mm` 版并紧接调用 `ExifTool` 完整继承母版 EXIF 与 `sRGB` ICC（不覆盖新画布宽高）。单张分享与 60s 一次性 Ticket 整卷 `prints.zip` 均走纯静态读取/流式打包。
+  3. **PrintFile 35-6B 三级渐进式检视（取代整页捏合缩放）**：Level 1 为无外框、无水印的 D50 背光灯箱 6×6 微缩 `320px` 概览；Level 2 为点击单条居中放大的 6 帧连续 ISO 1007 1200px 胶片带（每帧上下 8 枚竖长 KS 齿孔，片基与齿孔内零文字/按钮遮挡，`scroll-snap-type: x mandatory` + `▲/▼ STRIP` 切条）；Level 3 为 10× 放大镜与单张光学暗房台（只读整卷配方铭文 + 镜头前置滤镜与 EV 游标微调）。
+  4. **精冲后后台低优先级预合成 `negs/film35`（零现场合成峰值）**：Modal 永远只渲染并回传无边框纯净全画幅母版（`5976×3992` sRGB），`mac-server` 完成 `ExifTool` 归档与 `recipe.json`（含 `engine_commit`）后，后台以 `nice -n 15` + 全局 `Semaphore(1)` 串行预合成 `border=35mm` 版并紧接调用 `ExifTool` 完整继承母版 EXIF 与 `sRGB` ICC（不覆盖新画布宽高）。移动端 PWA 前台交付统一采用单张或批量勾选切换 `35mm 齿孔版 / 纯净全画幅` 后调用 `navigator.share({ files })` 直存 iOS 相册（纯静态读取零峰值等待；后端保留 60s 一次性 Ticket `/prints.zip` 接口作冷归档能力）。
   5. **P1 后期/P2 演进预留（单解码试条与双硬件路由、AI 暗房技师）**：整卷默认统一 1 款胶卷保持仪式感；关键单张可在 10x 放大镜按需触发「6 卷试条」单次 DNG 解码批处理（1200px 接触印相与试条优先路由至 8 vCPU CPU 约 `$0.00063/张`，24MP 终稿保留 T4 GPU）；可选 AI 视觉模型仅读取本地内嵌预览拼图总结并推荐 1 款胶卷（零 Modal 算力）。
   6. **分期推进纪律**：阶段 0 仍严格保持纯无边框样张完成色彩与曲线定标；`negs/film35` 边条合成、36 张底片袋与方案 B 潜影在阶段 1/2 接入。
 * **影响**：在零额外云端 GPU 费用与零污染母版的前提下，完整还原“装卷→潜影→无酸底片袋审片→带/无齿孔翻拍扫描”的极致赛博胶片体验。

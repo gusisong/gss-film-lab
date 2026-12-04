@@ -88,7 +88,7 @@
 - [ ] **单张/多选直存 iOS 相册**：在 iOS Standalone PWA 内勾选单张或多张 `print_ready` 终稿（切换 `35mm 齿孔版 / 纯净全画幅`），通过原生分享表选择「存储图像」直接写入 Apple 相册；完整真实用户实机测试步骤见 [`docs/REAL_DEVICE_TEST_MANUAL.md`](./REAL_DEVICE_TEST_MANUAL.md)。
 
 ### 5. `mac-server` 宿主机负载、温度遥测与持久化基准验收
-- [ ] **全周期硬件监控**：在 `mac-server` 实机执行批量上传、潜影提取、EXIF 回写、可选 `film35` 后台预合成与整卷 `prints.zip` 打包期间，同步采集 **CPU 负载（loadavg / CPU%）、内存与 Swap 占用、CPU 温度（°C）及容器资源占用**。
+- [ ] **全周期硬件监控**：在 `mac-server` 实机执行批量上传、潜影提取、EXIF 回写、可选 `film35` 后台预合成与单张/批量直存 iOS 相册期间，同步采集 **CPU 负载（loadavg / CPU%）、内存与 Swap 占用、CPU 温度（°C）及容器资源占用**。
 - [ ] **基准数据持久化**：将采样记录持久化写入 `$DATA_ROOT/benchmarks/mac-server-telemetry.jsonl`（含时间戳、操作阶段、并发数与硬件指标），供后续性能分析与并发调优复盘。
 - [ ] **过载即时上报与调优门禁**：确认整个过程未出现 CPU 长期满载过热、内存逼近上限/OOM 或干扰同机服务（Immich / Jellyfin / qBittorrent）；**若任意阶段发现负载过高或温度异常，必须立即中断并向用户报告数据，共同讨论优化策略后再继续推进**。
 
@@ -96,8 +96,8 @@
 
 ## 五、Antigravity 开发自检 Checklist
 
-- [ ] `tokens.css` 统一管理 `#0D0D0F` / `#161618` / `#17171A` / `#D98A2B` / `#E03C31` 与 `--ease-mechanical` / `--ease-detent`，并兼容 `prefers-reduced-motion`。
-- [ ] 暗盒片库去卡片化并补齐接触阴影与 4px 状态 LED；PrintFile 35-6B 实现热压封口纹与反转片灯箱微光区分。
-- [ ] 潜影 650ms 化学浮现、单条 6 帧聚光灯与上下切条、红蜡笔 SVG 笔触、按住对比原样全部落地。
-- [ ] 13 张暗盒图体积已核查优化（同步提供高质量 WebP 伴生文件并保留 PNG 契约），默认 `rangefinder` 图标内嵌 **3:2 横向长方形** 35mm 亮线取景框且 3 套图标均为无圆角纯净正方形 PNG；`index.html` / `manifest.webmanifest` 已配 `no-cache`。
-- [ ] 完成上述第 4 节全部 iPhone / iPad 真机与 `mac-server` 遥测持久化验收项并记录结果，作为发布 `v1.0.0` Tag 的前置门禁。
+- [x] `tokens.css` 统一管理 `#0D0D0F` / `#161618` / `#17171A` / `#D98A2B` / `#E03C31` 与 `--ease-mechanical` / `--ease-detent`，并兼容 `prefers-reduced-motion`。
+- [x] 干燥箱片库对齐贯通搁板、接触阴影、背面探出胶带贴纸与两行极简铭文；PrintFile 35-6B 去除外框水印并保留热压封口纹与正负片 D50 灯箱微光区分；Level 2 连续 35mm 胶片带片基与 KS 齿孔内零文字按钮遮挡。
+- [x] 潜影 650ms 化学浮现、单条 6 帧聚光灯与上下切条、红蜡笔 SVG 笔触、按住对比原样与单张/批量直存 iOS 相册全部落地。
+- [x] 13 张暗盒图体积已核查优化（同步提供高质量 `.webp` 伴生文件、修复 `.webp` MIME 响应头并保留 PNG 契约），默认 `rangefinder` 图标内嵌 **3:2 横向长方形** 35mm 亮线取景框且 3 套图标均为无圆角纯净正方形 PNG；`index.html` / `manifest.webmanifest` 已配 `no-cache`。
+- [ ] 完成上述第 4 节全部 iPhone / iPad 真机与 `mac-server` 遥测持久化验收项（配合 [`docs/REAL_DEVICE_TEST_MANUAL.md`](./REAL_DEVICE_TEST_MANUAL.md)）并记录结果，作为发布 `v1.0.0` Tag 的前置门禁。
