@@ -1,17 +1,19 @@
-"""Roll management, batch develop/print, streaming ZIP delivery, and raw cleanup."""
+"""Roll management, batch develop/print, ticket-based streaming ZIP delivery, and raw cleanup."""
 
 from __future__ import annotations
 
 import json
 import re
+import secrets
+import time
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from app.auth import get_settings, require_auth
+from app.auth import SESSION_COOKIE_NAME, get_settings, require_auth, verify_session_token
 from app.config import Settings
 from app.db import get_db
 from app.models import Roll
@@ -22,21 +24,22 @@ from app.schemas import (
     DarkroomParams,
     DeleteRawRequest,
     DevelopRollRequest,
+    PrintsZipTicketResponse,
     RollDetail,
     RollSummary,
 )
 from app.serializers import serialize_roll_detail, serialize_roll_summary
-from app.services.border import get_print_bytes
+from app.services.border import resolve_print_serving_path
 from app.services.render_queue import RenderQueue
 from app.services.storage import create_roll_dirs, iter_zip_entries_file, sanitize_roll_slug
 
 router = APIRouter(
     prefix="/api/v1/rolls",
     tags=["rolls"],
-    dependencies=[Depends(require_auth)],
 )
 
 _SAFE_ARCNAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
+_ZIP_TICKET_TTL_SECONDS = 60
 
 
 def _get_queue(request: Request) -> RenderQueue:
@@ -52,7 +55,15 @@ def _load_roll_or_404(db: Session, roll_id: str) -> Roll:
     return roll
 
 
-@router.get("", response_model=list[RollSummary])
+def _ensure_raw_not_purged(roll: Roll) -> None:
+    if roll.raw_purged:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Raw DNGs have been purged for this roll; only browsing and export remain available.",
+        )
+
+
+@router.get("", response_model=list[RollSummary], dependencies=[Depends(require_auth)])
 def list_rolls(db: Session = Depends(get_db)) -> list[RollSummary]:
     rolls = db.scalars(
         select(Roll).options(selectinload(Roll.frames)).order_by(Roll.created_at.desc())
@@ -60,7 +71,12 @@ def list_rolls(db: Session = Depends(get_db)) -> list[RollSummary]:
     return [serialize_roll_summary(r) for r in rolls]
 
 
-@router.post("", response_model=RollDetail, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    response_model=RollDetail,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_auth)],
+)
 def create_roll(
     payload: CreateRollRequest,
     db: Session = Depends(get_db),
@@ -80,13 +96,13 @@ def create_roll(
     return serialize_roll_detail(_load_roll_or_404(db, roll.id))
 
 
-@router.get("/{roll_id}", response_model=RollDetail)
+@router.get("/{roll_id}", response_model=RollDetail, dependencies=[Depends(require_auth)])
 def get_roll(roll_id: str, db: Session = Depends(get_db)) -> RollDetail:
     roll = _load_roll_or_404(db, roll_id)
     return serialize_roll_detail(roll)
 
 
-@router.post("/{roll_id}/develop", response_model=RollDetail)
+@router.post("/{roll_id}/develop", response_model=RollDetail, dependencies=[Depends(require_auth)])
 def develop_roll(
     roll_id: str,
     payload: DevelopRollRequest,
@@ -95,6 +111,7 @@ def develop_roll(
 ) -> RollDetail:
     """Confirm roll film stock and enqueue Modal 1200px contact development for latent frames."""
     roll = _load_roll_or_404(db, roll_id)
+    _ensure_raw_not_purged(roll)
     queue = _get_queue(request)
     queue.ensure_dispatch_allowed(db)
 
@@ -121,7 +138,11 @@ def develop_roll(
     return serialize_roll_detail(_load_roll_or_404(db, roll_id))
 
 
-@router.post("/{roll_id}/apply-stock", response_model=RollDetail)
+@router.post(
+    "/{roll_id}/apply-stock",
+    response_model=RollDetail,
+    dependencies=[Depends(require_auth)],
+)
 def apply_stock_to_roll(
     roll_id: str,
     payload: ApplyStockRequest,
@@ -130,6 +151,7 @@ def apply_stock_to_roll(
 ) -> RollDetail:
     """Batch re-proof contact sheets for all or unprinted frames in a roll."""
     roll = _load_roll_or_404(db, roll_id)
+    _ensure_raw_not_purged(roll)
     queue = _get_queue(request)
     queue.ensure_dispatch_allowed(db)
 
@@ -158,7 +180,7 @@ def apply_stock_to_roll(
     return serialize_roll_detail(_load_roll_or_404(db, roll_id))
 
 
-@router.post("/{roll_id}/print", response_model=RollDetail)
+@router.post("/{roll_id}/print", response_model=RollDetail, dependencies=[Depends(require_auth)])
 def print_roll(
     roll_id: str,
     request: Request,
@@ -166,6 +188,7 @@ def print_roll(
 ) -> RollDetail:
     """Enqueue 24MP master prints for all selected frames lacking up-to-date prints."""
     roll = _load_roll_or_404(db, roll_id)
+    _ensure_raw_not_purged(roll)
     queue = _get_queue(request)
     queue.ensure_dispatch_allowed(db)
 
@@ -189,14 +212,60 @@ def print_roll(
     return serialize_roll_detail(_load_roll_or_404(db, roll_id))
 
 
+@router.post(
+    "/{roll_id}/prints-zip-ticket",
+    response_model=PrintsZipTicketResponse,
+    dependencies=[Depends(require_auth)],
+)
+def issue_prints_zip_ticket(
+    roll_id: str,
+    request: Request,
+    border: BorderMode = Query(default="35mm"),
+    db: Session = Depends(get_db),
+) -> PrintsZipTicketResponse:
+    """Issue a 60s single-use download ticket to bypass iOS Standalone PWA Cookie isolation."""
+    _load_roll_or_404(db, roll_id)
+    tickets: dict[str, tuple[str, float]] = getattr(request.app.state, "zip_tickets", {})
+    now = time.monotonic()
+    expired_keys = [k for k, (_, exp) in tickets.items() if exp <= now]
+    for k in expired_keys:
+        tickets.pop(k, None)
+
+    token = secrets.token_urlsafe(32)
+    tickets[token] = (roll_id, now + _ZIP_TICKET_TTL_SECONDS)
+    request.app.state.zip_tickets = tickets
+    return PrintsZipTicketResponse(
+        ticket=token,
+        expires_in=_ZIP_TICKET_TTL_SECONDS,
+        download_url=f"/api/v1/rolls/{roll_id}/prints.zip?border={border}&ticket={token}",
+    )
+
+
 @router.get("/{roll_id}/prints.zip")
 def download_prints_zip(
     roll_id: str,
+    request: Request,
     border: BorderMode = Query(default="35mm"),
+    ticket: str | None = Query(default=None),
+    session_cookie: str | None = Cookie(default=None, alias=SESSION_COOKIE_NAME),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> StreamingResponse:
-    """Stream a ZIP of all 24MP prints (default border=35mm via decoupled film35)."""
+    """Stream a ZIP of all pre-composited 24MP prints (accepts Cookie or 60s single-use ticket)."""
+    if ticket is not None:
+        tickets: dict[str, tuple[str, float]] = getattr(request.app.state, "zip_tickets", {})
+        entry = tickets.pop(ticket, None)
+        if entry is None or entry[0] != roll_id or entry[1] <= time.monotonic():
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid or expired ZIP download ticket.",
+            )
+    elif not verify_session_token(session_cookie, settings.session_secret):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required.",
+        )
+
     roll = _load_roll_or_404(db, roll_id)
     entries: list[tuple[str, bytes | Path]] = []
     for frame in sorted(roll.frames, key=lambda x: x.frame_index):
@@ -205,15 +274,15 @@ def download_prints_zip(
         master_path = settings.data_root / frame.print_relpath
         if not master_path.exists():
             continue
-        params = DarkroomParams.model_validate(json.loads(frame.params_json)).normalized()
-        jpg_bytes, _ = get_print_bytes(
-            master_path,
-            border,
-            frame_number=frame.frame_number,
-            stock_id=params.stock,
-            film35_cli_path=settings.film35_cli_path,
+        bordered_path = (
+            settings.data_root / frame.print_35mm_relpath
+            if frame.print_35mm_relpath
+            else None
         )
-        entries.append((f"{frame.frame_number}_{master_path.name}", jpg_bytes))
+        serving_path, _ = resolve_print_serving_path(master_path, bordered_path, border)
+        suffix = "_35mm" if border == "35mm" and serving_path == bordered_path else ""
+        arc_jpg = f"{frame.frame_number}_{master_path.stem}{suffix}{master_path.suffix}"
+        entries.append((arc_jpg, serving_path))
         if frame.recipe_relpath:
             recipe_path = settings.data_root / frame.recipe_relpath
             if recipe_path.exists():
@@ -235,7 +304,7 @@ def download_prints_zip(
     )
 
 
-@router.get("/{roll_id}/raw.zip")
+@router.get("/{roll_id}/raw.zip", dependencies=[Depends(require_auth)])
 def download_raw_zip(
     roll_id: str,
     db: Session = Depends(get_db),
@@ -265,14 +334,14 @@ def download_raw_zip(
     )
 
 
-@router.delete("/{roll_id}/raw")
+@router.delete("/{roll_id}/raw", dependencies=[Depends(require_auth)])
 def delete_roll_raw(
     roll_id: str,
     payload: DeleteRawRequest,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, object]:
-    """Delete raw DNGs in a roll after explicit confirmation; preserves contact/prints/records."""
+    """Delete raw DNGs in a roll and lock roll mutations (`raw_purged = True`)."""
     if not payload.confirm:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -289,9 +358,11 @@ def delete_roll_raw(
                 raw_path.unlink(missing_ok=True)
                 deleted_files += 1
             frame.raw_relpath = None
+    roll.raw_purged = True
     db.commit()
     return {
         "roll_id": roll.id,
+        "raw_purged": True,
         "deleted_files": deleted_files,
         "freed_bytes": freed_bytes,
     }

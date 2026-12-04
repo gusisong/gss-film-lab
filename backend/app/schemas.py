@@ -16,17 +16,41 @@ class StockMeta:
     category: Literal["positive", "negative"]
     brand: Literal["fuji", "kodak", "cinestill", "ilford"]
     is_bw: bool = False
+    supports_overexposure_rating: bool = True
+    supports_push_process: bool = True
+    supports_color_temp_filter: bool = True
 
 
 STOCK_CATALOG: dict[str, StockMeta] = {
     "fuji_provia_100f": StockMeta(
-        "fuji_provia_100f", "Fuji Provia 100F", "Provia 100F", "positive", "fuji"
+        "fuji_provia_100f",
+        "Fuji Provia 100F",
+        "Provia 100F",
+        "positive",
+        "fuji",
+        supports_overexposure_rating=False,
+        supports_push_process=False,
+        supports_color_temp_filter=True,
     ),
     "kodak_ektachrome_e100": StockMeta(
-        "kodak_ektachrome_e100", "Kodak Ektachrome E100", "Ektachrome E100", "positive", "kodak"
+        "kodak_ektachrome_e100",
+        "Kodak Ektachrome E100",
+        "Ektachrome E100",
+        "positive",
+        "kodak",
+        supports_overexposure_rating=False,
+        supports_push_process=False,
+        supports_color_temp_filter=True,
     ),
     "fuji_velvia_50": StockMeta(
-        "fuji_velvia_50", "Fuji Velvia 50", "Velvia 50", "positive", "fuji"
+        "fuji_velvia_50",
+        "Fuji Velvia 50",
+        "Velvia 50",
+        "positive",
+        "fuji",
+        supports_overexposure_rating=False,
+        supports_push_process=False,
+        supports_color_temp_filter=True,
     ),
     "kodak_portra_160": StockMeta(
         "kodak_portra_160", "Kodak Portra 160", "Portra 160", "negative", "kodak"
@@ -50,10 +74,26 @@ STOCK_CATALOG: dict[str, StockMeta] = {
         "kodak_vision3_50d", "Kodak Vision3 50D (5203)", "Vision3 50D", "negative", "kodak"
     ),
     "ilford_hp5_plus": StockMeta(
-        "ilford_hp5_plus", "Ilford HP5 Plus 400", "HP5 Plus", "negative", "ilford", is_bw=True
+        "ilford_hp5_plus",
+        "Ilford HP5 Plus 400",
+        "HP5 Plus",
+        "negative",
+        "ilford",
+        is_bw=True,
+        supports_overexposure_rating=True,
+        supports_push_process=True,
+        supports_color_temp_filter=False,
     ),
     "kodak_trix_400": StockMeta(
-        "kodak_trix_400", "Kodak Tri-X 400 (TX400)", "Tri-X 400", "negative", "kodak", is_bw=True
+        "kodak_trix_400",
+        "Kodak Tri-X 400 (TX400)",
+        "Tri-X 400",
+        "negative",
+        "kodak",
+        is_bw=True,
+        supports_overexposure_rating=True,
+        supports_push_process=True,
+        supports_color_temp_filter=False,
     ),
 }
 
@@ -111,21 +151,25 @@ class DarkroomParams(BaseModel):
     exposure_ev: float = Field(default=0.0, ge=-2.0, le=2.0)
 
     def normalized(self) -> DarkroomParams:
-        """Force reversal films to box speed + standard E-6 (normal) processing."""
+        """Enforce explicit per-stock capability flags (overexposure rating, push, color temp)."""
         meta = STOCK_CATALOG[self.stock]
-        if meta.category == "positive":
-            return DarkroomParams(
-                stock=self.stock,
-                exposure_rating="box",
-                process_mode="normal",
-                lens_filter=self.lens_filter,
-                exposure_ev=round(float(self.exposure_ev), 2),
-            )
+        exposure_rating: ExposureRating = (
+            self.exposure_rating if meta.supports_overexposure_rating else "box"
+        )
+        process_mode: ProcessMode = (
+            self.process_mode if meta.supports_push_process else "normal"
+        )
+        color_temp: ColorTempFilterId = (
+            self.lens_filter.color_temp if meta.supports_color_temp_filter else "none"
+        )
         return DarkroomParams(
             stock=self.stock,
-            exposure_rating=self.exposure_rating,
-            process_mode=self.process_mode,
-            lens_filter=self.lens_filter,
+            exposure_rating=exposure_rating,
+            process_mode=process_mode,
+            lens_filter=LensFilterParams(
+                diffusion=self.lens_filter.diffusion,
+                color_temp=color_temp,
+            ),
             exposure_ev=round(float(self.exposure_ev), 2),
         )
 
@@ -171,11 +215,13 @@ class UploadInitRequest(BaseModel):
     roll_id: str = Field(..., min_length=1, max_length=64)
     filename: str = Field(..., min_length=1, max_length=255)
     total_size: int = Field(..., gt=0)
-    sha256: str = Field(..., min_length=64, max_length=64)
+    sha256: str | None = Field(default=None, min_length=64, max_length=64)
 
     @field_validator("sha256")
     @classmethod
-    def validate_sha256(cls, v: str) -> str:
+    def validate_sha256(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
         low = v.strip().lower()
         if any(c not in "0123456789abcdef" for c in low):
             raise ValueError("sha256 must be a 64-character hex digest.")
@@ -219,8 +265,12 @@ class FrameRecord(BaseModel):
     selected_for_print: bool
     params: DarkroomParams
     status: FrameStatus
+    render_generation: int = 1
+    border_35mm_status: str = "none"
     latent_url: str | None = None
+    latent_thumb_url: str | None = None
     contact_url: str | None = None
+    contact_thumb_url: str | None = None
     print_url: str | None = None
     print_dirty: bool
     last_compute_seconds: float | None = None
@@ -232,6 +282,7 @@ class RollSummary(BaseModel):
     slug: str
     title: str
     default_stock: StockId
+    raw_purged: bool = False
     created_at: str
     total_frames: int
     max_frames: int = MAX_FRAMES_PER_ROLL
@@ -241,6 +292,12 @@ class RollSummary(BaseModel):
     contact_ready_count: int
     print_ready_count: int
     preview_urls: list[str]
+
+
+class PrintsZipTicketResponse(BaseModel):
+    ticket: str
+    expires_in: int
+    download_url: str
 
 
 class RollDetail(RollSummary):

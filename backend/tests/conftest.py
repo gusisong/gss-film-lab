@@ -33,12 +33,14 @@ def build_synthetic_m10_dng(
     lens_model: str = "Summicron-M 1:2/35 ASPH.",
     captured_at: str = "2026:12:01 14:22:05",
     include_preview: bool = True,
+    preview_size: tuple[int, int] = (160, 106),
+    orientation: int = 1,
     min_bytes: int = 0,
 ) -> bytes:
     """Construct a minimal valid little-endian TIFF/DNG matching Leica M10 IFD tags."""
     preview_bytes = b""
     if include_preview:
-        img = Image.new("RGB", (160, 106), color=(110, 140, 175))
+        img = Image.new("RGB", preview_size, color=(110, 140, 175))
         buf = io.BytesIO()
         img.save(buf, format="JPEG", quality=80)
         preview_bytes = buf.getvalue()
@@ -51,7 +53,7 @@ def build_synthetic_m10_dng(
     # Layout:
     # [0..8): TIFF Header (II*\x00 + ifd0_offset=8)
     # IFD0: 9 entries -> 2 + 9*12 + 4 = 114 bytes -> ends at 122
-    # ExifIFD at 122: 4 entries -> 2 + 4*12 + 4 = 54 bytes -> ends at 176
+    # ExifIFD at 122: 3 entries -> 2 + 3*12 + 4 = 42 bytes -> ends at 164
     ifd0_offset = 8
     exif_ifd_offset = 122
     cursor = 176
@@ -78,6 +80,7 @@ def build_synthetic_m10_dng(
         entry(0x0101, 4, 1, height),
         entry(0x010F, 2, len(make_bytes), make_off),
         entry(0x0110, 2, len(model_bytes), model_off),
+        entry(0x0112, 3, 1, orientation),
         entry(0x0201, 4, 1, preview_off if preview_bytes else 0),
         entry(0x0202, 4, 1, len(preview_bytes)),
         entry(0x8769, 4, 1, exif_ifd_offset),
@@ -122,17 +125,16 @@ def upload_dng_via_api(
     dng_bytes: bytes,
     *,
     chunk_size: int | None = None,
+    send_sha256: bool = False,
 ) -> dict:
-    digest = hashlib.sha256(dng_bytes).hexdigest()
-    init_resp = client.post(
-        "/api/v1/uploads/init",
-        json={
-            "roll_id": roll_id,
-            "filename": filename,
-            "total_size": len(dng_bytes),
-            "sha256": digest,
-        },
-    )
+    payload: dict[str, object] = {
+        "roll_id": roll_id,
+        "filename": filename,
+        "total_size": len(dng_bytes),
+    }
+    if send_sha256:
+        payload["sha256"] = hashlib.sha256(dng_bytes).hexdigest()
+    init_resp = client.post("/api/v1/uploads/init", json=payload)
     assert init_resp.status_code == 200, init_resp.text
     init_data = init_resp.json()
     if init_data["status"] == "duplicate":
@@ -201,10 +203,16 @@ def exif_calls() -> list[list[str]]:
 
 
 @pytest.fixture()
+def border_calls() -> list[list[str]]:
+    return []
+
+
+@pytest.fixture()
 def client(
     test_settings: Settings,
     mock_provider: MockRenderProvider,
     exif_calls: list[list[str]],
+    border_calls: list[list[str]],
 ) -> Iterator[TestClient]:
     test_settings.db_dir.mkdir(parents=True, exist_ok=True)
     alembic_cfg = Config(str(BACKEND_DIR / "alembic.ini"))
@@ -224,10 +232,20 @@ def client(
         exif_calls.append(cmd)
         return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
+    def fake_border_runner(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+        border_calls.append(cmd)
+        if "-o" in cmd:
+            out_path = Path(cmd[cmd.index("-o") + 1])
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            img = Image.new("RGB", (2480, 1680), color=(30, 26, 22))
+            img.save(out_path, format="JPEG", quality=92)
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
     app = create_app(
         settings=test_settings,
         provider=mock_provider,
         exif_runner=fake_exif_runner,
+        border_runner=fake_border_runner,
         init_schema=False,
     )
     with TestClient(app) as tc:

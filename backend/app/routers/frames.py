@@ -1,8 +1,11 @@
-"""Frame selection, explicit re-proof, 24MP print trigger, and asset serving."""
+"""Frame selection, explicit re-proof, 24MP print trigger, and pure-static asset serving."""
 
 from __future__ import annotations
 
+import asyncio
 import json
+from pathlib import Path
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy.orm import Session
@@ -10,10 +13,10 @@ from sqlalchemy.orm import Session
 from app.auth import get_settings, require_auth
 from app.config import Settings
 from app.db import get_db
-from app.models import Frame
+from app.models import Frame, Roll
 from app.schemas import BorderMode, DarkroomParams, FrameRecord, SelectionPatchRequest
 from app.serializers import serialize_frame
-from app.services.border import get_print_bytes
+from app.services.border import resolve_print_serving_path
 from app.services.render_queue import RenderQueue
 
 router = APIRouter(
@@ -32,6 +35,19 @@ def _get_frame_or_404(db: Session, frame_id: str) -> Frame:
     if frame is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Frame not found.")
     return frame
+
+
+def _ensure_frame_mutable(db: Session, frame: Frame) -> None:
+    roll = db.get(Roll, frame.roll_id)
+    if (roll is not None and roll.raw_purged) or not frame.raw_relpath:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Raw DNG has been removed from this frame/roll.",
+        )
+
+
+def _cache_control_for_version(v: str | None) -> str:
+    return "private, max-age=31536000, immutable" if v else "private, no-cache"
 
 
 @router.patch("/{frame_id}/selection", response_model=FrameRecord)
@@ -57,11 +73,7 @@ def reproof_frame(
 ) -> FrameRecord:
     """Explicitly trigger 1200px contact sheet re-proof with 5 physical darkroom parameters."""
     frame = _get_frame_or_404(db, frame_id)
-    if not frame.raw_relpath:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Raw DNG has been removed from this frame.",
-        )
+    _ensure_frame_mutable(db, frame)
     queue = _get_queue(request)
     queue.enqueue(
         frame_id=frame.id,
@@ -81,11 +93,7 @@ def print_single_frame(
 ) -> FrameRecord:
     """Explicitly enqueue/re-print the 24MP master JPEG for a single frame."""
     frame = _get_frame_or_404(db, frame_id)
-    if not frame.raw_relpath:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Raw DNG has been removed from this frame.",
-        )
+    _ensure_frame_mutable(db, frame)
     params = DarkroomParams.model_validate(json.loads(frame.params_json)).normalized()
     queue = _get_queue(request)
     queue.enqueue(
@@ -99,47 +107,68 @@ def print_single_frame(
 
 
 @router.get("/{frame_id}/latent")
-def get_latent_jpeg(
+async def get_latent_jpeg(
     frame_id: str,
+    size: Literal["full", "thumb"] = Query(default="full"),
+    v: str | None = Query(default=None),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> Response:
     frame = _get_frame_or_404(db, frame_id)
-    if not frame.latent_relpath:
+    rel = (
+        frame.latent_thumb_relpath
+        if size == "thumb" and frame.latent_thumb_relpath
+        else frame.latent_relpath
+    )
+    if not rel:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Latent image not ready.")
-    path = settings.data_root / frame.latent_relpath
+    path = settings.data_root / rel
+    if not path.exists() and frame.latent_relpath:
+        path = settings.data_root / frame.latent_relpath
     if not path.exists():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Latent file missing.")
+    data = await asyncio.to_thread(path.read_bytes)
     return Response(
-        content=path.read_bytes(),
+        content=data,
         media_type="image/jpeg",
-        headers={"Cache-Control": "private, max-age=86400"},
+        headers={"Cache-Control": _cache_control_for_version(v)},
     )
 
 
 @router.get("/{frame_id}/contact")
-def get_contact_jpeg(
+async def get_contact_jpeg(
     frame_id: str,
+    size: Literal["full", "thumb"] = Query(default="full"),
+    v: str | None = Query(default=None),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> Response:
     frame = _get_frame_or_404(db, frame_id)
-    if not frame.contact_relpath:
+    rel = (
+        frame.contact_thumb_relpath
+        if size == "thumb" and frame.contact_thumb_relpath
+        else frame.contact_relpath
+    )
+    if not rel:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Contact sheet not ready.")
-    path = settings.data_root / frame.contact_relpath
+    path = settings.data_root / rel
+    if not path.exists() and frame.contact_relpath:
+        path = settings.data_root / frame.contact_relpath
     if not path.exists():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Contact file missing.")
+    data = await asyncio.to_thread(path.read_bytes)
     return Response(
-        content=path.read_bytes(),
+        content=data,
         media_type="image/jpeg",
-        headers={"Cache-Control": "private, no-cache"},
+        headers={"Cache-Control": _cache_control_for_version(v)},
     )
 
 
 @router.get("/{frame_id}/print")
-def get_print_jpeg(
+async def get_print_jpeg(
     frame_id: str,
     border: BorderMode = Query(default="35mm"),
+    v: str | None = Query(default=None),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> Response:
@@ -150,21 +179,18 @@ def get_print_jpeg(
     if not master_path.exists():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Print file missing.")
 
-    params = DarkroomParams.model_validate(json.loads(frame.params_json)).normalized()
-    jpg_bytes, border_status = get_print_bytes(
-        master_path,
-        border,
-        frame_number=frame.frame_number,
-        stock_id=params.stock,
-        film35_cli_path=settings.film35_cli_path,
+    bordered_path: Path | None = (
+        settings.data_root / frame.print_35mm_relpath if frame.print_35mm_relpath else None
     )
-    suffix = "_35mm" if border == "35mm" else ""
+    serving_path, border_status = resolve_print_serving_path(master_path, bordered_path, border)
+    jpg_bytes = await asyncio.to_thread(serving_path.read_bytes)
+    suffix = "_35mm" if border == "35mm" and serving_path == bordered_path else ""
     download_name = f"{master_path.stem}{suffix}.jpg"
     return Response(
         content=jpg_bytes,
         media_type="image/jpeg",
         headers={
-            "Cache-Control": "private, no-cache",
+            "Cache-Control": _cache_control_for_version(v),
             "Content-Disposition": f'inline; filename="{download_name}"',
             "X-Border-Applied": border_status,
         },

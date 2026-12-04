@@ -14,6 +14,7 @@ from app import __version__
 from app.config import Settings
 from app.db import Base, create_session_factory, create_sqlite_engine
 from app.routers import auth, frames, rolls, system, uploads
+from app.services.border import BorderRunner
 from app.services.exif import ExifRunner
 from app.services.render_provider import RenderProvider, create_render_provider
 from app.services.render_queue import RenderQueue, reset_zombie_tasks_on_startup
@@ -40,6 +41,7 @@ def create_app(
     settings: Settings | None = None,
     provider: RenderProvider | None = None,
     exif_runner: ExifRunner | None = None,
+    border_runner: BorderRunner | None = None,
     init_schema: bool = False,
 ) -> FastAPI:
     cfg = settings or Settings.from_env()
@@ -57,6 +59,7 @@ def create_app(
             session_factory=session_factory,
             provider=active_provider,
             exif_runner=exif_runner,
+            border_runner=border_runner,
         )
         queue.bind_loop(asyncio.get_running_loop())
 
@@ -64,6 +67,7 @@ def create_app(
         app.state.engine = engine
         app.state.session_factory = session_factory
         app.state.render_queue = queue
+        app.state.zip_tickets = {}
 
         with session_factory() as db:
             summary = reset_zombie_tasks_on_startup(db)

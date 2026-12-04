@@ -1,4 +1,4 @@
-"""Controlled-concurrency render queue with exponential backoff, 401/402 halt, and zombie recovery."""
+"""Controlled-concurrency render queue with optimistic generation lock and background 35mm pre-compositing."""
 
 from __future__ import annotations
 
@@ -16,6 +16,12 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.config import Settings
 from app.models import Frame, RenderJob, Roll, UploadSession
 from app.schemas import STOCK_CATALOG, DarkroomParams
+from app.services.border import (
+    BorderRunner,
+    expected_35mm_path,
+    precomposite_35mm_border,
+)
+from app.services.dng_validator import generate_thumb_jpeg
 from app.services.exif import ExifRunner, copy_exif_with_film_note, write_recipe_json
 from app.services.ledger import (
     estimate_job_cost_usd,
@@ -35,7 +41,7 @@ logger = logging.getLogger(__name__)
 
 
 def reset_zombie_tasks_on_startup(db: Session) -> dict[str, int]:
-    """Recover interrupted uploading/queued tasks cleanly on server restart (ADR-010)."""
+    """Recover interrupted uploading/queued/border tasks cleanly on server restart (ADR-010)."""
     aborted_uploads = 0
     for sess in db.scalars(
         select(UploadSession).where(UploadSession.status == "uploading")
@@ -56,6 +62,12 @@ def reset_zombie_tasks_on_startup(db: Session) -> dict[str, int]:
         frame.last_error = "Interrupted by server restart; ready to retry."
         reset_frames += 1
 
+    for frame in db.scalars(
+        select(Frame).where(Frame.border_35mm_status == "pending")
+    ).all():
+        if frame.print_35mm_relpath is None:
+            frame.border_35mm_status = "fallback"
+
     reset_jobs = 0
     for job in db.scalars(
         select(RenderJob).where(RenderJob.status.in_(("queued", "running")))
@@ -73,7 +85,7 @@ def reset_zombie_tasks_on_startup(db: Session) -> dict[str, int]:
 
 
 class RenderQueue:
-    """Bounded async dispatcher enforcing concurrency limits, retries, and budget halts."""
+    """Bounded async dispatcher enforcing concurrency limits, generation locks, and background film35."""
 
     def __init__(
         self,
@@ -82,12 +94,15 @@ class RenderQueue:
         session_factory: sessionmaker[Session],
         provider: RenderProvider,
         exif_runner: ExifRunner | None = None,
+        border_runner: BorderRunner | None = None,
     ) -> None:
         self.settings = settings
         self.session_factory = session_factory
         self.provider = provider
         self.exif_runner = exif_runner
+        self.border_runner = border_runner
         self._semaphore: asyncio.Semaphore | None = None
+        self._border_semaphore: asyncio.Semaphore | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._active_count = 0
         self._futures: set[concurrent.futures.Future[None]] = set()
@@ -96,6 +111,7 @@ class RenderQueue:
         """Bind the application's running asyncio event loop during lifespan startup."""
         self._loop = loop
         self._semaphore = asyncio.Semaphore(max(1, self.settings.modal_max_concurrency))
+        self._border_semaphore = asyncio.Semaphore(1)
 
     @property
     def active_containers(self) -> int:
@@ -109,6 +125,15 @@ class RenderQueue:
                 detail=reason or "Render queue is halted by budget/auth circuit breaker.",
             )
 
+    def _track_coro(self, coro: object) -> None:
+        loop = self._loop
+        if loop is None:
+            loop = asyncio.get_running_loop()
+            self.bind_loop(loop)
+        fut = asyncio.run_coroutine_threadsafe(coro, loop)  # type: ignore[arg-type]
+        self._futures.add(fut)
+        fut.add_done_callback(self._futures.discard)
+
     def enqueue(
         self,
         *,
@@ -117,7 +142,7 @@ class RenderQueue:
         params: DarkroomParams,
         batch_size: int = 1,
     ) -> str:
-        """Persist queued RenderJob & Frame status, then schedule background execution."""
+        """Persist queued RenderJob & bump optimistic render_generation, then schedule execution."""
         norm = params.normalized()
         job_id = f"{output_mode}-{uuid4().hex[:12]}"
 
@@ -126,6 +151,8 @@ class RenderQueue:
             frame = db.get(Frame, frame_id)
             if frame is None:
                 raise HTTPException(status_code=404, detail=f"Frame {frame_id} not found.")
+            next_gen = (frame.render_generation or 0) + 1
+            frame.render_generation = next_gen
             frame.params_json = norm.model_dump_json()
             frame.status = "contact_queued" if output_mode == "contact" else "print_queued"
             frame.last_error = None
@@ -134,33 +161,27 @@ class RenderQueue:
                     id=job_id,
                     frame_id=frame_id,
                     output_mode=output_mode,
+                    generation=next_gen,
                     params_json=norm.model_dump_json(),
                     status="queued",
                 )
             )
             db.commit()
 
-        loop = self._loop
-        if loop is None:
-            loop = asyncio.get_running_loop()
-            self.bind_loop(loop)
-
-        fut = asyncio.run_coroutine_threadsafe(
+        self._track_coro(
             self._run_job(
                 job_id=job_id,
                 frame_id=frame_id,
                 output_mode=output_mode,
+                generation=next_gen,
                 params=norm,
                 batch_size=max(1, batch_size),
-            ),
-            loop,
+            )
         )
-        self._futures.add(fut)
-        fut.add_done_callback(self._futures.discard)
         return job_id
 
     def wait_idle_sync(self, timeout: float = 30.0) -> None:
-        """Block calling thread until all scheduled background render futures finish."""
+        """Block calling thread until all scheduled render & border futures finish."""
         while True:
             pending = [f for f in list(self._futures) if not f.done()]
             if not pending:
@@ -168,7 +189,7 @@ class RenderQueue:
             concurrent.futures.wait(pending, timeout=timeout)
 
     async def wait_idle(self) -> None:
-        """Await all currently scheduled render futures on the bound event loop."""
+        """Await all currently scheduled render & border futures on the bound event loop."""
         while True:
             pending = [asyncio.wrap_future(f) for f in list(self._futures) if not f.done()]
             if not pending:
@@ -181,6 +202,7 @@ class RenderQueue:
         job_id: str,
         frame_id: str,
         output_mode: OutputMode,
+        generation: int,
         params: DarkroomParams,
         batch_size: int,
     ) -> None:
@@ -193,6 +215,7 @@ class RenderQueue:
                     job_id=job_id,
                     frame_id=frame_id,
                     output_mode=output_mode,
+                    generation=generation,
                     params=params,
                     batch_size=batch_size,
                 )
@@ -205,17 +228,23 @@ class RenderQueue:
         job_id: str,
         frame_id: str,
         output_mode: OutputMode,
+        generation: int,
         params: DarkroomParams,
         batch_size: int,
     ) -> None:
         with self.session_factory() as db:
             blocked, reason = is_dispatch_blocked(db, self.settings)
             if blocked:
-                self._mark_halted(db, job_id, frame_id, reason or "Queue halted.")
+                self._mark_halted(db, job_id, frame_id, generation, reason or "Queue halted.")
                 return
             frame = db.get(Frame, frame_id)
             job = db.get(RenderJob, job_id)
             if frame is None or job is None or not frame.raw_relpath:
+                return
+            if frame.render_generation != generation:
+                job.status = "superseded"
+                job.error_message = f"Superseded before dispatch by generation {frame.render_generation}."
+                db.commit()
                 return
             roll = db.get(Roll, frame.roll_id)
             if roll is None:
@@ -223,12 +252,15 @@ class RenderQueue:
             raw_path = self.settings.data_root / frame.raw_relpath
             roll_dir = self.settings.rolls_dir / roll.slug
             orig_stem = Path(frame.original_filename).stem
+            frame_number = frame.frame_number
             job.status = "running"
             db.commit()
 
         if not raw_path.exists():
             with self.session_factory() as db:
-                self._mark_failed(db, job_id, frame_id, f"Missing raw DNG at {raw_path}")
+                self._mark_failed(
+                    db, job_id, frame_id, generation, f"Missing raw DNG at {raw_path}"
+                )
             return
 
         delays = self.settings.retry_backoff_seconds
@@ -238,10 +270,19 @@ class RenderQueue:
         for attempt in range(1, max_attempts + 1):
             try:
                 with self.session_factory() as db:
+                    frame = db.get(Frame, frame_id)
                     job = db.get(RenderJob, job_id)
-                    if job is not None:
-                        job.attempts = attempt
+                    if frame is None or job is None:
+                        return
+                    if frame.render_generation != generation:
+                        job.status = "superseded"
+                        job.error_message = (
+                            f"Superseded during retry by generation {frame.render_generation}."
+                        )
                         db.commit()
+                        return
+                    job.attempts = attempt
+                    db.commit()
 
                 result = await self.provider.render(
                     job_id=job_id,
@@ -253,7 +294,7 @@ class RenderQueue:
             except RenderAuthError as exc:
                 with self.session_factory() as db:
                     set_queue_halted(db, str(exc))
-                    self._mark_halted(db, job_id, frame_id, str(exc))
+                    self._mark_halted(db, job_id, frame_id, generation, str(exc))
                 return
             except (RenderTransientError, Exception) as exc:
                 last_exc = exc
@@ -267,11 +308,11 @@ class RenderQueue:
                             db,
                             job_id,
                             frame_id,
+                            generation,
                             f"Render failed after {attempt} attempts: {last_exc}",
                         )
                     return
 
-        # Persist output JPEG + EXIF + recipe.json + ledger
         stock_meta = STOCK_CATALOG[params.stock]
         est_cost = estimate_job_cost_usd(
             result.hardware_profile,
@@ -281,17 +322,57 @@ class RenderQueue:
             batch_size=batch_size,
         )
 
+        # Prepare thumbnails & staged outputs off the event loop before generation check
+        contact_thumb_bytes: bytes | None = None
+        if output_mode == "contact":
+            contact_thumb_bytes = await asyncio.to_thread(
+                generate_thumb_jpeg, result.jpeg_bytes, long_edge=320, quality=80
+            )
+
+        print_master_dest: Path | None = None
+        schedule_border = False
+
         with self.session_factory() as db:
             frame = db.get(Frame, frame_id)
             job = db.get(RenderJob, job_id)
             if frame is None or job is None:
                 return
 
+            if frame.render_generation != generation:
+                job.status = "superseded"
+                job.hardware_profile = result.hardware_profile
+                job.compute_seconds = result.compute_seconds
+                job.cold_start_seconds = result.cold_start_seconds
+                job.estimated_cost_usd = est_cost
+                job.error_message = (
+                    f"Discarded stale output (job gen {generation} != frame gen {frame.render_generation})."
+                )
+                db.commit()
+                record_ledger_entry(
+                    db,
+                    job_id=job_id,
+                    frame_id=frame_id,
+                    output_mode=output_mode,
+                    hardware_profile=result.hardware_profile,
+                    compute_seconds=result.compute_seconds,
+                    cold_start_seconds=result.cold_start_seconds,
+                    estimated_cost_usd=est_cost,
+                )
+                return
+
             if output_mode == "contact":
                 out_path = roll_dir / "contact" / f"{orig_stem}.jpg"
-                out_path.parent.mkdir(parents=True, exist_ok=True)
-                out_path.write_bytes(result.jpeg_bytes)
+                thumb_path = roll_dir / "contact" / f"{orig_stem}_thumb.jpg"
+
+                def _write_contact_files() -> None:
+                    out_path.parent.mkdir(parents=True, exist_ok=True)
+                    out_path.write_bytes(result.jpeg_bytes)
+                    if contact_thumb_bytes is not None:
+                        thumb_path.write_bytes(contact_thumb_bytes)
+
+                await asyncio.to_thread(_write_contact_files)
                 frame.contact_relpath = str(out_path.relative_to(self.settings.data_root))
+                frame.contact_thumb_relpath = str(thumb_path.relative_to(self.settings.data_root))
                 if frame.print_relpath:
                     frame.print_dirty = True
                     frame.status = "print_dirty"
@@ -300,40 +381,54 @@ class RenderQueue:
             else:
                 out_path = roll_dir / "prints" / f"{orig_stem}_{params.stock}.jpg"
                 recipe_path = roll_dir / "prints" / f"{orig_stem}_{params.stock}.recipe.json"
-                out_path.parent.mkdir(parents=True, exist_ok=True)
+                old_print = (
+                    self.settings.data_root / frame.print_relpath if frame.print_relpath else None
+                )
+                old_print_35mm = (
+                    self.settings.data_root / frame.print_35mm_relpath
+                    if frame.print_35mm_relpath
+                    else None
+                )
 
-                # Clear stale print_relpath if stock changed
-                if frame.print_relpath:
-                    old_print = self.settings.data_root / frame.print_relpath
-                    if old_print != out_path and old_print.exists():
+                def _write_print_files() -> None:
+                    out_path.parent.mkdir(parents=True, exist_ok=True)
+                    if old_print is not None and old_print != out_path and old_print.exists():
                         old_print.unlink(missing_ok=True)
+                    if old_print_35mm is not None and old_print_35mm.exists():
+                        old_print_35mm.unlink(missing_ok=True)
+                    out_path.write_bytes(result.jpeg_bytes)
+                    copy_exif_with_film_note(
+                        raw_path,
+                        out_path,
+                        stock_meta.display_name,
+                        runner=self.exif_runner,
+                    )
+                    write_recipe_json(
+                        recipe_path,
+                        frame,
+                        params,
+                        {
+                            "job_id": job_id,
+                            "hardware_profile": result.hardware_profile,
+                            "backend_used": result.backend_used,
+                            "engine_version": result.engine_version,
+                            "engine_commit": result.engine_commit,
+                            "profile_hash": result.profile_hash,
+                            "compute_seconds": result.compute_seconds,
+                            "cold_start_seconds": result.cold_start_seconds,
+                            "estimated_cost_usd": est_cost,
+                        },
+                    )
 
-                out_path.write_bytes(result.jpeg_bytes)
-                copy_exif_with_film_note(
-                    raw_path,
-                    out_path,
-                    stock_meta.display_name,
-                    runner=self.exif_runner,
-                )
-                write_recipe_json(
-                    recipe_path,
-                    frame,
-                    params,
-                    {
-                        "job_id": job_id,
-                        "hardware_profile": result.hardware_profile,
-                        "backend_used": result.backend_used,
-                        "engine_version": result.engine_version,
-                        "profile_hash": result.profile_hash,
-                        "compute_seconds": result.compute_seconds,
-                        "cold_start_seconds": result.cold_start_seconds,
-                        "estimated_cost_usd": est_cost,
-                    },
-                )
+                await asyncio.to_thread(_write_print_files)
                 frame.print_relpath = str(out_path.relative_to(self.settings.data_root))
+                frame.print_35mm_relpath = None
+                frame.border_35mm_status = "pending"
                 frame.recipe_relpath = str(recipe_path.relative_to(self.settings.data_root))
                 frame.print_dirty = False
                 frame.status = "print_ready"
+                print_master_dest = out_path
+                schedule_border = True
 
             frame.last_compute_seconds = result.compute_seconds
             frame.last_error = None
@@ -356,24 +451,80 @@ class RenderQueue:
                 estimated_cost_usd=est_cost,
             )
 
-    def _mark_failed(self, db: Session, job_id: str, frame_id: str, reason: str) -> None:
+        if schedule_border and print_master_dest is not None:
+            self._track_coro(
+                self._run_border_precomposite(
+                    frame_id=frame_id,
+                    generation=generation,
+                    master_path=print_master_dest,
+                    frame_number=frame_number,
+                    stock_id=params.stock,
+                )
+            )
+
+    async def _run_border_precomposite(
+        self,
+        *,
+        frame_id: str,
+        generation: int,
+        master_path: Path,
+        frame_number: str,
+        stock_id: str,
+    ) -> None:
+        if self._border_semaphore is None:
+            self._border_semaphore = asyncio.Semaphore(1)
+        async with self._border_semaphore:
+            with self.session_factory() as db:
+                frame = db.get(Frame, frame_id)
+                if frame is None or frame.render_generation != generation:
+                    return
+            out_35mm = expected_35mm_path(master_path, frame_number)
+            status_val = await asyncio.to_thread(
+                precomposite_35mm_border,
+                master_path,
+                out_35mm,
+                frame_number=frame_number,
+                stock_id=stock_id,
+                film35_cli_path=self.settings.film35_cli_path,
+                border_runner=self.border_runner,
+                exif_runner=self.exif_runner,
+            )
+            with self.session_factory() as db:
+                frame = db.get(Frame, frame_id)
+                if frame is None or frame.render_generation != generation:
+                    if status_val == "ready" and out_35mm.exists():
+                        out_35mm.unlink(missing_ok=True)
+                    return
+                if status_val == "ready" and out_35mm.exists():
+                    frame.print_35mm_relpath = str(out_35mm.relative_to(self.settings.data_root))
+                    frame.border_35mm_status = "ready"
+                else:
+                    frame.print_35mm_relpath = None
+                    frame.border_35mm_status = "fallback"
+                db.commit()
+
+    def _mark_failed(
+        self, db: Session, job_id: str, frame_id: str, generation: int, reason: str
+    ) -> None:
         job = db.get(RenderJob, job_id)
         if job is not None:
             job.status = "failed"
             job.error_message = reason
         frame = db.get(Frame, frame_id)
-        if frame is not None:
+        if frame is not None and frame.render_generation == generation:
             frame.status = "failed"
             frame.last_error = reason
         db.commit()
 
-    def _mark_halted(self, db: Session, job_id: str, frame_id: str, reason: str) -> None:
+    def _mark_halted(
+        self, db: Session, job_id: str, frame_id: str, generation: int, reason: str
+    ) -> None:
         job = db.get(RenderJob, job_id)
         if job is not None:
             job.status = "halted"
             job.error_message = reason
         frame = db.get(Frame, frame_id)
-        if frame is not None:
+        if frame is not None and frame.render_generation == generation:
             frame.status = "halted"
             frame.last_error = reason
         db.commit()

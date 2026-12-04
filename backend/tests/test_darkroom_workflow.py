@@ -1,4 +1,4 @@
-"""Three-stage darkroom workflow: develop, red grease-pencil selection, reproof, print, ZIP, and raw cleanup."""
+"""Three-stage workflow: 12-stock capabilities, precomposited 35mm + ExifTool ICC, ZIP ticket, raw_purged 409."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import zipfile
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from app.config import Settings
 from tests.conftest import build_synthetic_m10_dng, upload_dng_via_api
@@ -17,7 +18,11 @@ def test_full_three_stage_darkroom_workflow(
     client: TestClient,
     test_settings: Settings,
     exif_calls: list[list[str]],
+    border_calls: list[list[str]],
 ) -> None:
+    # Enable fake film35 CLI path so background Semaphore(1) + nice -n 15 precomposite runs
+    test_settings.film35_cli_path = "/usr/local/bin/film35"
+
     roll = client.post(
         "/api/v1/rolls",
         json={"title": "Tokyo Night", "default_stock": "cinestill_800t"},
@@ -36,7 +41,7 @@ def test_full_three_stage_darkroom_workflow(
         build_synthetic_m10_dng(captured_at="2026:12:02 19:02:00"),
     )
 
-    # Stage 1 -> 2: Develop roll into 1200px contacts
+    # Stage 1 -> 2: Develop roll into 1200px contacts + 320px sleeve thumbnails
     dev_resp = client.post(
         f"/api/v1/rolls/{roll['id']}/develop",
         json={"stock": "cinestill_800t"},
@@ -48,7 +53,15 @@ def test_full_three_stage_darkroom_workflow(
     assert detail["contact_ready_count"] == 2
     for fr in detail["frames"]:
         assert fr["status"] == "contact_ready"
-        assert client.get(fr["contact_url"]).status_code == 200
+        assert "?v=" in fr["contact_url"]
+        assert "?size=thumb&v=" in fr["contact_thumb_url"]
+        c_resp = client.get(fr["contact_url"])
+        assert c_resp.status_code == 200
+        assert "immutable" in c_resp.headers["cache-control"]
+        t_resp = client.get(fr["contact_thumb_url"])
+        assert t_resp.status_code == 200
+        with Image.open(io.BytesIO(t_resp.content)) as t_img:
+            assert max(t_img.size) <= 320
 
     # Red grease pencil deselects frame 2 (does not free physical slot)
     sel_resp = client.patch(
@@ -65,7 +78,24 @@ def test_full_three_stage_darkroom_workflow(
     )
     assert bad_reproof.status_code == 422
 
-    # Explicit reproof with 5 physical controls
+    # B&W stock capability matrix: supports overexposure & push, locks out color_temp filter
+    bw_reproof = client.post(
+        f"/api/v1/frames/{f1['id']}/preview",
+        json={
+            "stock": "ilford_hp5_plus",
+            "exposure_rating": "over_1",
+            "process_mode": "push_2",
+            "lens_filter": {"diffusion": "bpm_1_8", "color_temp": "85b"},
+            "exposure_ev": 0.2,
+        },
+    )
+    assert bw_reproof.status_code == 200
+    assert bw_reproof.json()["params"]["exposure_rating"] == "over_1"
+    assert bw_reproof.json()["params"]["process_mode"] == "push_2"
+    assert bw_reproof.json()["params"]["lens_filter"]["color_temp"] == "none"
+    client.app.state.render_queue.wait_idle_sync()  # type: ignore[attr-defined]
+
+    # Explicit reproof with 5 physical controls on cinema stock
     reproof_resp = client.post(
         f"/api/v1/frames/{f1['id']}/preview",
         json={
@@ -79,23 +109,24 @@ def test_full_three_stage_darkroom_workflow(
     assert reproof_resp.status_code == 200
     client.app.state.render_queue.wait_idle_sync()  # type: ignore[attr-defined]
 
-    # Reversal stock forces box/normal normalization
+    # Reversal stock forces box/normal normalization while keeping color_temp filter
     slide_reproof = client.post(
         f"/api/v1/frames/{f2['id']}/preview",
         json={
             "stock": "fuji_velvia_50",
             "exposure_rating": "over_1",
             "process_mode": "push_2",
-            "lens_filter": {"diffusion": "none", "color_temp": "none"},
+            "lens_filter": {"diffusion": "none", "color_temp": "80a"},
             "exposure_ev": -0.3,
         },
     )
     assert slide_reproof.status_code == 200
     assert slide_reproof.json()["params"]["exposure_rating"] == "box"
     assert slide_reproof.json()["params"]["process_mode"] == "normal"
+    assert slide_reproof.json()["params"]["lens_filter"]["color_temp"] == "80a"
     client.app.state.render_queue.wait_idle_sync()  # type: ignore[attr-defined]
 
-    # Stage 3: Print roll (only selected f1 should print!)
+    # Stage 3: Print roll (only selected f1 should print + background film35 precomposite)
     print_resp = client.post(f"/api/v1/rolls/{roll['id']}/print")
     assert print_resp.status_code == 200
     client.app.state.render_queue.wait_idle_sync()  # type: ignore[attr-defined]
@@ -105,23 +136,35 @@ def test_full_three_stage_darkroom_workflow(
     fr1, fr2 = after_print["frames"]
     assert fr1["status"] == "print_ready"
     assert fr1["print_dirty"] is False
+    assert fr1["border_35mm_status"] == "ready"
     assert fr2["status"] == "contact_ready"
     assert fr2["print_url"] is None
 
-    # ExifTool and recipe.json sidecar were executed/written
-    assert len(exif_calls) == 1
+    # ExifTool ran twice: 1) master DNG -> print, 2) print master -> 35mm precomposite (with ICC & preserving dims)
+    assert len(exif_calls) == 2
     assert "-TagsFromFile" in exif_calls[0]
+    assert "-ICC_Profile" in exif_calls[1]
+    assert "--ImageWidth" in exif_calls[1]
+    assert "--ImageHeight" in exif_calls[1]
+    assert len(border_calls) == 1
+    assert border_calls[0][:3] == ["nice", "-n", "15"]
+
     recipe_files = list((test_settings.rolls_dir / detail["slug"] / "prints").glob("*.recipe.json"))
     assert len(recipe_files) == 1
     recipe_data = json.loads(recipe_files[0].read_text(encoding="utf-8"))
     assert recipe_data["darkroom_params"]["stock"] == "kodak_vision3_500t"
+    assert recipe_data["engine_commit"] == "mock-91bf26d842"
 
-    # Both border=35mm and border=none deliver JPEG cleanly
-    p_35mm = client.get(f"/api/v1/frames/{f1['id']}/print?border=35mm")
-    p_none = client.get(f"/api/v1/frames/{f1['id']}/print?border=none")
+    # Both border=35mm and border=none deliver pre-built files purely statically
+    calls_before_get = len(border_calls)
+    p_35mm = client.get(f"/api/v1/frames/{f1['id']}/print?border=35mm&v={fr1['render_generation']}")
+    p_none = client.get(f"/api/v1/frames/{f1['id']}/print?border=none&v={fr1['render_generation']}")
     assert p_35mm.status_code == 200
+    assert p_35mm.headers["x-border-applied"] == "film35-precomposited"
+    assert "immutable" in p_35mm.headers["cache-control"]
     assert p_none.status_code == 200
     assert p_none.headers["x-border-applied"] == "none"
+    assert len(border_calls) == calls_before_get  # zero on-demand film35 invocation
 
     # Re-proofing a printed frame marks print_dirty=True
     client.post(
@@ -139,30 +182,71 @@ def test_full_three_stage_darkroom_workflow(
     assert dirty_roll["frames"][0]["status"] == "print_dirty"
     assert dirty_roll["frames"][0]["print_dirty"] is True
 
-    # Single-frame re-print clears print_dirty
+    # Single-frame re-print clears print_dirty and re-runs precomposite
     client.post(f"/api/v1/frames/{f1['id']}/print")
     client.app.state.render_queue.wait_idle_sync()  # type: ignore[attr-defined]
     clean_roll = client.get(f"/api/v1/rolls/{roll['id']}").json()
     assert clean_roll["frames"][0]["status"] == "print_ready"
     assert clean_roll["frames"][0]["print_dirty"] is False
+    assert clean_roll["frames"][0]["border_35mm_status"] == "ready"
 
-    # Streaming prints.zip and raw.zip
-    z_prints = client.get(f"/api/v1/rolls/{roll['id']}/prints.zip?border=none")
+    # Ticket-based streaming prints.zip works without Session Cookie and is strictly single-use
+    ticket_resp = client.post(f"/api/v1/rolls/{roll['id']}/prints-zip-ticket?border=35mm")
+    assert ticket_resp.status_code == 200
+    ticket_data = ticket_resp.json()
+    assert ticket_data["expires_in"] == 60
+
+    anon_client = TestClient(client.app)
+    z_prints = anon_client.get(ticket_data["download_url"])
     assert z_prints.status_code == 200
     with zipfile.ZipFile(io.BytesIO(z_prints.content)) as zf:
         names = zf.namelist()
-        assert any(n.endswith(".jpg") for n in names)
+        assert any(n.endswith("_35mm.jpg") for n in names)
         assert any(n.endswith(".recipe.json") for n in names)
+
+    # Reusing single-use ticket fails with 401
+    assert anon_client.get(ticket_data["download_url"]).status_code == 401
+    assert anon_client.get(f"/api/v1/rolls/{roll['id']}/prints.zip?border=none").status_code == 401
 
     z_raw = client.get(f"/api/v1/rolls/{roll['id']}/raw.zip")
     assert z_raw.status_code == 200
     with zipfile.ZipFile(io.BytesIO(z_raw.content)) as zf:
         assert len(zf.namelist()) == 2
 
-    # DELETE /raw requires confirm=true and preserves contact & prints
+    # DELETE /raw marks raw_purged=True -> 409 Conflict on all mutations, browsing/export still work
     assert client.request("DELETE", f"/api/v1/rolls/{roll['id']}/raw", json={"confirm": False}).status_code == 400
     del_resp = client.request("DELETE", f"/api/v1/rolls/{roll['id']}/raw", json={"confirm": True})
     assert del_resp.status_code == 200
     assert del_resp.json()["deleted_files"] == 2
+    assert del_resp.json()["raw_purged"] is True
+
+    purged_roll = client.get(f"/api/v1/rolls/{roll['id']}").json()
+    assert purged_roll["raw_purged"] is True
+
+    assert client.post(f"/api/v1/rolls/{roll['id']}/develop", json={}).status_code == 409
+    assert (
+        client.post(
+            f"/api/v1/rolls/{roll['id']}/apply-stock",
+            json={"stock": "kodak_portra_160", "scope": "all"},
+        ).status_code
+        == 409
+    )
+    assert client.post(f"/api/v1/rolls/{roll['id']}/print").status_code == 409
+    assert client.post(f"/api/v1/frames/{f1['id']}/print").status_code == 409
+    assert (
+        client.post(
+            f"/api/v1/frames/{f1['id']}/preview",
+            json={"stock": "kodak_portra_160"},
+        ).status_code
+        == 409
+    )
+    assert (
+        client.post(
+            "/api/v1/uploads/init",
+            json={"roll_id": roll["id"], "filename": "NEW.DNG", "total_size": 1024},
+        ).status_code
+        == 409
+    )
+
     assert client.get(f"/api/v1/frames/{f1['id']}/print?border=none").status_code == 200
     assert list((test_settings.rolls_dir / Path(detail["slug"]) / "raw").glob("*")) == []

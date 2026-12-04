@@ -11,6 +11,16 @@ from app.schemas import MAX_FRAMES_PER_ROLL, DarkroomParams, FrameRecord, RollDe
 def serialize_frame(frame: Frame) -> FrameRecord:
     raw_params = json.loads(frame.params_json) if frame.params_json else {}
     params = DarkroomParams.model_validate(raw_params).normalized()
+    v = frame.render_generation
+    latent_url = f"/api/v1/frames/{frame.id}/latent?v={v}" if frame.latent_relpath else None
+    latent_thumb_url = (
+        f"/api/v1/frames/{frame.id}/latent?size=thumb&v={v}" if frame.latent_relpath else None
+    )
+    contact_url = f"/api/v1/frames/{frame.id}/contact?v={v}" if frame.contact_relpath else None
+    contact_thumb_url = (
+        f"/api/v1/frames/{frame.id}/contact?size=thumb&v={v}" if frame.contact_relpath else None
+    )
+    print_url = f"/api/v1/frames/{frame.id}/print?v={v}" if frame.print_relpath else None
     return FrameRecord(
         id=frame.id,
         roll_id=frame.roll_id,
@@ -29,9 +39,13 @@ def serialize_frame(frame: Frame) -> FrameRecord:
         selected_for_print=frame.selected_for_print,
         params=params,
         status=frame.status,  # type: ignore[arg-type]
-        latent_url=f"/api/v1/frames/{frame.id}/latent" if frame.latent_relpath else None,
-        contact_url=f"/api/v1/frames/{frame.id}/contact" if frame.contact_relpath else None,
-        print_url=f"/api/v1/frames/{frame.id}/print" if frame.print_relpath else None,
+        render_generation=v,
+        border_35mm_status=frame.border_35mm_status,
+        latent_url=latent_url,
+        latent_thumb_url=latent_thumb_url,
+        contact_url=contact_url,
+        contact_thumb_url=contact_thumb_url,
+        print_url=print_url,
         print_dirty=frame.print_dirty,
         last_compute_seconds=frame.last_compute_seconds,
         last_error=frame.last_error,
@@ -41,10 +55,11 @@ def serialize_frame(frame: Frame) -> FrameRecord:
 def _preview_urls(frames: list[Frame]) -> list[str]:
     urls: list[str] = []
     for f in frames:
+        v = f.render_generation
         if f.contact_relpath:
-            urls.append(f"/api/v1/frames/{f.id}/contact")
+            urls.append(f"/api/v1/frames/{f.id}/contact?size=thumb&v={v}")
         elif f.latent_relpath:
-            urls.append(f"/api/v1/frames/{f.id}/latent")
+            urls.append(f"/api/v1/frames/{f.id}/latent?size=thumb&v={v}")
         if len(urls) >= 4:
             break
     return urls
@@ -57,6 +72,7 @@ def serialize_roll_summary(roll: Roll) -> RollSummary:
         slug=roll.slug,
         title=roll.title,
         default_stock=roll.default_stock,  # type: ignore[arg-type]
+        raw_purged=roll.raw_purged,
         created_at=roll.created_at.isoformat(),
         total_frames=len(frames),
         max_frames=MAX_FRAMES_PER_ROLL,

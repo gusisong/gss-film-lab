@@ -56,6 +56,44 @@ def copy_exif_with_film_note(
     return True
 
 
+def copy_exif_and_icc_from_master(
+    master_jpg_path: Path,
+    bordered_jpg_path: Path,
+    *,
+    runner: ExifRunner | None = None,
+) -> bool:
+    """Copy full EXIF + sRGB ICC from 24MP master onto precomposited 35mm JPEG without overwriting dimensions."""
+    if not master_jpg_path.exists() or not bordered_jpg_path.exists():
+        return False
+
+    if runner is None and shutil.which("exiftool") is None:
+        logger.warning(
+            "exiftool binary not found; skipping EXIF/ICC copy for %s", bordered_jpg_path.name
+        )
+        return False
+
+    cmd = [
+        "exiftool",
+        "-overwrite_original",
+        "-TagsFromFile",
+        str(master_jpg_path),
+        "-all:all",
+        "-ICC_Profile",
+        "--ImageWidth",
+        "--ImageHeight",
+        "--ExifImageWidth",
+        "--ExifImageHeight",
+        "--Orientation",
+        str(bordered_jpg_path),
+    ]
+    exec_fn = runner or _default_runner
+    proc = exec_fn(cmd)
+    if proc.returncode != 0:
+        logger.warning("exiftool 35mm copy exited with %s: %s", proc.returncode, proc.stderr)
+        return False
+    return True
+
+
 def write_recipe_json(
     recipe_path: Path,
     frame: Frame,
@@ -71,6 +109,7 @@ def write_recipe_json(
         "frame_number": frame.frame_number,
         "original_filename": frame.original_filename,
         "sha256": frame.sha256,
+        "engine_commit": telemetry.get("engine_commit", ""),
         "camera": {
             "model": frame.camera_model,
             "lens_model": frame.lens_model,

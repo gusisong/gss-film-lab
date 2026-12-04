@@ -37,6 +37,7 @@ class Roll(Base):
     slug: Mapped[str] = mapped_column(String(160), unique=True, index=True, nullable=False)
     title: Mapped[str] = mapped_column(String(120), nullable=False)
     default_stock: Mapped[str] = mapped_column(String(64), nullable=False, default="kodak_portra_160")
+    raw_purged: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
@@ -81,11 +82,16 @@ class Frame(Base):
     params_json: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="latent_ready", index=True)
     print_dirty: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    render_generation: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
 
     raw_relpath: Mapped[str | None] = mapped_column(String(512), nullable=True)
     latent_relpath: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    latent_thumb_relpath: Mapped[str | None] = mapped_column(String(512), nullable=True)
     contact_relpath: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    contact_thumb_relpath: Mapped[str | None] = mapped_column(String(512), nullable=True)
     print_relpath: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    print_35mm_relpath: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    border_35mm_status: Mapped[str] = mapped_column(String(32), nullable=False, default="none")
     recipe_relpath: Mapped[str | None] = mapped_column(String(512), nullable=True)
 
     last_compute_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
@@ -113,7 +119,7 @@ class UploadSession(Base):
     total_size: Mapped[int] = mapped_column(Integer, nullable=False)
     chunk_size: Mapped[int] = mapped_column(Integer, nullable=False)
     total_chunks: Mapped[int] = mapped_column(Integer, nullable=False)
-    sha256: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    sha256: Mapped[str | None] = mapped_column(String(64), index=True, nullable=True)
     uploaded_chunks_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="uploading", index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
@@ -130,6 +136,7 @@ class RenderJob(Base):
         String(32), ForeignKey("frames.id", ondelete="CASCADE"), index=True, nullable=False
     )
     output_mode: Mapped[str] = mapped_column(String(16), nullable=False)
+    generation: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     params_json: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="queued", index=True)
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

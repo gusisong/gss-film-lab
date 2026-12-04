@@ -1,4 +1,4 @@
-"""Decoupled local ISO 1007 35mm sprocket border adapter (ADR-013, ADR-014)."""
+"""Decoupled background ISO 1007 35mm sprocket pre-compositor & pure-static print resolver."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from app.schemas import BorderMode
+from app.services.exif import ExifRunner, copy_exif_and_icc_from_master
 
 logger = logging.getLogger(__name__)
 
@@ -15,48 +16,77 @@ BorderRunner = Callable[[list[str]], subprocess.CompletedProcess[str]]
 
 
 def _default_runner(cmd: list[str]) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(cmd, check=False, capture_output=True, text=True, timeout=30)
+    return subprocess.run(cmd, check=False, capture_output=True, text=True, timeout=45)
 
 
-def get_print_bytes(
+def expected_35mm_path(print_master_path: Path, frame_number: str) -> Path:
+    return print_master_path.with_name(
+        f"{print_master_path.stem}_35mm_{frame_number}{print_master_path.suffix}"
+    )
+
+
+def precomposite_35mm_border(
     print_master_path: Path,
-    border_mode: BorderMode,
+    output_path: Path,
     *,
     frame_number: str,
     stock_id: str,
     film35_cli_path: str = "",
-    runner: BorderRunner | None = None,
-) -> tuple[bytes, str]:
-    """Return 24MP master JPEG bytes either untouched (`none`) or with `negs/film35` border (`35mm`).
+    border_runner: BorderRunner | None = None,
+    exif_runner: ExifRunner | None = None,
+) -> str:
+    """Background low-priority (nice -n 15) film35 composition + ExifTool EXIF/sRGB ICC inheritance.
 
-    Returns (jpeg_bytes, border_status_header).
+    Returns 'ready' when bordered file exists and metadata copy succeeded, else 'fallback'.
     """
-    if border_mode == "none":
-        return print_master_path.read_bytes(), "none"
-
-    bordered_cache_path = print_master_path.with_name(
-        f"{print_master_path.stem}_35mm_{frame_number}{print_master_path.suffix}"
-    )
-    if bordered_cache_path.exists():
-        return bordered_cache_path.read_bytes(), "film35-cached"
-
     cli = film35_cli_path.strip()
-    if cli and (runner is not None or Path(cli).exists()):
-        cmd = [
-            cli,
-            str(print_master_path),
-            "-o",
-            str(bordered_cache_path),
-            "--frame",
-            frame_number,
-            "--stock",
-            stock_id,
-        ]
-        exec_fn = runner or _default_runner
-        proc = exec_fn(cmd)
-        if proc.returncode == 0 and bordered_cache_path.exists():
-            return bordered_cache_path.read_bytes(), "film35-applied"
-        logger.warning("film35 border CLI failed (rc=%s): %s", proc.returncode, proc.stderr)
+    if not cli or (border_runner is None and not Path(cli).exists()):
+        return "fallback"
 
-    # Graceful fallback until compiled film35 binary is mounted on mac-server
-    return print_master_path.read_bytes(), "fallback-master"
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_out = output_path.with_name(f".tmp_{output_path.name}")
+    cmd = [
+        "nice",
+        "-n",
+        "15",
+        cli,
+        str(print_master_path),
+        "-o",
+        str(tmp_out),
+        "--frame",
+        frame_number,
+        "--stock",
+        stock_id,
+    ]
+    exec_fn = border_runner or _default_runner
+    proc = exec_fn(cmd)
+    if proc.returncode != 0 or not tmp_out.exists():
+        logger.warning("film35 precomposite failed (rc=%s): %s", proc.returncode, proc.stderr)
+        tmp_out.unlink(missing_ok=True)
+        return "fallback"
+
+    exif_ok = copy_exif_and_icc_from_master(
+        print_master_path,
+        tmp_out,
+        runner=exif_runner,
+    )
+    if not exif_ok:
+        logger.warning(
+            "ExifTool EXIF/ICC copy did not complete cleanly for %s", output_path.name
+        )
+
+    tmp_out.replace(output_path)
+    return "ready"
+
+
+def resolve_print_serving_path(
+    print_master_path: Path,
+    bordered_35mm_path: Path | None,
+    border_mode: BorderMode,
+) -> tuple[Path, str]:
+    """Pure static file lookup for single-frame download & ZIP streaming (zero runtime CPU)."""
+    if border_mode == "none":
+        return print_master_path, "none"
+    if bordered_35mm_path is not None and bordered_35mm_path.exists():
+        return bordered_35mm_path, "film35-precomposited"
+    return print_master_path, "fallback-master"

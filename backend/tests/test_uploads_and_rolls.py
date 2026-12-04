@@ -1,4 +1,4 @@
-"""Chunked uploads, SHA-256 resume/dedupe, DNG validation, 36-frame auto-split, and GC."""
+"""Chunked uploads (no frontend SHA-256), backend SHA-256 dedupe, portrait latent, 36-frame cap, and GC."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from app.services.storage import cleanup_orphan_uploads
 from tests.conftest import build_synthetic_m10_dng, upload_dng_via_api
 
 
-def test_chunked_upload_resume_dedupe_and_latent_generation(
+def test_chunked_upload_no_frontend_sha_resume_dedupe_and_portrait_latent(
     client: TestClient,
     test_settings: Settings,
 ) -> None:
@@ -26,19 +26,17 @@ def test_chunked_upload_resume_dedupe_and_latent_generation(
         json={"title": "Kyoto Day 1", "default_stock": "kodak_portra_160"},
     ).json()
 
-    # Build a synthetic M10 DNG larger than 2 chunks (chunk_size=4096 in test_settings)
-    dng = build_synthetic_m10_dng(min_bytes=9000)
+    # Portrait Leica M10 DNG (orientation=6, embedded landscape preview -> must transpose physically!)
+    dng = build_synthetic_m10_dng(min_bytes=9000, orientation=6, preview_size=(160, 106))
     assert len(dng) > test_settings.upload_chunk_size_bytes
-    digest = hashlib.sha256(dng).hexdigest()
 
-    # Init upload, send only chunk 0, then re-init to verify resume
+    # Init upload WITHOUT frontend sha256, send chunk 0, then re-init by filename+size to verify resume
     init1 = client.post(
         "/api/v1/uploads/init",
         json={
             "roll_id": roll["id"],
             "filename": "L1001024.DNG",
             "total_size": len(dng),
-            "sha256": digest,
         },
     ).json()
     assert init1["status"] == "created"
@@ -58,14 +56,12 @@ def test_chunked_upload_resume_dedupe_and_latent_generation(
             "roll_id": roll["id"],
             "filename": "L1001024.DNG",
             "total_size": len(dng),
-            "sha256": digest,
         },
     ).json()
     assert resumed["status"] == "resumed"
     assert resumed["session_id"] == sess_id
     assert resumed["uploaded_chunks"] == [0]
 
-    # Upload remaining chunks & complete
     for idx in range(1, resumed["total_chunks"]):
         part = dng[idx * resumed["chunk_size"] : (idx + 1) * resumed["chunk_size"]]
         r = client.put(
@@ -78,29 +74,44 @@ def test_chunked_upload_resume_dedupe_and_latent_generation(
     frame = client.post(f"/api/v1/uploads/{sess_id}/complete").json()
     assert frame["status"] == "latent_ready"
     assert frame["frame_number"] == "01A"
-    assert frame["width"] == 5976
-    assert frame["height"] == 3992
-    assert frame["latent_url"] == f"/api/v1/frames/{frame['id']}/latent"
+    assert frame["width"] == 3992
+    assert frame["height"] == 5976
+    assert frame["latent_url"] == f"/api/v1/frames/{frame['id']}/latent?v=1"
+    assert frame["latent_thumb_url"] == f"/api/v1/frames/{frame['id']}/latent?size=thumb&v=1"
 
-    # Latent JPEG is served and zero Modal cost was incurred
+    # Latent JPEG is physically transposed to portrait (534x800) with Orientation=1 and immutable headers
     latent_resp = client.get(frame["latent_url"])
     assert latent_resp.status_code == 200
-    assert latent_resp.headers["content-type"] == "image/jpeg"
+    assert "immutable" in latent_resp.headers["cache-control"]
     with Image.open(io.BytesIO(latent_resp.content)) as lat_img:
-        assert lat_img.width > 0 and lat_img.height > 0
+        assert lat_img.height > lat_img.width
+        assert lat_img.size == (534, 800)
+        assert lat_img.getexif().get(0x0112, 1) == 1
 
-    # Duplicate upload with identical SHA-256 skips re-upload
-    dup = client.post(
+    # 320px lightweight thumb
+    thumb_resp = client.get(frame["latent_thumb_url"])
+    assert thumb_resp.status_code == 200
+    with Image.open(io.BytesIO(thumb_resp.content)) as t_img:
+        assert max(t_img.size) <= 320
+        assert t_img.height > t_img.width
+
+    # 1) Fast init duplicate check by filename + total_size
+    dup_fast = client.post(
         "/api/v1/uploads/init",
         json={
             "roll_id": roll["id"],
             "filename": "L1001024.DNG",
             "total_size": len(dng),
-            "sha256": digest,
         },
     ).json()
-    assert dup["status"] == "duplicate"
-    assert dup["frame_id"] == frame["id"]
+    assert dup_fast["status"] == "duplicate"
+    assert dup_fast["frame_id"] == frame["id"]
+
+    # 2) Renamed identical file passes init, then backend streaming SHA-256 catches duplicate at /complete
+    dup_renamed = upload_dng_via_api(client, roll["id"], "L1001024_COPY.DNG", dng)
+    assert dup_renamed["id"] == frame["id"]
+    assert dup_renamed["frame_number"] == "01A"
+    assert client.get(f"/api/v1/rolls/{roll['id']}").json()["total_frames"] == 1
 
 
 def test_upload_rejects_oversized_and_fake_jpg(client: TestClient) -> None:
@@ -116,7 +127,6 @@ def test_upload_rejects_oversized_and_fake_jpg(client: TestClient) -> None:
             "roll_id": roll["id"],
             "filename": "HUGE.DNG",
             "total_size": 65 * 1024 * 1024,
-            "sha256": "a" * 64,
         },
     )
     assert too_big.status_code == 413
@@ -125,7 +135,6 @@ def test_upload_rejects_oversized_and_fake_jpg(client: TestClient) -> None:
     buf = io.BytesIO()
     Image.new("RGB", (64, 64), color=(200, 100, 50)).save(buf, format="JPEG")
     jpg_bytes = buf.getvalue()
-    sha = hashlib.sha256(jpg_bytes).hexdigest()
 
     init = client.post(
         "/api/v1/uploads/init",
@@ -133,7 +142,6 @@ def test_upload_rejects_oversized_and_fake_jpg(client: TestClient) -> None:
             "roll_id": roll["id"],
             "filename": "L1000999.DNG",
             "total_size": len(jpg_bytes),
-            "sha256": sha,
         },
     ).json()
     client.put(
@@ -152,7 +160,6 @@ def test_upload_rejects_oversized_and_fake_jpg(client: TestClient) -> None:
             "roll_id": roll["id"],
             "filename": "SMALL.DNG",
             "total_size": len(wrong_dim_dng),
-            "sha256": hashlib.sha256(wrong_dim_dng).hexdigest(),
         },
     ).json()
     for idx in range(init2["total_chunks"]):
@@ -161,30 +168,49 @@ def test_upload_rejects_oversized_and_fake_jpg(client: TestClient) -> None:
     assert client.post(f"/api/v1/uploads/{init2['session_id']}/complete").status_code == 422
 
 
-def test_roll_36_frame_cap_and_auto_split(client: TestClient) -> None:
+def test_roll_36_frame_cap_frame_number_freeze_and_auto_split(client: TestClient) -> None:
     roll = client.post(
         "/api/v1/rolls",
         json={"title": "Nara Trip", "default_stock": "kodak_vision3_250d"},
     ).json()
 
-    # Upload 37 unique DNGs: 36 go to roll #1 (01A..36A), 37th auto-splits to "Nara Trip #2" (01A)
-    roll2_id: str | None = None
-    for i in range(1, 38):
+    # Upload 35 frames, cull frame 2, verify frame numbers stay frozen and 37th overflows to #2
+    first_35 = []
+    for i in range(1, 36):
         dng = build_synthetic_m10_dng(captured_at=f"2026:12:01 10:{i // 60:02d}:{i % 60:02d}")
         res = upload_dng_via_api(client, roll["id"], f"L100{i:04d}.DNG", dng)
-        if i <= 36:
-            assert res["roll_id"] == roll["id"]
-            assert res["frame_number"] == f"{i:02d}A"
-        else:
-            assert res["roll_id"] != roll["id"]
-            assert res["frame_number"] == "01A"
-            roll2_id = res["roll_id"]
+        assert res["roll_id"] == roll["id"]
+        assert res["frame_number"] == f"{i:02d}A"
+        first_35.append(res)
 
-    assert roll2_id is not None
+    # Red grease-pencil cull on 02A does NOT free a slot
+    client.patch(f"/api/v1/frames/{first_35[1]['id']}/selection", json={"selected_for_print": False})
+
+    f36 = upload_dng_via_api(
+        client,
+        roll["id"],
+        "L1000036.DNG",
+        build_synthetic_m10_dng(captured_at="2026:12:01 10:00:36"),
+    )
+    assert f36["roll_id"] == roll["id"]
+    assert f36["frame_number"] == "36A"
+
+    f37 = upload_dng_via_api(
+        client,
+        roll["id"],
+        "L1000037.DNG",
+        build_synthetic_m10_dng(captured_at="2026:12:01 10:00:37"),
+    )
+    assert f37["roll_id"] != roll["id"]
+    assert f37["frame_number"] == "01A"
+    roll2_id = f37["roll_id"]
+
     r1 = client.get(f"/api/v1/rolls/{roll['id']}").json()
     r2 = client.get(f"/api/v1/rolls/{roll2_id}").json()
     assert r1["total_frames"] == 36
     assert r1["is_full"] is True
+    assert r1["frames"][1]["frame_number"] == "02A"
+    assert r1["frames"][1]["selected_for_print"] is False
     assert r2["title"] == "Nara Trip #2"
     assert r2["default_stock"] == "kodak_vision3_250d"
     assert r2["total_frames"] == 1
@@ -209,7 +235,6 @@ def test_orphan_upload_gc_24h(client: TestClient, test_settings: Settings) -> No
     chunk_dir = test_settings.tmp_uploads_dir / sess_id
     assert chunk_dir.exists()
 
-    # Age session updated_at > 25h in DB + mtime on disk
     with client.app.state.session_factory() as db:  # type: ignore[attr-defined]
         sess = db.get(UploadSession, sess_id)
         assert sess is not None

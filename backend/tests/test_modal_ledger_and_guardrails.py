@@ -182,3 +182,91 @@ def test_backend_redline_ast_audits() -> None:
         if py_file.name == "main.py":
             assert "probe_health" not in src
             assert "modal_endpoint_url" not in src
+
+    repo_root = APP_DIR.parents[1]
+    dockerfile = (repo_root / "backend" / "Dockerfile").read_text(encoding="utf-8")
+    compose_yml = (repo_root / "docker-compose.yml").read_text(encoding="utf-8")
+    assert "--workers 1" in dockerfile
+    assert "--workers 1" in compose_yml
+
+
+def test_render_generation_optimistic_lock_discards_stale_output(
+    client: TestClient,
+    test_settings: Settings,
+) -> None:
+    """If a newer render_generation was enqueued, an earlier delayed callback must not overwrite it."""
+    import asyncio
+
+    from app.services.render_provider import RenderProvider, RenderResult
+
+    class DelayedSwitchingProvider(RenderProvider):
+        def __init__(self) -> None:
+            self.first_started = asyncio.Event()
+            self.release_first = asyncio.Event()
+            self.calls = 0
+
+        async def render(self, *, job_id, dng_path, params, output_mode) -> RenderResult:
+            self.calls += 1
+            call_no = self.calls
+            if call_no == 1:
+                self.first_started.set()
+                await self.release_first.wait()
+            from app.services.render_provider import MockRenderProvider
+
+            res = await MockRenderProvider(print_dimensions=(1600, 1068)).render(
+                job_id=job_id, dng_path=dng_path, params=params, output_mode=output_mode
+            )
+            # Distinguish output bytes by call number
+            return RenderResult(
+                jpeg_bytes=res.jpeg_bytes + f"CALL_{call_no}".encode("ascii"),
+                width=res.width,
+                height=res.height,
+                hardware_profile=res.hardware_profile,
+                backend_used=res.backend_used,
+                engine_version=res.engine_version,
+                profile_hash=res.profile_hash,
+                compute_seconds=res.compute_seconds,
+                cold_start_seconds=res.cold_start_seconds,
+                engine_commit="mock-commit",
+            )
+
+        async def probe_health(self):
+            return True, 1.0, {"status": "ok"}
+
+    roll = client.post(
+        "/api/v1/rolls",
+        json={"title": "Race Guard Roll", "default_stock": "kodak_portra_160"},
+    ).json()
+    f = upload_dng_via_api(client, roll["id"], "RACE.DNG", build_synthetic_m10_dng())
+
+    delayed = DelayedSwitchingProvider()
+    queue = client.app.state.render_queue  # type: ignore[attr-defined]
+    orig_provider = queue.provider
+    queue.provider = delayed
+    try:
+        # Enqueue gen 2 (portra 160), then immediately supersede with gen 3 (ektar 100)
+        r1 = client.post(
+            f"/api/v1/frames/{f['id']}/preview",
+            json={"stock": "kodak_portra_160"},
+        )
+        assert r1.status_code == 200
+        assert r1.json()["render_generation"] == 2
+
+        r2 = client.post(
+            f"/api/v1/frames/{f['id']}/preview",
+            json={"stock": "kodak_ektar_100"},
+        )
+        assert r2.status_code == 200
+        assert r2.json()["render_generation"] == 3
+
+        # Wait until gen 2's provider call finishes AFTER gen 3
+        queue._loop.call_soon_threadsafe(delayed.release_first.set)
+        queue.wait_idle_sync()
+
+        final = client.get(f"/api/v1/rolls/{roll['id']}").json()["frames"][0]
+        assert final["render_generation"] == 3
+        assert final["params"]["stock"] == "kodak_ektar_100"
+        contact_path = test_settings.rolls_dir / client.get(f"/api/v1/rolls/{roll['id']}").json()["slug"] / "contact" / "RACE.jpg"
+        assert contact_path.read_bytes().endswith(b"CALL_2")
+    finally:
+        queue.provider = orig_provider

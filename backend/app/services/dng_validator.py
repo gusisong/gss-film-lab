@@ -24,6 +24,7 @@ _TAG_IMAGE_WIDTH = 0x0100
 _TAG_IMAGE_LENGTH = 0x0101
 _TAG_MAKE = 0x010F
 _TAG_MODEL = 0x0110
+_TAG_ORIENTATION = 0x0112
 _TAG_SUB_IFDS = 0x014A
 _TAG_JPEG_INTERCHANGE_FORMAT = 0x0201
 _TAG_JPEG_INTERCHANGE_LENGTH = 0x0202
@@ -63,6 +64,7 @@ class DngMetadata:
     iso: int
     captured_at: str
     embedded_preview_jpeg: bytes | None
+    orientation: int = 1
 
 
 def _read_tag_value(
@@ -222,10 +224,16 @@ def validate_and_inspect_dng(dng_path: Path) -> DngMetadata:
     iso = int(raw_iso) if isinstance(raw_iso, int) and raw_iso > 0 else 100
     captured_at = str(exif_tags.get(_TAG_DATETIME_ORIGINAL, "") or "").strip()
     preview_jpeg = _extract_jpeg_from_ifds(data, all_ifds)
+    raw_orientation = ifd0.get(_TAG_ORIENTATION, 1)
+    orientation = int(raw_orientation) if isinstance(raw_orientation, int) and 1 <= raw_orientation <= 8 else 1
+
+    eff_w, eff_h = matched_dim
+    if orientation in (5, 6, 7, 8) and eff_w > eff_h:
+        eff_w, eff_h = eff_h, eff_w
 
     return DngMetadata(
-        width=matched_dim[0],
-        height=matched_dim[1],
+        width=eff_w,
+        height=eff_h,
         camera_model=camera_model,
         lens_model=lens_model,
         lens_code_6bit="",
@@ -234,7 +242,38 @@ def validate_and_inspect_dng(dng_path: Path) -> DngMetadata:
         iso=iso,
         captured_at=captured_at,
         embedded_preview_jpeg=preview_jpeg,
+        orientation=orientation,
     )
+
+
+def _align_to_3_2(img: Image.Image) -> Image.Image:
+    """Center-crop slightly to exact 3:2 (or 2:3 portrait) to match rendered contact ratio."""
+    w, h = img.size
+    if w <= 0 or h <= 0:
+        return img
+    target_ratio = 1.5 if w >= h else (2.0 / 3.0)
+    cur_ratio = w / h
+    if abs(cur_ratio - target_ratio) <= 0.015:
+        return img
+    if cur_ratio > target_ratio:
+        new_w = max(1, round(h * target_ratio))
+        left = (w - new_w) // 2
+        return img.crop((left, 0, left + new_w, h))
+    new_h = max(1, round(w / target_ratio))
+    top = (h - new_h) // 2
+    return img.crop((0, top, w, top + new_h))
+
+
+def _apply_ifd_orientation_if_needed(img: Image.Image, orientation: int, preview_had_exif_orient: bool) -> Image.Image:
+    if preview_had_exif_orient or orientation == 1:
+        return img
+    if orientation == 3:
+        return img.rotate(180, expand=True)
+    if orientation == 6 and img.width >= img.height:
+        return img.rotate(-90, expand=True)
+    if orientation == 8 and img.width >= img.height:
+        return img.rotate(90, expand=True)
+    return img
 
 
 def generate_safelight_latent_jpeg(
@@ -242,22 +281,56 @@ def generate_safelight_latent_jpeg(
     *,
     width: int = 800,
     height: int = 534,
+    orientation: int = 1,
 ) -> bytes:
-    """Create Option B low-contrast monochrome safelight latent image (zero Modal cost)."""
+    """Create physically oriented, 3:2-aligned 800px monochrome safelight latent JPEG (Orientation=1)."""
     if preview_jpeg:
         try:
             with Image.open(io.BytesIO(preview_jpeg)) as src:
-                img = ImageOps.exif_transpose(src).convert("L")
-                img.thumbnail((800, 800), Image.Resampling.BILINEAR)
+                exif_obj = src.getexif()
+                had_exif_orient = 0x0112 in exif_obj and exif_obj[0x0112] != 1
+                transposed = ImageOps.exif_transpose(src)
+                oriented = _apply_ifd_orientation_if_needed(transposed, orientation, had_exif_orient)
+                img = _align_to_3_2(oriented.convert("L"))
+                target_size = (800, 534) if img.width >= img.height else (534, 800)
+                img = img.resize(target_size, Image.Resampling.BILINEAR)
         except Exception:
-            img = Image.new("L", (width, height), color=28)
+            base_size = (height, width) if orientation in (5, 6, 7, 8) else (width, height)
+            img = Image.new("L", base_size, color=28)
     else:
-        img = Image.new("L", (width, height), color=28)
+        base_size = (height, width) if orientation in (5, 6, 7, 8) else (width, height)
+        img = Image.new("L", base_size, color=28)
 
     # Low-contrast darkroom safelight tone (dark matte monochrome with warm amber hint)
     soft = ImageEnhance.Contrast(img).enhance(0.55)
     soft = ImageEnhance.Brightness(soft).enhance(0.45)
     tinted = ImageOps.colorize(soft, black="#0D0B09", white="#7A5629")
     buf = io.BytesIO()
+    # Save with no EXIF Orientation tag (implicitly Orientation = 1)
     tinted.save(buf, format="JPEG", quality=82, optimize=True)
     return buf.getvalue()
+
+
+def generate_thumb_jpeg(
+    source_jpeg_bytes: bytes,
+    *,
+    long_edge: int = 320,
+    quality: int = 80,
+) -> bytes:
+    """Generate lightweight 320px-long-edge thumbnail JPEG for 6x6 sleeve Level 1 overview."""
+    with Image.open(io.BytesIO(source_jpeg_bytes)) as src:
+        icc = src.info.get("icc_profile")
+        img = ImageOps.exif_transpose(src)
+        if img.mode != "RGB":
+            img = img.convert("RGB")
+        img.thumbnail((long_edge, long_edge), Image.Resampling.LANCZOS)
+        buf = io.BytesIO()
+        save_kwargs: dict[str, Any] = {
+            "format": "JPEG",
+            "quality": quality,
+            "optimize": True,
+        }
+        if icc:
+            save_kwargs["icc_profile"] = icc
+        img.save(buf, **save_kwargs)
+        return buf.getvalue()

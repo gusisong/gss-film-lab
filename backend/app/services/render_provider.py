@@ -8,7 +8,6 @@ import functools
 import hashlib
 import io
 import time
-import uuid
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
@@ -46,6 +45,7 @@ class RenderResult:
     profile_hash: str
     compute_seconds: float
     cold_start_seconds: float
+    engine_commit: str = ""
 
 
 class RenderProvider(ABC):
@@ -161,6 +161,7 @@ class MockRenderProvider(RenderProvider):
             profile_hash=p_hash,
             compute_seconds=self.simulated_compute_seconds,
             cold_start_seconds=0.0,
+            engine_commit="mock-91bf26d842",
         )
 
     async def probe_health(self) -> tuple[bool, float, dict[str, Any]]:
@@ -168,10 +169,11 @@ class MockRenderProvider(RenderProvider):
 
 
 class ModalRenderProvider(RenderProvider):
-    """Production stateless Modal Serverless provider using symmetric Volume staging."""
+    """Production stateless Modal Serverless provider using symmetric Volume v2 staging."""
 
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
+        self._last_gc_monotonic: float = 0.0
 
     def _headers(self) -> dict[str, str]:
         return {
@@ -179,31 +181,56 @@ class ModalRenderProvider(RenderProvider):
             "Modal-Secret": self.settings.modal_proxy_secret,
         }
 
-    def _upload_sync(self, dng_path: Path, staging_key: str) -> None:
+    def _staging_volume(self, *, create_if_missing: bool = False):
         import modal
 
-        vol = modal.Volume.from_name(self.settings.modal_staging_volume, create_if_missing=True)
+        return modal.Volume.from_name(
+            self.settings.modal_staging_volume,
+            create_if_missing=create_if_missing,
+            version=2,
+        )
+
+    def cleanup_stale_volume_jobs_sync(self, max_age_seconds: int = 7200) -> int:
+        """Piggyback cleanup of orphan `/jobs/{job_id}` directories older than 2 hours."""
+        removed = 0
+        with contextlib.suppress(Exception):
+            vol = self._staging_volume(create_if_missing=False)
+            now = time.time()
+            entries = vol.listdir("/jobs")
+            for entry in entries:
+                mtime = getattr(entry, "mtime", 0) or 0
+                path = getattr(entry, "path", "")
+                if path and mtime > 0 and (now - float(mtime)) > max_age_seconds:
+                    norm_path = path if path.startswith("/") else f"/{path}"
+                    with contextlib.suppress(Exception):
+                        vol.remove_file(norm_path, recursive=True)
+                        removed += 1
+        return removed
+
+    def _upload_sync(self, dng_path: Path, staging_key: str) -> None:
+        now = time.monotonic()
+        if (now - self._last_gc_monotonic) > 1800.0:
+            self._last_gc_monotonic = now
+            self.cleanup_stale_volume_jobs_sync(max_age_seconds=7200)
+
+        vol = self._staging_volume(create_if_missing=True)
         with vol.batch_upload(force=True) as batch:
             batch.put_file(str(dng_path), f"/{staging_key}")
 
-    def _download_and_cleanup_sync(self, output_key: str) -> bytes:
-        import modal
-
-        vol = modal.Volume.from_name(self.settings.modal_staging_volume, create_if_missing=False)
+    def _download_and_cleanup_sync(self, job_id: str, output_key: str) -> bytes:
+        vol = self._staging_volume(create_if_missing=False)
         buf = io.BytesIO()
         try:
             vol.read_file_into_fileobj(f"/{output_key}", buf)
             return buf.getvalue()
         finally:
             with contextlib.suppress(Exception):
-                vol.remove_file(f"/{output_key}")
+                vol.remove_file(f"/jobs/{job_id}", recursive=True)
 
-    def _cleanup_sync(self, key: str) -> None:
-        import modal
-
-        vol = modal.Volume.from_name(self.settings.modal_staging_volume, create_if_missing=False)
+    def _cleanup_job_sync(self, job_id: str) -> None:
+        vol = self._staging_volume(create_if_missing=False)
         with contextlib.suppress(Exception):
-            vol.remove_file(f"/{key}")
+            vol.remove_file(f"/jobs/{job_id}", recursive=True)
 
     async def render(
         self,
@@ -223,9 +250,8 @@ class ModalRenderProvider(RenderProvider):
             raise RenderAuthError(401, "Modal Proxy Auth credentials are not configured.")
 
         norm = params.normalized()
-        token = uuid.uuid4().hex[:10]
-        staging_key = f"{job_id}-{token}.DNG"
-        output_key = f"{job_id}-{token}.jpg"
+        staging_key = f"jobs/{job_id}/input.DNG"
+        output_key = f"jobs/{job_id}/output.jpg"
 
         await asyncio.to_thread(self._upload_sync, dng_path, staging_key)
 
@@ -252,28 +278,28 @@ class ModalRenderProvider(RenderProvider):
                     json=payload,
                 )
         except (httpx.TimeoutException, httpx.RequestError) as exc:
-            await asyncio.to_thread(self._cleanup_sync, staging_key)
+            await asyncio.to_thread(self._cleanup_job_sync, job_id)
             raise RenderTransientError(f"Modal request failed: {exc}") from exc
 
         if resp.status_code in (401, 402, 403):
-            await asyncio.to_thread(self._cleanup_sync, staging_key)
+            await asyncio.to_thread(self._cleanup_job_sync, job_id)
             raise RenderAuthError(
                 resp.status_code,
                 f"Modal rejected request with HTTP {resp.status_code}",
             )
         if resp.status_code >= 500:
-            await asyncio.to_thread(self._cleanup_sync, staging_key)
+            await asyncio.to_thread(self._cleanup_job_sync, job_id)
             raise RenderTransientError(
                 f"Modal returned HTTP {resp.status_code}: {resp.text[:300]}"
             )
         if resp.status_code >= 400:
-            await asyncio.to_thread(self._cleanup_sync, staging_key)
+            await asyncio.to_thread(self._cleanup_job_sync, job_id)
             raise RenderTransientError(
                 f"Modal rejected payload HTTP {resp.status_code}: {resp.text[:300]}"
             )
 
         body = resp.json()
-        jpeg_bytes = await asyncio.to_thread(self._download_and_cleanup_sync, output_key)
+        jpeg_bytes = await asyncio.to_thread(self._download_and_cleanup_sync, job_id, output_key)
         compute_seconds = float(
             resp.headers.get("X-Compute-Seconds", body.get("compute_seconds", 0.0))
         )
@@ -288,6 +314,9 @@ class ModalRenderProvider(RenderProvider):
             profile_hash=resp.headers.get("X-Profile-Hash", ""),
             compute_seconds=compute_seconds,
             cold_start_seconds=cold_start_seconds,
+            engine_commit=resp.headers.get(
+                "X-Engine-Commit", str(body.get("engine_commit", ""))
+            ),
         )
 
     async def probe_health(self) -> tuple[bool, float, dict[str, Any]]:
