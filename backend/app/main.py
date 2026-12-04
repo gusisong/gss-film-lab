@@ -7,8 +7,10 @@ import contextlib
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
 
 from app import __version__
 from app.config import Settings
@@ -94,7 +96,41 @@ def create_app(
     app.include_router(uploads.router)
     app.include_router(frames.router)
     app.include_router(system.router)
+
+    _mount_spa_if_available(app, cfg.frontend_dist_dir)
     return app
+
+
+def _mount_spa_if_available(app: FastAPI, frontend_dist_dir: Path | None) -> None:
+    """Serve built Vite SPA assets and history-API fallback without masking /api/* 404s."""
+    if frontend_dist_dir is None:
+        return
+    dist_root = frontend_dist_dir.resolve()
+    index_file = dist_root / "index.html"
+    if not index_file.is_file():
+        logger.warning("FRONTEND_DIST_DIR %s missing index.html; SPA serving disabled.", dist_root)
+        return
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def serve_spa(full_path: str) -> FileResponse:
+        normalized = full_path.lstrip("/")
+        if normalized == "api" or normalized.startswith("api/"):
+            raise HTTPException(status_code=404, detail="Not Found")
+
+        if normalized:
+            candidate = (dist_root / normalized).resolve()
+            if not candidate.is_relative_to(dist_root):
+                raise HTTPException(status_code=404, detail="Not Found")
+            if candidate.is_file():
+                if normalized.startswith("assets/"):
+                    cache_control = "public, max-age=31536000, immutable"
+                elif normalized in {"index.html", "manifest.webmanifest"}:
+                    cache_control = "no-cache"
+                else:
+                    cache_control = "public, max-age=86400"
+                return FileResponse(candidate, headers={"Cache-Control": cache_control})
+
+        return FileResponse(index_file, headers={"Cache-Control": "no-cache"})
 
 
 app = create_app()

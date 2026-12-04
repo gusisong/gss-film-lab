@@ -55,6 +55,7 @@ class Settings:
     modal_halt_ratio: float
     modal_billing_dashboard_url: str
     film35_cli_path: str
+    frontend_dist_dir: Path | None = None
     retry_backoff_seconds: tuple[float, ...] = (5.0, 15.0, 45.0)
 
     @property
@@ -109,4 +110,9 @@ class Settings:
                 "MODAL_BILLING_DASHBOARD_URL", "https://modal.com/settings/usage"
             ).strip(),
             film35_cli_path=os.environ.get("FILM35_CLI_PATH", "").strip(),
+            frontend_dist_dir=(
+                Path(raw_dist).resolve()
+                if (raw_dist := os.environ.get("FRONTEND_DIST_DIR", "").strip())
+                else None
+            ),
         )

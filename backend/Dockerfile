@@ -1,21 +1,37 @@
-FROM python:3.12-slim
+FROM node:22-alpine AS frontend-builder
+
+WORKDIR /frontend
+
+COPY frontend/package.json frontend/package-lock.json /frontend/
+RUN npm ci
+
+COPY frontend/index.html frontend/tsconfig.json frontend/tsconfig.app.json frontend/tsconfig.node.json frontend/vite.config.ts /frontend/
+COPY frontend/public /frontend/public
+COPY frontend/src /frontend/src
+RUN npm run build
+
+
+FROM python:3.12-slim AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    FRONTEND_DIST_DIR=/app/frontend_dist
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libimage-exiftool-perl \
     curl \
+    sqlite3 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
-COPY requirements.txt /app/requirements.txt
+COPY backend/requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r /app/requirements.txt
 
-COPY alembic.ini /app/alembic.ini
-COPY alembic /app/alembic
-COPY app /app/app
+COPY backend/alembic.ini /app/alembic.ini
+COPY backend/alembic /app/alembic
+COPY backend/app /app/app
+COPY --from=frontend-builder /frontend/dist /app/frontend_dist
 
 EXPOSE 8090
 

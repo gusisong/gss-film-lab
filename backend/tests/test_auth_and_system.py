@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import hashlib
+from dataclasses import replace
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 
@@ -75,3 +77,43 @@ def test_storage_status_and_507_low_disk_circuit_breaker(
         },
     )
     assert init_resp.status_code == 507
+
+
+def test_spa_static_serving_and_api_precedence(
+    test_settings: Settings,
+    mock_provider,
+    tmp_path: Path,
+) -> None:
+    dist_dir = tmp_path / "frontend_dist"
+    (dist_dir / "assets").mkdir(parents=True)
+    (dist_dir / "index.html").write_text("<html><body>Film Lab SPA</body></html>", encoding="utf-8")
+    (dist_dir / "manifest.webmanifest").write_text('{"short_name":"Film Lab"}', encoding="utf-8")
+    (dist_dir / "assets" / "app-abc123.js").write_text("console.log('ok');", encoding="utf-8")
+
+    spa_settings = replace(test_settings, frontend_dist_dir=dist_dir)
+    app = create_app(settings=spa_settings, provider=mock_provider, init_schema=True)
+    with TestClient(app) as tc:
+        root_resp = tc.get("/")
+        assert root_resp.status_code == 200
+        assert "Film Lab SPA" in root_resp.text
+        assert root_resp.headers["cache-control"] == "no-cache"
+
+        route_resp = tc.get("/rolls/123")
+        assert route_resp.status_code == 200
+        assert "Film Lab SPA" in route_resp.text
+
+        asset_resp = tc.get("/assets/app-abc123.js")
+        assert asset_resp.status_code == 200
+        assert asset_resp.headers["cache-control"] == "public, max-age=31536000, immutable"
+
+        manifest_resp = tc.get("/manifest.webmanifest")
+        assert manifest_resp.status_code == 200
+        assert manifest_resp.headers["cache-control"] == "no-cache"
+
+        api_missing = tc.get("/api/v1/nonexistent")
+        assert api_missing.status_code == 404
+        assert api_missing.json() == {"detail": "Not Found"}
+
+        traversal_resp = tc.get("/..%2F..%2Fetc/passwd")
+        assert traversal_resp.status_code in (200, 404)
+        assert "root:" not in traversal_resp.text
