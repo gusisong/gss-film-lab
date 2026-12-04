@@ -98,6 +98,10 @@ def test_spa_static_serving_and_api_precedence(
         assert "Film Lab SPA" in root_resp.text
         assert root_resp.headers["cache-control"] == "no-cache"
 
+        head_resp = tc.head("/")
+        assert head_resp.status_code == 200
+        assert head_resp.headers["cache-control"] == "no-cache"
+
         route_resp = tc.get("/rolls/123")
         assert route_resp.status_code == 200
         assert "Film Lab SPA" in route_resp.text

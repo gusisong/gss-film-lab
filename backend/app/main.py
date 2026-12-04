@@ -111,7 +111,7 @@ def _mount_spa_if_available(app: FastAPI, frontend_dist_dir: Path | None) -> Non
         logger.warning("FRONTEND_DIST_DIR %s missing index.html; SPA serving disabled.", dist_root)
         return
 
-    @app.get("/{full_path:path}", include_in_schema=False)
+    @app.api_route("/{full_path:path}", methods=["GET", "HEAD"], include_in_schema=False)
     def serve_spa(full_path: str) -> FileResponse:
         normalized = full_path.lstrip("/")
         if normalized == "api" or normalized.startswith("api/"):
