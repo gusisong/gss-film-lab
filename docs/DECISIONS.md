@@ -17,9 +17,9 @@
 * **影响**：非法请求在 Modal 边缘网关层直接返回 `401` 拦截，绝不唤醒后端容器，从根源防止额度盗刷。
 
 ## ADR-003：前端采用 React + TypeScript + Vite，与后端彻底解耦并独立抽离 Design Tokens
-* **状态**：Accepted（2026-11-30）
+* **状态**：Accepted（2026-11-30；2026-12-04 阶段 2 前端精雕与真机 QA 基线修订）
 * **背景**：用户对暗房视觉与旁轴机械手感品味要求高，需要在真机使用中持续收集灵感并渐进式微调前端细节，同时绝不希望前端改版波及稳定的渲染控制面。
-* **决策**：前端采用 React + TypeScript + Vite 构建独立 SPA/PWA，仅通过 RESTful JSON API（`/api/v1/*`）与后端通信；所有颜色、字体、间距、圆角、动效曲线集中抽离至 `frontend/src/tokens/tokens.css`。同时将**平滑交互动效**确立为一级基线：药丸/分段选项滑动切换、页面与视图跳转、10x 放大镜及抽屉/弹窗进出均须具备由 `tokens.css` 统一驱动的克制机械阻尼过渡（避免生硬闪切，并兼容 `prefers-reduced-motion`）。阶段 2 提供 2–3 套定制桌面图标 SVG 方案供挑选。
+* **决策**：前端采用 React + TypeScript + Vite 构建独立 SPA/PWA，仅通过 RESTful JSON API（`/api/v1/*`）与后端通信；所有颜色、字体、间距、圆角、动效曲线集中抽离至 `frontend/src/tokens/tokens.css`。同时将**平滑交互动效**与**精密光学器材感**确立为一级基线：药丸/分段选项滑动切换（`--ease-detent: cubic-bezier(0.2, 0, 0, 1)`）、页面与视图跳转、10x 放大镜及抽屉/弹窗进出均须具备统一机械阻尼过渡（兼容 `prefers-reduced-motion`）；片库去卡片化立于 `#0E0E10` 托架线与接触阴影之上、Level 3 放大镜衬底锁定 `#161618`（禁止纯黑 `#000000` 以防 OLED 暗部发闷误判）；iOS/iPadOS 桌面图标采用**无自带圆角的纯净直角正方形 PNG**（主视觉收敛于中心 72% 安全区），默认挂载 `rangefinder` 图标内部 Leica M 35mm 亮线框**必须呈 3:2 横向长方形（36×24mm 比例）**，详见 [`docs/PWA_UX_AND_QA_GUIDE.md`](./PWA_UX_AND_QA_GUIDE.md)。
 * **影响**：视觉与手势迭代完全局限在前端展示层，开发期无重构波及风险。
 
 ## ADR-004：统一输出色彩空间锁定 `sRGB` 并强制大小图内嵌 ICC Profile
@@ -81,11 +81,11 @@
 * **决策**：第一版即引入 Alembic 管理全部 Schema 变更；开启 SQLite WAL 模式；宿主机每日定时任务统一使用 `sqlite3 lab.sqlite "VACUUM INTO '...'"` 与 `profiles/` 打包热备。
 * **影响**：历年胶卷、配方与账本记录可安全平滑跨年演进与异地恢复。
 
-## ADR-010：宿主机 `< 20GB` 磁盘水位熔断、僵尸恢复、24h 分片 GC 与日志轮转
-* **状态**：Accepted（2026-11-30）
-* **背景**：`mac-server` 当前仅剩约 171GB 空间且与 Immich、Jellyfin、qBittorrent 共用，一旦写满会导致整台服务器及同机相册媒体库瘫痪。
-* **决策**：每次初始化上传前强检可用磁盘 `>= 20 GiB`（不足即 `507` 拒绝）；启动自动重置中断的 `uploading`/`developing` 任务；后台定期清理超 24h 废弃分片；Docker Compose 强制 `json-file` 日志轮转（`10m` × `3`）。
-* **影响**：保障同机全部核心服务的存储安全与长期无人值守稳定性。
+## ADR-010：宿主机 `< 20GB` 磁盘水位熔断、僵尸恢复、24h 分片 GC、日志轮转与实时负载/温度遥测
+* **状态**：Accepted（2026-11-30；2026-12-04 阶段 2 宿主机遥测持久化修订）
+* **背景**：`mac-server` 为 2011 款 i5-2415M / 8GB RAM，当前仅剩约 171GB 空间且与 Immich、Jellyfin、qBittorrent 共用，一旦磁盘写满或本地高并发预处理导致 CPU 过热/内存吃紧，会拖垮整台服务器及同机相册媒体库。
+* **决策**：每次初始化上传前强检可用磁盘 `>= 20 GiB`（不足即 `507` 拒绝）；启动自动重置中断的 `uploading`/`developing` 任务；后台定期清理超 24h 废弃分片；Docker Compose 强制 `json-file` 日志轮转（`10m` × `3`）。**同时确立 `mac-server` 实机负载监控与基准持久化规则**：凡在 `mac-server` 上执行实机测试、部署或批量处理，必须同步观测 **CPU 负载（loadavg / CPU%）、内存与 Swap 占用、CPU 温度（°C）**，并将采样记录持久化追加至 `~/film-lab-data/benchmarks/mac-server-telemetry.jsonl`；若发现持续高负载、温度异常或内存压力过大，必须**立即向用户报告**并暂停压测以共同讨论优化策略。
+* **影响**：保障同机全部核心服务的存储与热设计安全，为后续并发度（如 `film35` / `ExifTool` / 潜影提取）调优提供可追溯的持久化 Benchmark 数据。
 
 ## ADR-011：去单一机型命名（`gss-film-lab` / `Film Lab`）与多器材前瞻 Schema
 * **状态**：Accepted（2026-11-30）
@@ -129,5 +129,5 @@
 * **决策**：
   1. **1:1 实拍参考矢量标签库（`scripts/canister_labels/`）**：由 `scripts/emit_canister_labels.py` 代码化生成并维护 12 套自包含 `viewBox="0 0 1000 560"` 展开包装 SVG（基于真实商业暗盒多角度实拍参考图，内嵌官方品牌矢量 Logo 存放于 `scripts/canister_labels/logos/`）；针对无官方 135 商业暗盒的 Kodak Vision3（`5203/5207/5219`）采用柯达电影片盘黄黑工业美学样式，并配合 1 张纯黑哑光未定卷暗盒（`unexposed_black.png`）。
   2. **确定性 3D 圆柱渲染管线（`scripts/generate_canisters.py`）**：通过系统 `/usr/bin/magick`（内置 `Librsvg` `RSVG:`）栅格化 SVG 后，由 `.venv` Pillow 在 2× 超采样（`1320×1680`）下执行柱面 UV 映射（Lanczos 下采样输出 `660×840` RGBA）：统一微俯视三维透视（`PERSP_TOP = 0.112`、`PERSP_BOT = 0.155`）、逆时针旋转以突出正面核心视觉并把右侧 ISO 1007 DX 码藏于背面、左侧保留朝向背面的防光植绒出片口边缘、在总高度不变前提下将上下压接封边厚度增加 50%、并按 ISO 1007 实拍比例加粗中心卷片轴。
-  3. **零前端契约破坏与禁止回退 AI 绘制**：严格锁定输出为 `frontend/public/canisters/` 下的 13 个既定文件名（`660×840` RGBA），不改动前端接口；严禁将暗盒资产替换为 AI 生成位图，亦不为此管线引入额外重型系统依赖。
+  3. **零前端契约破坏与禁止回退 AI 绘制**：严格锁定输出为 `frontend/public/canisters/` 下的 13 个既定 `.png` 文件名（`660×840` RGBA），同时允许渲染管线同步产出同名高质量 `.webp` 伴生文件供前端 `<picture>` 渐进加载以压缩移动端首屏流量；严禁将暗盒资产替换为 AI 生成位图，亦不为此管线引入额外重型系统依赖。
 * **影响**：所有 13 张暗盒拥有完全一致的摄影棚光影、俯视透视与零件比例；后续微调单卷排版或几何参数可低成本确定性重算复现。

@@ -10,11 +10,12 @@
 
 ## 治理文档导航
 
-在进行任何代码开发、重构或参数修改前，请务必先阅读以下三份核心文档：
+在进行任何代码开发、重构或参数修改前，请务必先阅读以下核心治理文档：
 
 * [`docs/PRD.md`](./docs/PRD.md) — 产品需求规格、严格裁剪边界、API 契约与验收标准
 * [`agent.md`](./agent.md) — AI Agent 与工程开发唯一操作手册与不可逾越红线
 * [`docs/DECISIONS.md`](./docs/DECISIONS.md) — 关键架构决策记录（ADR-001 至 ADR-015）
+* [`docs/PWA_UX_AND_QA_GUIDE.md`](./docs/PWA_UX_AND_QA_GUIDE.md) — PWA 前端器材感体验、四大交互亮点与真机/`mac-server` 验收剧本
 
 ## 阶段路线图
 
@@ -22,8 +23,8 @@
 | :--- | :--- | :--- |
 | **阶段 -1** | 仓库初始化、安全 `.gitignore` 与前置三份治理文档定稿 | **已完成** |
 | **阶段 0** | Modal 无状态渲染镜像部署（`noahhaasis/negs`）、12 卷与 `as_shot` 白平衡定标封板 | **已完成** |
-| **阶段 1** | P0 核心控制面（`backend/`）、`ModalRenderProvider`、账本熔断与暗房 PWA 联调 | **已完成离线核心**（控制面、Alembic 0001–0002、暗房 PWA 与 13 张 35mm 暗盒管线已全绿；待部署真实 Modal 端点联调） |
-| **阶段 2** | P1 iOS/iPadOS 原生桌面化（`Film Lab`）、Icon 定稿、热备、黄金样张与 `v1.0.0` 演练 | **进行中**（统一前后端多阶段 Docker 镜像、3 套 PWA PNG 图标生成、`VACUUM INTO` 热备脚本与 systemd 定时器、5 样本黄金回归脚本已就绪；待真机 Tailscale Serve、Icon 终选与实拍 `v1.0.0` 演练） |
+| **阶段 1** | P0 核心控制面（`backend/`）、`ModalRenderProvider`、账本熔断与暗房 PWA 联调 | **已完成**（离线单测、真实 Modal Volume v2 + M10 DNG 三段式全链路联调与多阶段 Docker 镜像构建全部通过） |
+| **阶段 2** | P1 宿主机部署、PWA 器材感精雕、Icon 定稿、热备、黄金样张、真机 QA Gate 与 `v1.0.0` 发布 | **进行中**（统一 Docker 镜像、WAL 热备与黄金回归脚本已就绪；按原定流程推进 `mac-server` 宿主机部署与真机实测并持续持久化 CPU/内存/温度遥测，后续衔接阶段 2A 3:2 旁轴直角图标/启动屏与 2B 去卡片化暗房交互精雕，通过全部 QA Gate 后发布 `v1.0.0`） |
 | **阶段 3** | P2 长周期演进（UI 渐进打磨、`archived` 冷热归档、推送通知、CI、多镜头统计标定） | 规划预留 |
 
 ## 部署与运维（阶段 2）

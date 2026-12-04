@@ -4,6 +4,7 @@
 > 1. 本文件（`agent.md`）
 > 2. [`docs/DECISIONS.md`](./docs/DECISIONS.md)（防止跨会话架构漂移）
 > 3. [`docs/PRD.md`](./docs/PRD.md)（核对范围与 API 契约）
+> 4. [`docs/PWA_UX_AND_QA_GUIDE.md`](./docs/PWA_UX_AND_QA_GUIDE.md)（阶段 2 前端精雕与真机/`mac-server` 验收门禁）
 
 ---
 
@@ -36,7 +37,8 @@ gss-film-lab/
 ├── docker-compose.yml               # mac-server 本地控制面编排（多阶段统一 SPA+API 容器）
 ├── docs/
 │   ├── PRD.md
-│   └── DECISIONS.md
+│   ├── DECISIONS.md
+│   └── PWA_UX_AND_QA_GUIDE.md       # PWA 图标/启动屏、去卡片化暗房美学、四大交互与真机 QA Gate
 ├── modal_worker/                    # 已封板（阶段 0）：Modal 无状态渲染镜像与实测脚本
 ├── backend/                         # 控制面、Alembic、Tests、多阶段 Dockerfile
 ├── frontend/                        # React + TS + Vite 暗房 PWA
@@ -55,7 +57,7 @@ gss-film-lab/
 5. **严禁自动触发重算、引擎外魔改与重复造轮子（`ADR-014`）**：前端参数调整**绝不**自动发起渲染请求，必须由用户显式点击「重新出样」；严禁在底层引擎原生参数之外自创颗粒、暗部偏色、滤色等像素级后处理函数或手工篡改胶卷 Profile 曲线；**所有涉及光谱渲染、RAW 解码、胶卷档案、物理滤镜与齿孔边条的开发，必须优先在 `noahhaasis/negs`、`andreavolpato/spektrafilm`、`turbasvin/spektrafilm-rs` 项目库中寻找已有解决方案并直接复用，严禁从头造轮子**。
 6. **严禁范围膨胀（Scope Creep）**：严格遵守 P0 -> P1 -> P2 顺序。未获用户明确指令，不得实现 P2 功能（如 AI 暗房技师、放大镜 6 卷试条、`archived` 清理流程、Bark/ntfy/Telegram 推送、GitHub Actions CI、多镜头统计）或任何 `Out-of-Scope` 通用修图功能（包括花哨装饰边框/贴纸；仅允许按 `ADR-013` 在本地解耦合成 `negs/film35` ISO 1007 真实 135 齿孔边条），亦不得重新引入已移除的颗粒/光晕/相纸/扫描校色开关或非 `36.0mm` 画幅切换。
 7. **数据库演进与热备铁律**：所有 SQLite 表结构变更必须通过 **Alembic Migration** 完成，严禁删库重建；WAL 模式下备份必须使用 `sqlite3 ... "VACUUM INTO '...'"` 或 `.backup`，**严禁直接 `cp` 数据库文件**。
-8. **宿主机保护红线**：入库前必须检查可用磁盘 `>= 20 GiB`（否则返回 `507`）；Docker Compose 必须配置日志轮转（`max-size: 10m`, `max-file: 3`）；启动时必须自动重置僵尸任务并按 24 小时周期清理孤儿分片。
+8. **宿主机保护与负载遥测红线（`ADR-010`）**：入库前必须检查可用磁盘 `>= 20 GiB`（否则返回 `507`）；Docker Compose 必须配置日志轮转（`max-size: 10m`, `max-file: 3`）；启动时必须自动重置僵尸任务并按 24 小时周期清理孤儿分片。**凡涉及 `mac-server` 的实机测试或运行任务，必须全程密切监测其 CPU 负载（loadavg / CPU%）、内存与 Swap 占用、CPU 温度（°C），并将采样记录持久化追加至 `~/film-lab-data/benchmarks/mac-server-telemetry.jsonl` 以便后续 Benchmark 分析；一旦发现负载过高、持续高热或内存逼近瓶颈，必须立即中断并向用户报告数据，共同讨论优化开发策略后再推进。**
 9. **Safari 低内存上传与防脏读铁律**：前端按文件名排序后严格串行读取单个 `4 MiB` 文件切片（零前端 SHA-256 计算、任意时刻内存仅持有一个 `4 MiB` 分片），图片请求统一附带 `?v={render_generation}` 配合 `immutable` 缓存头杜绝旧缓存图。
 10. **零泄密与即时同步红线**：严禁向 Git 提交 `.env`、Modal Token/Proxy Secret、登录 PIN 哈希、Tailscale 密钥、任何 `.DNG`/成片或 `.sqlite` 文件。每次完成独立模块或文档更新，须使用 Conventional Commits 提交并立即 `git push`。
 

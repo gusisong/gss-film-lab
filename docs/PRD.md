@@ -112,18 +112,25 @@ print_dirty ──(点击「重冲此张 24MP」)──────────�
 ### 4.2 Standalone 桌面应用化（`Film Lab`）
 * `manifest.webmanifest`：`name: "GSS Film Lab"`、`short_name: "Film Lab"`、`display: "standalone"`、`orientation: "any"`、`background_color: "#0D0D0F"`、`theme_color: "#0D0D0F"`。
 * Apple Meta：`apple-mobile-web-app-capable="yes"`、`apple-mobile-web-app-status-bar-style="black-translucent"`、`viewport-fit=cover` + 全局 `env(safe-area-inset-*)` 贴合刘海/灵动岛与底部指示条。
-* **定制图标与启动屏（阶段 2 提供 2–3 套 SVG 方案选型）**：高分辨率 `apple-touch-icon`（180×180 及 iPad 规格）+ 炭黑主题 Splash Screen，图标融合 135 胶卷暗盒、观片放大镜（Loupe）或旁轴取景框框线元素，哑光炭黑底配琥珀/红蜡笔点缀。
-* **防误触与手势**：非图片区域禁用 `user-select: none` 与整页橡皮筋回弹；放大镜支持双指捏合与双击缩放。
+* **定制图标与无缝暗色启动屏（阶段 2 提供 3 套几何工业风方案终选）**：
+  * 高分辨率直角正方形 PNG（`180×180`、`192×192`、`512×512`，**严禁自带圆角**，由 iOS 自动裁切 Squircle 蒙版，主视觉收敛于中心 **72% 安全区**内），具体规格见 [`docs/PWA_UX_AND_QA_GUIDE.md`](./PWA_UX_AND_QA_GUIDE.md)；
+  * 默认挂载 **`rangefinder`**（哑光黑铝底 + Leica M 35mm 切角亮线取景框 + 联动测距黄斑与红点），其内部 35mm 亮线取景框须严格呈 **3:2 横向长方形（36×24mm 比例）**，而非正方形；另备 `canister`（正俯视同心圆盖 + 琥珀片头）与 `loupe`（D50 灯箱放大镜）。
+  * 启动屏背景严格锁定 `#0D0D0F`（中央极简等宽 `FILM LAB` 与弱琥珀呼吸点），杜绝冷启动白屏闪切。
+* **防误触与手势**：全局禁用文本选择与系统长按保存浮层（`user-select: none`、`-webkit-touch-callout: none`）以及整页橡皮筋露白回弹（`overscroll-behavior: none`）；放大镜支持双指捏合与双击缩放。
 
 ### 4.3 视觉语言、双端布局与五项“赛博胶片”体验原则
 * **色彩**：炭黑磨砂基底（`#0D0D0F` / `#141416` / `#1C1C20`）、安全灯琥珀（`#D98A2B`）、中国红蜡笔（`#E03C31`）与 12 款胶卷暗盒点缀色。
 * **字体**：正文干净无衬线体；帧号（`01A`）、镜头参数（`35mm f/2 · 1/500s`）、EV、余额、耗时统一使用 `tabular-nums` 等宽机械数字风格。
-* **iPad / iPhone 暗房片库（Roll Shelf）与四端响应式暗盒网格**：12 款锁定胶卷采用统一光影的写实商品暗盒资产（含 Vision3 `5203/5207/5219` 工业黄黑手卷与未定卷纯黑哑光暗盒；由 `scripts/canister_labels/` 1:1 实拍参考矢量标签与 `scripts/generate_canisters.py` 3D 圆柱渲染管线生成 `660×840` RGBA 资产，见 `ADR-015`）；iPhone 竖屏 `2×3`、iPhone 横屏 `3×2`（2 行简略信息）、iPad 竖屏 `3×3`、iPad 横屏 `5×2`（较窄自适应 `4×2`）。
-* **PrintFile 35-6B 三级渐进式检视（Level 1 → Level 2 → Level 3）**：放弃 36 格整页重内存捏合缩放；Level 1 固定比例加载 `320px` 缩略图无文字遮挡总览，Level 2 单条 6 帧居中放大（1200px + 齿孔边字 + 左右滑动 + 上下切条），Level 3 10× 放大镜与 5 项物理暗房台，拇指热区集中于下半屏，支持条件 `2.5s` 轮询与 `visibilitychange` 锁屏即时刷新。
-* **动效与平滑过渡（交互刚性要求）**：所有前端交互必须具备克制、沉稳且跟手的平滑过渡动画，杜绝生硬闪切：
-  * 顶栏导航、分段/药丸选项（如曝光定调、冲洗工艺、滤镜档位、作用域切换、齿孔导出开关）须采用滑动指示器或柔和态变过渡；
-  * 视图/页面跳转（胶卷架 ↔ 虚拟无酸底片袋 ↔ 通道与账本）、潜影平滑渐显为显影图、10x 观片放大镜与抽屉/弹窗进出、红蜡笔斜杠挑片均须有统一时序的进退场过渡；
-  * 全部动效时长与机械阻尼曲线统一收敛于 `frontend/src/tokens/tokens.css`，呈现 Leica 机械手感的顺滑阻尼（非夸张弹跳），同时尊重系统 `prefers-reduced-motion`。
+* **iPad / iPhone 暗房片库（Roll Shelf）去卡片化陈列与四端响应式暗盒网格**：12 款锁定胶卷采用统一光影的写实商品暗盒资产（含 Vision3 `5203/5207/5219` 工业黄黑手卷与未定卷纯黑哑光暗盒；由 `scripts/canister_labels/` 1:1 实拍参考矢量标签与 `scripts/generate_canisters.py` 3D 圆柱渲染管线生成 `660×840` RGBA `.png` 及高质量 `.webp` 伴生资产，见 `ADR-015`）；严禁套用常规灰边矩形卡片，暗盒直接立于 `#0E0E10` 极细水平托架线与椭圆形接触阴影之上，下方仅保留三行铭文排版（iPhone 横屏 2 行）与 **4px 机械 LED 点**，未定卷配极简虚线占位标牌「`待指定胶卷`」。网格布局：iPhone 竖屏 `2×3`、iPhone 横屏 `3×2`（2 行简略信息）、iPad 竖屏 `3×3`、iPad 横屏 `5×2`（较窄自适应 `4×2`）。
+* **PrintFile 35-6B 三级渐进式检视与器材感空间（Level 1 → Level 2 → Level 3，详见 [`docs/PWA_UX_AND_QA_GUIDE.md`](./PWA_UX_AND_QA_GUIDE.md)）**：
+  * **Level 1**：`#17171A` D50 柔光底板 + 热压封口高光细线 + 左侧竖排铭文 `PRINT FILE 35-6B · ARCHIVAL`，按反转片（D50 灯箱透光感）与负片（深炭暗房）区分背板情绪；固定比例加载 `320px` 缩略图无文字遮挡总览；
+  * **Level 2**：轻点任意一条触发 `backdrop-filter: blur(14px)` 聚光灯压暗背景，单条 6 帧居中放大（1200px + 齿孔边字 + 横向 `scroll-snap` + 浮层上下缘极简 `▲ STRIP` / `▼ STRIP` 切条导轨）；
+  * **Level 3**：画布衬底严格锁定中性深灰 **`#161618`**（禁止纯黑 `#000000` 防 OLED 暗部发闷误判）；5 项物理暗房台采用定制横向机械游标 EV 刻度尺（`0.1 EV` 刻线 + 零位琥珀三角 + 双击归零）与 `--ease-detent` 滑动底块，拇指热区集中于下半屏，支持条件 `2.5s` 轮询与 `visibilitychange` 锁屏即时刷新。
+* **动效、四大交互亮点与平滑过渡（交互刚性要求）**：所有前端交互必须具备克制、沉稳且跟手的平滑过渡动画，杜绝生硬闪切：
+  * **纯黑暗盒换装与 650ms 潜影化学浮现**：轮询捕获显影完成帧时通过 ~`650ms` 交叉淡入与微幅明暗抬升从安全灯潜影浮现，显影中显示 `C-41 · 38.0°C` / `E-6 · 38.0°C` 工艺温度标牌；
+  * **180ms 中国红蜡笔 SVG 手绘划除**：`stroke-dashoffset` 在 `180ms` 内画出红蜡笔斜杠，同时底片平滑降至 `opacity: 0.35` 与 `saturate(0.2)`；
+  * **零成本「按住对比原样」与「齿孔/纯净秒切」**：显式「重新出样」后在内存保留上一版小样，放大镜角落浮出「`按住对比原样`」胶囊；已精冲照片交付面板支持 `35mm 齿孔版 / 纯净全画幅` 秒切并触发 `navigator.share`；
+  * 全部动效时长与机械阻尼曲线（`--ease-mechanical`、`--ease-detent: cubic-bezier(0.2, 0, 0, 1)`）统一收敛于 `frontend/src/tokens/tokens.css`，尊重 `prefers-reduced-motion`。
 * **五项“赛博胶片”核心体验原则（阶段 1/2 渐进打磨基线）**：
   1. **沉浸式“赛博胶片”观片与双形态输出（解耦合成、零额外算力）**：界面忠于炭黑暗房与 D50 背光灯箱，拒绝通用后台管理面板或修图软件风格；未显影前以方案 B「安全灯微弱单色潜影」保留胶片神秘感；显影后按卷型呈现物理隐喻——**彩色负片**在 PrintFile 35-6B 底片袋中以 6 格连续 ISO 1007 齿孔胶片条（黑边琥珀字+微尘，`noahhaasis/negs` `film35` 引擎）呈现，**彩色反转片**呈现为铺在 D50 灯箱上的 **135 幻灯片框（Slide Mount）**或深黑边黄字反转片条；Modal 永远仅渲染纯净无边框 24MP 母版（`5976×3992` sRGB），本地毫秒级合成动态帧号齿孔边条，使 24MP 交付默认附带真实齿孔与独立帧号/片基纹理，同时支持零成本一键切换无齿孔纯净全画幅。
   2. **物理人话注释（降低滤镜与工艺记忆负担）**：在前置色温/柔光滤镜与冲洗工艺选项下方，提供一行极克制的物理用途说明（如 *“80A · 蓝滤镜，修正日光卷在钨丝灯室内的暖黄偏色”*），无需死记硬背 Wratten 编号。
@@ -230,6 +237,8 @@ film-lab-data/
 ├── db/
 │   ├── lab.sqlite                         # SQLite (WAL) 核心数据库
 │   └── backups/                           # 每日 VACUUM INTO 在线热备包
+├── benchmarks/                            # mac-server 实机负载/内存/温度基准遥测持久化
+│   └── mac-server-telemetry.jsonl         # 追加式 JSONL（loadavg, CPU%, RAM/Swap, Temp °C）
 ├── profiles/                              # 12 款常用胶卷物理配置文件与 house_calibration.json
 ├── golden-suite/                          # 5 张固定基准 M10 DNG（升级回归验收用）
 ├── tmp_uploads/                           # 4MB 临时分片目录（超过 24h 自动 GC）
@@ -252,6 +261,7 @@ film-lab-data/
 * **数据库演进**：强制使用 Alembic 管理所有表结构升级，禁止删库重建。
 * **Docker 日志轮转**：`max-size: "10m"`, `max-file: "3"`。
 * **在线热备**：每日由宿主机定时器执行 `sqlite3 lab.sqlite "VACUUM INTO '...'"` 与 `profiles/` 归档（禁止直接 `cp` WAL 数据库）。
+* **宿主机实时负载与温度监控及持久化基准红线**：任何涉及 `mac-server` 的实机测试与运行任务，必须同步采集 **CPU 负载（loadavg / CPU%）、内存与 Swap 占用、CPU 温度（°C）** 并持久化追加至 `film-lab-data/benchmarks/mac-server-telemetry.jsonl` 供后续基准分析；一旦发现 CPU 持续高负载、温度异常或内存逼近瓶颈（可能波及 Immich/Jellyfin/qBittorrent），必须**立即中止当前压力并向用户报告数据**，共同商讨优化策略后再继续。
 * **行前 72 小时冻结与 Tag 发布**：出国旅行前 72 小时冻结功能变更与引擎升级，生产环境严格运行语义化 Git Tag（如 `v1.0.0`），确保异常时可秒级回滚。
 
 ---
@@ -264,5 +274,8 @@ film-lab-data/
   2. **反转片「D50 观片灯箱质感」专项标定**：评测 `glare`、`scanner.black_correction`、关闭 `auto_exposure` 与色域压缩在 `Velvia 50`（采自 `noahhaasis/negs` 官方数字化曲线）、`Provia 100F`、`E100` 上的通透感与 Dmax；
   3. **品牌/片种自动相纸配对**：按品牌与片种自动匹配专属冲印相纸（柯达彩负/CineStill 配 `kodak_portra_endura`、富士彩负配 `fujifilm_crystal_archive_typeii`、Vision3 电影卷配 `kodak_2383`、黑白卷配 `ilford_mgrc_deluxe_grade2`）；
   4. **现代 ASPH 镜头（`11879`）微反差、迫冲与滤镜全局标定**：在锁死 `film_format = 36.0mm` 下定稿原生颗粒/DIR 观感、彩负迫冲（`+1 / +2`）联动系数与黑柔滤镜（`1/8 / 1/4`）物理强度。
-* **阶段 1**：基于 `MockRenderProvider` 的后端静态检查与单元测试全绿；前端类型检查与构建通过；接入真实 Modal Endpoint 完成上传、接触印相、红蜡笔挑片、显式重新出样、24MP 精冲、EXIF 回写、`recipe.json`、四态灯与账本熔断闭环验证。
-* **阶段 2**：iPhone/iPad 通过 Tailscale Serve HTTPS 安装为桌面独立应用 `Film Lab`，定制 Icon 与深色启动屏生效；完成 5 张黄金样张回归测试、热备脚本验证、Dashboard 硬上限验证与真实 M10 实拍全链路演练，发布 `v1.0.0` Tag。
+* **阶段 1**：基于 `MockRenderProvider` 的后端静态检查与单元测试全绿；前端类型检查与构建通过；接入真实 Modal Volume v2 与 Endpoint 完成真实 M10 DNG 上传、潜影、接触印相、显式重新出样、24MP 精冲、EXIF 回写、`recipe.json`、四态灯、账本熔断与多阶段 Docker 镜像构建闭环验证（**已完成**）。
+* **阶段 2（拆分为 2A / 2B / 2C 推进，验收标准详见 [`docs/PWA_UX_AND_QA_GUIDE.md`](./PWA_UX_AND_QA_GUIDE.md)）**：
+  * **阶段 2A（PWA 图标与资产规范）**：3 套无圆角纯净正方形 PNG 图标（默认 `rangefinder` 内嵌 **3:2 横向长方形** 35mm 亮线取景框，主视觉收敛中心 72% 安全区）、`#0D0D0F` 无缝暗色启动屏及 13 张暗盒伴生 WebP 优化落地；
+  * **阶段 2B（暗房器材美学与四大核心交互）**：完成 `tokens.css` 扩充、去卡片化暗盒托架与 4px LED、PrintFile 热压封口纹与正负片情绪区分、`#161618` 放大镜衬底与机械游标 EV 刻度尺，以及 650ms 潜影化学浮现、`▲/▼ STRIP` 聚光灯切条、180ms SVG 红蜡笔、零成本「按住对比原样」与 35mm/纯净秒切；
+  * **阶段 2C（宿主机部署、真机 QA Gate 与 `v1.0.0` 发布）**：部署 `mac-server` 统一容器与每日 `VACUUM INTO` 定时热备，通过 5 张 M10 黄金样张回归与 `mac-server-telemetry.jsonl` 负载/温度持久化基准门禁；iPhone/iPad 通过 Tailscale Serve HTTPS 安装为 `Film Lab`，逐项通过 `docs/PWA_UX_AND_QA_GUIDE.md` 第 4 节全部真机 QA Gate（低光视觉、伪原生边界、单手大拇指链路、锁屏抗中断与相册 EXIF/sRGB 一致性）后，发布不可变 `v1.0.0` Tag。
