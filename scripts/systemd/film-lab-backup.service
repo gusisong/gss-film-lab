@@ -1,0 +1,10 @@
+[Unit]
+Description=GSS Personal Film Lab daily SQLite WAL online backup (ADR-009)
+After=network.target
+
+[Service]
+Type=oneshot
+Environment=DATA_ROOT=%h/film-lab-data
+ExecStart=%h/gss-film-lab/scripts/backup_db.sh --data-root %h/film-lab-data --keep 14
+Nice=15
+IOSchedulingClass=idle

@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily 04:15 timer for GSS Personal Film Lab SQLite WAL backup
+
+[Timer]
+OnCalendar=*-*-* 04:15:00
+RandomizedDelaySec=15m
+Persistent=true
+
+[Install]
+WantedBy=timers.target
