@@ -1,4 +1,4 @@
-import { Activity, Film, HardDrive } from "lucide-react";
+import { Activity, Film } from "lucide-react";
 import { ModalStatusResponse, StorageStatusResponse } from "../types/api";
 
 export type AppRoute = "rolls" | "status";
@@ -11,13 +11,6 @@ interface TopBarProps {
   onNavigate: (route: AppRoute) => void;
 }
 
-const STATE_LABELS: Record<string, string> = {
-  ready: "Ready",
-  active: "Active",
-  degraded: "Degraded",
-  halted: "Halted",
-};
-
 export function TopBar({
   activeRoute,
   isDemoMode,
@@ -26,75 +19,55 @@ export function TopBar({
   onNavigate,
 }: TopBarProps) {
   const health = modalStatus?.health_state ?? "ready";
-  const label = STATE_LABELS[health] ?? "Ready";
+  const hasAlert =
+    health === "halted" ||
+    health === "degraded" ||
+    Boolean(modalStatus?.warn_80_triggered) ||
+    Boolean(modalStatus?.halted_90_triggered) ||
+    Boolean(storageStatus?.low_disk_halted);
+
+  const ledTone =
+    health === "halted" || modalStatus?.halted_90_triggered || storageStatus?.low_disk_halted
+      ? "halted"
+      : health === "degraded" || modalStatus?.warn_80_triggered
+        ? "degraded"
+        : health === "active"
+          ? "active"
+          : "ready";
 
   return (
     <header className="topbar">
       <div className="topbar-inner">
-        <div className="brand-group">
+        <button
+          type="button"
+          className="brand-link"
+          onClick={() => onNavigate("rolls")}
+        >
+          <img src="/icon-rangefinder.svg" alt="Film Lab" className="brand-mark" />
+          <span className="brand-title">Film Lab</span>
+          {isDemoMode && <span className="demo-pill">DEMO</span>}
+        </button>
+
+        <nav className="nav-tabs" aria-label="主导航">
           <button
             type="button"
+            className={`nav-tab ${activeRoute === "rolls" ? "active" : ""}`}
             onClick={() => onNavigate("rolls")}
-            style={{ display: "flex", alignItems: "center", gap: "10px" }}
           >
-            <img src="/icon-rangefinder.svg" alt="Film Lab" className="brand-mark" />
-            <span className="brand-title">
-              Film Lab
-              {isDemoMode && <span className="demo-pill">DEMO</span>}
-            </span>
+            <Film size={14} />
+            <span>片库</span>
           </button>
-
-          <nav className="nav-tabs" aria-label="Primary Navigation">
-            <button
-              type="button"
-              className={`nav-tab ${activeRoute === "rolls" ? "active" : ""}`}
-              onClick={() => onNavigate("rolls")}
-            >
-              <Film size={14} />
-              胶卷架
-            </button>
-            <button
-              type="button"
-              className={`nav-tab ${activeRoute === "status" ? "active" : ""}`}
-              onClick={() => onNavigate("status")}
-            >
-              <Activity size={14} />
-              通道与账本
-            </button>
-          </nav>
-        </div>
-
-        <div className="telemetry-strip">
           <button
             type="button"
-            className="lamp-pill"
+            className={`nav-tab ${activeRoute === "status" ? "active" : ""}`}
             onClick={() => onNavigate("status")}
-            title="点击查看 Modal 四态通道与预算详情"
+            title={hasAlert ? "存在通道或存储告警" : "暗房通道与账本状态"}
           >
-            <span className={`lamp-dot ${health}`} />
-            <span className="mono">Modal · {label}</span>
-            {modalStatus && modalStatus.active_containers > 0 && (
-              <span className="mono" style={{ color: "var(--accent-safelight-bright)" }}>
-                ({modalStatus.active_containers}/{modalStatus.max_containers})
-              </span>
-            )}
-            {modalStatus && (
-              <span className="mono" style={{ color: "var(--text-muted)" }}>
-                ${modalStatus.calibrated_used_usd.toFixed(2)}/${modalStatus.monthly_budget_usd.toFixed(0)}
-              </span>
-            )}
+            <Activity size={14} />
+            <span>状态</span>
+            <span className={`lamp-dot ${ledTone}`} aria-hidden="true" />
           </button>
-
-          {storageStatus && (
-            <div
-              className="lamp-pill"
-              title={`mac-server ${storageStatus.data_root} 磁盘水位（低于 ${storageStatus.min_free_gb} GiB 熔断）`}
-            >
-              <HardDrive size={13} />
-              <span className="mono">{storageStatus.free_gb.toFixed(1)} GiB</span>
-            </div>
-          )}
-        </div>
+        </nav>
       </div>
     </header>
   );

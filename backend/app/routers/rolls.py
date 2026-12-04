@@ -127,7 +127,12 @@ def develop_roll(
     batch_size = max(1, len(targets))
     for frame in targets:
         current = DarkroomParams.model_validate(json.loads(frame.params_json))
-        updated = current.model_copy(update={"stock": chosen_stock}).normalized()
+        updates: dict[str, object] = {"stock": chosen_stock}
+        if payload.exposure_rating is not None:
+            updates["exposure_rating"] = payload.exposure_rating
+        if payload.process_mode is not None:
+            updates["process_mode"] = payload.process_mode
+        updated = current.model_copy(update=updates).normalized()
         queue.enqueue(
             frame_id=frame.id,
             output_mode="contact",
@@ -169,7 +174,12 @@ def apply_stock_to_roll(
     batch_size = max(1, len(targets))
     for frame in targets:
         current = DarkroomParams.model_validate(json.loads(frame.params_json))
-        updated = current.model_copy(update={"stock": payload.stock}).normalized()
+        updates: dict[str, object] = {"stock": payload.stock}
+        if payload.exposure_rating is not None:
+            updates["exposure_rating"] = payload.exposure_rating
+        if payload.process_mode is not None:
+            updates["process_mode"] = payload.process_mode
+        updated = current.model_copy(update=updates).normalized()
         queue.enqueue(
             frame_id=frame.id,
             output_mode="contact",

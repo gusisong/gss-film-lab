@@ -86,9 +86,11 @@ def test_spa_static_serving_and_api_precedence(
 ) -> None:
     dist_dir = tmp_path / "frontend_dist"
     (dist_dir / "assets").mkdir(parents=True)
+    (dist_dir / "canisters").mkdir(parents=True)
     (dist_dir / "index.html").write_text("<html><body>Film Lab SPA</body></html>", encoding="utf-8")
     (dist_dir / "manifest.webmanifest").write_text('{"short_name":"Film Lab"}', encoding="utf-8")
     (dist_dir / "assets" / "app-abc123.js").write_text("console.log('ok');", encoding="utf-8")
+    (dist_dir / "canisters" / "portra.webp").write_bytes(b"RIFF\x00\x00\x00\x00WEBP")
 
     spa_settings = replace(test_settings, frontend_dist_dir=dist_dir)
     app = create_app(settings=spa_settings, provider=mock_provider, init_schema=True)
@@ -113,6 +115,10 @@ def test_spa_static_serving_and_api_precedence(
         manifest_resp = tc.get("/manifest.webmanifest")
         assert manifest_resp.status_code == 200
         assert manifest_resp.headers["cache-control"] == "no-cache"
+
+        webp_resp = tc.head("/canisters/portra.webp")
+        assert webp_resp.status_code == 200
+        assert webp_resp.headers["content-type"] == "image/webp"
 
         api_missing = tc.get("/api/v1/nonexistent")
         assert api_missing.status_code == 404

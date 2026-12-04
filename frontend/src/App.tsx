@@ -1,14 +1,15 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
-import { CreateRollInput, filmLabApi } from "./api/client";
+import { CreateRollInput, DevelopRollOptions, filmLabApi } from "./api/client";
 import { AppRoute, TopBar } from "./components/TopBar";
 import { LabStatusPage } from "./pages/LabStatusPage";
 import { RollWorkspacePage } from "./pages/RollWorkspacePage";
 import { RollsListPage } from "./pages/RollsListPage";
 import {
-  BorderMode,
   DarkroomParams,
+  ExposureRating,
   FrameRecord,
   ModalStatusResponse,
+  ProcessMode,
   RollDetail,
   RollSummary,
   StockId,
@@ -150,9 +151,9 @@ export function App() {
     await refreshGlobals();
   };
 
-  const handleDevelopRoll = async (stock: StockId) => {
+  const handleDevelopRoll = async (opts: DevelopRollOptions) => {
     if (!activeRoll) return;
-    const updated = await filmLabApi.developRoll(activeRoll.id, stock);
+    const updated = await filmLabApi.developRoll(activeRoll.id, opts);
     setActiveRoll(updated);
     await refreshGlobals();
   };
@@ -181,9 +182,13 @@ export function App() {
     await refreshGlobals();
   };
 
-  const handleApplyRollStock = async (stock: StockId, scope: "all" | "unprinted") => {
+  const handleApplyRollStock = async (
+    stock: StockId,
+    scope: "all" | "unprinted",
+    opts?: { exposure_rating?: ExposureRating; process_mode?: ProcessMode }
+  ) => {
     if (!activeRoll) return;
-    const updated = await filmLabApi.applyRollStock(activeRoll.id, stock, scope);
+    const updated = await filmLabApi.applyRollStock(activeRoll.id, stock, scope, opts);
     setActiveRoll(updated);
     await refreshGlobals();
   };
@@ -193,14 +198,6 @@ export function App() {
     const updated = await filmLabApi.printRoll(activeRoll.id);
     setActiveRoll(updated);
     await refreshGlobals();
-  };
-
-  const handleDownloadPrintsZip = async (border: BorderMode) => {
-    if (!activeRoll) return;
-    const ticketResp = await filmLabApi.createPrintsZipTicket(activeRoll.id, border);
-    if (!filmLabApi.isDemoMode) {
-      window.location.assign(ticketResp.download_url);
-    }
   };
 
   const handleDeleteRollRaw = async () => {
@@ -217,13 +214,6 @@ export function App() {
     const res = await filmLabApi.uploadFilesSerial(activeRoll.id, files, onProgress);
     await refreshActiveRoll(activeRoll.id);
     return { uploaded: res.uploaded, skippedDuplicates: res.skippedDuplicates };
-  };
-
-  const handleSimulateUpload = async (rejectAsJpg = false) => {
-    if (!activeRoll) return;
-    const updated = await filmLabApi.simulateUploadDng(activeRoll.id, rejectAsJpg);
-    setActiveRoll(updated);
-    await refreshGlobals();
   };
 
   if (!authenticated && !loading) {
@@ -324,10 +314,8 @@ export function App() {
             onPrintFrame={handlePrintFrame}
             onApplyRollStock={handleApplyRollStock}
             onPrintRoll={handlePrintRoll}
-            onDownloadPrintsZip={handleDownloadPrintsZip}
             onDeleteRollRaw={handleDeleteRollRaw}
             onUploadFiles={handleUploadFiles}
-            onSimulateUpload={handleSimulateUpload}
           />
         ) : (
           <RollsListPage

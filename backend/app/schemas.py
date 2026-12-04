@@ -192,12 +192,16 @@ class CreateRollRequest(BaseModel):
 class DevelopRollRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     stock: StockId | None = None
+    exposure_rating: ExposureRating | None = None
+    process_mode: ProcessMode | None = None
 
 
 class ApplyStockRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     stock: StockId
     scope: Literal["all", "unprinted"] = "all"
+    exposure_rating: ExposureRating | None = None
+    process_mode: ProcessMode | None = None
 
 
 class DeleteRawRequest(BaseModel):

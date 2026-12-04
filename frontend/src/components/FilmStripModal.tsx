@@ -1,6 +1,6 @@
-import { useEffect } from "react";
-import { ZoomIn, X } from "lucide-react";
-import { FrameRecord, getStockMeta } from "../types/api";
+import { useEffect, useRef, useState } from "react";
+import { Share, X, ZoomIn } from "lucide-react";
+import { BorderMode, FrameRecord, getStockMeta } from "../types/api";
 import { ChinaRedSlash } from "./ChinaRedSlash";
 import { DevelopingOverlay } from "./DevelopingOverlay";
 
@@ -11,26 +11,27 @@ interface FilmStripModalProps {
   onSelectStrip: (idx: number) => void;
   onOpenLoupe: (globalFrameIndex: number) => void;
   onToggleSelection: (frame: FrameRecord) => Promise<void>;
+  onSaveFrame: (frame: FrameRecord, border: BorderMode) => void;
   onClose: () => void;
 }
 
-function stripStatusBadge(frame: FrameRecord): { text: string; cls: string } {
+function frameStatusText(frame: FrameRecord): { text: string; tone: string } {
   if (frame.status === "latent_ready") {
-    return { text: "安全灯潜影", cls: "latent" };
+    return { text: "安全灯潜影", tone: "var(--accent-safelight-bright)" };
   }
   if (frame.status === "contact_queued" || frame.status === "print_queued") {
-    return { text: "显影中...", cls: "queued" };
+    return { text: "显影中", tone: "var(--accent-safelight-bright)" };
   }
   if (frame.print_dirty || frame.status === "print_dirty") {
-    return { text: "↻ 需重冲", cls: "dirty" };
+    return { text: "小样已改 · 需重冲", tone: "var(--accent-safelight-bright)" };
   }
   if (frame.status === "print_ready") {
-    return { text: "✓ 24MP 已精冲", cls: "ready" };
+    return { text: "24MP 已精冲", tone: "var(--state-ready)" };
   }
   if (frame.status === "failed" || frame.status === "halted") {
-    return { text: "! 中断", cls: "dirty" };
+    return { text: "中断", tone: "var(--accent-china-red)" };
   }
-  return { text: "1200px 小样", cls: "" };
+  return { text: "1200px 小样", tone: "var(--text-secondary)" };
 }
 
 export function FilmStripModal({
@@ -40,6 +41,7 @@ export function FilmStripModal({
   onSelectStrip,
   onOpenLoupe,
   onToggleSelection,
+  onSaveFrame,
   onClose,
 }: FilmStripModalProps) {
   const stripStart = stripIndex * 6;
@@ -47,15 +49,59 @@ export function FilmStripModal({
   const firstMeta = stripFrames[0] ? getStockMeta(stripFrames[0].params.stock) : null;
   const isSlide = firstMeta?.category === "positive";
 
+  const [activeOffset, setActiveOffset] = useState(0);
+  const [borderMode] = useState<BorderMode>("35mm");
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const frameRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  useEffect(() => {
+    setActiveOffset(0);
+    if (scrollRef.current) {
+      scrollRef.current.scrollTo({ left: 0, behavior: "auto" });
+    }
+  }, [stripIndex]);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
       if (e.key === "ArrowUp" && stripIndex > 0) onSelectStrip(stripIndex - 1);
       if (e.key === "ArrowDown" && stripIndex < totalStrips - 1) onSelectStrip(stripIndex + 1);
+      if (e.key === "ArrowLeft" && activeOffset > 0) {
+        const next = activeOffset - 1;
+        setActiveOffset(next);
+        frameRefs.current[next]?.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+      }
+      if (e.key === "ArrowRight" && activeOffset < stripFrames.length - 1) {
+        const next = activeOffset + 1;
+        setActiveOffset(next);
+        frameRefs.current[next]?.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose, onSelectStrip, stripIndex, totalStrips]);
+  }, [activeOffset, onClose, onSelectStrip, stripFrames.length, stripIndex, totalStrips]);
+
+  const handleScroll = () => {
+    const container = scrollRef.current;
+    if (!container || stripFrames.length === 0) return;
+    const centerX = container.scrollLeft + container.clientWidth / 2;
+    let bestIdx = 0;
+    let bestDist = Number.POSITIVE_INFINITY;
+    frameRefs.current.forEach((el, idx) => {
+      if (!el || idx >= stripFrames.length) return;
+      const elCenter = el.offsetLeft + el.offsetWidth / 2;
+      const dist = Math.abs(centerX - elCenter);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestIdx = idx;
+      }
+    });
+    setActiveOffset(bestIdx);
+  };
+
+  const activeFrame = stripFrames[Math.min(activeOffset, Math.max(0, stripFrames.length - 1))];
+  const activeGlobalIndex = stripStart + Math.min(activeOffset, Math.max(0, stripFrames.length - 1));
+  const activeStatus = activeFrame ? frameStatusText(activeFrame) : null;
 
   return (
     <div
@@ -67,152 +113,183 @@ export function FilmStripModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
+      {/* Top Bar (Strictly Outside the Celluloid Strip) */}
       <div className="strip-modal-topbar">
-        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+        <div className="strip-top-meta">
           <span className="mono strip-counter-pill">
             STRIP {stripIndex + 1}/{totalStrips}
           </span>
           {firstMeta && (
-            <span className="mono" style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
+            <span className="mono strip-stock-tag">
               {firstMeta.edgeMark} · {firstMeta.processLabel}
             </span>
           )}
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-          <button type="button" className="btn btn-sm" onClick={onClose} aria-label="返回 6×6 底片袋">
-            <X size={14} />
-            返回底片袋
-          </button>
-        </div>
-      </div>
-
-      {/* Top Spotlight Rail: ▲ STRIP */}
-      <div className="strip-rail-bar">
-        <button
-          type="button"
-          className="strip-rail-btn mono"
-          disabled={stripIndex <= 0}
-          onClick={() => onSelectStrip(stripIndex - 1)}
-          aria-label="上一条胶片带"
-        >
-          ▲ STRIP {stripIndex > 0 ? `${stripIndex}/${totalStrips}` : "—"}
+        <button type="button" className="btn btn-sm" onClick={onClose} aria-label="返回底片袋">
+          <X size={14} />
+          <span>返回</span>
         </button>
       </div>
 
-      {/* Authentic 35mm Strip Viewport with CSS Scroll-Snap */}
-      <div className="strip-scroll-stage">
-        <div className={`film-strip-ribbon ${isSlide ? "slide-strip" : "neg-strip"}`}>
-          {/* Top ISO 1007 sprocket holes & edge markings */}
-          <div className="sprocket-row" aria-hidden="true">
-            {stripFrames.map((f) => (
-              <div key={`${f.id}-top-perf`} className="sprocket-cell">
-                <span className="edge-marking mono">{getStockMeta(f.params.stock).edgeMark}</span>
-                <div className="sprocket-holes">
-                  {Array.from({ length: 8 }).map((_, p) => (
-                    <span key={p} className="sprocket-hole" />
-                  ))}
+      {/* Top Spotlight Rail: ▲ STRIP */}
+      {totalStrips > 1 && (
+        <div className="strip-rail-bar">
+          <button
+            type="button"
+            className="strip-rail-btn mono"
+            disabled={stripIndex <= 0}
+            onClick={() => onSelectStrip(stripIndex - 1)}
+            aria-label="上一条胶片带"
+          >
+            ▲ STRIP {stripIndex > 0 ? `${stripIndex}/${totalStrips}` : "—"}
+          </button>
+        </div>
+      )}
+
+      {/* Seamless Authentic 35mm Celluloid Film Strip (ZERO text/buttons/pills inside) */}
+      <div className="strip-scroll-stage" ref={scrollRef} onScroll={handleScroll}>
+        <div className={`celluloid-strip ${isSlide ? "is-slide" : "is-negative"}`}>
+          {stripFrames.map((frame, offset) => {
+            const isCulled = !frame.selected_for_print;
+            const imgUrl = frame.contact_url ?? frame.latent_url ?? "";
+            const isQueued =
+              frame.status === "contact_queued" || frame.status === "print_queued";
+            const stockEdge = getStockMeta(frame.params.stock).edgeMark;
+            const isFocused = offset === activeOffset;
+
+            return (
+              <div
+                key={frame.id}
+                className={`celluloid-frame-bay ${isFocused ? "is-focused" : ""}`}
+              >
+                {/* Top Outer Rabbet: Stock Edge Mark + 8 Authentic KS Sprocket Holes */}
+                <div className="celluloid-rabbet top" aria-hidden="true">
+                  <div className="rabbet-edge-text mono">
+                    <span>{stockEdge}</span>
+                    <span>{frame.frame_number}</span>
+                  </div>
+                  <div className="ks-perforations">
+                    {Array.from({ length: 8 }).map((_, p) => (
+                      <span key={p} className="ks-hole" />
+                    ))}
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
 
-          {/* 6-frame horizontal snap frames */}
-          <div className="strip-frames-track">
-            {stripFrames.map((frame, offset) => {
-              const globalIdx = stripStart + offset;
-              const isCulled = !frame.selected_for_print;
-              const badge = stripStatusBadge(frame);
-              const imgUrl = frame.contact_url ?? frame.latent_url ?? "";
-              const isQueued =
-                frame.status === "contact_queued" || frame.status === "print_queued";
-
-              return (
-                <article
-                  key={frame.id}
-                  className={`strip-frame-card ${isCulled ? "culled" : ""}`}
+                {/* Pure 3:2 Photograph (Zero overlays except China-Red slash or developing pulse) */}
+                <button
+                  ref={(el) => {
+                    frameRefs.current[offset] = el;
+                  }}
+                  type="button"
+                  className={`celluloid-picture-window ${isCulled ? "culled" : ""}`}
+                  onClick={() => {
+                    if (offset === activeOffset) {
+                      onOpenLoupe(stripStart + offset);
+                    } else {
+                      setActiveOffset(offset);
+                      frameRefs.current[offset]?.scrollIntoView({
+                        behavior: "smooth",
+                        inline: "center",
+                        block: "nearest",
+                      });
+                    }
+                  }}
+                  aria-label={`底片 ${frame.frame_number}`}
                 >
-                  <div className="strip-frame-head">
-                    <span className="mono frame-num">{frame.frame_number}</span>
-                    <span className={`status-pill ${badge.cls}`}>{badge.text}</span>
-                    <button
-                      type="button"
-                      className={`cull-toggle-btn ${isCulled ? "culled" : ""}`}
-                      onClick={() => void onToggleSelection(frame)}
-                      aria-label={`红蜡笔挑片 ${frame.frame_number}`}
-                    >
-                      {isCulled ? "跳过" : "保留"}
-                    </button>
+                  {imgUrl ? (
+                    <img
+                      src={imgUrl}
+                      alt={frame.original_filename}
+                      className="celluloid-photo"
+                      draggable={false}
+                    />
+                  ) : null}
+                  {isCulled && <ChinaRedSlash />}
+                  {isQueued && (
+                    <DevelopingOverlay
+                      message={`${getStockMeta(frame.params.stock).processLabel} 显影中...`}
+                    />
+                  )}
+                </button>
+
+                {/* Bottom Outer Rabbet: 8 Authentic KS Sprocket Holes + Frame Number */}
+                <div className="celluloid-rabbet bottom" aria-hidden="true">
+                  <div className="ks-perforations">
+                    {Array.from({ length: 8 }).map((_, p) => (
+                      <span key={p} className="ks-hole" />
+                    ))}
                   </div>
-
-                  <button
-                    type="button"
-                    className="strip-frame-media"
-                    onClick={() => onOpenLoupe(globalIdx)}
-                    title="进入 10× 观片放大镜与 5 项物理暗房台"
-                  >
-                    {imgUrl ? (
-                      <img
-                        src={imgUrl}
-                        alt={frame.original_filename}
-                        className="strip-frame-img"
-                        draggable={false}
-                      />
-                    ) : null}
-                    {isCulled && <ChinaRedSlash />}
-                    {isQueued && (
-                      <DevelopingOverlay
-                        message={`显影槽处理中 · ${getStockMeta(frame.params.stock).shortName}`}
-                      />
-                    )}
-                    <span className="strip-loupe-hint mono">
-                      <ZoomIn size={12} /> 10×
-                    </span>
-                  </button>
-
-                  <div className="strip-frame-foot mono">
-                    <span>{frame.original_filename}</span>
-                    <span>
-                      {frame.aperture} · {frame.shutter_speed}
-                    </span>
+                  <div className="rabbet-edge-text mono">
+                    <span>{frame.frame_number}</span>
+                    <span>ISO 1007</span>
                   </div>
-                </article>
-              );
-            })}
-          </div>
-
-          {/* Bottom ISO 1007 sprocket holes & frame numbers */}
-          <div className="sprocket-row" aria-hidden="true">
-            {stripFrames.map((f) => (
-              <div key={`${f.id}-bot-perf`} className="sprocket-cell">
-                <div className="sprocket-holes">
-                  {Array.from({ length: 8 }).map((_, p) => (
-                    <span key={p} className="sprocket-hole" />
-                  ))}
                 </div>
-                <span className="edge-marking mono">{f.frame_number}</span>
               </div>
-            ))}
-          </div>
+            );
+          })}
         </div>
       </div>
 
       {/* Bottom Spotlight Rail: ▼ STRIP */}
-      <div className="strip-rail-bar">
-        <button
-          type="button"
-          className="strip-rail-btn mono"
-          disabled={stripIndex >= totalStrips - 1}
-          onClick={() => onSelectStrip(stripIndex + 1)}
-          aria-label="下一条胶片带"
-        >
-          ▼ STRIP {stripIndex < totalStrips - 1 ? `${stripIndex + 2}/${totalStrips}` : "—"}
-        </button>
-      </div>
+      {totalStrips > 1 && (
+        <div className="strip-rail-bar">
+          <button
+            type="button"
+            className="strip-rail-btn mono"
+            disabled={stripIndex >= totalStrips - 1}
+            onClick={() => onSelectStrip(stripIndex + 1)}
+            aria-label="下一条胶片带"
+          >
+            ▼ STRIP {stripIndex < totalStrips - 1 ? `${stripIndex + 2}/${totalStrips}` : "—"}
+          </button>
+        </div>
+      )}
 
-      <div className="strip-modal-hint mono">
-        左右滑动审视 6 帧 · 上下导轨切换 STRIP · 点击「保留 / 跳过」红蜡笔挑片 · 点击画面进入 10× 放大镜
-      </div>
+      {/* External Active-Frame Metadata & Thumb-Zone Dock (Outside Film Strip) */}
+      {activeFrame && activeStatus && (
+        <div className="strip-external-dock">
+          <div className="strip-external-exif mono">
+            <span className="frame-num">{activeFrame.frame_number}</span>
+            <span>·</span>
+            <span>
+              {activeFrame.aperture} · {activeFrame.shutter_speed} · ISO {activeFrame.iso}
+            </span>
+            <span>·</span>
+            <span style={{ color: activeStatus.tone }}>{activeStatus.text}</span>
+          </div>
+
+          <div className="strip-external-actions">
+            <button
+              type="button"
+              className={`cull-toggle-btn ${!activeFrame.selected_for_print ? "culled" : ""}`}
+              onClick={() => void onToggleSelection(activeFrame)}
+            >
+              {activeFrame.selected_for_print ? "红蜡笔划除" : "取消划除"}
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => onOpenLoupe(activeGlobalIndex)}
+            >
+              <ZoomIn size={14} />
+              <span>放大检视</span>
+            </button>
+
+            {activeFrame.print_url && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => onSaveFrame(activeFrame, borderMode)}
+              >
+                <Share size={14} />
+                <span>存至相册</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

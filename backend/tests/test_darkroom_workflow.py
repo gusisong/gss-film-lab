@@ -250,3 +250,61 @@ def test_full_three_stage_darkroom_workflow(
 
     assert client.get(f"/api/v1/frames/{f1['id']}/print?border=none").status_code == 200
     assert list((test_settings.rolls_dir / Path(detail["slug"]) / "raw").glob("*")) == []
+
+
+def test_roll_level_develop_and_apply_stock_params(client: TestClient) -> None:
+    roll = client.post(
+        "/api/v1/rolls",
+        json={"title": "Roll Level Consistency"},
+    ).json()
+    upload_dng_via_api(
+        client,
+        roll["id"],
+        "L1003001.DNG",
+        build_synthetic_m10_dng(captured_at="2026:12:03 10:00:00"),
+    )
+    upload_dng_via_api(
+        client,
+        roll["id"],
+        "L1003002.DNG",
+        build_synthetic_m10_dng(captured_at="2026:12:03 10:02:00"),
+    )
+
+    dev_resp = client.post(
+        f"/api/v1/rolls/{roll['id']}/develop",
+        json={
+            "stock": "kodak_portra_400",
+            "exposure_rating": "over_2_3",
+            "process_mode": "push_1",
+        },
+    )
+    assert dev_resp.status_code == 200
+    client.app.state.render_queue.wait_idle_sync()  # type: ignore[attr-defined]
+
+    detail = client.get(f"/api/v1/rolls/{roll['id']}").json()
+    assert detail["default_stock"] == "kodak_portra_400"
+    for fr in detail["frames"]:
+        assert fr["status"] == "contact_ready"
+        assert fr["params"]["stock"] == "kodak_portra_400"
+        assert fr["params"]["exposure_rating"] == "over_2_3"
+        assert fr["params"]["process_mode"] == "push_1"
+
+    # Switching whole roll to E-6 slide stock must sanitize box / normal capabilities roll-wide
+    re_resp = client.post(
+        f"/api/v1/rolls/{roll['id']}/apply-stock",
+        json={
+            "stock": "fuji_provia_100f",
+            "scope": "all",
+            "exposure_rating": "over_1",
+            "process_mode": "push_2",
+        },
+    )
+    assert re_resp.status_code == 200
+    client.app.state.render_queue.wait_idle_sync()  # type: ignore[attr-defined]
+
+    slide_detail = client.get(f"/api/v1/rolls/{roll['id']}").json()
+    assert slide_detail["default_stock"] == "fuji_provia_100f"
+    for fr in slide_detail["frames"]:
+        assert fr["params"]["stock"] == "fuji_provia_100f"
+        assert fr["params"]["exposure_rating"] == "box"
+        assert fr["params"]["process_mode"] == "normal"

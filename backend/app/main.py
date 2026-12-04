@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import mimetypes
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -23,6 +24,7 @@ from app.services.render_queue import RenderQueue, reset_zombie_tasks_on_startup
 from app.services.storage import cleanup_orphan_uploads, ensure_data_dirs
 
 logger = logging.getLogger(__name__)
+mimetypes.add_type("image/webp", ".webp")
 
 
 async def _orphan_chunk_gc_loop(app: FastAPI) -> None:

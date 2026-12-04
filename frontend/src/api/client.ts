@@ -6,9 +6,11 @@
 import {
   BorderMode,
   DarkroomParams,
+  ExposureRating,
   FrameRecord,
   ModalStatusResponse,
   PrintsZipTicketResponse,
+  ProcessMode,
   RollDetail,
   RollSummary,
   StockId,
@@ -23,6 +25,12 @@ export interface CreateRollInput {
   default_stock: StockId;
 }
 
+export interface DevelopRollOptions {
+  stock?: StockId;
+  exposure_rating?: ExposureRating;
+  process_mode?: ProcessMode;
+}
+
 export interface FilmLabApi {
   readonly isDemoMode: boolean;
   getSession(): Promise<boolean>;
@@ -30,11 +38,12 @@ export interface FilmLabApi {
   listRolls(): Promise<RollSummary[]>;
   createRoll(input: CreateRollInput): Promise<RollDetail>;
   getRoll(rollId: string): Promise<RollDetail>;
-  developRoll(rollId: string, stock?: StockId): Promise<RollDetail>;
+  developRoll(rollId: string, opts?: StockId | DevelopRollOptions): Promise<RollDetail>;
   applyRollStock(
     rollId: string,
     stock: StockId,
-    scope: "all" | "unprinted"
+    scope: "all" | "unprinted",
+    opts?: Omit<DevelopRollOptions, "stock">
   ): Promise<RollDetail>;
   printRoll(rollId: string): Promise<RollDetail>;
   createPrintsZipTicket(rollId: string, border: BorderMode): Promise<PrintsZipTicketResponse>;
@@ -117,21 +126,24 @@ export class HttpFilmLabApi implements FilmLabApi {
     return jsonFetch<RollDetail>(`/api/v1/rolls/${encodeURIComponent(rollId)}`);
   }
 
-  developRoll(rollId: string, stock?: StockId): Promise<RollDetail> {
+  developRoll(rollId: string, opts?: StockId | DevelopRollOptions): Promise<RollDetail> {
+    const body: DevelopRollOptions =
+      typeof opts === "string" ? { stock: opts } : opts ? { ...opts } : {};
     return jsonFetch<RollDetail>(`/api/v1/rolls/${encodeURIComponent(rollId)}/develop`, {
       method: "POST",
-      body: JSON.stringify(stock ? { stock } : {}),
+      body: JSON.stringify(body),
     });
   }
 
   applyRollStock(
     rollId: string,
     stock: StockId,
-    scope: "all" | "unprinted"
+    scope: "all" | "unprinted",
+    opts?: Omit<DevelopRollOptions, "stock">
   ): Promise<RollDetail> {
     return jsonFetch<RollDetail>(`/api/v1/rolls/${encodeURIComponent(rollId)}/apply-stock`, {
       method: "POST",
-      body: JSON.stringify({ stock, scope }),
+      body: JSON.stringify({ stock, scope, ...(opts ?? {}) }),
     });
   }
 
@@ -319,7 +331,7 @@ export class HttpFilmLabApi implements FilmLabApi {
   }
 }
 
-const USE_DEMO = import.meta.env.VITE_DEMO_MODE !== "false";
+const USE_DEMO = import.meta.env.VITE_DEMO_MODE === "true";
 
 export const filmLabApi: FilmLabApi = USE_DEMO
   ? new DemoFilmLabApi()

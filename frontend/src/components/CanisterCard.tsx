@@ -1,6 +1,10 @@
 /**
- * Decoupled 35mm Canister display for the de-carded Roll Shelf (ADR-015 & PWA Guide §2.1).
- * Uses <picture> with companion .webp + fallback .png, shelf hairline, contact shadow, and 4px LED.
+ * 35mm Canister display inside the Dry-Cabinet Roll Shelf (ADR-015 & "Less is More").
+ * Features:
+ * - Zero rectangular card borders; canister stands directly on the continuous cabinet shelf
+ * - Back-peeking masking-tape status sticker behind upper-right shoulder (never occludes front)
+ * - Frame count (e.g. 14/36) tucked cleanly at bottom-right above the shelf edge
+ * - Minimalist 2-line inscription below the shelf
  */
 
 import {
@@ -19,7 +23,19 @@ export function isRollUndeveloped(roll: RollSummary): boolean {
 }
 
 function formatRollDate(iso: string): string {
-  return iso.slice(0, 10).replace(/-/g, ".");
+  return iso.slice(5, 10).replace(/-/g, ".");
+}
+
+function getTapeSticker(
+  roll: RollSummary,
+  undeveloped: boolean
+): { label: string; tone: "latent" | "contact" | "printed" | "purged" } | null {
+  if (roll.total_frames === 0) return null;
+  if (roll.raw_purged) return { label: "已归档", tone: "purged" };
+  if (undeveloped) return { label: "潜影", tone: "latent" };
+  if (roll.print_ready_count > 0) return { label: "已精冲", tone: "printed" };
+  if (roll.contact_ready_count > 0) return { label: "小样", tone: "contact" };
+  return null;
 }
 
 export function CanisterCard({ roll, onOpenRoll }: CanisterCardProps) {
@@ -27,26 +43,7 @@ export function CanisterCard({ roll, onOpenRoll }: CanisterCardProps) {
   const stockMeta = getStockMeta(roll.default_stock);
   const canisterPng = undeveloped ? UNEXPOSED_CANISTER_IMAGE : stockMeta.canisterImage;
   const canisterWebp = canisterPng.replace(/\.png$/i, ".webp");
-
-  const ledClass = roll.raw_purged
-    ? "purged"
-    : undeveloped
-      ? "latent"
-      : roll.print_ready_count > 0
-        ? "printed"
-        : roll.contact_ready_count > 0
-          ? "contact"
-          : "empty";
-
-  const statusText = roll.raw_purged
-    ? "原片已清"
-    : undeveloped
-      ? `潜影 ${roll.latent_count}`
-      : roll.print_ready_count > 0
-        ? `已精冲 ${roll.print_ready_count}`
-        : roll.total_frames === 0
-          ? "空暗盒"
-          : `小样 ${roll.contact_ready_count}`;
+  const tape = getTapeSticker(roll, undeveloped);
 
   return (
     <button
@@ -56,6 +53,11 @@ export function CanisterCard({ roll, onOpenRoll }: CanisterCardProps) {
       aria-label={`${roll.title} · ${undeveloped ? "未定卷潜影" : stockMeta.shortName}`}
     >
       <div className="canister-stage">
+        {tape && (
+          <span className={`canister-tape-sticker mono ${tape.tone}`} aria-hidden="true">
+            {tape.label}
+          </span>
+        )}
         <picture className="canister-picture">
           <source srcSet={canisterWebp} type="image/webp" />
           <img
@@ -66,26 +68,20 @@ export function CanisterCard({ roll, onOpenRoll }: CanisterCardProps) {
             draggable={false}
           />
         </picture>
-        {undeveloped && <span className="canister-unexposed-tag mono">待指定胶卷</span>}
         <span className="canister-contact-shadow" aria-hidden="true" />
+        <span className="canister-frame-badge mono">
+          {roll.total_frames}/{roll.max_frames}
+        </span>
       </div>
 
-      <div className="canister-caption mono">
+      <div className="canister-caption">
         <div className="canister-line-title" title={roll.title}>
           {roll.title}
         </div>
-        <div className="canister-line-stock">
+        <div className="canister-line-meta mono">
           <span>{undeveloped ? "UNEXPOSED" : stockMeta.shortName.toUpperCase()}</span>
-          <span>
-            {roll.total_frames}/{roll.max_frames}
-          </span>
-        </div>
-        <div className="canister-line-status">
+          <span>·</span>
           <span>{formatRollDate(roll.created_at)}</span>
-          <span className="canister-led-group">
-            <i className={`shelf-led ${ledClass}`} aria-hidden="true" />
-            <span>{statusText}</span>
-          </span>
         </div>
       </div>
     </button>

@@ -56,19 +56,22 @@
 | **黑白负片** | `ilford_hp5_plus` | Ilford HP5 Plus 400 | 银盐灰 | 虚拟黑白负片 + `ilford_mgrc_deluxe_grade2` |
 | **黑白负片** | `kodak_trix_400` | Kodak Tri-X 400 (TX400) | 经典暗黄 | 虚拟黑白负片 + `ilford_mgrc_deluxe_grade2` |
 
-### 2.4 单张物理拍摄与送冲决策项（严格限定 5 项，回归极致“赛博胶片体验”）
+### 2.4 物理拍摄与送冲决策项（严格区分“整卷化学定调”与“单张印相光学微调”）
 
-> **参数克制原则**：前端仅保留与真实胶片拍摄/送冲环节一一对应的 5 项物理决策；**明确移除**独立颗粒开关（`grain`）、独立光晕开关（`halation`）、前端相纸选择（`paper`，后端按品牌与片种自动匹配专属相纸）以及数码扫描校色（`temp_shift` / `tint_shift`）等所有数码修图/复古特效参数。所有底层物理基调参数均在阶段 0 目视定标后固化进 `profiles/house_calibration.json`。
+> **参数克制与物理一卷一味原则**：一卷 135 胶片在真实暗房中只会装入同一片种、用同一套测光定调拍摄、在同一个显影罐中完成一次化学显影（`C-41` / `E-6` / `B&W`）。因此前 **3 项（胶卷型号、曝光定调、冲洗工艺）严格锁定在「整卷级别」**（在暗房工作台「入罐显影 / 整卷重冲」时统一指定）；单张 10× 观片放大镜（Level 3）仅保留真实放大机与拍摄镜头阶段的 **2 项光学微调（前置滤镜、成片曝光补偿）**。继续**明确移除**独立颗粒开关（`grain`）、独立光晕开关（`halation`）、前端相纸选择（`paper`，后端按品牌与片种自动匹配专属相纸）以及数码扫描校色（`temp_shift` / `tint_shift`）等数码修图参数。
 
+**整卷级决策项（入罐显影 / 整卷重冲）**：
 1. **胶卷型号（`stock`）**：上述 12 选 1。加载对应官方 Datasheet 光谱、银盐颗粒、防光晕特性及自动匹配的品牌/片种冲印相纸基线。
 2. **彩负/电影/黑白曝光定调（`exposure_rating`）**：`标准 (Box)` | `过曝 +2/3`（`over_2_3`） | `过曝 +1`（`over_1`）。由 12 款卷的能力位矩阵控制（`supports_overexposure_rating`：彩色负片、电影负片、黑白负片开放；彩色反转片自动隐藏并锁定 `box`）。后端提高底片端 `camera.exposure_compensation_ev`（`+0.67` / `+1.0`）并开启放大机 `print_exposure_compensation` 自动抵消亮度，还原“负片低 ISO 过曝拍摄、冲扫拉回正常亮度”的柔滑高光与细腻暗部。
 3. **冲洗工艺（`process_mode`）**：`标准 (N)`（`normal`） | `迫冲 +1`（`push_1`） | `迫冲 +2`（`push_2`）。由 `supports_push_process` 控制（彩色负片、电影负片、黑白负片开放；**反转片锁定 `标准 E-6`**，前端仅展示只读工艺标牌）。迫冲时联动提升原生 `density_curves_morph.gamma_factor` 并按比例放大原生 `grain.rms_granularity`。（*架构预留未来 P2 黑白卷显影液扩展位*）。
+
+**单张级决策项（Level 3 观片放大镜 · 光学微调）**：
 4. **镜头前置滤镜（`lens_filter`）**：分两类独立/组合配置：
    * **柔光镜（`diffusion`）**：`无`（`none`，默认） | `黑柔 1/8`（`bpm_1_8`） | `黑柔 1/4`（`bpm_1_4`），直接映射 `spektrafilm-rs` 原生 `camera.diffusion_filter`（`black_pro_mist`）；
    * **色温转换滤镜（`color_temp`）**：由 `supports_color_temp_filter` 控制（彩色卷开放，黑白负片 v1.0 先关闭）。`无`（`none`，默认，使用相机实拍 `as_shot` 白平衡） | `80A` / `80B`（基于原图 `as_shot` 色温相对正 Mired 偏移变冷） | `85` / `85B`（基于原图 `as_shot` 色温相对负 Mired 偏移变暖），在解码层通过原生 `io.raw_white_balance` 施加物理滤镜色温覆盖。
 5. **成片曝光补偿（`exposure_ev`）**：`-2.0` 至 `+2.0 EV`（步进 `0.1 EV`，默认 `0.0`）。仅用于修正实拍测光偏差：彩负优先调节放大机 `enlarger.print_exposure`；反转片调节正片曝光 `camera.exposure_compensation_ev`。
 
-> **显式触发原则**：任何参数改动仅停留在本地待提交态，只有用户点击**「重新出样」**才发起一次 1200px 接触印相小样渲染请求；已出 24MP 终稿的底片若重新出样，状态标记为 `print_dirty = true` 提示用户单独重冲覆盖 24MP 终稿。所有有效字段完整写入 `frames.params_json`、`prints/<stem>_<stock>.recipe.json` 与渲染幂等指纹中。
+> **显式触发原则**：单张 Level 3 仅展示当前整卷只读铭文（片种/定调/工艺）并提供上述第 4、5 项光学微调，参数改动仅停留在本地待提交态，只有用户点击**「重新出样」**才发起一次 1200px 接触印相小样渲染请求；已出 24MP 终稿的底片若重新出样，状态标记为 `print_dirty = true` 提示用户单独重冲覆盖 24MP 终稿。所有有效字段完整写入 `frames.params_json`、`prints/<stem>_<stock>.recipe.json` 与渲染幂等指纹中。
 
 ---
 
@@ -121,11 +124,11 @@ print_dirty ──(点击「重冲此张 24MP」)──────────�
 ### 4.3 视觉语言、双端布局与五项“赛博胶片”体验原则
 * **色彩**：炭黑磨砂基底（`#0D0D0F` / `#141416` / `#1C1C20`）、安全灯琥珀（`#D98A2B`）、中国红蜡笔（`#E03C31`）与 12 款胶卷暗盒点缀色。
 * **字体**：正文干净无衬线体；帧号（`01A`）、镜头参数（`35mm f/2 · 1/500s`）、EV、余额、耗时统一使用 `tabular-nums` 等宽机械数字风格。
-* **iPad / iPhone 暗房片库（Roll Shelf）去卡片化陈列与四端响应式暗盒网格**：12 款锁定胶卷采用统一光影的写实商品暗盒资产（含 Vision3 `5203/5207/5219` 工业黄黑手卷与未定卷纯黑哑光暗盒；由 `scripts/canister_labels/` 1:1 实拍参考矢量标签与 `scripts/generate_canisters.py` 3D 圆柱渲染管线生成 `660×840` RGBA `.png` 及高质量 `.webp` 伴生资产，见 `ADR-015`）；严禁套用常规灰边矩形卡片，暗盒直接立于 `#0E0E10` 极细水平托架线与椭圆形接触阴影之上，下方仅保留三行铭文排版（iPhone 横屏 2 行）与 **4px 机械 LED 点**，未定卷配极简虚线占位标牌「`待指定胶卷`」。网格布局：iPhone 竖屏 `2×3`、iPhone 横屏 `3×2`（2 行简略信息）、iPad 竖屏 `3×3`、iPad 横屏 `5×2`（较窄自适应 `4×2`）。
+* **iPad / iPhone 暗房干燥柜陈列（Dry Cabinet Shelf）与四端响应式暗盒网格**：12 款锁定胶卷采用统一光影的写实商品暗盒资产（含 Vision3 `5203/5207/5219` 工业黄黑手卷与未定卷纯黑哑光暗盒；由 `scripts/canister_labels/` 1:1 实拍参考矢量标签与 `scripts/generate_canisters.py` 3D 圆柱渲染管线生成 `660×840` RGBA `.png` 及高质量 `.webp` 伴生资产，见 `ADR-015`）；严禁套用常规灰边矩形卡片，暗盒齐底站立于防潮箱深邃内腔的**贯通水平搁板前缘线**之上（同一排所有暗盒零高低差），右上角背面探出**牛皮胶带手写感状态贴纸**（不遮挡暗盒正面图案：`潜影` / `小样` / `已精冲` / `已归档`），右下角搁板上方悬置等宽帧数角标（如 `14/36`），搁板下方仅保留极简 **2 行铭文**（卷主题 + 胶卷型号/拍摄日期）。网格布局：iPhone 竖屏 `2×3`、iPhone 横屏 `3×2`、iPad 竖屏 `3×3`、iPad 横屏 `5×2`（较窄自适应 `4×2`）。
 * **PrintFile 35-6B 三级渐进式检视与器材感空间（Level 1 → Level 2 → Level 3，详见 [`docs/PWA_UX_AND_QA_GUIDE.md`](./PWA_UX_AND_QA_GUIDE.md)）**：
-  * **Level 1**：`#17171A` D50 柔光底板 + 热压封口高光细线 + 左侧竖排铭文 `PRINT FILE 35-6B · ARCHIVAL`，按反转片（D50 灯箱透光感）与负片（深炭暗房）区分背板情绪；固定比例加载 `320px` 缩略图无文字遮挡总览；
-  * **Level 2**：轻点任意一条触发 `backdrop-filter: blur(14px)` 聚光灯压暗背景，单条 6 帧居中放大（1200px + 齿孔边字 + 横向 `scroll-snap` + 浮层上下缘极简 `▲ STRIP` / `▼ STRIP` 切条导轨）；
-  * **Level 3**：画布衬底严格锁定中性深灰 **`#161618`**（禁止纯黑 `#000000` 防 OLED 暗部发闷误判）；5 项物理暗房台采用定制横向机械游标 EV 刻度尺（`0.1 EV` 刻线 + 零位琥珀三角 + 双击归零）与 `--ease-detent` 滑动底块，拇指热区集中于下半屏，支持条件 `2.5s` 轮询与 `visibilitychange` 锁屏即时刷新。
+  * **Level 1**：无多余外框与文字水印的纯正 **D50 背光灯箱透光底板**，按反转片（冷暖平衡通透 D50 灯箱白微光）与负片（深炭暗房柔光）区分背板情绪；6 条横向微缩 35mm 胶片带以热压封口细线分隔，每格均带有精确上下齿孔提示，图上无文字角标遮挡；
+  * **Level 2**：轻点任意一条触发 `backdrop-filter: blur(14px)` 聚光灯压暗背景，单条 6 帧呈连续无缝 **ISO 1007 35mm 电影胶片带**（每帧上下各 8 枚竖长型 KS 齿孔，片基区与齿孔边区**零文字、零按钮、零浮层遮挡**）；仅保留左右 `▲ / ▼ STRIP` 切条与画幅外侧下方的简洁铭文 + 拇指操作条（划除 / 放大检视 / 存至相册）；
+  * **Level 3**：画布衬底严格锁定中性深灰 **`#161618`**（禁止纯黑 `#000000` 防 OLED 暗部发闷误判）；上方以只读铭文栏显示本卷定调/工艺（与物理胶卷一卷一味保持一致），下方保留定制横向机械游标 EV 刻度尺（`0.1 EV` 刻线 + 零位琥珀三角 + 双击归零）与 `--ease-detent` 镜头前置滤镜分段药丸，拇指热区集中于下半屏，支持条件 `2.5s` 轮询与 `visibilitychange` 锁屏即时刷新。
 * **动效、四大交互亮点与平滑过渡（交互刚性要求）**：所有前端交互必须具备克制、沉稳且跟手的平滑过渡动画，杜绝生硬闪切：
   * **纯黑暗盒换装与 650ms 潜影化学浮现**：轮询捕获显影完成帧时通过 ~`650ms` 交叉淡入与微幅明暗抬升从安全灯潜影浮现，显影中显示 `C-41 · 38.0°C` / `E-6 · 38.0°C` 工艺温度标牌；
   * **180ms 中国红蜡笔 SVG 手绘划除**：`stroke-dashoffset` 在 `180ms` 内画出红蜡笔斜杠，同时底片平滑降至 `opacity: 0.35` 与 `saturate(0.2)`；
@@ -142,7 +145,7 @@ print_dirty ──(点击「重冲此张 24MP」)──────────�
 * **Wake Lock**：批量上传期间调用 `navigator.wakeLock.request('screen')`，并在界面提示保持屏幕常亮及切后台断点续传说明。
 * **严格单分片串行读取**：任意时刻内存仅持有当前 1 个 `file.slice(offset, offset + 4MB)`，绝不并发读取多张 30MB DNG 防止 Safari 标签页 OOM 崩溃。
 * **指纹与服务端真实 SHA-256 去重**：前端按文件名排序串行切片上传（不计算 SHA-256），服务端 `init` 按 `filename + total_size` 匹配断点续传/去重，落盘后流式算真 SHA-256 完成最终防重。
-* **双交付入口与一次性 ZIP 票据**：单张走 `navigator.share({ files })`；整卷终稿先调 `POST /api/v1/rolls/{id}/prints-zip-ticket` 获取 60s 一次性 Ticket，再跳转原生流式 `GET /api/v1/rolls/{id}/prints.zip?border=35mm|none&ticket=...`，绕过 iOS Standalone PWA 与系统 Safari Cookie 隔离及 Blob OOM。
+* **直接存入 iOS 相册交付**：移动端 UI 移除了脱离相册流的“ZIP 下载”入口，改为在选定已精冲终稿后直接拉起单张/批量分享面板，切换 `35mm 齿孔版 / 纯净全画幅` 并通过 `navigator.share({ files })` 直接**存入 Apple「照片」相册**（后端保留一次性 Ticket + `/prints.zip` 接口供桌面归档脚本按需调用）。
 
 ---
 
@@ -191,11 +194,10 @@ print_dirty ──(点击「重冲此张 24MP」)──────────�
 * `GET /api/v1/rolls`：列出所有卷（含 `frame_count/36` 满卷状态、潜影/接触印相/精冲完成数、创建时间、默认胶卷）。
 * `POST /api/v1/rolls`：`{ "title": "Kyoto Day 1", "default_stock": "kodak_portra_160" }` -> 生成规范 `slug` 目录（如 `2026-12-01_Kyoto-Day1`）及 `raw/`、`contact/`、`prints/` 子目录。
 * `GET /api/v1/rolls/{roll_id}`：返回卷详情与所属全部 `frames` 列表（含物理帧号 `frame_number`、`params_json`、`selected_for_print`、当前渲染阶段与遥测）。
-* `POST /api/v1/rolls/{roll_id}/develop`：`{ "stock": "..." }` -> 确认整卷胶卷后，将 `latent_ready` 底片送入 Modal 批量显影生成 1200px 接触印相。
-* `POST /api/v1/rolls/{roll_id}/apply-stock`：`{ "stock": "...", "scope": "all|unprinted" }` -> 整卷批量重新出接触印相。
+* `POST /api/v1/rolls/{roll_id}/develop`：`{ "stock": "...", "exposure_rating": "...", "process_mode": "..." }` -> 确认整卷胶卷、定调与显影工艺后，将 `latent_ready` 底片送入 Modal 批量显影生成 1200px 接触印相。
+* `POST /api/v1/rolls/{roll_id}/apply-stock`：`{ "stock": "...", "scope": "all|unprinted", "exposure_rating": "...", "process_mode": "..." }` -> 整卷批量重新出接触印相（保持整卷物理参数一致）。
 * `POST /api/v1/rolls/{roll_id}/print`：将本卷所有 `selected_for_print=true` 且尚未出最新 24MP 终稿的底片送入正式冲洗队列。
-* `POST /api/v1/rolls/{roll_id}/prints-zip-ticket?border=35mm|none`：签发 60 秒有效的一次性随机 Ticket，解决 iOS Standalone PWA 跳转 Safari 下载 ZIP 时的 Cookie 隔离问题。
-* `GET /api/v1/rolls/{roll_id}/prints.zip?border=35mm|none&ticket=...`：支持 Cookie 或一次性 Ticket 鉴权，纯静态流式打包该卷全部已完成 24MP 终稿（默认 `border=35mm` 读取后台预合成图；零现场 CPU 合成）。
+* `POST /api/v1/rolls/{roll_id}/prints-zip-ticket?border=35mm|none` / `GET /api/v1/rolls/{roll_id}/prints.zip`：（后端归档保留接口，移动端 PWA 前台统一采用勾选后直存 iOS 相册方案）。
 * `GET /api/v1/rolls/{roll_id}/raw.zip`：打包下载该卷原始 DNG（供归档冷备）。
 * `DELETE /api/v1/rolls/{roll_id}/raw`：清理该卷 `raw/` 原始 DNG 并将 `rolls.raw_purged` 设为 `true`（前端置灰所有改参/重出样/精冲入口，后端对应入口返回 `409 Conflict`；保留 `contact/` 与 `prints/` 终稿及数据库记录）。
 * *(P1 后期/P2 预留)* `POST /api/v1/rolls/{roll_id}/recommend-stock`：基于本地抽样 DNG 内嵌预览拼图调用视觉模型返回场景总结与推荐胶卷。

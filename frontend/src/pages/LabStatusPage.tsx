@@ -22,21 +22,21 @@ interface LabStatusPageProps {
 const ICON_DRAFTS = [
   {
     id: "A",
-    title: "方案 A · 旁轴框线",
+    title: "方案 A · 旁轴框线（默认）",
     file: "/icon-rangefinder.svg",
-    note: "哑光炭黑 + Leica 35mm 明亮框线 + 琥珀黄斑叠影",
+    note: "哑光黑铝底 · 3:2 横向 35mm 亮线取景框 · 琥珀黄斑",
   },
   {
     id: "B",
-    title: "方案 B · 135 胶卷暗盒",
+    title: "方案 B · 正俯视暗盒",
     file: "/icon-canister.svg",
-    note: "立体暗盒轮廓 + 暖金感光标签 + 红蜡笔斜划点缀",
+    note: "正俯视同心枪灰圆盖 · 黑色轴心 · 琥珀片头折角",
   },
   {
     id: "C",
-    title: "方案 C · 10x 放大镜",
+    title: "方案 C · 10× 观片放大镜",
     file: "/icon-loupe.svg",
-    note: "暗房滚花 Loupe 镜筒 + 安全灯琥珀折射光晕",
+    note: "磨砂金属镜环 · D50 微光 · 35mm 齿孔底片",
   },
 ];
 
@@ -88,20 +88,14 @@ export function LabStatusPage({
   return (
     <section>
       <div className="page-header">
-        <div>
-          <h1 className="page-title">通道健康、账本与宿主机护栏</h1>
-          <p className="page-subtitle">
-            零定时心跳探活 · 仅手动点击「测试通道」执行极轻无 GPU 探活路由
-          </p>
-        </div>
-
+        <h1 className="page-title">通道与账本</h1>
         <a
-          href="https://modal.com/settings/gusisong/usage"
+          href={modalStatus.billing_dashboard_url || "https://modal.com/settings/usage"}
           target="_blank"
           rel="noreferrer"
           className="btn btn-sm"
         >
-          Modal Billing Dashboard
+          <span>Modal 账单</span>
           <ExternalLink size={13} />
         </a>
       </div>
@@ -110,13 +104,11 @@ export function LabStatusPage({
         <div className="alert-banner halted">
           <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
             <AlertTriangle size={16} />
-            <span>
-              已触发 90%（$27.00）软件熔断，新渲染请求已暂停。核对 Modal 官方账单确认余量后可手动解锁。
-            </span>
+            <span>已触发 90%（$27.00）预算熔断，新渲染已暂停。</span>
           </div>
           <button type="button" className="btn btn-sm" onClick={() => void onUnlock()}>
             <Unlock size={13} />
-            知情解锁队列
+            <span>解锁队列</span>
           </button>
         </div>
       )}
@@ -125,18 +117,18 @@ export function LabStatusPage({
         <div className="alert-banner warn">
           <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
             <AlertTriangle size={16} />
-            <span>本月估算算力已超过 80%（$24.00）预警线，请注意出片频率。</span>
+            <span>本月估算额度已超过 80%（$24.00）预警线。</span>
           </div>
         </div>
       )}
 
       <div className="status-grid">
-        {/* Card 1: 4-State Mechanical Lamp & Manual Probe */}
-        <div className="panel" style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "8px", fontWeight: 600 }}>
-              <Activity size={16} />
-              Modal 通道四态灯
+        {/* Card 1: Modal Endpoint Health */}
+        <div className="panel status-card">
+          <div className="status-card-head">
+            <div className="status-card-title">
+              <Activity size={15} />
+              <span>云端算力通道</span>
             </div>
             <span className="lamp-pill">
               <span className={`lamp-dot ${modalStatus.health_state}`} />
@@ -144,35 +136,36 @@ export function LabStatusPage({
             </span>
           </div>
 
-          <div
-            className="mono"
-            style={{
-              display: "grid",
-              gridTemplateColumns: "1fr 1fr",
-              gap: "10px",
-              fontSize: "12px",
-              color: "var(--text-secondary)",
-            }}
-          >
-            <div>
-              当前并发：{modalStatus.active_containers} / {modalStatus.max_containers}
+          <div className="status-kv-list mono">
+            <div className="status-kv">
+              <span>并发容器</span>
+              <span>
+                {modalStatus.active_containers} / {modalStatus.max_containers}
+              </span>
             </div>
-            <div>保活窗口：20s（防烧钱锁定）</div>
-            <div>
-              最近探活延迟：
-              {modalStatus.last_probe_latency_ms !== null
-                ? `${modalStatus.last_probe_latency_ms} ms`
-                : "未触发"}
+            <div className="status-kv">
+              <span>保活窗口</span>
+              <span>20s</span>
             </div>
-            <div>
-              最近任务耗时：
-              {modalStatus.last_telemetry
-                ? `${modalStatus.last_telemetry.compute_seconds.toFixed(2)}s (${modalStatus.last_telemetry.output_mode})`
-                : "暂无"}
+            <div className="status-kv">
+              <span>最近探活</span>
+              <span>
+                {modalStatus.last_probe_latency_ms !== null
+                  ? `${modalStatus.last_probe_latency_ms.toFixed(0)} ms`
+                  : "未触发"}
+              </span>
+            </div>
+            <div className="status-kv">
+              <span>最近算力</span>
+              <span>
+                {modalStatus.last_telemetry
+                  ? `${modalStatus.last_telemetry.compute_seconds.toFixed(2)}s · ${modalStatus.last_telemetry.output_mode}`
+                  : "暂无"}
+              </span>
             </div>
           </div>
 
-          <div style={{ display: "flex", gap: "8px", marginTop: "auto" }}>
+          <div style={{ marginTop: "auto" }}>
             <button
               type="button"
               className="btn btn-primary btn-sm"
@@ -180,20 +173,17 @@ export function LabStatusPage({
               onClick={() => void handleProbe()}
             >
               <ShieldCheck size={14} />
-              {probing ? "探活中（无 GPU）..." : "测试通道（手动探活）"}
+              <span>{probing ? "探活中..." : "测试通道"}</span>
             </button>
           </div>
         </div>
 
-        {/* Card 2: Monthly $30 Budget Ledger & 80%/90% Guardrails */}
-        <div className="panel" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-            <span style={{ fontWeight: 600 }}>
-              本月额度账本（{modalStatus.billing_month} UTC）
-            </span>
-            <span className="mono" style={{ fontSize: "16px", fontWeight: 600 }}>
-              ${modalStatus.calibrated_used_usd.toFixed(2)} / $
-              {modalStatus.monthly_budget_usd.toFixed(2)}
+        {/* Card 2: Monthly $30 Budget Ledger */}
+        <div className="panel status-card">
+          <div className="status-card-head">
+            <span className="status-card-title">本月额度（{modalStatus.billing_month}）</span>
+            <span className="mono status-budget-num">
+              ${modalStatus.calibrated_used_usd.toFixed(2)} / ${modalStatus.monthly_budget_usd.toFixed(0)}
             </span>
           </div>
 
@@ -202,39 +192,36 @@ export function LabStatusPage({
               className="budget-bar-fill"
               style={{ width: `${usedPct}%`, background: barColor }}
             />
-            <div className="budget-marker" style={{ left: "80%" }} title="80% ($24) 预警" />
-            <div className="budget-marker" style={{ left: "90%" }} title="90% ($27) 熔断" />
+            <div className="budget-marker" style={{ left: "80%" }} title="80% 预警" />
+            <div className="budget-marker" style={{ left: "90%" }} title="90% 熔断" />
           </div>
 
-          <div
-            className="mono"
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              fontSize: "12px",
-              color: "var(--text-secondary)",
-            }}
-          >
-            <span>小样 {modalStatus.contact_count_month} 张 · 终稿 {modalStatus.print_count_month} 张</span>
-            <span>剩余 ${modalStatus.remaining_usd.toFixed(2)}</span>
+          <div className="status-kv-list mono">
+            <div className="status-kv">
+              <span>本月出片</span>
+              <span>
+                小样 {modalStatus.contact_count_month} · 终稿 {modalStatus.print_count_month}
+              </span>
+            </div>
+            <div className="status-kv">
+              <span>剩余额度</span>
+              <span>${modalStatus.remaining_usd.toFixed(2)}</span>
+            </div>
           </div>
 
-          <form
-            onSubmit={(e) => void handleCalibrateSubmit(e)}
-            style={{ display: "flex", gap: "8px", alignItems: "center" }}
-          >
+          <form onSubmit={(e) => void handleCalibrateSubmit(e)} className="status-calibrate-row">
             <input
               type="number"
               step="0.01"
               min="0"
               className="text-input mono"
-              style={{ maxWidth: "150px" }}
+              style={{ width: "110px" }}
               value={calibrateInput}
               onChange={(e) => setCalibrateInput(e.target.value)}
-              aria-label="手动校准官方账单已用金额"
+              aria-label="校准官方已用金额"
             />
             <button type="submit" className="btn btn-sm">
-              校准官方账单（$）
+              校准账单
             </button>
           </form>
 
@@ -245,48 +232,51 @@ export function LabStatusPage({
                 className="btn btn-sm"
                 onClick={() => void onSimulateBudget(0.82)}
               >
-                演示 80% 预警
+                演示 80%
               </button>
               <button
                 type="button"
                 className="btn btn-sm btn-danger"
                 onClick={() => void onSimulateBudget(0.92)}
               >
-                演示 90% 熔断
+                演示 90%
               </button>
             </div>
           )}
         </div>
 
         {/* Card 3: mac-server Storage Guard */}
-        <div className="panel" style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "8px", fontWeight: 600 }}>
-            <HardDrive size={16} />
-            mac-server 冷备盘水位护栏
-          </div>
-          <div className="mono" style={{ fontSize: "20px", fontWeight: 600 }}>
-            {storageStatus.free_gb.toFixed(1)} GiB 可用
-            <span style={{ fontSize: "12px", color: "var(--text-muted)", marginLeft: "8px" }}>
-              / {storageStatus.total_gb.toFixed(1)} GiB
+        <div className="panel status-card">
+          <div className="status-card-head">
+            <div className="status-card-title">
+              <HardDrive size={15} />
+              <span>冷备盘水位</span>
+            </div>
+            <span className="mono status-budget-num">
+              {storageStatus.free_gb.toFixed(1)} GiB
             </span>
           </div>
-          <div style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
-            挂载路径 <code className="mono">{storageStatus.data_root}</code> · 低于{" "}
-            <span className="mono">{storageStatus.min_free_gb} GiB</span> 时自动返回{" "}
-            <code className="mono">507</code> 拒绝入库，保护同机 Immich / Jellyfin / qBittorrent。
+          <div className="status-kv-list mono">
+            <div className="status-kv">
+              <span>磁盘总量</span>
+              <span>{storageStatus.total_gb.toFixed(1)} GiB</span>
+            </div>
+            <div className="status-kv">
+              <span>熔断阈值</span>
+              <span>&lt; {storageStatus.min_free_gb} GiB (HTTP 507)</span>
+            </div>
+            <div className="status-kv">
+              <span>数据目录</span>
+              <span>{storageStatus.data_root}</span>
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Stage 2 Early Preview: 3 PWA Desktop Icon Drafts */}
-      <div className="panel" style={{ marginTop: "var(--space-6)" }}>
-        <div style={{ marginBottom: "var(--space-4)" }}>
-          <h2 style={{ margin: 0, fontSize: "16px" }}>
-            iOS / iPadOS 主屏幕图标草案选型（短名称：Film Lab）
-          </h2>
-          <p style={{ margin: "4px 0 0", fontSize: "12px", color: "var(--text-secondary)" }}>
-            提前供你感受 3 套不同暗房/旁轴气质的桌面图标方案，点击可选中收藏。
-          </p>
+      {/* PWA Desktop Icon Reference */}
+      <div className="panel" style={{ marginTop: "var(--space-5)" }}>
+        <div style={{ marginBottom: "var(--space-3)" }}>
+          <h2 style={{ margin: 0, fontSize: "15px" }}>桌面图标方案预览（Film Lab）</h2>
         </div>
 
         <div className="icon-preview-grid">
@@ -302,7 +292,6 @@ export function LabStatusPage({
               }}
             >
               <img src={draft.file} alt={draft.title} className="icon-squircle" />
-              <span style={{ fontSize: "12px", fontWeight: 600 }}>Film Lab</span>
               <span style={{ fontSize: "13px", color: "var(--accent-safelight-bright)" }}>
                 {draft.title}
               </span>

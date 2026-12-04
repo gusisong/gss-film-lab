@@ -17,7 +17,7 @@ import {
   getStockMeta,
   normalizeDarkroomParams,
 } from "../types/api";
-import { CreateRollInput, FilmLabApi, sortFilesNaturally } from "./client";
+import { CreateRollInput, DevelopRollOptions, FilmLabApi, sortFilesNaturally } from "./client";
 import { DemoSceneKey, renderDemoLatent, renderDemoScene } from "./demoRenderer";
 
 interface InternalFrame extends FrameRecord {
@@ -442,13 +442,14 @@ export class DemoFilmLabApi implements FilmLabApi {
     return this.toDetail(roll);
   }
 
-  async developRoll(rollId: string, stock?: StockId): Promise<RollDetail> {
+  async developRoll(rollId: string, opts?: StockId | DevelopRollOptions): Promise<RollDetail> {
     this.assertNotHalted();
     const roll = this.rolls.find((r) => r.id === rollId);
     if (!roll) throw new Error("Roll not found");
     if (roll.raw_purged) throw new Error("原片已清理，无法显影");
 
-    const chosenStock = stock ?? roll.default_stock;
+    const parsed: DevelopRollOptions = typeof opts === "string" ? { stock: opts } : (opts ?? {});
+    const chosenStock = parsed.stock ?? roll.default_stock;
     roll.default_stock = chosenStock;
     const meta = getStockMeta(chosenStock);
     this.modalStatus.health_state = "active";
@@ -457,7 +458,12 @@ export class DemoFilmLabApi implements FilmLabApi {
     await wait(550);
     for (const f of roll.frames) {
       if (f.status !== "latent_ready") continue;
-      f.params = normalizeDarkroomParams({ ...f.params, stock: chosenStock });
+      f.params = normalizeDarkroomParams({
+        ...f.params,
+        stock: chosenStock,
+        ...(parsed.exposure_rating ? { exposure_rating: parsed.exposure_rating } : {}),
+        ...(parsed.process_mode ? { process_mode: parsed.process_mode } : {}),
+      });
       const assets = renderFrameAssets(f.scene, f.params, f.width, f.height, false);
       f.contact_url = assets.contactUrl;
       f.contact_thumb_url = assets.contactThumbUrl;
@@ -481,7 +487,8 @@ export class DemoFilmLabApi implements FilmLabApi {
   async applyRollStock(
     rollId: string,
     stock: StockId,
-    scope: "all" | "unprinted"
+    scope: "all" | "unprinted",
+    opts?: Omit<DevelopRollOptions, "stock">
   ): Promise<RollDetail> {
     this.assertNotHalted();
     const roll = this.rolls.find((r) => r.id === rollId);
@@ -495,7 +502,12 @@ export class DemoFilmLabApi implements FilmLabApi {
 
     for (const f of roll.frames) {
       if (scope === "unprinted" && f.status === "print_ready") continue;
-      f.params = normalizeDarkroomParams({ ...f.params, stock });
+      f.params = normalizeDarkroomParams({
+        ...f.params,
+        stock,
+        ...(opts?.exposure_rating ? { exposure_rating: opts.exposure_rating } : {}),
+        ...(opts?.process_mode ? { process_mode: opts.process_mode } : {}),
+      });
       const assets = renderFrameAssets(f.scene, f.params, f.width, f.height, false);
       f.contact_url = assets.contactUrl;
       f.contact_thumb_url = assets.contactThumbUrl;
