@@ -19,8 +19,10 @@ from modal_worker.pipeline import (
     MAX_UPLOAD_BYTES,
     InvalidDngError,
     PayloadTooLargeError,
+    apply_mired_shift,
     build_spektrafilm_runtime_params,
     encode_srgb_jpeg,
+    estimate_as_shot_kelvin_from_dng,
     load_calibration,
     resolve_paper_name,
     validate_dng_bytes,
@@ -82,10 +84,28 @@ def test_locked_twelve_stocks_and_physical_param_validation() -> None:
         stock="kodak_portra_160",
         exposure_rating="over_2_3",
         process_mode="push_1",
+        lens_filter=LensFilterParams(color_temp="80a"),
     )
     assert neg.effective_scan_film() is False
     assert neg.effective_exposure_rating() == "over_2_3"
     assert neg.effective_process_mode() == "push_1"
+    assert neg.effective_color_temp_filter() == "80a"
+
+    # B&W negatives support overexposure rating and push processing, but disable color_temp filters
+    for bw_id in ("ilford_hp5_plus", "kodak_trix_400"):
+        bw_meta = STOCK_CATALOG[bw_id]
+        assert bw_meta.supports_overexposure_rating is True
+        assert bw_meta.supports_push_process is True
+        assert bw_meta.supports_color_temp_filter is False
+        bw = RenderParams(
+            stock=bw_id,  # type: ignore[arg-type]
+            exposure_rating="over_1",
+            process_mode="push_2",
+            lens_filter=LensFilterParams(color_temp="85b"),
+        )
+        assert bw.effective_exposure_rating() == "over_1"
+        assert bw.effective_process_mode() == "push_2"
+        assert bw.effective_color_temp_filter() == "none"
 
     # Removed digital controls and out-of-bounds EV must be rejected
     with pytest.raises(ValidationError):
@@ -238,11 +258,10 @@ def test_build_spektrafilm_runtime_params_negs_mapping() -> None:
         "rms_granularity": [6.75, 6.75, 6.75],
     }
     assert rt_push["film_render"]["halation"]["active"] is False
-    assert rt_push["io"]["raw_white_balance"] == {
-        "mode": "custom",
-        "temperature": 3200.0,
-        "tint": 1.0,
-    }
+    # Relative Mired shift from default 5500K as-shot: +131 mireds -> ~3197K (cooler)
+    assert rt_push["io"]["raw_white_balance"]["mode"] == "custom"
+    assert rt_push["io"]["raw_white_balance"]["temperature"] == pytest.approx(3196.7, abs=5.0)
+    assert rt_push["io"]["raw_white_balance"]["tint"] == 1.0
     assert "photo_long_side_px" not in rt_push["io"]
     assert rt_push["scanner"] == {}
 
@@ -255,13 +274,12 @@ def test_build_spektrafilm_runtime_params_negs_mapping() -> None:
         exposure_ev=-0.5,
         output_mode="contact",
     )
-    rt_provia = build_spektrafilm_runtime_params(provia, cal)
+    rt_provia = build_spektrafilm_runtime_params(provia, cal, as_shot_kelvin=3200.0)
     assert rt_provia["io"]["scan_film"] is True
-    assert rt_provia["io"]["raw_white_balance"] == {
-        "mode": "custom",
-        "temperature": 10000.0,
-        "tint": 1.0,
-    }
+    # Relative Mired shift from 3200K tungsten: -131 mireds -> ~5509K (warmer than 3200K)
+    assert rt_provia["io"]["raw_white_balance"]["mode"] == "custom"
+    assert rt_provia["io"]["raw_white_balance"]["temperature"] > 5000.0
+    assert rt_provia["io"]["raw_white_balance"]["tint"] == 1.0
     assert rt_provia["camera"]["exposure_compensation_ev"] == -0.5
     assert rt_provia["camera"]["auto_exposure"] is False
     assert rt_provia["enlarger"] == {}
@@ -350,20 +368,63 @@ def test_modal_app_guardrails_ast_audit() -> None:
     assert 15 <= modal_app_mod.SCALEDOWN_WINDOW_SECONDS <= 30
     assert 3 <= modal_app_mod.MAX_CONTAINERS <= 5
     assert modal_app_mod.TIMEOUT_SECONDS <= 120
+    assert "version=2" in source
+
+
+def test_color_temp_mired_direction_consistency() -> None:
+    """80A/80B must always cool and 85/85B must always warm relative to any as_shot Kelvin."""
+    cal = load_calibration()
+    for base_k in (3200.0, 5500.0, 8000.0):
+        temps = {}
+        for filt in ("80a", "80b", "85", "85b"):
+            rt = build_spektrafilm_runtime_params(
+                RenderParams(
+                    stock="kodak_portra_400",
+                    lens_filter=LensFilterParams(color_temp=filt),  # type: ignore[arg-type]
+                ),
+                cal,
+                as_shot_kelvin=base_k,
+            )
+            temps[filt] = rt["io"]["raw_white_balance"]["temperature"]
+        assert temps["80a"] < temps["80b"] < base_k < temps["85"]
+        if base_k <= 5500.0:
+            assert temps["85"] < temps["85b"]
+        else:
+            assert temps["85"] <= temps["85b"]
+
+    assert apply_mired_shift(5500.0, 0.0) == 5500.0
+    import struct
+
+    def _dng_with_neutral(
+        r_num: int, r_den: int, g_num: int, g_den: int, b_num: int, b_den: int
+    ) -> bytes:
+        ifd0_off = 8
+        val_off = 8 + 2 + 12 + 4
+        ifd0 = (
+            struct.pack("<HHHI", 1, 0xC628, 5, 3)
+            + struct.pack("<I", val_off)
+            + struct.pack("<I", 0)
+        )
+        vals = struct.pack("<6I", r_num, r_den, g_num, g_den, b_num, b_den)
+        return b"II\x2a\x00" + struct.pack("<I", ifd0_off) + ifd0 + vals
+
+    warm_k = estimate_as_shot_kelvin_from_dng(_dng_with_neutral(900, 1000, 1000, 1000, 450, 1000))
+    cool_k = estimate_as_shot_kelvin_from_dng(_dng_with_neutral(450, 1000, 1000, 1000, 900, 1000))
+    assert warm_k < 5500.0 < cool_k
 
 
 def test_render_job_request_validation() -> None:
     req = RenderJobRequest(
         job_id="bench-abc123",
-        staging_key="bench-abc123.DNG",
-        output_key="bench-abc123.jpg",
+        staging_key="jobs/bench-abc123/input.DNG",
+        output_key="jobs/bench-abc123/output.jpg",
         params=RenderParams(stock="kodak_portra_160"),
     )
-    assert req.staging_key == "bench-abc123.DNG"
-    assert req.output_key == "bench-abc123.jpg"
+    assert req.staging_key == "jobs/bench-abc123/input.DNG"
+    assert req.output_key == "jobs/bench-abc123/output.jpg"
     assert req.keep_staged is False
 
-    for bad_key in ("../etc/passwd.DNG", "sub/frame.DNG", "photo.jpg", ""):
+    for bad_key in ("../etc/passwd.DNG", "sub/frame.DNG", "jobs/a/b/frame.DNG", "photo.jpg", ""):
         with pytest.raises(ValidationError):
             RenderJobRequest(
                 job_id="bench-abc123",
@@ -372,7 +433,7 @@ def test_render_job_request_validation() -> None:
                 params=RenderParams(stock="kodak_portra_160"),
             )
 
-    for bad_out in ("../out.jpg", "sub/out.jpg", "out.png", ""):
+    for bad_out in ("../out.jpg", "sub/out.jpg", "jobs/a/b/out.jpg", "out.png", ""):
         with pytest.raises(ValidationError):
             RenderJobRequest(
                 job_id="bench-abc123",

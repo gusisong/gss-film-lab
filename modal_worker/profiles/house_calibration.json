@@ -5,7 +5,17 @@
   "film_format_mm": 36.0,
   "raw_decode": {
     "wb_mode": "as_shot",
+    "as_shot_fallback_kelvin": 5500.0,
+    "wb_kelvin_min": 1800.0,
+    "wb_kelvin_max": 25000.0,
     "lens_correction_enabled": false,
+    "color_temp_filter_mired_shifts": {
+      "none": 0.0,
+      "80a": 131.0,
+      "80b": 112.0,
+      "85": -112.0,
+      "85b": -131.0
+    },
     "color_temp_filter_wb": {
       "none": null,
       "80a": {

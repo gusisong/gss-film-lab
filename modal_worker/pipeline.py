@@ -5,6 +5,7 @@ from __future__ import annotations
 import functools
 import io
 import json
+import struct
 import subprocess
 import tempfile
 import time
@@ -53,6 +54,81 @@ class RenderOutput:
     backend_used: str
     engine_version: str
     profile_hash: str
+    engine_commit: str = NEGS_COMMIT
+
+
+_TAG_AS_SHOT_NEUTRAL = 0xC628
+_TAG_AS_SHOT_WHITE_XY = 0xC629
+
+
+def estimate_as_shot_kelvin_from_dng(dng_bytes: bytes, fallback: float = 5500.0) -> float:
+    """Estimate scene As-Shot Kelvin from TIFF IFD0 AsShotNeutral (0xC628) without heavy decoders."""
+    if len(dng_bytes) < 16:
+        return fallback
+    magic = dng_bytes[:4]
+    if magic == b"II\x2a\x00":
+        endian = "<"
+    elif magic == b"MM\x00\x2a":
+        endian = ">"
+    else:
+        return fallback
+
+    ifd0_off = struct.unpack(f"{endian}I", dng_bytes[4:8])[0]
+    if ifd0_off <= 0 or ifd0_off + 2 > len(dng_bytes):
+        return fallback
+    num_entries = struct.unpack(f"{endian}H", dng_bytes[ifd0_off : ifd0_off + 2])[0]
+    pos = ifd0_off + 2
+    for _ in range(num_entries):
+        if pos + 12 > len(dng_bytes):
+            break
+        tag_id, tag_type, count, val_off = struct.unpack(
+            f"{endian}HHII", dng_bytes[pos : pos + 12]
+        )
+        pos += 12
+        if (
+            tag_id == _TAG_AS_SHOT_NEUTRAL
+            and tag_type == 5
+            and count == 3
+            and val_off + 24 <= len(dng_bytes)
+        ):
+            vals = struct.unpack(f"{endian}6I", dng_bytes[val_off : val_off + 24])
+            r_n = vals[0] / vals[1] if vals[1] else 0.0
+            b_n = vals[4] / vals[5] if vals[5] else 0.0
+            if r_n > 0.0 and b_n > 0.0:
+                # AsShotNeutral is reciprocal camera neutral; warm scenes have higher R gain / lower B gain.
+                rb_ratio = b_n / r_n
+                est = 5500.0 * (rb_ratio**0.85)
+                return round(max(2200.0, min(12000.0, est)), 1)
+        elif (
+            tag_id == _TAG_AS_SHOT_WHITE_XY
+            and tag_type == 5
+            and count == 2
+            and val_off + 16 <= len(dng_bytes)
+        ):
+            vals = struct.unpack(f"{endian}4I", dng_bytes[val_off : val_off + 16])
+            x = vals[0] / vals[1] if vals[1] else 0.0
+            y = vals[2] / vals[3] if vals[3] else 0.0
+            if 0.15 < x < 0.65 and 0.15 < y < 0.65:
+                n = (x - 0.3320) / (0.1858 - y)
+                cct = 449.0 * (n**3) + 3525.0 * (n**2) + 6823.3 * n + 5520.33
+                return round(max(2200.0, min(12000.0, cct)), 1)
+    return fallback
+
+
+def apply_mired_shift(
+    base_kelvin: float,
+    mired_delta: float,
+    *,
+    min_k: float = 1800.0,
+    max_k: float = 25000.0,
+) -> float:
+    """Shift WB Kelvin by relative Mired delta: +mired (80A/80B) cools, -mired (85/85B) warms."""
+    clamped_base = max(min_k, min(max_k, float(base_kelvin)))
+    if abs(mired_delta) < 1e-6:
+        return round(clamped_base, 1)
+    base_mired = 1_000_000.0 / clamped_base
+    target_mired = max(1_000_000.0 / max_k, min(1_000_000.0 / min_k, base_mired + mired_delta))
+    return round(1_000_000.0 / target_mired, 1)
 
 
 def validate_dng_bytes(data: bytes, max_bytes: int = MAX_UPLOAD_BYTES) -> None:
@@ -120,7 +196,10 @@ def load_calibration(
 
 
 def build_spektrafilm_runtime_params(
-    params: RenderParams, calibration: dict[str, Any]
+    params: RenderParams,
+    calibration: dict[str, Any],
+    *,
+    as_shot_kelvin: float | None = None,
 ) -> dict[str, Any]:
     """Map the 5 physical darkroom controls + calibration to native noahhaasis/negs RuntimeParams."""
     configured_format = float(calibration.get("film_format_mm", LOCKED_FILM_FORMAT_MM))
@@ -137,10 +216,28 @@ def build_spektrafilm_runtime_params(
     )
 
     raw_decode = calibration.get("raw_decode", {})
+    eff_color_temp = params.effective_color_temp_filter()
+    mired_shifts = raw_decode.get("color_temp_filter_mired_shifts", {})
     filter_wb_map = raw_decode.get("color_temp_filter_wb", {})
-    selected_filter_wb = filter_wb_map.get(params.lens_filter.color_temp)
-    if isinstance(selected_filter_wb, dict):
-        raw_wb = dict(selected_filter_wb)
+    if eff_color_temp != "none" and eff_color_temp in mired_shifts:
+        base_k = float(
+            as_shot_kelvin
+            if as_shot_kelvin is not None
+            else raw_decode.get("as_shot_fallback_kelvin", 5500.0)
+        )
+        shifted_k = apply_mired_shift(
+            base_k,
+            float(mired_shifts[eff_color_temp]),
+            min_k=float(raw_decode.get("wb_kelvin_min", 1800.0)),
+            max_k=float(raw_decode.get("wb_kelvin_max", 25000.0)),
+        )
+        raw_wb: dict[str, Any] = {
+            "mode": "custom",
+            "temperature": shifted_k,
+            "tint": 1.0,
+        }
+    elif eff_color_temp != "none" and isinstance(filter_wb_map.get(eff_color_temp), dict):
+        raw_wb = dict(filter_wb_map[eff_color_temp])
     else:
         raw_wb = {
             "mode": str(raw_decode.get("wb_mode", "as_shot")),
@@ -282,7 +379,13 @@ def render_dng_bytes(
 
     validate_dng_bytes(dng_bytes)
     calibration = load_calibration(calibration_path, overrides=calibration_overrides)
-    runtime_params = build_spektrafilm_runtime_params(params, calibration)
+    fallback_k = float(calibration.get("raw_decode", {}).get("as_shot_fallback_kelvin", 5500.0))
+    as_shot_kelvin = estimate_as_shot_kelvin_from_dng(dng_bytes, fallback=fallback_k)
+    runtime_params = build_spektrafilm_runtime_params(
+        params,
+        calibration,
+        as_shot_kelvin=as_shot_kelvin,
+    )
     paper_name = resolve_paper_name(params, calibration)
     quality = (
         CONTACT_JPEG_QUALITY
@@ -373,4 +476,5 @@ def render_dng_bytes(
         backend_used=backend_used,
         engine_version=f"negs:{NEGS_COMMIT[:10]}/{WORKER_VERSION}",
         profile_hash=params.profile_hash(paper_name=paper_name),
+        engine_commit=NEGS_COMMIT,
     )

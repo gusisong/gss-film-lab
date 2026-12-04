@@ -11,8 +11,12 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 STAGING_VOLUME_NAME = "gss-film-lab-staging"
-STAGING_KEY_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}\.(?:DNG|dng)$")
-OUTPUT_KEY_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}\.(?:jpg|jpeg)$")
+STAGING_KEY_RE = re.compile(
+    r"^(?:jobs/[A-Za-z0-9._-]{1,80}/)?[A-Za-z0-9._-]{1,128}\.(?:DNG|dng)$"
+)
+OUTPUT_KEY_RE = re.compile(
+    r"^(?:jobs/[A-Za-z0-9._-]{1,80}/)?[A-Za-z0-9._-]{1,128}\.(?:jpg|jpeg)$"
+)
 
 
 @dataclass(frozen=True)
@@ -24,6 +28,9 @@ class StockMeta:
     badge_color: str
     brand: str
     is_bw: bool = False
+    supports_overexposure_rating: bool = True
+    supports_push_process: bool = True
+    supports_color_temp_filter: bool = True
 
 
 # Strictly locked 12 film stocks per docs/PRD.md §2.3, ADR-005 & ADR-014.
@@ -35,6 +42,9 @@ STOCK_CATALOG: dict[str, StockMeta] = {
         is_positive=True,
         badge_color="#008B8B",
         brand="fuji",
+        supports_overexposure_rating=False,
+        supports_push_process=False,
+        supports_color_temp_filter=True,
     ),
     "kodak_ektachrome_e100": StockMeta(
         stock_id="kodak_ektachrome_e100",
@@ -43,6 +53,9 @@ STOCK_CATALOG: dict[str, StockMeta] = {
         is_positive=True,
         badge_color="#0055A4",
         brand="kodak",
+        supports_overexposure_rating=False,
+        supports_push_process=False,
+        supports_color_temp_filter=True,
     ),
     "fuji_velvia_50": StockMeta(
         stock_id="fuji_velvia_50",
@@ -51,6 +64,9 @@ STOCK_CATALOG: dict[str, StockMeta] = {
         is_positive=True,
         badge_color="#B22266",
         brand="fuji",
+        supports_overexposure_rating=False,
+        supports_push_process=False,
+        supports_color_temp_filter=True,
     ),
     "kodak_portra_160": StockMeta(
         stock_id="kodak_portra_160",
@@ -116,6 +132,9 @@ STOCK_CATALOG: dict[str, StockMeta] = {
         badge_color="#7E848C",
         brand="ilford",
         is_bw=True,
+        supports_overexposure_rating=True,
+        supports_push_process=True,
+        supports_color_temp_filter=False,
     ),
     "kodak_trix_400": StockMeta(
         stock_id="kodak_trix_400",
@@ -125,6 +144,9 @@ STOCK_CATALOG: dict[str, StockMeta] = {
         badge_color="#C9A43B",
         brand="kodak",
         is_bw=True,
+        supports_overexposure_rating=True,
+        supports_push_process=True,
+        supports_color_temp_filter=False,
     ),
 }
 
@@ -179,16 +201,22 @@ class RenderParams(BaseModel):
         return self.stock_meta().is_positive
 
     def effective_exposure_rating(self) -> ExposureRating:
-        """Reversal films are locked to box speed."""
-        if self.stock_meta().is_positive:
+        """Reversal films (or stocks without overexposure rating) lock to box speed."""
+        if not self.stock_meta().supports_overexposure_rating:
             return "box"
         return self.exposure_rating
 
     def effective_process_mode(self) -> ProcessMode:
-        """Reversal films are locked to standard E-6 (normal) processing."""
-        if self.stock_meta().is_positive:
+        """Reversal films (or stocks without push support) lock to normal processing."""
+        if not self.stock_meta().supports_push_process:
             return "normal"
         return self.process_mode
+
+    def effective_color_temp_filter(self) -> ColorTempFilterId:
+        """B&W negatives lock out color temperature conversion filters in v1.0."""
+        if not self.stock_meta().supports_color_temp_filter:
+            return "none"
+        return self.lens_filter.color_temp
 
     def upstream_film_name(self) -> str:
         return self.stock_meta().upstream_name
@@ -202,7 +230,7 @@ class RenderParams(BaseModel):
             "process_mode": self.effective_process_mode(),
             "lens_filter": {
                 "diffusion": self.lens_filter.diffusion,
-                "color_temp": self.lens_filter.color_temp,
+                "color_temp": self.effective_color_temp_filter(),
             },
             "exposure_ev": round(float(self.exposure_ev), 4),
         }

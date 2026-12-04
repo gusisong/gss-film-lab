@@ -40,7 +40,7 @@ _CONTAINER_BOOT_MONOTONIC = time.monotonic()
 _CONTAINERS_HANDLED = 0
 
 app = modal.App(name=APP_NAME)
-staging_vol = modal.Volume.from_name(STAGING_VOLUME_NAME, create_if_missing=True)
+staging_vol = modal.Volume.from_name(STAGING_VOLUME_NAME, create_if_missing=True, version=2)
 
 probe_image = (
     modal.Image.debian_slim(python_version="3.12")
@@ -141,6 +141,7 @@ async def _handle_render_request(
         )
 
         t_write0 = time.perf_counter()
+        output_path.parent.mkdir(parents=True, exist_ok=True)
         output_path.write_bytes(out.jpeg_bytes)
         if not payload.keep_staged:
             staged_path.unlink(missing_ok=True)
@@ -174,6 +175,7 @@ async def _handle_render_request(
         "X-Hardware-Profile": hardware_profile,
         "X-Backend-Used": out.backend_used,
         "X-Engine-Version": out.engine_version,
+        "X-Engine-Commit": out.engine_commit,
         "X-Profile-Hash": out.profile_hash,
         "X-Job-Id": clean_job_id,
         "X-Output-Dimensions": f"{out.width}x{out.height}",
@@ -186,6 +188,7 @@ async def _handle_render_request(
             "height": out.height,
             "jpeg_bytes": len(out.jpeg_bytes),
             "backend_used": out.backend_used,
+            "engine_commit": out.engine_commit,
             "compute_seconds": round(out.compute_seconds, 4),
             "staging_read_seconds": round(staging_read_seconds, 4),
             "staging_write_seconds": round(staging_write_seconds, 4),
