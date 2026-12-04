@@ -22,6 +22,12 @@
 | :--- | :--- | :--- |
 | **阶段 -1** | 仓库初始化、安全 `.gitignore` 与前置三份治理文档定稿 | **已完成** |
 | **阶段 0** | Modal 无状态渲染镜像部署（`noahhaasis/negs`）、12 卷与 `as_shot` 白平衡定标封板 | **已完成** |
-| **阶段 1** | P0 核心控制面（`backend/`）、`ModalRenderProvider`、账本熔断与暗房 PWA 联调 | **进行中**（`backend/` 与离线单测、前端暗房核心页面及 13 张 1:1 实拍复刻 35mm 暗盒资产渲染管线已完成；待真实 Modal 端到端联调与剩余 UI 收尾） |
-| **阶段 2** | P1 iOS/iPadOS 原生桌面化（`Film Lab`）、Icon 定稿、热备、黄金样张与 `v1.0.0` 演练 | 待启动 |
+| **阶段 1** | P0 核心控制面（`backend/`）、`ModalRenderProvider`、账本熔断与暗房 PWA 联调 | **已完成离线核心**（控制面、Alembic 0001–0002、暗房 PWA 与 13 张 35mm 暗盒管线已全绿；待部署真实 Modal 端点联调） |
+| **阶段 2** | P1 iOS/iPadOS 原生桌面化（`Film Lab`）、Icon 定稿、热备、黄金样张与 `v1.0.0` 演练 | **进行中**（统一前后端多阶段 Docker 镜像、3 套 PWA PNG 图标生成、`VACUUM INTO` 热备脚本与 systemd 定时器、5 样本黄金回归脚本已就绪；待真机 Tailscale Serve、Icon 终选与实拍 `v1.0.0` 演练） |
 | **阶段 3** | P2 长周期演进（UI 渐进打磨、`archived` 冷热归档、推送通知、CI、多镜头统计标定） | 规划预留 |
+
+## 部署与运维（阶段 2）
+
+* **统一前后端容器部署（`mac-server`）**：`docker compose up -d --build` 使用多阶段 `backend/Dockerfile` 构建 Vite 前端并在 FastAPI 单进程（`--workers 1`）中通过 `FRONTEND_DIST_DIR=/app/frontend_dist` 统一提供 SPA 与 `/api/v1/*` 服务。
+* **SQLite WAL 在线热备（ADR-009）**：通过 `scripts/backup_db.sh`（严格使用 `VACUUM INTO` 与 `PRAGMA integrity_check`）打包 `lab.sqlite` 与 `profiles/`；可安装 `scripts/systemd/film-lab-backup.{service,timer}` 每日凌晨自动热备。
+* **黄金样张回归门禁（ADR-012）**：升级渲染镜像或参数前执行 `.venv/bin/python scripts/run_golden_suite.py --provider modal --strict`（离线验证可用 `--provider mock`）生成 `summary.json` 与 `golden-report.html`。

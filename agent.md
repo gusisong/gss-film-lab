@@ -23,9 +23,9 @@
 ## 2. 标准技术栈与代码目录结构
 
 * **云端算力面（`modal_worker/`）**：Python Modal App + `LibRaw`/`rawpy`（16-bit 线性解码，默认 `as_shot` 白平衡基线与 `80A/80B/85/85B` 物理滤镜覆盖）+ 优先复用 `noahhaasis/negs` 优化渲染基座与官方数字化胶卷库（现行阶段 0 兼容 `turbasvin/spektrafilm-rs` CLI 与 `andreavolpato/spektrafilm` 协议）+ `sRGB.icc` + 12 款官方物理胶卷 Profile（6 款主力 + CineStill 800T、Vision3 5207/5219/5203、Ilford HP5 Plus、Kodak Tri-X 400）+ 阶段 0 参数对比评测脚本（`benchmark.py --mode calibrate`）。
-* **本地控制面（`backend/`）**：Python 3.12+ / FastAPI（强制 `uvicorn --workers 1` 单进程，阻塞 I/O 与子进程统一走 `asyncio.to_thread`） / SQLAlchemy + Alembic / SQLite (WAL) / `httpx` / `exiftool` / `pytest` / `ruff`；阶段 1/2 负责文件名排序入库、36 张自动拆卷与帧号冻结、服务端磁盘流式 SHA-256 去重、EXIF 物理旋正 800px 安全灯潜影 + 320px 缩略图提取、`render_generation` 乐观锁防旧图覆盖、60s 一次性 ZIP Ticket、`DELETE /raw` 熔断（`409`），以及精冲后后台 `nice -n 15` + `Semaphore(1)` 预合成 `negs/film35` 齿孔版（并经 `ExifTool` 继承母版 EXIF 与 `sRGB` ICC）。
+* **本地控制面（`backend/`）**：Python 3.12+ / FastAPI（强制 `uvicorn --workers 1` 单进程，阻塞 I/O 与子进程统一走 `asyncio.to_thread`；生产容器通过 `FRONTEND_DIST_DIR=/app/frontend_dist` 统一托管编译后前端 SPA 与 `/api/v1/*`） / SQLAlchemy + Alembic / SQLite (WAL) / `httpx` / `exiftool` / `pytest` / `ruff`；阶段 1/2 负责文件名排序入库、36 张自动拆卷与帧号冻结、服务端磁盘流式 SHA-256 去重、EXIF 物理旋正 800px 安全灯潜影 + 320px 缩略图提取、`render_generation` 乐观锁防旧图覆盖、60s 一次性 ZIP Ticket、`DELETE /raw` 熔断（`409`），以及精冲后后台 `nice -n 15` + `Semaphore(1)` 预合成 `negs/film35` 齿孔版（并经 `ExifTool` 继承母版 EXIF 与 `sRGB` ICC）。
 * **前端应用（`frontend/`）**：React + TypeScript + Vite（独立 PWA 路线）；纯 CSS Variables 独立维护于 `frontend/src/tokens/tokens.css`；严格通过 `/api/v1/*` RESTful JSON 通信；采用 13 张写实 35mm 商业暗盒片库网格、PrintFile 35-6B 三级渐进式检视（Level 1 `320px` 无字总览 → Level 2 单条 6 帧 1200px 放大滑动 → Level 3 10× 放大镜）、无前端 SHA-256 的文件名自然排序 4MB 串行队列，以及有进行中任务时才触发的 `2.5s` 条件轮询 + `visibilitychange` 锁屏恢复。
-* **资产与运维脚本（`scripts/`）**：13 张 1:1 实拍复刻 35mm 暗盒矢量标签与 3D 圆柱渲染管线（`emit_canister_labels.py` + `generate_canisters.py` + `canister_labels/`，详见 `ADR-015`）；阶段 2 补充每日热备、黄金样张回归与部署脚本。
+* **资产与运维脚本（`scripts/`）**：13 张 1:1 实拍复刻 35mm 暗盒矢量标签与 3D 圆柱渲染管线（`emit_canister_labels.py` + `generate_canisters.py` + `canister_labels/`，详见 `ADR-015`）、iOS/iPadOS PWA PNG 图标生成管线（`generate_pwa_icons.py`），以及阶段 2 每日热备（`backup_db.sh` + `systemd/film-lab-backup.{service,timer}`）与黄金样张回归脚本（`run_golden_suite.py`）。
 
 ```text
 gss-film-lab/
@@ -33,15 +33,15 @@ gss-film-lab/
 ├── README.md
 ├── .gitignore
 ├── .env.example
-├── docker-compose.yml               # 已创建（阶段 1）：mac-server 本地控制面编排
+├── docker-compose.yml               # mac-server 本地控制面编排（多阶段统一 SPA+API 容器）
 ├── docs/
 │   ├── PRD.md
 │   └── DECISIONS.md
 ├── modal_worker/                    # 已封板（阶段 0）：Modal 无状态渲染镜像与实测脚本
-├── backend/                         # 已创建（阶段 1）：mac-server 控制面、Alembic、Tests
-├── frontend/                        # 进行中（阶段 1）：React + TS + Vite 暗房 PWA
+├── backend/                         # 控制面、Alembic、Tests、多阶段 Dockerfile
+├── frontend/                        # React + TS + Vite 暗房 PWA
 │   └── src/tokens/tokens.css        # 独立 Design Tokens 视觉层
-└── scripts/                         # 已创建（阶段 1 暗盒矢量渲染管线；阶段 2 补充热备、黄金样张与部署脚本）
+└── scripts/                         # 暗盒与 PWA 图标管线、热备 + systemd 定时器、黄金样张回归
 ```
 
 ---
@@ -77,9 +77,10 @@ cd frontend
 npm run typecheck
 npm run build
 
-# 重新生成 12 份矢量标签 SVG 与 13 张 660x840 RGBA 35mm 暗盒资产（依赖系统 /usr/bin/magick RSVG 与 .venv Pillow）
+# 重新生成 12 份矢量标签 SVG、13 张 660x840 RGBA 35mm 暗盒资产及 iOS/PWA PNG 图标（依赖系统 /usr/bin/magick RSVG 与 .venv Pillow）
 .venv/bin/python scripts/emit_canister_labels.py
 .venv/bin/python scripts/generate_canisters.py
+.venv/bin/python scripts/generate_pwa_icons.py
 ```
 
 ### 4.3 Modal 部署与阶段 0 定标评测（阶段 0 起）
