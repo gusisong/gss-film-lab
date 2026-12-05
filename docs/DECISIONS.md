@@ -129,18 +129,18 @@
   3. **许可合规说明**：`gss-film-lab` 为纯个人私有自托管项目，复用 GPL-3.0 / CC BY-SA 4.0 上游组件完全合规，同时须在仓库与元数据中完整保留上游原始版权与许可署名。
 * **影响**：将工程精力 100% 聚焦于个人赛博胶片工作流与移动暗房体验，彻底杜绝底层重复造轮子与多上游碎片化维护。
 
-## ADR-015：35mm 暗盒资产采用权威 Packshot 参考纯矢量重绘 + 3D 圆柱微俯视渲染管线（含强制目视门禁，禁止 AI 绘制）
-* **状态**：Accepted（2026-12-04；2026-12-05 v3.3 几何光影升级与目视确认门禁修订）
-* **背景**：AI 绘制或低分辨率网络拼接的暗盒素材容易出现排版文字畸变、透视与光影不统一的问题；初版暗盒在 `80pt` 缩略尺寸下出片口轮廓不够锐利，且细碎零售文字在 3 列干燥箱与 108 格收藏柜中辨识度不足。
+## ADR-015：35mm 暗盒资产采用物理实拍仿制纯矢量 + 3D 切线连续渲染管线（含强制目视门禁，禁止 AI 绘制）
+* **状态**：Accepted（2026-12-04；2026-12-06 阶段 2D-2 目视门禁通过并定稿）
+* **背景**：AI 绘制或低分辨率网络拼接的暗盒素材容易出现排版文字畸变、透视与光影不统一的问题；初版暗盒在 `80pt` 缩略尺寸下出片口轮廓不够锐利，且单独拼接的法兰块易显“电池感”或产生竖向折痕。
 * **决策**：
-  1. **权威参考源与符号化纯矢量标签库（`scripts/canister_labels/`）**：优先从 B&H Photo Video、Adorama、Freestyle Photo 及原厂官网（Kodak Alaris、Kodak Motion Picture、Fujifilm、Ilford、CineStill）获取无透视畸变纯白底 Packshot，配合 Wikimedia Commons / Worldvectorlogo 官方 SVG 矢量字标（`scripts/canister_labels/logos/`）。严禁直接裁剪粘贴位图到 3D 圆柱表面；通过 `scripts/emit_canister_labels.py` 纯矢量重绘 12 份符号化品牌/型号主视觉展开标签，并同步切出 `frontend/public/film-tabs/<stock_id>.webp` 所需的 `1:1` 机背方块标，使 3 列干燥箱、收藏柜与选卷台三端视觉完全统一。
-  2. **强制「人工目视确认门禁（Visual Approval Gate）」**：在完成参考素材采集与 12 份 2D 矢量标签 + `1:1` 机背方块标重绘后，**必须暂停管线**，生成汇总拼图样张（如 `scratch/labels_and_tabs_review.png`）呈交用户目视审核；**仅在收到用户明确书面确认后**，才允许执行 `scripts/generate_canisters.py` 生成最终 3D 暗盒资产并替换生产目录。
-  3. **四项立体几何与光影升级渲染管线（`scripts/generate_canisters.py`）**：通过 `/usr/bin/magick`（`RSVG:`）栅格化 SVG 后，由 `.venv` Pillow 在 2× 超采样下执行柱面 UV 映射（Lanczos 下采样输出 `660×840` RGBA `.png`、同名 `.webp` 及 `160×204` 收藏柜超轻缩略 WebP）：
-     * 左侧防光植绒出片口法兰明确向外探出 **`7%–9%` 缸径**，贯穿上下金属压接封边之间并带外缘金属折角高光与窄暗缝阴影；
-     * 自然微俯视与敦实比例（`PERSP_TOP = 0.065`、`PERSP_BOT = 0.095`），略增缸身宽度并强化金属卷边压接环；
-     * 棚拍双灯着色（偏左垂直柔光箱主高光 + 远右侧轮廓边缘光 + 封边/卷片轴顶缘 `1px` 车削高光），确保 `unexposed_black` 在 `#0D0D0F` 背景上轮廓分明；
-     * 严格保留 `frontend/public/canisters/` 下的 13 个既定文件名与 PNG/WebP 契约，严禁使用 AI 生图。
-* **影响**：所有 13 张暗盒与 12 枚机背纸盒方块标拥有完全一致的德系工业平面语言、棚拍光影与 `80pt` 高辨识剪影；任何批量重渲染前必须经用户目视确认把关。
+  1. **真实物理暗盒矢量仿制标签库（`scripts/canister_labels/`）与空白 `1:1` 占位槽**：保留 `scripts/emit_canister_labels.py` 基于真实物理暗盒实拍图仿制的 12 份高辨识纯矢量标签（后续再根据用户提供的暗盒特写图逐步打磨）；严禁直接裁剪粘贴实拍截图至生产目录，`frontend/public/film-tabs/<stock_id>.webp`（`256×256`）暂先统一使用极简深色空白占位槽，待用户后续提供独立正方形纸盒素材后再行替换。
+  2. **强制「人工目视确认门禁（Visual Approval Gate）」**：每次批量调整标签或 3D 渲染管线前，**必须暂停管线**，生成汇总拼图样张（`scratch/labels_and_tabs_review.png`）与单体特写呈交用户目视审核；**仅在收到用户明确书面批准后**，才允许执行 `scripts/generate_canisters.py` 写入生产目录。阶段 `2D-2` 已通过全部目视门禁确认。
+  3. **立体切线连续几何与三面植绒渲染管线（`scripts/generate_canisters.py`）**：通过 `/usr/bin/magick`（`RSVG:`）栅格化 SVG 后，由 `.venv` Pillow 在 2× 超采样下执行 Lanczos 下采样输出 `660×840` RGBA `.png`、同名 `.webp` 及 `160×204` 收藏柜超轻缩略 `thumbs/*.webp`：
+     * 采用真实 3D 圆面与切线几何（`C¹` 弧长衔接与 `C∞` 高斯平滑法线光照，消除切点斜率折角与马赫带竖向折痕），主贴纸居中坐标固定不变，仅最左侧边缘图案顺切线平滑延伸至左法兰翼；
+     * 法兰外缘采用直角（微圆角抗锯齿）廓形，并与左、上、下三面探出的细颗粒哑黑植绒（`velvet`）避光垫及接触暗缝衔接（对照用户实物图定稿）；
+     * 保持自然微俯视（`PERSP_TOP = 0.065`、`PERSP_BOT = 0.095`）、棚拍双灯着色与 `1px` 金属车削高光，确保 `unexposed_black` 在 `#0D0D0F` 背景上轮廓分明；
+     * 严格保留 `frontend/public/canisters/` 下 13 个既定文件名、13 张 `thumbs/*.webp` 与 `frontend/public/film-tabs/` 下 12 枚 `.webp` 契约，严禁使用 AI 生图。
+* **影响**：所有 13 张暗盒拥有统一无折痕的棚拍质感与实物级 135 法兰植绒轮廓，`film-tabs/` 维持整洁空白占位槽等待后续方块素材；阶段 `2D-2` 资产已锁定提交，下一步直接进入 `2D-3`。
 
 ## ADR-016：卷/帧生命周期闭环、空盒 GC 与 `immich-prints/` 零空间 POSIX 硬链接单向导出
 * **状态**：Accepted（2026-12-05）

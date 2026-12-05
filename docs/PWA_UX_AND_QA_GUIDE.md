@@ -176,15 +176,15 @@
 
 ## 六、Antigravity 分阶段施工与自检 Checklist（阶段 2D → 2C）
 
-### 阶段 2D-1：后端与 API 闭环
-- [ ] 建卷解耦：`POST /api/v1/rolls` 支持不传 `default_stock`（`stock_locked=false` 未定卷状态）；`GET /api/v1/rolls` 返回按首帧 EXIF `DateTimeOriginal` 归类的年/月、待补冲 `latent_count` 与 `stock_locked`。
-- [ ] 生命周期闭环：`RE-ROLL`（`POST /api/v1/rolls/{id}/apply-stock` 强制 `scope="all"` + 能力位清洗不支持滤镜 + `print_dirty=true` + `render_generation` 递增，`raw_purged=true` 返回 `409`）；任意阶段 `ADD DNG` 与 `DEV +N`；`DELETE /api/v1/frames/{id}` 硬删除单帧（不重排存留帧号、新帧 `MAX+1`、清理衍生文件与硬链接）；`DELETE /api/v1/rolls/{id}` 空盒 `DISCARD`（非空 `409`）及 24h/7d GC。
-- [ ] 全局档案统计与零空间硬链接：`GET /api/v1/stats/archive`（有效卷总导入帧数含红蜡笔、不含 24M、EXIF 时间跨度与分卷明细）；`~/film-lab-data/immich-prints/<roll_slug>/` 同盘 POSIX 硬链接（`IMMICH_EXPORT_BORDER=none|35mm`，**默认 `none`**）。
+### 阶段 2D-1：后端与 API 闭环（已完成，`f1ea0a9`）
+- [x] 建卷解耦：`POST /api/v1/rolls` 支持不传 `default_stock`（`stock_locked=false` 未定卷状态）；`GET /api/v1/rolls` 返回按首帧 EXIF `DateTimeOriginal` 归类的年/月、待补冲 `latent_count` 与 `stock_locked`。
+- [x] 生命周期闭环：`RE-ROLL`（`POST /api/v1/rolls/{id}/apply-stock` 强制 `scope="all"` + 能力位清洗不支持滤镜 + `print_dirty=true` + `render_generation` 递增，`raw_purged=true` 返回 `409`）；任意阶段 `ADD DNG` 与 `DEV +N`；`DELETE /api/v1/frames/{id}` 硬删除单帧（不重排存留帧号、新帧 `MAX+1`、清理衍生文件与硬链接）；`DELETE /api/v1/rolls/{id}` 空盒 `DISCARD`（非空 `409`）及 24h/7d GC。
+- [x] 全局档案统计与零空间硬链接：`GET /api/v1/stats/archive`（有效卷总导入帧数含红蜡笔、不含 24M、EXIF 时间跨度与分卷明细）；`~/film-lab-data/immich-prints/<roll_slug>/` 同盘 POSIX 硬链接（`IMMICH_EXPORT_BORDER=none|35mm`，**默认 `none`**）。
 
-### 阶段 2D-2：暗盒 3D 管线升级与「强制人工目视确认门禁」
-- [ ] 采集 12 款权威渠道官方 Packshot 与矢量 Logo（存入 `scripts/canister_labels/logos/`），通过 `scripts/emit_canister_labels.py` 纯矢量重绘 12 份平面标签与 `frontend/public/film-tabs/<stock_id>.webp`（`1:1` 机背方块标）。
-- [ ] 生成拼图样张 `scratch/labels_and_tabs_review.png` 并**暂停等待用户明确书面目视确认**。
-- [ ] 获批后升级并执行 `scripts/generate_canisters.py`（`7%–9%` 左侧出片口法兰、`PERSP_TOP=0.065`/`PERSP_BOT=0.095`、棚拍双灯与边缘光），产出 13 张 `660×840` 主图及 `160×204` 收藏柜缩略 WebP。
+### 阶段 2D-2：暗盒 3D 管线升级与「强制人工目视确认门禁」（已完成）
+- [x] 保留 `scripts/emit_canister_labels.py` 基于真实物理暗盒实拍图的 12 份高辨识纯矢量标签（后续随用户特写实拍图逐步精修），并将 `frontend/public/film-tabs/<stock_id>.webp`（`256×256`）先统一置为极简深色空白占位槽，等待用户后续提供 `1:1` 纸盒素材。
+- [x] 生成拼图样张 `scratch/labels_and_tabs_review.png` 与单体特写，并获用户明确书面目视批准。
+- [x] 执行 `scripts/generate_canisters.py`（C¹ 圆面切线连续壳体、主贴纸居中、直角左法兰与左/上/下三面植绒包边、`PERSP_TOP=0.065`/`PERSP_BOT=0.095`、C∞ 平滑棚拍双灯与边缘光），产出 13 张 `660×840` 主图及 `160×204` 收藏柜 `thumbs/*.webp` 并写入生产目录 `frontend/public/canisters/`。
 
 ### 阶段 2D-3：全局基线、4 位 PIN、3 列干燥箱与单页收藏柜
 - [ ] 全暗房 UI 零汉字重构；`tokens.css` 预置 `LeicaSans` / `LG1050` 本地 `.gitignore` 插槽并默认加载 `D-DIN`（`tabular-nums`）。
