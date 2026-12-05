@@ -14,8 +14,8 @@
 
 * [`docs/PRD.md`](./docs/PRD.md) — 产品需求规格、严格裁剪边界、API 契约与验收标准
 * [`agent.md`](./agent.md) — AI Agent 与工程开发唯一操作手册与不可逾越红线
-* [`docs/DECISIONS.md`](./docs/DECISIONS.md) — 关键架构决策记录（ADR-001 至 ADR-015）
-* [`docs/PWA_UX_AND_QA_GUIDE.md`](./docs/PWA_UX_AND_QA_GUIDE.md) — PWA 前端器材感体验、四大交互亮点与真机/`mac-server` 验收剧本
+* [`docs/DECISIONS.md`](./docs/DECISIONS.md) — 关键架构决策记录（ADR-001 至 ADR-016）
+* [`docs/PWA_UX_AND_QA_GUIDE.md`](./docs/PWA_UX_AND_QA_GUIDE.md) — PWA 零汉字光学器材美学、v3.3 精修交互规格与真机/`mac-server` 验收剧本
 * [`docs/REAL_DEVICE_TEST_MANUAL.md`](./docs/REAL_DEVICE_TEST_MANUAL.md) — 摄影师视角 iPhone / iPad 实机暗房验收手册
 
 ## 阶段路线图
@@ -25,7 +25,7 @@
 | **阶段 -1** | 仓库初始化、安全 `.gitignore` 与前置三份治理文档定稿 | **已完成** |
 | **阶段 0** | Modal 无状态渲染镜像部署（`noahhaasis/negs`）、12 卷与 `as_shot` 白平衡定标封板 | **已完成** |
 | **阶段 1** | P0 核心控制面（`backend/`）、`ModalRenderProvider`、账本熔断与暗房 PWA 联调 | **已完成**（离线单测、真实 Modal Volume v2 + M10 DNG 三段式全链路联调与多阶段 Docker 镜像构建全部通过） |
-| **阶段 2** | P1 宿主机部署、PWA 器材感精雕、Icon 定稿、热备、黄金样张、真机 QA Gate 与 `v1.0.0` 发布 | **待真机终验后发布 `v1.0.0`**（阶段 2A 3:2 旁轴图标/WebP、阶段 2B 干燥箱搁板/背面胶带贴纸/D50 灯箱/纯净 35mm 胶片带/一卷一味重塑与直存相册、`mac-server` 宿主机部署、Tailscale Serve HTTPS、5/5 黄金样张回归、每日 `VACUUM INTO` 热备与初始 PIN 均已落地；现仅待 iPhone/iPad 真机 QA Gate 终验后打不可变 `v1.0.0` Tag） |
+| **阶段 2** | P1 宿主机部署、PWA 器材感精雕（`2A`/`2B`/`2D` v3.3 四步精修）、热备、黄金样张、`2C` 真机 QA Gate 与 `v1.0.0` 发布 | **正在推进阶段 2D（v3.3 精修）**：阶段 2A/2B 初版、`mac-server` 部署、Tailscale Serve HTTPS、5/5 黄金样张回归与每日 `VACUUM INTO` 热备已就绪；现已将 **v3.3 规格**合并为 `v1.0.0` 前的 **阶段 2D（`2D-1` 后端闭环 → `2D-2` 暗盒升级与目视门禁 → `2D-3` 零汉字/字体/4位PIN/干燥箱/收藏柜 → `2D-4` 选卷台滚花拨轮/停泊栏/Level 2-3/FLIP 动效）**，待分步开发完成后进入阶段 2C 真机 QA Gate 并发布不可变 `v1.0.0` Tag |
 | **阶段 3** | P2 长周期演进（UI 渐进打磨、`archived` 冷热归档、推送通知、CI、多镜头统计标定） | 规划预留 |
 
 ## 部署与运维（阶段 2）

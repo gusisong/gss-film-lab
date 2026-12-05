@@ -13,12 +13,12 @@
 ### 1.1 明确裁剪项（Out-of-Scope，严禁在任何版本擅自引入）
 * 局部修图工具：涂抹、修复画笔、液化、径向/线性渐变遮罩、AI 抠图或消除。
 * 通用参数堆砌：RGB/HSL 曲线编辑器、锐化、清晰度、去朦胧、暗角、色散校正、镜头畸变矫正、任意裁剪/旋转自由构图、花哨装饰边框拼图、水印贴纸（*注：解耦的 ISO 1007 物理 135 齿孔边条合成 `negs/film35` 属于真实底片翻拍/扫描隐喻，不在禁用之列，见 `ADR-013`*）。
-* 社交与多租户系统：多用户注册、评论点赞、公开分享广场、与本地 Immich 自动双向同步。
-* 滑块实时联动渲染：前端拖动曝光或色温滑块时自动触发云端重算（严禁，必须显式点击「重新出样」）。
+* 社交与多租户系统：多用户注册、评论点赞、公开分享广场、与本地 Immich 自动双向同步（*注：`~/film-lab-data/immich-prints/<roll_slug>/` 同盘 POSIX 硬链接单向只读导出属于零空间文件系统归档，与 Immich 完全解耦，不在禁用之列，见 `ADR-016`*）。
+* 滑块实时联动渲染：前端拖动曝光或色温滑块时自动触发云端重算（严禁，必须显式点击「重新出样」 / `PROOF`）。
 
 ### 1.2 分期边界（严禁 P2 功能提前塞入 P0/P1）
 * **P0（架构地基）**：仓库与治理、SQLite WAL + Alembic、`RenderProvider` 抽象 + `ModalRenderProvider`、Proxy Auth + 二进制直传 + `job_id` 幂等、真 DNG 校验与 SHA-256 去重、磁盘 20GB 水位熔断、僵尸任务重置与 24h 分片 GC、Docker 日志轮转、`ExifTool` 回写与 `recipe.json`、统一 `sRGB` ICC、Modal 四态灯与三层余额防线、前后端解耦 + Design Tokens 层、核心暗房三段式界面。
-* **P1（出行实战）**：iOS/iPadOS `standalone` PWA（`Film Lab`）+ 2–3 套定制桌面 Icon 选型与深色 Splash Screen、炭黑暗房视觉与红蜡笔挑片交互、单卷 `<= 36` 张物理上限与超量自动拆卷（按拍摄时间排序、追加自动顺延）、方案 B「安全灯微弱单色潜影」未显影态（本地抽 DNG 内嵌预览零 Modal 耗时）、PrintFile 35-6B 6×6 虚拟无酸底片袋接触印相（`noahhaasis/negs` `film35` ISO 1007 边条）、本地解耦 `negs/film35` 24MP 默认带齿孔/动态帧号输出（支持一键切换无齿孔纯净全画幅，零额外 Modal GPU 费用）、iOS Screen Wake Lock + 严格单分片（4MB）串行低内存读取器 + 指纹断点续传、成片双通道交付（`navigator.share` + 整卷终稿 ZIP）、每日 `VACUUM INTO` 热备脚本、5 张 M10 黄金样张回归集、Tailscale Serve 自动 HTTPS + 90 天 Cookie PIN 鉴权、行前 72h 冻结与 `v1.0.0` Tag 全链路演练。
+* **P1（出行实战）**：iOS/iPadOS `standalone` PWA（`Film Lab`）+ 3 套定制桌面 Icon 选型与深色 Splash Screen、全暗房零汉字与 Leica 字体栈（`LeicaSans`/`LG1050` 本地插槽 + `D-DIN`）、零占位 `Pull-to-Load` 下拉装卷与 3 列干燥箱/方案 A 玻璃显影缸、单页零滚动暗盒收藏柜与全局档案统计铭牌、炭黑暗房视觉与 180ms 红蜡笔挑片交互、单卷 `<= 36` 张物理上限与超量自动拆卷（按拍摄时间排序、追加自动顺延、`MAX+1` 不重排帧号）、方案 B「安全灯微弱单色潜影」未显影态（本地抽 DNG 内嵌预览零 Modal 耗时）、PrintFile 35-6B 6×6 虚拟无酸底片袋接触印相（`noahhaasis/negs` `film35` ISO 1007 边条）、本地解耦 `negs/film35` 24MP 默认无齿孔纯净全画幅母版输出（支持对个别照片按需单张切换 35mm 齿孔版，零额外 Modal GPU 费用）、`immich-prints/` 零空间 POSIX 硬链接导出、任意阶段 `ADD DNG`/`DEV +N`、`RE-ROLL` 整卷换卷与滤镜清洗、空盒 `DISCARD` 与 24h/7d GC、iOS Screen Wake Lock + 严格单分片（4MB）串行低内存读取器 + 指纹断点续传、成片双通道交付（`navigator.share` + 整卷终稿 ZIP）、每日 `VACUUM INTO` 热备脚本、5 张 M10 黄金样张回归集、Tailscale Serve 自动 HTTPS + 90 天 Cookie 4 位数字 PIN 鉴权、行前 72h 冻结与 `v1.0.0` Tag 全链路演练。
 * **P2（长周期演进，首版仅预留数据结构与接口位，不实现业务逻辑）**：灵感驱动的前端微交互精雕、AI 视觉模型“暗房技师”本地抽样预读整卷并推荐胶卷型号（零 Modal 消耗，P1 后期/P2）、10x 放大镜按需「6 卷试条」单解码批处理对比（1200px 优先路由 8 vCPU CPU，24MP 终稿走 T4 GPU）、`archived` 冷热分层归档（清理 `raw/` 保留画廊成片与记录）、Bark/ntfy/Telegram Webhook 主动推送、GitHub Actions 自动单测 CI、按镜头（如 `11879` / `11891`）统计出片率与差异化标定。
 
 ---
@@ -79,17 +79,19 @@
 
 ### 3.1 三段式暗房工作流
 1. **装卷上传与潜影建卷（Create Roll, Auto-Split ≤ 36 & Latent Stage）**：
-   * 单卷物理上限严格锁定 **36 张（`01A`–`36A`）**。iOS「文件」App 批量多选后，前端按文件名自然递增排序并自动一张接一张 4MB 串行上传，满 36 张自动顺延新建下一卷（如 `2026-12-01_Kyoto-Day1 #2`）；物理帧号入库即永久冻结，红蜡笔划除废片绝不释放格数。
+   * 建卷与选卷解耦：下拉装卷建卷时**只填卷名**（默认预填日期，不锁定胶卷）；在执行「入罐显影（`DEV`）」前（含 `0/36` 空卷与潜影卷），干燥箱与停泊栏一律渲染哑光纯黑暗盒（`unexposed_black`）。
+   * 单卷物理上限严格锁定 **36 张（`01A`–`36A`）**。iOS「文件」App 批量多选后，前端按文件名自然递增排序并自动一张接一张 4MB 串行上传，满 36 张自动顺延新建下一卷（如 `2026-12-01_Kyoto-Day1 #2`）；物理帧号入库即按 `MAX + 1` 永久冻结，红蜡笔划除或 Level 3 硬删除（`REMOVE`）均**绝不重排存留帧号**（尾部自然回收，中间留暗灰剪片空槽）。
+   * **任意活跃阶段追加与空盒回收**：只要未清理原片（`raw_purged = false`），任意阶段均支持 `ADD DNG` 追加新帧（落本地潜影、自动继承当前整卷配方、底部显式 **`DEV +N`** 补冲，绝不自动计费）；空卷支持在 `···` 中手动 **`DISCARD`**（非空卷返回 `409`），删空最后一帧绝不自动销毁卷；后台 24h 分片 GC 自动回收 24h 失败溢出空卷（`auto_created = true`）与 7 天废弃空暗盒。
    * **零前端哈希与服务端真去重**：前端不计算 SHA-256，仅传 `filename` + `total_size` 做快速去重与断点续传匹配；分片合并落盘 `mac-server` 后由后端流式计算真实 SHA-256 完成最终去重，随后立即在本地提取 DNG 内嵌预览执行 EXIF 物理旋正（`Orientation = 1`）并对齐 `3:2` 生成 **800px 安全灯单色潜影与 320px 轻量缩略图**（`latent_ready`，零 Modal 消耗）。
-   * （*P1 后期/P2*：可选调用 AI 视觉模型“暗房技师”基于本地抽样缩略拼图总结本卷场景并推荐 1 款胶卷）。用户确认本卷胶卷型号并点击「入罐显影」后，Modal 为本卷统一显影生成 1200px 接触印相小样（后端同步切出 320px 缩略图），前端仅在有进行中任务时按 `2.5s` 条件轮询并在 `visibilitychange` 解锁回前台时立即强刷进度。
+   * （*P1 后期/P2*：可选调用 AI 视觉模型“暗房技师”基于本地抽样缩略拼图总结本卷场景并推荐 1 款胶卷）。用户确认本卷胶卷型号与 `EI`/`PUSH` 滚花拨轮并点击 `DEV` 后，Modal 为本卷统一显影生成 1200px 接触印相小样（后端同步切出 320px 缩略图），前端仅在有进行中任务时按 `2.5s` 条件轮询并在 `visibilitychange` 解锁回前台时立即强刷进度。
 2. **虚拟无酸底片袋审片（PrintFile 35-6B 三级渐进式检视）**：
-   * **Level 1（6×6 无酸底片袋全局概览）**：固定比例展示 6 条横向 6 格胶片带，仅加载 `320px` 轻量缩略图（总纹理内存约 10MB），图上严禁覆盖文字角标，仅以翠绿/琥珀/脉冲点与红蜡笔斜杠区分状态；
-   * **Level 2（单条 6 帧居中放大检视）**：点击任意一条胶片带压暗背景居中放大该条 6 帧（按需加载 `1200px` 接触印相与完整 ISO 1007 齿孔边字），支持 CSS `scroll-snap-type: x mandatory` 左右滑动、红蜡笔挑片与 `上一条 / 下一条`（`STRIP 1/6`–`6/6`）切换；
-   * **Level 3（10× 观片放大镜与单张光学暗房台）**：点击单帧进入 10× 放大镜，顶部只读展示本卷统一胶卷/定调/工艺铭文，下方调整单张前置滤镜与成片曝光 EV（附单行物理人话注释），严格显式点击「重新出样」。
-3. **正式放大精冲与后台预合成双形态交付（Print & Background Pre-Composite）**：
-   * 点击「正式冲洗（已选 N 张）」，后端调度 Modal（T4 GPU）将选中底片逐张渲染为唯一 **24MP 全尺寸无边框纯净 sRGB 母版（`5976×3992`）**；
-   * 回传后在 `mac-server` 本地通过 `ExifTool` 无损拷贝完整原始元数据并写入胶片名称注释，同时落盘伴生 `recipe.json`（含 `engine_commit`）；
-   * **精冲后后台低优先级预合成（绝不在下载时现场合成）**：`mac-server` 后台以 `nice -n 15` + 全局单并发锁（`Semaphore(1)`）串行调用 `negs/film35` 预合成带 135 齿孔版（紧接调用 `ExifTool` 完整继承母版 EXIF 与 `sRGB` ICC，且不覆盖新画布宽高）。手机端点击单张分享或整卷 `prints.zip`（通过 60s 一次性 Ticket 接口绕过 iOS PWA Cookie 隔离）时，后端仅做纯静态读取/流式打包，零 CPU 峰值与零等待。
+   * **Level 1（6×6 无酸底片袋全局概览）**：空卷中央仅置细线圆环 `+`（`LOAD`）；有帧时平铺 6 条横向 6 格胶片带，仅加载 `320px` 轻量缩略图，废除绿色圆点改用三阶介质视觉反差（红蜡笔 `opacity: 0.35` + `180ms` 红斜杠 → 小样 `82%` 明度 → 24MP `100%` D50 全亮 + 银色四角裁切准星 `⌜ ⌝ ⌞ ⌟` + 右下角蚀刻 `24M` 冲孔标，`print_dirty` 转琥珀虚线）；
+   * **Level 2（单条 6 帧居中放大检视）**：点击任意一条胶片带压暗背景居中放大该条 6 帧（`l2-middle-viewport` 垂直轨道切换 + `rAF` 像素级横向滚动实时联动右上角 `6×6` 缩图琥珀点，按需加载 `1200px` 接触印相与完整 ISO 1007 齿孔边字），支持左右滑动、红蜡笔挑片与三通道退出；
+   * **Level 3（10× 观片放大镜与单张光学暗房台）**：`#161618` 中性灰衬底；顶部只读整卷铭文 + 右上角 `···`（含硬删除 `REMOVE`）；底部可拖拽横向机械游标 `EV` 刻度尺与 `BPM`/`WB` 分段档位，严格显式点击 `PROOF` 出样并支持 `HOLD A/B` 对比。
+3. **正式放大精冲、后台预合成与默认无齿孔纯净交付（Print & Hardlink Export）**：
+   * 点击 `PRINT`（已选 N 张），后端调度 Modal（T4 GPU）将选中底片逐张渲染为唯一 **24MP 全尺寸无边框纯净 sRGB 母版（`5976×3992`）**；
+   * 回传后在 `mac-server` 本地通过 `ExifTool` 无损拷贝完整原始元数据并写入胶片名称注释，同时落盘伴生 `recipe.json`（含 `engine_commit`），并同步按 `IMMICH_EXPORT_BORDER`（**默认 `none`**）在 `~/film-lab-data/immich-prints/<roll_slug>/` 建立同盘 POSIX 硬链接；
+   * **精冲后后台低优先级预合成**：`mac-server` 后台以 `nice -n 15` + 全局单并发锁（`Semaphore(1)`）串行调用 `negs/film35` 预合成带 135 齿孔版（紧接调用 `ExifTool` 完整继承母版 EXIF 与 `sRGB` ICC，且不覆盖新画布宽高）。**Film Lab Print Box 默认保存 `FULL` 无齿孔纯净全画幅母版**，仅当用户对个别照片有需求时按需单张切换 `35MM` 齿孔版并经 `navigator.share` 直接写入 iOS 相册（零 CPU 峰值与零等待）。
 
 ### 3.2 底片状态机
 ```text
@@ -121,31 +123,25 @@ print_dirty ──(点击「重冲此张 24MP」)──────────�
   * 启动屏背景严格锁定 `#0D0D0F`（中央极简等宽 `FILM LAB` 与弱琥珀呼吸点），杜绝冷启动白屏闪切。
 * **防误触与手势**：全局禁用文本选择与系统长按保存浮层（`user-select: none`、`-webkit-touch-callout: none`）以及整页橡皮筋露白回弹（`overscroll-behavior: none`）；放大镜支持双指捏合与双击缩放。
 
-### 4.3 视觉语言、双端布局与五项“赛博胶片”体验原则
-* **色彩**：炭黑磨砂基底（`#0D0D0F` / `#141416` / `#1C1C20`）、安全灯琥珀（`#D98A2B`）、中国红蜡笔（`#E03C31`）与 12 款胶卷暗盒点缀色。
-* **字体**：正文干净无衬线体；帧号（`01A`）、镜头参数（`35mm f/2 · 1/500s`）、EV、余额、耗时统一使用 `tabular-nums` 等宽机械数字风格。
-* **iPad / iPhone 暗房干燥柜陈列（Dry Cabinet Shelf）与四端响应式暗盒网格**：12 款锁定胶卷采用统一光影的写实商品暗盒资产（含 Vision3 `5203/5207/5219` 工业黄黑手卷与未定卷纯黑哑光暗盒；由 `scripts/canister_labels/` 1:1 实拍参考矢量标签与 `scripts/generate_canisters.py` 3D 圆柱渲染管线生成 `660×840` RGBA `.png` 及高质量 `.webp` 伴生资产，见 `ADR-015`）；严禁套用常规灰边矩形卡片，暗盒齐底站立于防潮箱深邃内腔的**贯通水平搁板前缘线**之上（同一排所有暗盒零高低差），右上角背面探出**牛皮胶带手写感状态贴纸**（不遮挡暗盒正面图案：`潜影` / `小样` / `已精冲` / `已归档`），右下角搁板上方悬置等宽帧数角标（如 `14/36`），搁板下方仅保留极简 **2 行铭文**（卷主题 + 胶卷型号/拍摄日期）。网格布局：iPhone 竖屏 `2×3`、iPhone 横屏 `3×2`、iPad 竖屏 `3×3`、iPad 横屏 `5×2`（较窄自适应 `4×2`）。
-* **PrintFile 35-6B 三级渐进式检视与器材感空间（Level 1 → Level 2 → Level 3，详见 [`docs/PWA_UX_AND_QA_GUIDE.md`](./PWA_UX_AND_QA_GUIDE.md)）**：
-  * **Level 1**：无多余外框与文字水印的纯正 **D50 背光灯箱透光底板**，按反转片（冷暖平衡通透 D50 灯箱白微光）与负片（深炭暗房柔光）区分背板情绪；6 条横向微缩 35mm 胶片带以热压封口细线分隔，每格均带有精确上下齿孔提示，图上无文字角标遮挡；
-  * **Level 2**：轻点任意一条触发 `backdrop-filter: blur(14px)` 聚光灯压暗背景，单条 6 帧呈连续无缝 **ISO 1007 35mm 电影胶片带**（每帧上下各 8 枚竖长型 KS 齿孔，片基区与齿孔边区**零文字、零按钮、零浮层遮挡**）；仅保留左右 `▲ / ▼ STRIP` 切条与画幅外侧下方的简洁铭文 + 拇指操作条（划除 / 放大检视 / 存至相册）；
-  * **Level 3**：画布衬底严格锁定中性深灰 **`#161618`**（禁止纯黑 `#000000` 防 OLED 暗部发闷误判）；上方以只读铭文栏显示本卷定调/工艺（与物理胶卷一卷一味保持一致），下方保留定制横向机械游标 EV 刻度尺（`0.1 EV` 刻线 + 零位琥珀三角 + 双击归零）与 `--ease-detent` 镜头前置滤镜分段药丸，拇指热区集中于下半屏，支持条件 `2.5s` 轮询与 `visibilitychange` 锁屏即时刷新。
-* **动效、四大交互亮点与平滑过渡（交互刚性要求）**：所有前端交互必须具备克制、沉稳且跟手的平滑过渡动画，杜绝生硬闪切：
-  * **纯黑暗盒换装与 650ms 潜影化学浮现**：轮询捕获显影完成帧时通过 ~`650ms` 交叉淡入与微幅明暗抬升从安全灯潜影浮现，显影中显示 `C-41 · 38.0°C` / `E-6 · 38.0°C` 工艺温度标牌；
-  * **180ms 中国红蜡笔 SVG 手绘划除**：`stroke-dashoffset` 在 `180ms` 内画出红蜡笔斜杠，同时底片平滑降至 `opacity: 0.35` 与 `saturate(0.2)`；
-  * **零成本「按住对比原样」与「齿孔/纯净秒切」**：显式「重新出样」后在内存保留上一版小样，放大镜角落浮出「`按住对比原样`」胶囊；已精冲照片交付面板支持 `35mm 齿孔版 / 纯净全画幅` 秒切并触发 `navigator.share`；
-  * 全部动效时长与机械阻尼曲线（`--ease-mechanical`、`--ease-detent: cubic-bezier(0.2, 0, 0, 1)`）统一收敛于 `frontend/src/tokens/tokens.css`，尊重 `prefers-reduced-motion`。
-* **五项“赛博胶片”核心体验原则（阶段 1/2 渐进打磨基线）**：
-  1. **沉浸式“赛博胶片”观片与双形态输出（解耦合成、零额外算力）**：界面忠于炭黑暗房与 D50 背光灯箱，拒绝通用后台管理面板或修图软件风格；未显影前以方案 B「安全灯微弱单色潜影」保留胶片神秘感；显影后按卷型呈现物理隐喻——**彩色负片**在 PrintFile 35-6B 底片袋中以 6 格连续 ISO 1007 齿孔胶片条（黑边琥珀字+微尘，`noahhaasis/negs` `film35` 引擎）呈现，**彩色反转片**呈现为铺在 D50 灯箱上的 **135 幻灯片框（Slide Mount）**或深黑边黄字反转片条；Modal 永远仅渲染纯净无边框 24MP 母版（`5976×3992` sRGB），本地毫秒级合成动态帧号齿孔边条，使 24MP 交付默认附带真实齿孔与独立帧号/片基纹理，同时支持零成本一键切换无齿孔纯净全画幅。
-  2. **物理人话注释（降低滤镜与工艺记忆负担）**：在前置色温/柔光滤镜与冲洗工艺选项下方，提供一行极克制的物理用途说明（如 *“80A · 蓝滤镜，修正日光卷在钨丝灯室内的暖黄偏色”*），无需死记硬背 Wratten 编号。
-  3. **传统暗房冲扫工序仿真**：将云端无状态渲染流水线映射到真实暗房步骤（`装罐上卷` → `显影槽·光谱乳剂` → `放大机印相 / D50 灯箱透射` → `水洗定影归档`），配合真实计时与工艺铭牌（`C-41` / `E-6`），让用户直观感知冲扫进展。
-  4. **底片生命周期状态强辨识**：接触印相与放大镜视图须让人**扫一眼毫无歧义地分辨** 5 种状态：`已精冲 · 24MP 终稿`、`1200px 接触印相小样（未精冲）`、`小样已改 · 需重冲 24MP`、`暗房冲扫中`、`红蜡笔已划除`。
-  5. **移动端抗中断与真实状态恢复**：针对 iOS/iPadOS 锁屏、息屏、切后台或误退页面的真实旅行场景，前端配合后端持久化任务状态，确保重新打开 PWA 时无缝还原当前停留现场与真实冲扫进度。
+### 4.3 视觉语言、双端布局与“赛博胶片”精修原则（v3.3）
+* **全暗房「零汉字」与 Leica 字体双层栈**：除「Modal 通道与账本」后台诊断抽屉及用户自定义卷名外，**所有暗房前端界面严禁出现任何汉字 UI 文案与说明性长句**（移除所有教学式人话注释与状态汉字胶带贴纸），以 `1.5px` 金属蚀刻图标与极简英文机械代码呈现（`C-41 · NEG` / `EI` / `PUSH` / `EV` / `BPM` / `WB` / `PROOF` / `HOLD A/B` 等）。`tokens.css` 预置 `LeicaSans` / `LG1050` 本地 `.gitignore` 插槽并默认加载开源 `D-DIN` / `DINish`（`tabular-nums`）。
+* **色彩**：炭黑磨砂基底（`#0D0D0F` / `#141416` / `#161618` / `#1C1C20`）、安全灯琥珀（`#D98A2B`）、中国红蜡笔（`#E03C31`）与 12 款胶卷暗盒点缀色。
+* **首页 48px 单顶栏、零占位 `Pull-to-Load` 与四端响应式干燥箱（Dry Cabinet Shelf）**：
+  * 顶栏左侧为 3:2 旁轴微标 + `FILM LAB`（轻点平滑回顶），右侧仅保留双态视图切换图标（`3×3` 收藏柜 ↔ 双层搁板干燥箱）与微缩状态灯 `●`；
+  * 顶部通过 `Pull-to-Load` 下拉装卷（`0→64px` 阻尼 `0.45` `↓ PULL TO LOAD`、`>=68px` 琥珀 `RELEASE TO LOAD`，`0 ROLLS` 时中央虚影暗盒 `LOAD FIRST ROLL` 兜底）；
+  * 13 张写实暗盒（含 `7%–9%` 左侧出片口法兰、`PERSP_TOP=0.065`/`PERSP_BOT=0.095`、双灯轮廓光与权威矢量重绘标签，**强制人工目视确认门禁后渲染**）按 iPhone 竖屏 **`3 列`** / 横屏 **`5 列`**、iPad 竖屏 **`4–5 列`** / 横屏 **`6 列`** 齐底站立于 `20px` 俯视拉丝暗铝层板；**彻底移除旧版右上角牛皮胶带状态贴纸**，仅留 **2 行极简铭文**（卷主题 + 日期/张数或琥珀 `UNEXPOSED · N/36`），并按首帧 EXIF `DateTimeOriginal` 归类年/月吸顶与速跳索引；`developing`/`printing` 时外罩方案 A 硼硅玻璃显影缸（SVG 波纹与弯月面）。
+* **单页零滚动「暗盒收藏柜（Collector's Shadowbox）」与「蚀刻档案铭牌」**：$C_{\min}=5$、$R(C)=\operatorname{round}(C/0.78)$ 动态扩格（`30/48/63/80/108/...`、横屏转置），按时间正序加载 `160×204` 缩略 WebP；底部铭牌展示有效卷时间跨度、总卷数与总导入帧数（含红蜡笔、不含 24M）、`6px` 乳剂光谱色带与上拉分卷明细抽屉。
+* **选卷抽屉、46px 停泊栏与 PrintFile 35-6B 三级检视**：
+  * 选卷抽屉采用三段固定 Flex（吸顶头 + 按 `C-41 · NEG` / `E-6 · SLIDE` / `CINE · MOTION` / `B&W · SILVER` 聚合排序的 `1:1` 机背标墙 `frontend/public/film-tabs/` + 永久吸底可拖拽 `EI`/`PUSH` 滚花拨轮与 `E-6 LOCK` 锁片）；
+  * 卷详情采用 48px 单顶栏（`<` | `6×6` ↔ `24M` 切换拨片 | `···`）+ 46px 灯箱旁微缩暗盒停泊栏（`22×28px` 暗盒 + 3 行铭文，轻点直达 `RE-ROLL`）+ 干燥箱↔底片袋 FLIP 飞入/归位动效；
+  * Level 1 废除绿点改用三阶介质反差（红蜡笔 `0.35`/斜杠 → 小样 `82%` → 24MP `100%` 银色四角裁切准星 + `24M` 冲孔标）；Level 2 采用 `l2-middle-viewport` 垂直切条 + `rAF` 联动右上角 `6×6` 缩图琥珀点；Level 3 锁定 `#161618` 中性灰衬底、只读整卷铭文、右上角 `···`（`REMOVE`）与底部可拖拽 `EV` 标尺 + `BPM`/`WB` 分段 + `PROOF`/`HOLD A/B`。
+* **4 位 PIN 锁屏与交付**：PIN 锁屏锁定 **4 位数字**，输完第 4 位自动提交解锁；Print Box **默认保存 `FULL` 无齿孔 24MP 纯净全画幅母版**，支持对单张照片按需切换 `35MM` 齿孔版；全部动效曲线统一收敛于 `tokens.css` 并尊重 `prefers-reduced-motion`（完整前端规格见 [`docs/PWA_UX_AND_QA_GUIDE.md`](./PWA_UX_AND_QA_GUIDE.md)）。
 
 ### 4.4 iOS Safari 实战上传与交付防坑
-* **Wake Lock**：批量上传期间调用 `navigator.wakeLock.request('screen')`，并在界面提示保持屏幕常亮及切后台断点续传说明。
+* **Wake Lock**：批量上传期间调用 `navigator.wakeLock.request('screen')`，并在界面保持极简状态反馈与断点续传恢复。
 * **严格单分片串行读取**：任意时刻内存仅持有当前 1 个 `file.slice(offset, offset + 4MB)`，绝不并发读取多张 30MB DNG 防止 Safari 标签页 OOM 崩溃。
 * **指纹与服务端真实 SHA-256 去重**：前端按文件名排序串行切片上传（不计算 SHA-256），服务端 `init` 按 `filename + total_size` 匹配断点续传/去重，落盘后流式算真 SHA-256 完成最终防重。
-* **直接存入 iOS 相册交付**：移动端 UI 移除了脱离相册流的“ZIP 下载”入口，改为在选定已精冲终稿后直接拉起单张/批量分享面板，切换 `35mm 齿孔版 / 纯净全画幅` 并通过 `navigator.share({ files })` 直接**存入 Apple「照片」相册**（后端保留一次性 Ticket + `/prints.zip` 接口供桌面归档脚本按需调用）。
+* **直接存入 iOS 相册交付**：移动端 Print Box 默认以 `FULL`（无齿孔 24MP 纯净全画幅母版）直接通过 `navigator.share({ files })` 存入 Apple「照片」相册，个别照片可按需单张切换 `35MM` 齿孔版（后端保留一次性 Ticket + `/prints.zip` 接口供桌面归档脚本按需调用）。
 
 ---
 
@@ -191,15 +187,16 @@ print_dirty ──(点击「重冲此张 24MP」)──────────�
 * `GET /api/v1/auth/session`：返回当前登录状态。
 
 ### 6.2 卷管理（Rolls）
-* `GET /api/v1/rolls`：列出所有卷（含 `frame_count/36` 满卷状态、潜影/接触印相/精冲完成数、创建时间、默认胶卷）。
-* `POST /api/v1/rolls`：`{ "title": "Kyoto Day 1", "default_stock": "kodak_portra_160" }` -> 生成规范 `slug` 目录（如 `2026-12-01_Kyoto-Day1`）及 `raw/`、`contact/`、`prints/` 子目录。
+* `GET /api/v1/rolls`：列出所有卷（严格按卷内首帧 EXIF `DateTimeOriginal` 归类年/月倒序，仅 `0/36` 空卷临时回退 `created_at`；含 `frame_count/36`、`stock_locked` 未定卷标识、待补冲 `latent_count`、潜影/接触印相/精冲完成数与 `default_stock`）。
+* `POST /api/v1/rolls`：`{ "title": "2026.12.05", "default_stock"?: "..." }` -> `default_stock` 可选，新建默认未定卷（`stock_locked=false`），生成规范 `slug` 目录及 `raw/`、`contact/`、`prints/` 子目录。
 * `GET /api/v1/rolls/{roll_id}`：返回卷详情与所属全部 `frames` 列表（含物理帧号 `frame_number`、`params_json`、`selected_for_print`、当前渲染阶段与遥测）。
-* `POST /api/v1/rolls/{roll_id}/develop`：`{ "stock": "...", "exposure_rating": "...", "process_mode": "..." }` -> 确认整卷胶卷、定调与显影工艺后，将 `latent_ready` 底片送入 Modal 批量显影生成 1200px 接触印相。
-* `POST /api/v1/rolls/{roll_id}/apply-stock`：`{ "stock": "...", "scope": "all|unprinted", "exposure_rating": "...", "process_mode": "..." }` -> 整卷批量重新出接触印相（保持整卷物理参数一致）。
+* `DELETE /api/v1/rolls/{roll_id}`：手动回收空暗盒（`DISCARD`）；若卷内仍存在底片返回 `409 Conflict`（后台 24h 分片 GC 亦自动清理 24h 失败溢出空卷与 7 天废弃空暗盒）。
+* `POST /api/v1/rolls/{roll_id}/develop`：`{ "stock": "...", "exposure_rating": "...", "process_mode": "..." }` -> 确认整卷胶卷、定调与显影工艺（锁定 `stock_locked=true`）后，将本卷内所有 `latent_ready` 底片（含任意阶段 `ADD DNG` 后的显式 **`DEV +N`** 补冲）送入 Modal 批量显影生成 1200px 接触印相。
+* `POST /api/v1/rolls/{roll_id}/apply-stock`（`RE-ROLL`）：`{ "stock": "...", "scope": "all", "exposure_rating": "...", "process_mode": "..." }` -> 强制 `scope="all"` 整卷换卷重显影；原已精冲帧自动转 `print_dirty = true`，按能力位矩阵自动清洗不支持滤镜（如切黑白时清 `color_temp`，保留 `diffusion` 与 `exposure_ev`），全卷递增 `render_generation`；`raw_purged = true` 时返回 `409 Conflict`。
 * `POST /api/v1/rolls/{roll_id}/print`：将本卷所有 `selected_for_print=true` 且尚未出最新 24MP 终稿的底片送入正式冲洗队列。
-* `POST /api/v1/rolls/{roll_id}/prints-zip-ticket?border=35mm|none` / `GET /api/v1/rolls/{roll_id}/prints.zip`：（后端归档保留接口，移动端 PWA 前台统一采用勾选后直存 iOS 相册方案）。
+* `POST /api/v1/rolls/{roll_id}/prints-zip-ticket?border=none|35mm` / `GET /api/v1/rolls/{roll_id}/prints.zip`：（默认 `border=none` 纯净全画幅；移动端 PWA 前台统一采用勾选后直存 iOS 相册方案）。
 * `GET /api/v1/rolls/{roll_id}/raw.zip`：打包下载该卷原始 DNG（供归档冷备）。
-* `DELETE /api/v1/rolls/{roll_id}/raw`：清理该卷 `raw/` 原始 DNG 并将 `rolls.raw_purged` 设为 `true`（前端置灰所有改参/重出样/精冲入口，后端对应入口返回 `409 Conflict`；保留 `contact/` 与 `prints/` 终稿及数据库记录）。
+* `DELETE /api/v1/rolls/{roll_id}/raw`：清理该卷 `raw/` 原始 DNG 并将 `rolls.raw_purged` 设为 `true`（前端置灰所有改参/重出样/精冲/`RE-ROLL`/`ADD DNG` 入口，后端对应入口返回 `409 Conflict`；保留 `contact/`、`prints/` 终稿、`immich-prints/` 硬链接与数据库记录）。
 * *(P1 后期/P2 预留)* `POST /api/v1/rolls/{roll_id}/recommend-stock`：基于本地抽样 DNG 内嵌预览拼图调用视觉模型返回场景总结与推荐胶卷。
 
 ### 6.3 分片上传与磁盘熔断（Uploads）
@@ -209,20 +206,22 @@ print_dirty ──(点击「重冲此张 24MP」)──────────�
   * 若目标卷已清理原片（`raw_purged = true`）-> 返回 **`409 Conflict`**；
   * 若同卷组已有相同 `filename + total_size`（或匹配可选 `sha256`）-> 返回 `{ "status": "duplicate", "frame_id": ... }` 跳过重传；
   * 若存在未过期同 `filename + total_size` 会话 -> 返回已有 `uploaded_chunks` 列表实现断点续传；
-  * 若目标卷已满 `36` 格，按文件名上传顺序顺延新建并绑定溢出卷（如 `<title> #2`），响应返回实际归属 `target_roll_id` 与物理帧号 `frame_number`（`01A`–`36A`）。
+  * 若目标卷已满 `36` 格，按文件名上传顺序顺延新建并绑定溢出卷（如 `<title> #2`，标记 `auto_created = true`）；响应返回实际归属 `target_roll_id` 与按 `MAX + 1` 分配的物理帧号 `frame_number`（`01A`–`36A`）。
 * `PUT /api/v1/uploads/{session_id}/chunks/{chunk_index}`：接收 `application/octet-stream`（`<= 4 MiB`）。
-* `POST /api/v1/uploads/{session_id}/complete`：合并分片 -> 磁盘流式算真 `SHA-256` 最终去重 -> 执行 `dng_validator`（校验真 DNG 与 M10 `5976x3992` 维度，拦截误传 JPG 返回 **`422 Unprocessable Entity`**）-> 解析写入基础 EXIF 字段（含 `DateTimeOriginal`）-> 落盘 `raw/` 并生成 EXIF 物理旋正且对齐 `3:2` 的 800px 安全灯潜影 + 320px 轻量缩略图（`latent_ready`）。
+* `POST /api/v1/uploads/{session_id}/complete`：合并分片 -> 磁盘流式算真 `SHA-256` 最终去重 -> 执行 `dng_validator`（校验真 DNG 与 M10 `5976x3992` 维度，拦截误传 JPG 返回 **`422 Unprocessable Entity`**）-> 解析写入基础 EXIF 字段（含 `DateTimeOriginal`）-> 落盘 `raw/` 并生成 EXIF 物理旋正且对齐 `3:2` 的 800px 安全灯潜影 + 320px 轻量缩略图（`latent_ready`；若所属卷已锁定胶卷则自动继承当前整卷配方并由底部 `DEV +N` 显式补冲）。
 
 ### 6.4 底片操作与资产获取（Frames）
 * `PATCH /api/v1/frames/{frame_id}/selection`：`{ "selected_for_print": false }`（红蜡笔挑片状态切换；不释放 `36` 张物理帧号额度）。
-* `POST /api/v1/frames/{frame_id}/preview`：`{ "stock", "exposure_rating", "process_mode", "lens_filter": { "diffusion", "color_temp" }, "exposure_ev" }` -> 显式「重新出样」并递增 `render_generation` 乐观锁（当前前端 UI 锁定整卷 `stock`/`exposure_rating`/`process_mode`，单张仅传当前卷值并调整 `lens_filter` 与 `exposure_ev`；仅更新接触印相 + 320px 缩略图，若已有 24MP 终稿则置 `print_dirty = true`；按 12 款卷能力位矩阵规范化参数）。
+* `DELETE /api/v1/frames/{frame_id}`（Level 3 `REMOVE`）：硬删除单帧，**存留帧号永久不可变**（新帧严格按 `MAX + 1` 分配），同步清理宿主机 `raw/`、`latent/`、`contact/`、`prints/` 与 `immich-prints/` 硬链接；删空最后一帧时绝不自动销毁卷。
+* `POST /api/v1/frames/{frame_id}/preview`：`{ "stock", "exposure_rating", "process_mode", "lens_filter": { "diffusion", "color_temp" }, "exposure_ev" }` -> 显式 `PROOF` 并递增 `render_generation` 乐观锁（当前前端 UI 锁定整卷 `stock`/`exposure_rating`/`process_mode`，单张仅传当前卷值并调整 `lens_filter` 与 `exposure_ev`；仅更新接触印相 + 320px 缩略图，若已有 24MP 终稿则置 `print_dirty = true`；按 12 款卷能力位矩阵规范化参数）。
 * *(P1 后期/P2 预留)* `POST /api/v1/frames/{frame_id}/test-strip`：在 10x 放大镜对单张底片触发单次 DNG 解码连跑 6 款胶卷 1200px 试条对比（优先路由 8 vCPU CPU）。
-* `POST /api/v1/frames/{frame_id}/print`：单独将本张提交/重冲 24MP 纯净母版并触发后台 `Semaphore(1)` 预合成 35mm 齿孔版（覆盖旧母版与 `recipe.json`）。
+* `POST /api/v1/frames/{frame_id}/print`：单独将本张提交/重冲 24MP 纯净母版并同步更新 `immich-prints/` 硬链接，同时触发后台 `Semaphore(1)` 预合成 35mm 齿孔版（覆盖旧母版与 `recipe.json`）。
 * `GET /api/v1/frames/{frame_id}/latent?size=full|thumb&v={gen}`：返回 800px 潜影或 320px 缩略图 JPEG（带 `?v=` 时返回 `immutable` 缓存头）。
 * `GET /api/v1/frames/{frame_id}/contact?size=full|thumb&v={gen}`：返回 1200px 接触印相或 320px 缩略图 JPEG（带 `?v=` 时返回 `immutable` 缓存头）。
-* `GET /api/v1/frames/{frame_id}/print?border=35mm|none&v={gen}`：纯静态读取返回 24MP 终稿 JPEG（`border=35mm` 返回后台预合成且已继承 EXIF/`sRGB` ICC 的齿孔版；`border=none` 返回纯净母版；带 `?v=` 时返回 `immutable` 缓存头）。
+* `GET /api/v1/frames/{frame_id}/print?border=none|35mm&v={gen}`：纯静态读取返回 24MP 终稿 JPEG（**默认 `border=none` 返回纯净全画幅母版**；`border=35mm` 返回后台预合成且已继承 EXIF/`sRGB` ICC 的齿孔版；带 `?v=` 时返回 `immutable` 缓存头）。
 
-### 6.5 Modal 通道、账本与系统状态（Modal & System）
+### 6.5 全局档案统计、Modal 通道与系统状态（Stats, Modal & System）
+* `GET /api/v1/stats/archive`：返回收藏柜底部「蚀刻档案铭牌」所需的全局统计数据——仅统计有效卷（`frame_count > 0` 且已完成显影锁定胶卷型号），底片数量统计**总导入帧数（含红蜡笔划除帧，不含 24MP 精冲数）**，时间跨度取全部有效卷内最早与最晚 EXIF `DateTimeOriginal`，并返回按 12 款胶卷降序排列的分卷卷数与帧数明细。
 * `GET /api/v1/modal/status`：返回四态状态灯、当前并发数、本月账本汇总（估算已用/校准后已用/剩余额度、小样数、终稿数、均价、是否 80% 预警或 90% 熔断）、最近一次任务遥测。
 * `POST /api/v1/modal/probe`：用户手动点击「测试通道」时调用一次轻量无 GPU 探活路由。
 * `POST /api/v1/modal/ledger/calibrate`：`{ "official_used_usd": 1.25 }`（手动对齐官方 Dashboard 账单）。
@@ -244,6 +243,9 @@ film-lab-data/
 ├── profiles/                              # 12 款常用胶卷物理配置文件与 house_calibration.json
 ├── golden-suite/                          # 5 张固定基准 M10 DNG（升级回归验收用）
 ├── tmp_uploads/                           # 4MB 临时分片目录（超过 24h 自动 GC）
+├── immich-prints/                         # 零空间同盘 POSIX 硬链接只读导出（受 IMMICH_EXPORT_BORDER=none|35mm 默认 none 控制）
+│   └── 2026-12-01_Kyoto-Day1/
+│       └── L1001024_Portra160.jpg
 └── rolls/
     └── 2026-12-01_Kyoto-Day1/
         ├── raw/                           # 原始 M10 DNG
@@ -277,7 +279,12 @@ film-lab-data/
   3. **品牌/片种自动相纸配对**：按品牌与片种自动匹配专属冲印相纸（柯达彩负/CineStill 配 `kodak_portra_endura`、富士彩负配 `fujifilm_crystal_archive_typeii`、Vision3 电影卷配 `kodak_2383`、黑白卷配 `ilford_mgrc_deluxe_grade2`）；
   4. **现代 ASPH 镜头（`11879`）微反差、迫冲与滤镜全局标定**：在锁死 `film_format = 36.0mm` 下定稿原生颗粒/DIR 观感、彩负迫冲（`+1 / +2`）联动系数与黑柔滤镜（`1/8 / 1/4`）物理强度。
 * **阶段 1**：基于 `MockRenderProvider` 的后端静态检查与单元测试全绿；前端类型检查与构建通过；接入真实 Modal Volume v2 与 Endpoint 完成真实 M10 DNG 上传、潜影、接触印相、显式重新出样、24MP 精冲、EXIF 回写、`recipe.json`、四态灯、账本熔断与多阶段 Docker 镜像构建闭环验证（**已完成**）。
-* **阶段 2（拆分为 2A / 2B / 2C 推进，验收标准详见 [`docs/PWA_UX_AND_QA_GUIDE.md`](./PWA_UX_AND_QA_GUIDE.md)）**：
-  * **阶段 2A（PWA 图标与资产规范）**：3 套无圆角纯净正方形 PNG 图标（默认 `rangefinder` 内嵌 **3:2 横向长方形** 35mm 亮线取景框，主视觉收敛中心 72% 安全区）、`#0D0D0F` 无缝暗色启动屏及 13 张暗盒伴生 WebP 优化落地；
-  * **阶段 2B（暗房器材美学与四大核心交互）**：完成 `tokens.css` 扩充、干燥箱贯通搁板与暗盒背面探出胶带状态贴纸（右下角帧数 + 2 行铭文）、无外框无水印 PrintFile D50 灯箱与反转片情绪区分、连续 ISO 1007 35mm KS 齿孔胶片带（带内零遮挡）、`#161618` 放大镜衬底与机械游标 EV 刻度尺（一卷一味约束），以及 650ms 潜影化学浮现、`▲/▼ STRIP` 聚光灯切条、180ms SVG 红蜡笔、零成本「按住对比原样」与单张/批量直存 iOS 相册。
-  * **阶段 2C（宿主机部署、真机 QA Gate 与 `v1.0.0` 发布）**：部署 `mac-server` 统一容器与每日 `VACUUM INTO` 定时热备，通过 5 张 M10 黄金样张回归与 `mac-server-telemetry.jsonl` 负载/温度持久化基准门禁；iPhone/iPad 通过 Tailscale Serve HTTPS 安装为 `Film Lab`，逐项通过 `docs/PWA_UX_AND_QA_GUIDE.md` 第 4 节全部真机 QA Gate（低光视觉、伪原生边界、单手大拇指链路、锁屏抗中断与相册 EXIF/sRGB 一致性）后，发布不可变 `v1.0.0` Tag。
+* **阶段 2（拆分为 2A / 2B / 2D / 2C 推进，验收标准详见 [`docs/PWA_UX_AND_QA_GUIDE.md`](./PWA_UX_AND_QA_GUIDE.md)）**：
+  * **阶段 2A（PWA 图标与初始资产规范，已完成）**：3 套无圆角纯净正方形 PNG 图标（默认 `rangefinder` 内嵌 **3:2 横向长方形** 35mm 亮线取景框，主视觉收敛中心 72% 安全区）、`#0D0D0F` 无缝暗色启动屏及暗盒伴生 WebP 落地；
+  * **阶段 2B（初版暗房器材美学与核心交互，已完成）**：初版干燥箱搁板、PrintFile D50 灯箱、连续 ISO 1007 35mm KS 齿孔胶片带、`#161618` 放大镜与直存 iOS 相册联调落地；
+  * **阶段 2D（v3.3 视觉精修、交互重构与物理光影动效，按 4 步推进）**：
+    * **2D-1（后端与 API 闭环）**：建卷解耦（可选 `default_stock` / `stock_locked`）、EXIF 归类年月、`RE-ROLL`（强制 `scope="all"` + 滤镜清洗）、任意阶段 `ADD DNG` / `DEV +N`、`DELETE /frames/{id}` 硬删除不重排帧号（`MAX+1`）、空盒 `DISCARD` 与 24h/7d GC、`GET /api/v1/stats/archive`，以及 `immich-prints/` 零空间硬链接（`IMMICH_EXPORT_BORDER` 默认 `none`）；
+    * **2D-2（暗盒 3D 管线升级与强制目视门禁）**：从权威渠道采集 12 款官方 Packshot 与矢量 Logo，纯矢量重绘 12 份标签与 `frontend/public/film-tabs/` 机背方块标，**经 `scratch/labels_and_tabs_review.png` 用户目视确认通过后**，渲染升级版 13 张 `660×840` 主图（`7%–9%` 左侧出片口法兰、`PERSP_TOP=0.065`/`PERSP_BOT=0.095`、棚拍双灯）与 `160×204` 收藏柜缩略 WebP；
+    * **2D-3（全局基线、4 位 PIN、3 列干燥箱与单页收藏柜）**：全暗房零汉字重构、`LeicaSans`/`LG1050` 本地插槽 + `D-DIN` 字体栈、4 位 PIN 自动解锁、48px 单顶栏 + 零占位 `Pull-to-Load`、3/5/4-5/6 列干燥箱（移除牛皮胶带贴纸、20px 层板、EXIF 吸顶与方案 A 硼硅玻璃显影缸）、单页零滚动暗盒收藏柜（$R(C)=\operatorname{round}(C/0.78)$、时间正序、横屏转置）与底部「蚀刻档案铭牌」；
+    * **2D-4（选卷台滚花拨轮、停泊栏、Level 2/3 与 FLIP 动效）**：三段 Flex 固定选卷抽屉 + 真拖拽 `EI`/`PUSH` 滚花拨轮 + `E-6 LOCK`、卷详情 46px 停泊栏 + 干燥箱↔底片袋 FLIP 过渡、废除绿点改用三阶介质反差、Print Box 默认 `FULL` 无齿孔交付（按需单张切换 `35MM`）、Level 2 `l2-middle-viewport` 垂直切条与 `rAF` 缩图联动、Level 3 `#161618` + `REMOVE` + 可拖拽 `EV` 标尺与 `HOLD A/B`。
+  * **阶段 2C（宿主机部署、真机 QA Gate 与 `v1.0.0` 发布）**：部署更新后的 `mac-server` 统一容器与每日 `VACUUM INTO` 定时热备，通过 5 张 M10 黄金样张回归与 `mac-server-telemetry.jsonl` 负载/温度持久化基准门禁；iPhone/iPad 通过 Tailscale Serve HTTPS 安装为 `Film Lab`，逐项通过 `docs/PWA_UX_AND_QA_GUIDE.md` 第 5 节全部真机 QA Gate 后，发布不可变 `v1.0.0` Tag。
