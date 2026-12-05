@@ -21,21 +21,26 @@ from app.services.border import BorderRunner
 from app.services.exif import ExifRunner
 from app.services.render_provider import RenderProvider, create_render_provider
 from app.services.render_queue import RenderQueue, reset_zombie_tasks_on_startup
-from app.services.storage import cleanup_orphan_uploads, ensure_data_dirs
+from app.services.storage import cleanup_empty_rolls, cleanup_orphan_uploads, ensure_data_dirs
 
 logger = logging.getLogger(__name__)
 mimetypes.add_type("image/webp", ".webp")
 
 
 async def _orphan_chunk_gc_loop(app: FastAPI) -> None:
-    """Periodic local-only GC for expired >24h upload chunks (never contacts Modal)."""
+    """Periodic local-only GC for expired >24h upload chunks and abandoned empty rolls."""
     while True:
         await asyncio.sleep(3600)
         try:
             with app.state.session_factory() as db:
                 cleaned = cleanup_orphan_uploads(db, app.state.settings)
-                if cleaned:
-                    logger.info("Cleaned up %d expired upload session(s).", cleaned)
+                cleaned_rolls = cleanup_empty_rolls(db, app.state.settings)
+                if cleaned or cleaned_rolls:
+                    logger.info(
+                        "GC cleaned %d expired upload session(s) and %d empty roll(s).",
+                        cleaned,
+                        cleaned_rolls,
+                    )
         except Exception as exc:
             logger.warning("Orphan upload GC error: %s", exc)
 
@@ -76,6 +81,7 @@ def create_app(
         with session_factory() as db:
             summary = reset_zombie_tasks_on_startup(db)
             cleanup_orphan_uploads(db, cfg)
+            cleanup_empty_rolls(db, cfg)
             logger.info("Startup recovery complete: %s", summary)
 
         gc_task = asyncio.create_task(_orphan_chunk_gc_loop(app))

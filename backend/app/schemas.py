@@ -186,7 +186,7 @@ class SessionResponse(BaseModel):
 class CreateRollRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     title: str = Field(..., min_length=1, max_length=120)
-    default_stock: StockId = "kodak_portra_160"
+    default_stock: StockId | None = None
 
 
 class DevelopRollRequest(BaseModel):
@@ -199,7 +199,7 @@ class DevelopRollRequest(BaseModel):
 class ApplyStockRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     stock: StockId
-    scope: Literal["all", "unprinted"] = "all"
+    scope: Literal["all"] = "all"
     exposure_rating: ExposureRating | None = None
     process_mode: ProcessMode | None = None
 
@@ -286,16 +286,41 @@ class RollSummary(BaseModel):
     slug: str
     title: str
     default_stock: StockId
+    stock_locked: bool = False
+    exposure_rating: ExposureRating = "box"
+    process_mode: ProcessMode = "normal"
+    auto_created: bool = False
     raw_purged: bool = False
     created_at: str
+    captured_at: str | None = None
+    sort_timestamp: str
+    year_month: str
     total_frames: int
     max_frames: int = MAX_FRAMES_PER_ROLL
     is_full: bool
     selected_count: int
     latent_count: int
+    developing_count: int = 0
     contact_ready_count: int
+    printing_count: int = 0
     print_ready_count: int
     preview_urls: list[str]
+
+
+class ArchiveStockStat(BaseModel):
+    stock_id: StockId
+    display_name: str
+    short_name: str
+    roll_count: int
+    frame_count: int
+
+
+class ArchiveStatsResponse(BaseModel):
+    valid_roll_count: int
+    total_frame_count: int
+    earliest_captured_at: str | None = None
+    latest_captured_at: str | None = None
+    stocks: list[ArchiveStockStat]
 
 
 class PrintsZipTicketResponse(BaseModel):

@@ -80,6 +80,10 @@ def _find_or_create_target_roll(db: Session, settings: Settings, origin_roll: Ro
         frame_count = int(
             db.scalar(select(func.count(Frame.id)).where(Frame.roll_id == candidate.id)) or 0
         )
+        max_idx = int(
+            db.scalar(select(func.max(Frame.frame_index)).where(Frame.roll_id == candidate.id))
+            or 0
+        )
         active_uploads = int(
             db.scalar(
                 select(func.count(UploadSession.id)).where(
@@ -89,7 +93,7 @@ def _find_or_create_target_roll(db: Session, settings: Settings, origin_roll: Ro
             )
             or 0
         )
-        if frame_count + active_uploads < MAX_FRAMES_PER_ROLL:
+        if max(frame_count, max_idx) + active_uploads < MAX_FRAMES_PER_ROLL:
             return candidate
 
     # Create next overflow roll
@@ -101,6 +105,10 @@ def _find_or_create_target_roll(db: Session, settings: Settings, origin_roll: Ro
         slug=slug,
         title=new_title,
         default_stock=origin_roll.default_stock,
+        stock_locked=origin_roll.stock_locked,
+        exposure_rating=origin_roll.exposure_rating,
+        process_mode=origin_roll.process_mode,
+        auto_created=True,
     )
     db.add(overflow)
     db.commit()
@@ -429,14 +437,15 @@ async def complete_upload(
         merged_tmp.unlink(missing_ok=True)
         raise HTTPException(status_code=404, detail="Target roll no longer exists.")
 
-    if len(target_roll.frames) >= MAX_FRAMES_PER_ROLL:
+    next_index = max((f.frame_index for f in target_roll.frames), default=0) + 1
+    if len(target_roll.frames) >= MAX_FRAMES_PER_ROLL or next_index > MAX_FRAMES_PER_ROLL:
         target_roll = _find_or_create_target_roll(db, settings, target_roll)
         target_roll = db.scalar(
             select(Roll).options(selectinload(Roll.frames)).where(Roll.id == target_roll.id)
         )
         assert target_roll is not None
+        next_index = max((f.frame_index for f in target_roll.frames), default=0) + 1
 
-    next_index = max((f.frame_index for f in target_roll.frames), default=0) + 1
     frame_number = f"{next_index:02d}A"
     roll_dir = create_roll_dirs(settings, target_roll.slug)
 
@@ -454,7 +463,11 @@ async def complete_upload(
 
     await asyncio.to_thread(_finalize_files)
 
-    default_params = DarkroomParams(stock=target_roll.default_stock).normalized()  # type: ignore[arg-type]
+    default_params = DarkroomParams(
+        stock=target_roll.default_stock,  # type: ignore[arg-type]
+        exposure_rating=target_roll.exposure_rating,  # type: ignore[arg-type]
+        process_mode=target_roll.process_mode,  # type: ignore[arg-type]
+    ).normalized()
     frame = Frame(
         roll_id=target_roll.id,
         frame_index=next_index,

@@ -1,4 +1,4 @@
-"""Disk threshold enforcement, roll directory management, orphan chunk GC, and ZIP streaming."""
+"""Disk threshold enforcement, roll directory management, orphan/empty-roll GC, Immich hardlinks, and ZIP streaming."""
 
 from __future__ import annotations
 
@@ -13,11 +13,11 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import delete, select
+from sqlalchemy.orm import Session, selectinload
 
 from app.config import Settings
-from app.models import UploadSession
+from app.models import Frame, Roll, UploadSession
 from app.schemas import StorageStatusResponse
 
 _SLUG_CLEAN_RE = re.compile(r"[^A-Za-z0-9_-]+")
@@ -45,6 +45,7 @@ def ensure_data_dirs(settings: Settings) -> None:
         settings.rolls_dir,
         settings.tmp_uploads_dir,
         settings.profiles_dir,
+        settings.immich_prints_dir,
     ):
         path.mkdir(parents=True, exist_ok=True)
 
@@ -87,6 +88,65 @@ def ensure_min_free_disk(settings: Settings) -> StorageStatusResponse:
     return info
 
 
+def sync_immich_print_hardlink(
+    settings: Settings,
+    roll_slug: str,
+    frame: Frame,
+) -> Path | None:
+    """Maintain zero-space POSIX hardlink in immich-prints/<roll_slug>/ per IMMICH_EXPORT_BORDER."""
+    source_rel: str | None = None
+    if settings.immich_export_border == "35mm" and frame.print_35mm_relpath:
+        candidate = settings.data_root / frame.print_35mm_relpath
+        if candidate.exists():
+            source_rel = frame.print_35mm_relpath
+    if source_rel is None:
+        if not frame.print_relpath:
+            return None
+        candidate = settings.data_root / frame.print_relpath
+        if not candidate.exists():
+            return None
+        source_rel = frame.print_relpath
+
+    source_path = settings.data_root / source_rel
+    dest_dir = settings.immich_prints_dir / roll_slug
+    dest_dir.mkdir(parents=True, exist_ok=True)
+
+    prefix = f"{frame.frame_number}_"
+    for existing in dest_dir.iterdir():
+        if existing.is_file() and existing.name.startswith(prefix):
+            with contextlib.suppress(FileNotFoundError):
+                existing.unlink()
+
+    dest_path = dest_dir / f"{prefix}{source_path.name}"
+    os.link(source_path, dest_path)
+    return dest_path
+
+
+def remove_immich_print_hardlink(
+    settings: Settings,
+    roll_slug: str,
+    frame_number: str,
+) -> None:
+    """Remove frame hardlinks from immich-prints/<roll_slug>/ and prune directory if empty."""
+    dest_dir = settings.immich_prints_dir / roll_slug
+    if not dest_dir.exists():
+        return
+    prefix = f"{frame_number}_"
+    for existing in dest_dir.iterdir():
+        if existing.is_file() and existing.name.startswith(prefix):
+            with contextlib.suppress(FileNotFoundError):
+                existing.unlink()
+    with contextlib.suppress(OSError):
+        if not any(dest_dir.iterdir()):
+            dest_dir.rmdir()
+
+
+def delete_roll_directories(settings: Settings, slug: str) -> None:
+    """Remove on-disk roll and immich-prints directories for a discarded roll."""
+    shutil.rmtree(settings.rolls_dir / slug, ignore_errors=True)
+    shutil.rmtree(settings.immich_prints_dir / slug, ignore_errors=True)
+
+
 def cleanup_orphan_uploads(db: Session, settings: Settings) -> int:
     """Remove upload chunk directories and sessions older than UPLOAD_SESSION_TTL_HOURS."""
     cutoff = datetime.now(UTC) - timedelta(hours=settings.upload_session_ttl_hours)
@@ -121,6 +181,49 @@ def cleanup_orphan_uploads(db: Session, settings: Settings) -> int:
                 removed += 1
 
     db.commit()
+    return removed
+
+
+def cleanup_empty_rolls(db: Session, settings: Settings) -> int:
+    """Garbage-collect abandoned empty rolls (24h overflow rolls, 7d user rolls) without active uploads."""
+    now = datetime.now(UTC)
+    overflow_cutoff = now - timedelta(hours=settings.overflow_empty_roll_gc_hours)
+    regular_cutoff = now - timedelta(days=settings.empty_roll_gc_days)
+
+    active_upload_roll_ids: set[str] = set()
+    for orig_id, target_id in db.execute(
+        select(UploadSession.roll_id, UploadSession.target_roll_id).where(
+            UploadSession.status == "uploading"
+        )
+    ).all():
+        active_upload_roll_ids.add(orig_id)
+        active_upload_roll_ids.add(target_id)
+
+    rolls = db.scalars(select(Roll).options(selectinload(Roll.frames))).all()
+    removed = 0
+    slugs_to_delete: list[str] = []
+    for roll in rolls:
+        if roll.frames or roll.id in active_upload_roll_ids:
+            continue
+        updated = roll.updated_at or roll.created_at
+        updated = updated.replace(tzinfo=UTC) if updated.tzinfo is None else updated.astimezone(UTC)
+        cutoff = overflow_cutoff if roll.auto_created else regular_cutoff
+        if updated >= cutoff:
+            continue
+
+        db.execute(
+            delete(UploadSession).where(
+                (UploadSession.roll_id == roll.id) | (UploadSession.target_roll_id == roll.id)
+            )
+        )
+        slugs_to_delete.append(roll.slug)
+        db.delete(roll)
+        removed += 1
+
+    if removed:
+        db.commit()
+        for slug in slugs_to_delete:
+            delete_roll_directories(settings, slug)
     return removed
 
 

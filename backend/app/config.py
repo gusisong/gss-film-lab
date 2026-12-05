@@ -56,6 +56,9 @@ class Settings:
     modal_billing_dashboard_url: str
     film35_cli_path: str
     frontend_dist_dir: Path | None = None
+    immich_export_border: str = "none"
+    empty_roll_gc_days: int = 7
+    overflow_empty_roll_gc_hours: int = 24
     retry_backoff_seconds: tuple[float, ...] = (5.0, 15.0, 45.0)
 
     @property
@@ -78,8 +81,14 @@ class Settings:
     def profiles_dir(self) -> Path:
         return self.data_root / "profiles"
 
+    @property
+    def immich_prints_dir(self) -> Path:
+        return self.data_root / "immich-prints"
+
     @classmethod
     def from_env(cls) -> Settings:
+        raw_immich_border = os.environ.get("IMMICH_EXPORT_BORDER", "none").strip().lower()
+        immich_export_border = "35mm" if raw_immich_border == "35mm" else "none"
         return cls(
             app_env=os.environ.get("APP_ENV", "development").strip(),
             app_port=_env_int("APP_PORT", 8090),
@@ -115,4 +124,7 @@ class Settings:
                 if (raw_dist := os.environ.get("FRONTEND_DIST_DIR", "").strip())
                 else None
             ),
+            immich_export_border=immich_export_border,
+            empty_roll_gc_days=_env_int("EMPTY_ROLL_GC_DAYS", 7),
+            overflow_empty_roll_gc_hours=_env_int("OVERFLOW_EMPTY_ROLL_GC_HOURS", 24),
         )

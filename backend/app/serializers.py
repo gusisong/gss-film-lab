@@ -1,11 +1,67 @@
-"""ORM-to-Pydantic serializers for Roll and Frame responses."""
+"""ORM-to-Pydantic serializers and EXIF datetime helpers for Roll and Frame responses."""
 
 from __future__ import annotations
 
 import json
+import re
+from datetime import UTC, datetime
 
 from app.models import Frame, Roll
-from app.schemas import MAX_FRAMES_PER_ROLL, DarkroomParams, FrameRecord, RollDetail, RollSummary
+from app.schemas import (
+    MAX_FRAMES_PER_ROLL,
+    DarkroomParams,
+    FrameRecord,
+    RollDetail,
+    RollSummary,
+)
+
+_EXIF_DATE_PREFIX_RE = re.compile(r"^(\d{4}):(\d{2}):(\d{2})(.*)$")
+
+
+def parse_exif_datetime(raw: str | None) -> datetime | None:
+    """Parse EXIF DateTimeOriginal or ISO-8601 string into timezone-aware UTC datetime."""
+    if not raw:
+        return None
+    text = raw.strip()
+    if not text:
+        return None
+    match = _EXIF_DATE_PREFIX_RE.match(text)
+    if match:
+        text = f"{match.group(1)}-{match.group(2)}-{match.group(3)}{match.group(4)}"
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError:
+        for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
+            try:
+                dt = datetime.strptime(text[:19], fmt)
+                break
+            except ValueError:
+                dt = None
+        if dt is None:
+            return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC)
+
+
+def ensure_utc(dt: datetime) -> datetime:
+    """Ensure a datetime is timezone-aware in UTC."""
+    return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
+
+
+def roll_sort_datetime(roll: Roll) -> tuple[datetime, str | None]:
+    """Return (sort_datetime_utc, earliest_exif_iso) using EXIF DateTimeOriginal, falling back to created_at."""
+    exif_dts = [
+        dt
+        for frame in roll.frames
+        if (dt := parse_exif_datetime(frame.captured_at)) is not None
+    ]
+    if exif_dts:
+        earliest = min(exif_dts)
+        return earliest, earliest.isoformat()
+    return ensure_utc(roll.created_at), None
 
 
 def serialize_frame(frame: Frame) -> FrameRecord:
@@ -67,19 +123,29 @@ def _preview_urls(frames: list[Frame]) -> list[str]:
 
 def serialize_roll_summary(roll: Roll) -> RollSummary:
     frames = sorted(roll.frames, key=lambda f: f.frame_index)
+    sort_dt, captured_iso = roll_sort_datetime(roll)
     return RollSummary(
         id=roll.id,
         slug=roll.slug,
         title=roll.title,
         default_stock=roll.default_stock,  # type: ignore[arg-type]
+        stock_locked=roll.stock_locked,
+        exposure_rating=roll.exposure_rating,  # type: ignore[arg-type]
+        process_mode=roll.process_mode,  # type: ignore[arg-type]
+        auto_created=roll.auto_created,
         raw_purged=roll.raw_purged,
         created_at=roll.created_at.isoformat(),
+        captured_at=captured_iso,
+        sort_timestamp=sort_dt.isoformat(),
+        year_month=sort_dt.strftime("%Y-%m"),
         total_frames=len(frames),
         max_frames=MAX_FRAMES_PER_ROLL,
         is_full=len(frames) >= MAX_FRAMES_PER_ROLL,
         selected_count=sum(1 for f in frames if f.selected_for_print),
         latent_count=sum(1 for f in frames if f.status == "latent_ready"),
+        developing_count=sum(1 for f in frames if f.status == "contact_queued"),
         contact_ready_count=sum(1 for f in frames if f.contact_relpath is not None),
+        printing_count=sum(1 for f in frames if f.status == "print_queued"),
         print_ready_count=sum(1 for f in frames if f.print_relpath is not None and not f.print_dirty),
         preview_urls=_preview_urls(frames),
     )

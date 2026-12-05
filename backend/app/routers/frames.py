@@ -18,6 +18,7 @@ from app.schemas import BorderMode, DarkroomParams, FrameRecord, SelectionPatchR
 from app.serializers import serialize_frame
 from app.services.border import resolve_print_serving_path
 from app.services.render_queue import RenderQueue
+from app.services.storage import remove_immich_print_hardlink, safe_unlink
 
 router = APIRouter(
     prefix="/api/v1/frames",
@@ -62,6 +63,45 @@ def update_selection(
     db.commit()
     db.refresh(frame)
     return serialize_frame(frame)
+
+
+@router.delete("/{frame_id}")
+def remove_frame(
+    frame_id: str,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, object]:
+    """Hard-delete a single frame (REMOVE); surviving frame numbers remain immutable (MAX+1)."""
+    frame = _get_frame_or_404(db, frame_id)
+    roll = db.get(Roll, frame.roll_id)
+    roll_id = frame.roll_id
+    frame_number = frame.frame_number
+    roll_slug = roll.slug if roll is not None else None
+
+    relpaths = [
+        rel
+        for rel in (
+            frame.raw_relpath,
+            frame.latent_relpath,
+            frame.latent_thumb_relpath,
+            frame.contact_relpath,
+            frame.contact_thumb_relpath,
+            frame.print_relpath,
+            frame.print_35mm_relpath,
+            frame.recipe_relpath,
+        )
+        if rel
+    ]
+
+    db.delete(frame)
+    db.commit()
+
+    for rel in relpaths:
+        safe_unlink(settings.data_root / rel)
+    if roll_slug:
+        remove_immich_print_hardlink(settings, roll_slug, frame_number)
+
+    return {"frame_id": frame_id, "roll_id": roll_id, "removed": True}
 
 
 @router.post("/{frame_id}/preview", response_model=FrameRecord)
@@ -167,7 +207,7 @@ async def get_contact_jpeg(
 @router.get("/{frame_id}/print")
 async def get_print_jpeg(
     frame_id: str,
-    border: BorderMode = Query(default="35mm"),
+    border: BorderMode = Query(default="none"),
     v: str | None = Query(default=None),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),

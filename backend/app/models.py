@@ -37,6 +37,10 @@ class Roll(Base):
     slug: Mapped[str] = mapped_column(String(160), unique=True, index=True, nullable=False)
     title: Mapped[str] = mapped_column(String(120), nullable=False)
     default_stock: Mapped[str] = mapped_column(String(64), nullable=False, default="kodak_portra_160")
+    stock_locked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    exposure_rating: Mapped[str] = mapped_column(String(32), nullable=False, default="box")
+    process_mode: Mapped[str] = mapped_column(String(32), nullable=False, default="normal")
+    auto_created: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     raw_purged: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(

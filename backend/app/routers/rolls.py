@@ -6,17 +6,18 @@ import json
 import re
 import secrets
 import time
+from datetime import datetime
 from pathlib import Path
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.auth import SESSION_COOKIE_NAME, get_settings, require_auth, verify_session_token
 from app.config import Settings
 from app.db import get_db
-from app.models import Roll
+from app.models import Roll, UploadSession
 from app.schemas import (
     ApplyStockRequest,
     BorderMode,
@@ -28,10 +29,20 @@ from app.schemas import (
     RollDetail,
     RollSummary,
 )
-from app.serializers import serialize_roll_detail, serialize_roll_summary
+from app.serializers import (
+    ensure_utc,
+    roll_sort_datetime,
+    serialize_roll_detail,
+    serialize_roll_summary,
+)
 from app.services.border import resolve_print_serving_path
 from app.services.render_queue import RenderQueue
-from app.services.storage import create_roll_dirs, iter_zip_entries_file, sanitize_roll_slug
+from app.services.storage import (
+    create_roll_dirs,
+    delete_roll_directories,
+    iter_zip_entries_file,
+    sanitize_roll_slug,
+)
 
 router = APIRouter(
     prefix="/api/v1/rolls",
@@ -63,11 +74,17 @@ def _ensure_raw_not_purged(roll: Roll) -> None:
         )
 
 
+def _roll_sort_key(roll: Roll) -> tuple[datetime, datetime]:
+    sort_dt, _ = roll_sort_datetime(roll)
+    return sort_dt, ensure_utc(roll.created_at)
+
+
 @router.get("", response_model=list[RollSummary], dependencies=[Depends(require_auth)])
 def list_rolls(db: Session = Depends(get_db)) -> list[RollSummary]:
     rolls = db.scalars(
-        select(Roll).options(selectinload(Roll.frames)).order_by(Roll.created_at.desc())
+        select(Roll).options(selectinload(Roll.frames))
     ).all()
+    rolls.sort(key=_roll_sort_key, reverse=True)
     return [serialize_roll_summary(r) for r in rolls]
 
 
@@ -88,7 +105,8 @@ def create_roll(
     roll = Roll(
         slug=slug,
         title=payload.title.strip(),
-        default_stock=payload.default_stock,
+        default_stock=payload.default_stock or "kodak_portra_160",
+        stock_locked=False,
     )
     db.add(roll)
     db.commit()
@@ -100,6 +118,31 @@ def create_roll(
 def get_roll(roll_id: str, db: Session = Depends(get_db)) -> RollDetail:
     roll = _load_roll_or_404(db, roll_id)
     return serialize_roll_detail(roll)
+
+
+@router.delete("/{roll_id}", dependencies=[Depends(require_auth)])
+def discard_empty_roll(
+    roll_id: str,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, object]:
+    """Manually discard an empty roll (DISCARD); returns 409 if the roll still has frames."""
+    roll = _load_roll_or_404(db, roll_id)
+    if roll.frames:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot discard a non-empty roll; remove all frames first.",
+        )
+    slug = roll.slug
+    db.execute(
+        delete(UploadSession).where(
+            (UploadSession.roll_id == roll.id) | (UploadSession.target_roll_id == roll.id)
+        )
+    )
+    db.delete(roll)
+    db.commit()
+    delete_roll_directories(settings, slug)
+    return {"roll_id": roll_id, "discarded": True}
 
 
 @router.post("/{roll_id}/develop", response_model=RollDetail, dependencies=[Depends(require_auth)])
@@ -116,7 +159,20 @@ def develop_roll(
     queue.ensure_dispatch_allowed(db)
 
     chosen_stock = payload.stock or roll.default_stock
-    roll.default_stock = chosen_stock
+    req_rating = (
+        payload.exposure_rating if payload.exposure_rating is not None else roll.exposure_rating
+    )
+    req_process = payload.process_mode if payload.process_mode is not None else roll.process_mode
+    norm_roll = DarkroomParams(
+        stock=chosen_stock,  # type: ignore[arg-type]
+        exposure_rating=req_rating,  # type: ignore[arg-type]
+        process_mode=req_process,  # type: ignore[arg-type]
+    ).normalized()
+
+    roll.default_stock = norm_roll.stock
+    roll.stock_locked = True
+    roll.exposure_rating = norm_roll.exposure_rating
+    roll.process_mode = norm_roll.process_mode
     db.commit()
 
     targets = [
@@ -127,12 +183,13 @@ def develop_roll(
     batch_size = max(1, len(targets))
     for frame in targets:
         current = DarkroomParams.model_validate(json.loads(frame.params_json))
-        updates: dict[str, object] = {"stock": chosen_stock}
-        if payload.exposure_rating is not None:
-            updates["exposure_rating"] = payload.exposure_rating
-        if payload.process_mode is not None:
-            updates["process_mode"] = payload.process_mode
-        updated = current.model_copy(update=updates).normalized()
+        updated = current.model_copy(
+            update={
+                "stock": norm_roll.stock,
+                "exposure_rating": norm_roll.exposure_rating,
+                "process_mode": norm_roll.process_mode,
+            }
+        ).normalized()
         queue.enqueue(
             frame_id=frame.id,
             output_mode="contact",
@@ -154,32 +211,45 @@ def apply_stock_to_roll(
     request: Request,
     db: Session = Depends(get_db),
 ) -> RollDetail:
-    """Batch re-proof contact sheets for all or unprinted frames in a roll."""
+    """RE-ROLL whole roll to a new stock/recipe (scope='all', sanitizes filters, marks prints dirty)."""
     roll = _load_roll_or_404(db, roll_id)
     _ensure_raw_not_purged(roll)
     queue = _get_queue(request)
     queue.ensure_dispatch_allowed(db)
 
-    roll.default_stock = payload.stock
-    db.commit()
+    req_rating = (
+        payload.exposure_rating if payload.exposure_rating is not None else roll.exposure_rating
+    )
+    req_process = payload.process_mode if payload.process_mode is not None else roll.process_mode
+    norm_roll = DarkroomParams(
+        stock=payload.stock,
+        exposure_rating=req_rating,  # type: ignore[arg-type]
+        process_mode=req_process,  # type: ignore[arg-type]
+    ).normalized()
 
-    targets = []
-    for f in sorted(roll.frames, key=lambda x: x.frame_index):
-        if not f.raw_relpath:
-            continue
-        if payload.scope == "unprinted" and f.print_relpath is not None and not f.print_dirty:
-            continue
-        targets.append(f)
+    roll.default_stock = norm_roll.stock
+    roll.stock_locked = True
+    roll.exposure_rating = norm_roll.exposure_rating
+    roll.process_mode = norm_roll.process_mode
+
+    targets = [
+        f for f in sorted(roll.frames, key=lambda x: x.frame_index) if f.raw_relpath
+    ]
+    for frame in targets:
+        if frame.print_relpath is not None:
+            frame.print_dirty = True
+    db.commit()
 
     batch_size = max(1, len(targets))
     for frame in targets:
         current = DarkroomParams.model_validate(json.loads(frame.params_json))
-        updates: dict[str, object] = {"stock": payload.stock}
-        if payload.exposure_rating is not None:
-            updates["exposure_rating"] = payload.exposure_rating
-        if payload.process_mode is not None:
-            updates["process_mode"] = payload.process_mode
-        updated = current.model_copy(update=updates).normalized()
+        updated = current.model_copy(
+            update={
+                "stock": norm_roll.stock,
+                "exposure_rating": norm_roll.exposure_rating,
+                "process_mode": norm_roll.process_mode,
+            }
+        ).normalized()
         queue.enqueue(
             frame_id=frame.id,
             output_mode="contact",
@@ -230,7 +300,7 @@ def print_roll(
 def issue_prints_zip_ticket(
     roll_id: str,
     request: Request,
-    border: BorderMode = Query(default="35mm"),
+    border: BorderMode = Query(default="none"),
     db: Session = Depends(get_db),
 ) -> PrintsZipTicketResponse:
     """Issue a 60s single-use download ticket to bypass iOS Standalone PWA Cookie isolation."""
@@ -255,7 +325,7 @@ def issue_prints_zip_ticket(
 def download_prints_zip(
     roll_id: str,
     request: Request,
-    border: BorderMode = Query(default="35mm"),
+    border: BorderMode = Query(default="none"),
     ticket: str | None = Query(default=None),
     session_cookie: str | None = Cookie(default=None, alias=SESSION_COOKIE_NAME),
     db: Session = Depends(get_db),

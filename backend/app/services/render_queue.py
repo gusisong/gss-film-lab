@@ -36,6 +36,7 @@ from app.services.render_provider import (
     RenderProvider,
     RenderTransientError,
 )
+from app.services.storage import sync_immich_print_hardlink
 
 logger = logging.getLogger(__name__)
 
@@ -249,6 +250,7 @@ class RenderQueue:
             roll = db.get(Roll, frame.roll_id)
             if roll is None:
                 return
+            roll_slug = roll.slug
             raw_path = self.settings.data_root / frame.raw_relpath
             roll_dir = self.settings.rolls_dir / roll.slug
             orig_stem = Path(frame.original_filename).stem
@@ -427,6 +429,9 @@ class RenderQueue:
                 frame.recipe_relpath = str(recipe_path.relative_to(self.settings.data_root))
                 frame.print_dirty = False
                 frame.status = "print_ready"
+                await asyncio.to_thread(
+                    sync_immich_print_hardlink, self.settings, roll_slug, frame
+                )
                 print_master_dest = out_path
                 schedule_border = True
 
@@ -498,6 +503,12 @@ class RenderQueue:
                 if status_val == "ready" and out_35mm.exists():
                     frame.print_35mm_relpath = str(out_35mm.relative_to(self.settings.data_root))
                     frame.border_35mm_status = "ready"
+                    if self.settings.immich_export_border == "35mm":
+                        roll = db.get(Roll, frame.roll_id)
+                        if roll is not None:
+                            await asyncio.to_thread(
+                                sync_immich_print_hardlink, self.settings, roll.slug, frame
+                            )
                 else:
                     frame.print_35mm_relpath = None
                     frame.border_35mm_status = "fallback"
