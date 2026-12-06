@@ -14,48 +14,28 @@
     </pattern>
   </defs>
 
-  <rect x="0" y="0" width="1000" height="560" fill="#16171A"/>
-  <rect x="0" y="0" width="815" height="84" fill="#F4B400"/>
-  <rect x="0" y="484" width="815" height="76" fill="#F4B400"/>
-  <rect x="0" y="84" width="815" height="16" fill="#2D8AD0"/>
-  <rect x="0" y="472" width="815" height="12" fill="#2D8AD0"/>
+  <rect x="0" y="0" width="1000" height="560" fill="#121316"/>
 
-  <g transform="translate(148,18) scale(0.46)"><g transform="translate(-7.754,-8.735)">
-	<polygon
-   id="polygon2"
-   points="27.882,45.612 55.149,11.357 79.922,11.357 48.384,50.748 81.47,95.541 55.149,95.541 27.882,58.039 27.882,95.541 7.754,95.541 7.754,11.357 27.882,11.357 "
-   style="clip-rule:evenodd;fill:#DA0029;fill-rule:evenodd" />
-	<polygon
-   id="polygon4"
-   points="312.141,58.586 331.965,33.614 354.139,33.614 330.361,63.141 356.246,95.541 331.778,95.541 312.141,70.604 312.141,95.541 292.012,95.541 292.012,8.735 312.141,8.735 "
-   style="clip-rule:evenodd;fill:#DA0029;fill-rule:evenodd" />
-	<path
-   id="path6"
-   d="m 110.09,31.6 c 22.113,0 33.958,14.704 33.958,32.832 0,18.131 -11.667,32.834 -33.958,32.834 -22.291,0 -33.959,-14.703 -33.959,-32.834 0,-18.128 11.845,-32.832 33.959,-32.832 z m 0,15.575 c 10.043,0 15.421,7.729 15.421,17.257 0,9.529 -5.299,17.256 -15.421,17.256 -10.124,0 -15.423,-7.727 -15.423,-17.256 0,-9.528 5.377,-17.257 15.423,-17.257 z"
-   style="clip-rule:evenodd;fill:#DA0029;fill-rule:evenodd" />
-	<path
-   id="path8"
-   d="m 183.416,31.6 c 5.459,0 10.483,1.443 14.304,3.877 V 8.735 h 19.283 v 55.697 0 c 0,18.131 -11.42,32.834 -33.587,32.834 -22.167,0 -33.768,-14.703 -33.768,-32.834 0,-18.128 11.777,-32.832 33.768,-32.832 z m 0,15.575 c 9.991,0 15.337,7.729 15.337,17.257 0,9.529 -5.269,17.256 -15.337,17.256 -10.065,0 -15.336,-7.727 -15.336,-17.256 0,-9.528 5.348,-17.257 15.336,-17.257 z"
-   style="clip-rule:evenodd;fill:#DA0029;fill-rule:evenodd" />
-	<path
-   id="path10"
-   d="m 222.957,74.904 c 0,-15.705 11.016,-19.781 28.931,-19.781 h 14.478 c 0,-7.248 -4.993,-9.596 -14.315,-9.596 -8.196,0 -15.533,1.575 -18.744,3.55 V 34.474 c 5.479,-2.312 15.179,-3.142 22.173,-3.142 18.207,0 28.14,7.459 28.14,24.862 v 18.174 c 0,12.836 -11.799,22.898 -29.893,22.898 -19.627,0 -30.77,-8.414 -30.77,-22.362 z m 17.253,-0.8 c 0,-5.191 4.46,-6.709 12.187,-6.709 h 13.969 v 6.529 c 0,4.354 -5.088,7.764 -12.891,7.764 -8.461,0 -13.265,-2.717 -13.265,-7.584 z"
-   style="clip-rule:evenodd;fill:#DA0029;fill-rule:evenodd" />
-</g></g>
-  <text x="738" y="54" text-anchor="end" font-family="JetBrainsMono NF" font-weight="700" font-size="22" letter-spacing="1" fill="#141414">MOTION PICTURE</text>
+  <!-- Left column (38%): Color-temperature coded primary block -->
+  <rect x="76" y="20" width="274" height="520" fill="#3B4A58"/>
+  <rect x="338" y="20" width="12" height="520" fill="#E6DEC8" opacity="0.22"/>
+  <text transform="translate(248,280) rotate(90)" text-anchor="middle" font-family="D-DIN, Montserrat, Liberation Sans" font-weight="800" font-size="38" letter-spacing="2.4" fill="#F6F2EA">KODAK VISION3</text>
+  <text transform="translate(186,280) rotate(90)" text-anchor="middle" font-family="D-DIN, JetBrainsMono NF, Liberation Sans" font-weight="700" font-size="20" letter-spacing="2.8" fill="#E6DEC8">TUNGSTEN · 3200K</text>
+  <line x1="154" y1="56" x2="154" y2="504" stroke="#E6DEC8" stroke-width="1.5" opacity="0.45"/>
+  <text transform="translate(118,280) rotate(90)" text-anchor="middle" font-family="D-DIN, JetBrainsMono NF, Liberation Sans" font-weight="600" font-size="16" letter-spacing="2.0" fill="#E6DEC8" opacity="0.90">MOTION PICTURE · 135-36</text>
 
-  <text x="150" y="160" font-family="Montserrat" font-weight="700" font-size="30" letter-spacing="3" fill="#2D8AD0">VISION3 · TUNGSTEN</text>
-  <text x="146" y="302" font-family="JetBrainsMono NF" font-weight="800" font-size="136" letter-spacing="-4" fill="#F4F2EC">5219</text>
-  <text x="152" y="362" font-family="Montserrat" font-weight="700" font-size="34" letter-spacing="1.5" fill="#D8D6D0">500T · HAND-ROLLED 135</text>
+  <!-- Middle column (44%): Archival warm cream stock data block -->
+  <rect x="350" y="20" width="316" height="520" fill="#E6DEC8"/>
+  <text transform="translate(538,280) rotate(90)" text-anchor="middle" font-family="D-DIN, JetBrainsMono NF, Montserrat, Liberation Sans" font-weight="800" font-size="118" letter-spacing="-4" fill="#16171A">500T</text>
+  <line x1="498" y1="52" x2="498" y2="508" stroke="#16171A" stroke-width="2" opacity="0.28"/>
+  <text transform="translate(420,280) rotate(90)" text-anchor="middle" font-family="D-DIN, JetBrainsMono NF, Liberation Sans" font-weight="800" font-size="68" letter-spacing="2" fill="#16171A">5219</text>
+  <text transform="translate(376,280) rotate(90)" text-anchor="middle" font-family="D-DIN, Montserrat, Liberation Sans" font-weight="700" font-size="21" letter-spacing="2.4" fill="#2A2C30">COLOR NEGATIVE FILM</text>
 
-  <rect x="152" y="392" width="142" height="52" rx="6" fill="none" stroke="#2D8AD0" stroke-width="3.5"/>
-  <text x="223" y="428" text-anchor="middle" font-family="JetBrainsMono NF" font-weight="800" font-size="30" fill="#2D8AD0">ECN-2</text>
-  <text x="322" y="427" font-family="JetBrainsMono NF" font-weight="700" font-size="26" fill="#C4C6CC">EI 500/28°</text>
+  <!-- Right column (18%): Process & bulk-loaded engineering stripe -->
+  <rect x="666" y="20" width="130" height="520" fill="#D47D2A"/>
+  <text transform="translate(722,280) rotate(90)" text-anchor="middle" font-family="D-DIN, JetBrainsMono NF, Liberation Sans" font-weight="800" font-size="21" letter-spacing="1.6" fill="#F6F2EA">ECN-2 · 36 EXP · BULK LOADED</text>
 
-  <text x="152" y="532" font-family="JetBrainsMono NF" font-weight="800" font-size="24" fill="#141414">ISO 500 · 36 EXP</text>
-  <text x="738" y="532" text-anchor="end" font-family="JetBrainsMono NF" font-weight="700" font-size="20" fill="#141414">EASTMAN 35MM</text>
-
-  <rect x="847" y="44" width="76" height="472" fill="#16171A"/>
+  <rect x="847" y="44" width="76" height="472" fill="#121316"/>
   <rect x="855" y="55" width="26" height="70" rx="2" fill="url(#dxSilver)"/><rect x="855" y="55" width="3" height="70" fill="#F0F3F7" opacity="0.7"/>
   <rect x="889" y="55" width="26" height="70" rx="2" fill="url(#dxSilver)"/><rect x="889" y="55" width="3" height="70" fill="#F0F3F7" opacity="0.7"/>
   <rect x="855" y="131" width="26" height="70" rx="2" fill="url(#dxSilver)"/><rect x="855" y="131" width="3" height="70" fill="#F0F3F7" opacity="0.7"/>

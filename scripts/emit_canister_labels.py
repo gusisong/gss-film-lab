@@ -391,30 +391,41 @@ def build_cinestill_800t() -> str:
 ''')
 
 
-def build_vision3(code: str, speed_label: str, balance: str, iso_num: str, ei_text: str, accent: str, row1: str, row2: str) -> str:
-    """Vision3 cinema stocks centered for x in [80, 805]."""
-    kodak_red = _kodak_wordmark_group("#DA0029")
-    dx = _dx_block(row1, row2, bg="#16171A")
+def build_vision3(
+    code: str,
+    speed_label: str,
+    balance_temp: str,
+    primary_color: str,
+    stripe_color: str,
+    row1: str,
+    row2: str,
+) -> str:
+    """Vision3 bulk-loaded 3-column industrial archival matte paper label on matte-black steel."""
+    dx = _dx_block(row1, row2, bg="#121316")
+    # Sticker area spans x in [76, 796] (w=720), y in [20, 540] (h=520),
+    # leaving 20px (~1.34mm) top & bottom bare matte-black steel margins.
+    # Columns: Left 38% (76..350), Middle 44% (350..666), Right 18% (666..796).
     return wrap_svg(f'''
-  <rect x="0" y="0" width="1000" height="560" fill="#16171A"/>
-  <rect x="0" y="0" width="815" height="84" fill="#F4B400"/>
-  <rect x="0" y="484" width="815" height="76" fill="#F4B400"/>
-  <rect x="0" y="84" width="815" height="16" fill="{accent}"/>
-  <rect x="0" y="472" width="815" height="12" fill="{accent}"/>
+  <rect x="0" y="0" width="1000" height="560" fill="#121316"/>
 
-  <g transform="translate(148,18) scale(0.46)">{kodak_red}</g>
-  <text x="738" y="54" text-anchor="end" font-family="JetBrainsMono NF" font-weight="700" font-size="22" letter-spacing="1" fill="#141414">MOTION PICTURE</text>
+  <!-- Left column (38%): Color-temperature coded primary block -->
+  <rect x="76" y="20" width="274" height="520" fill="{primary_color}"/>
+  <rect x="338" y="20" width="12" height="520" fill="#E6DEC8" opacity="0.22"/>
+  <text transform="translate(248,280) rotate(90)" text-anchor="middle" font-family="D-DIN, Montserrat, Liberation Sans" font-weight="800" font-size="38" letter-spacing="2.4" fill="#F6F2EA">KODAK VISION3</text>
+  <text transform="translate(186,280) rotate(90)" text-anchor="middle" font-family="D-DIN, JetBrainsMono NF, Liberation Sans" font-weight="700" font-size="20" letter-spacing="2.8" fill="#E6DEC8">{balance_temp}</text>
+  <line x1="154" y1="56" x2="154" y2="504" stroke="#E6DEC8" stroke-width="1.5" opacity="0.45"/>
+  <text transform="translate(118,280) rotate(90)" text-anchor="middle" font-family="D-DIN, JetBrainsMono NF, Liberation Sans" font-weight="600" font-size="16" letter-spacing="2.0" fill="#E6DEC8" opacity="0.90">MOTION PICTURE · 135-36</text>
 
-  <text x="150" y="160" font-family="Montserrat" font-weight="700" font-size="30" letter-spacing="3" fill="{accent}">VISION3 · {balance}</text>
-  <text x="146" y="302" font-family="JetBrainsMono NF" font-weight="800" font-size="136" letter-spacing="-4" fill="#F4F2EC">{code}</text>
-  <text x="152" y="362" font-family="Montserrat" font-weight="700" font-size="34" letter-spacing="1.5" fill="#D8D6D0">{speed_label} · HAND-ROLLED 135</text>
+  <!-- Middle column (44%): Archival warm cream stock data block -->
+  <rect x="350" y="20" width="316" height="520" fill="#E6DEC8"/>
+  <text transform="translate(538,280) rotate(90)" text-anchor="middle" font-family="D-DIN, JetBrainsMono NF, Montserrat, Liberation Sans" font-weight="800" font-size="118" letter-spacing="-4" fill="#16171A">{speed_label}</text>
+  <line x1="498" y1="52" x2="498" y2="508" stroke="#16171A" stroke-width="2" opacity="0.28"/>
+  <text transform="translate(420,280) rotate(90)" text-anchor="middle" font-family="D-DIN, JetBrainsMono NF, Liberation Sans" font-weight="800" font-size="68" letter-spacing="2" fill="#16171A">{code}</text>
+  <text transform="translate(376,280) rotate(90)" text-anchor="middle" font-family="D-DIN, Montserrat, Liberation Sans" font-weight="700" font-size="21" letter-spacing="2.4" fill="#2A2C30">COLOR NEGATIVE FILM</text>
 
-  <rect x="152" y="392" width="142" height="52" rx="6" fill="none" stroke="{accent}" stroke-width="3.5"/>
-  <text x="223" y="428" text-anchor="middle" font-family="JetBrainsMono NF" font-weight="800" font-size="30" fill="{accent}">ECN-2</text>
-  <text x="322" y="427" font-family="JetBrainsMono NF" font-weight="700" font-size="26" fill="#C4C6CC">{ei_text}</text>
-
-  <text x="152" y="532" font-family="JetBrainsMono NF" font-weight="800" font-size="24" fill="#141414">ISO {iso_num} · 36 EXP</text>
-  <text x="738" y="532" text-anchor="end" font-family="JetBrainsMono NF" font-weight="700" font-size="20" fill="#141414">EASTMAN 35MM</text>
+  <!-- Right column (18%): Process & bulk-loaded engineering stripe -->
+  <rect x="666" y="20" width="130" height="520" fill="{stripe_color}"/>
+  <text transform="translate(722,280) rotate(90)" text-anchor="middle" font-family="D-DIN, JetBrainsMono NF, Liberation Sans" font-weight="800" font-size="21" letter-spacing="1.6" fill="#F6F2EA">ECN-2 · 36 EXP · BULK LOADED</text>
 
   {dx}
 ''')
@@ -430,9 +441,9 @@ LABELS = {
     "kodak_trix_400.svg": build_trix_400(),
     "ilford_hp5_plus.svg": build_ilford_hp5(),
     "cinestill_800t.svg": build_cinestill_800t(),
-    "kodak_vision3_50d.svg": build_vision3("5203", "50D", "DAYLIGHT", "50", "EI 50/18°", "#F2C94C", "101101", "101101"),
-    "kodak_vision3_250d.svg": build_vision3("5207", "250D", "DAYLIGHT", "250", "EI 250/25°", "#E67228", "100100", "101101"),
-    "kodak_vision3_500t.svg": build_vision3("5219", "500T", "TUNGSTEN", "500", "EI 500/28°", "#2D8AD0", "111010", "101101"),
+    "kodak_vision3_50d.svg": build_vision3("5203", "50D", "DAYLIGHT · 5500K", "#B88B3B", "#3A3E42", "101101", "101101"),
+    "kodak_vision3_250d.svg": build_vision3("5207", "250D", "DAYLIGHT · 5500K", "#4C594B", "#D47D2A", "100100", "101101"),
+    "kodak_vision3_500t.svg": build_vision3("5219", "500T", "TUNGSTEN · 3200K", "#3B4A58", "#D47D2A", "111010", "101101"),
 }
 
 for fname, content in LABELS.items():
