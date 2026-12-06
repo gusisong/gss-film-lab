@@ -3,6 +3,38 @@
  * Isolated visual layer: all colors, typography, spacing, radii & motion
  * ========================================================================== */
 
+@font-face {
+  font-family: "LeicaSans";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/LeicaSans-Regular.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "LeicaSans";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/LeicaSans-Medium.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "LeicaSans";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/LeicaSans-Bold.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "LG1050";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/LG1050.woff2") format("woff2");
+}
+
 :root {
   /* Charcoal Darkroom Surfaces */
   --bg-canvas: #0d0d0f;
@@ -54,9 +86,9 @@
   --stock-trix400: #c9a43b;
 
   /* Typography */
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "PingFang SC",
+  --font-sans: "LeicaSans", "D-DIN-PRO", "D-DIN", -apple-system, BlinkMacSystemFont, "SF Pro Text",
     "Helvetica Neue", sans-serif;
-  --font-mono: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
+  --font-mono: "LG1050", "D-DIN-PRO", "D-DIN", "SF Mono", ui-monospace, Menlo, monospace;
 
   /* Spacing Scale */
   --space-1: 4px;

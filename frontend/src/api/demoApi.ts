@@ -4,11 +4,15 @@
  */
 
 import {
+  ArchiveStockStat,
+  ArchiveStatsResponse,
   BorderMode,
   DarkroomParams,
+  ExposureRating,
   FrameRecord,
   ModalStatusResponse,
   PrintsZipTicketResponse,
+  ProcessMode,
   RollDetail,
   RollSummary,
   StockId,
@@ -29,6 +33,10 @@ interface InternalRoll {
   slug: string;
   title: string;
   default_stock: StockId;
+  stock_locked: boolean;
+  exposure_rating: ExposureRating;
+  process_mode: ProcessMode;
+  auto_created: boolean;
   raw_purged: boolean;
   created_at: string;
   frames: InternalFrame[];
@@ -309,8 +317,12 @@ export class DemoFilmLabApi implements FilmLabApi {
       {
         id: "roll-hakone-03",
         slug: "2026-12-03_Hakone-Dawn",
-        title: "Hakone Dawn · 未定卷潜影",
+        title: "Hakone Dawn",
         default_stock: "fuji_velvia_50",
+        stock_locked: false,
+        exposure_rating: "box",
+        process_mode: "normal",
+        auto_created: false,
         raw_purged: false,
         created_at: "2026-12-03T08:00:00Z",
         frames: latentFrames,
@@ -318,8 +330,12 @@ export class DemoFilmLabApi implements FilmLabApi {
       {
         id: "roll-kyoto-01",
         slug: "2026-12-01_Kyoto-Arashiyama",
-        title: "Kyoto · 岚山暮色",
+        title: "Kyoto · Arashiyama",
         default_stock: "kodak_portra_160",
+        stock_locked: true,
+        exposure_rating: "over_2_3",
+        process_mode: "normal",
+        auto_created: false,
         raw_purged: false,
         created_at: "2026-12-01T16:10:00Z",
         frames: kyotoFrames,
@@ -327,20 +343,31 @@ export class DemoFilmLabApi implements FilmLabApi {
       {
         id: "roll-shinjuku-02",
         slug: "2026-12-02_Shinjuku-Night",
-        title: "Shinjuku · 霓虹雨夜",
+        title: "Shinjuku · Rain",
         default_stock: "kodak_vision3_500t",
+        stock_locked: true,
+        exposure_rating: "box",
+        process_mode: "normal",
+        auto_created: false,
         raw_purged: false,
         created_at: "2026-12-02T20:10:00Z",
         frames: shinjukuFrames,
       },
       {
         id: "roll-ginza-04",
-        slug: "2026-12-03_Ginza-Monochrome",
-        title: "Ginza · 银盐街拍",
+        slug: "2026-11-28_Ginza-Monochrome",
+        title: "Ginza · Monochrome",
         default_stock: "kodak_trix_400",
+        stock_locked: true,
+        exposure_rating: "box",
+        process_mode: "push_1",
+        auto_created: false,
         raw_purged: false,
-        created_at: "2026-12-03T14:10:00Z",
-        frames: trixFrames,
+        created_at: "2026-11-28T14:10:00Z",
+        frames: trixFrames.map((f, idx) => ({
+          ...f,
+          captured_at: `2026-11-28 14:${String(10 + idx + 1).padStart(2, "0")}:00`,
+        })),
       },
     ];
   }
@@ -353,21 +380,47 @@ export class DemoFilmLabApi implements FilmLabApi {
     return true;
   }
 
+  private getRollTiming(r: InternalRoll): {
+    captured_at: string | null;
+    sort_timestamp: string;
+    year_month: string;
+  } {
+    const ordered = [...r.frames].sort((a, b) => a.frame_index - b.frame_index);
+    const firstCaptured = ordered.find((f) => !!f.captured_at)?.captured_at ?? null;
+    const capturedIso = firstCaptured ? `${firstCaptured.replace(" ", "T")}Z` : null;
+    const sortTs = capturedIso ?? r.created_at;
+    return {
+      captured_at: capturedIso,
+      sort_timestamp: sortTs,
+      year_month: sortTs.slice(0, 7),
+    };
+  }
+
   private toSummary(r: InternalRoll): RollSummary {
+    const timing = this.getRollTiming(r);
     return {
       id: r.id,
       slug: r.slug,
       title: r.title,
       default_stock: r.default_stock,
+      stock_locked: r.stock_locked,
+      exposure_rating: r.exposure_rating,
+      process_mode: r.process_mode,
+      auto_created: r.auto_created,
       raw_purged: r.raw_purged,
       created_at: r.created_at,
+      captured_at: timing.captured_at,
+      sort_timestamp: timing.sort_timestamp,
+      year_month: timing.year_month,
       total_frames: r.frames.length,
       max_frames: 36,
       is_full: r.frames.length >= 36,
       selected_count: r.frames.filter((f) => f.selected_for_print).length,
       latent_count: r.frames.filter((f) => f.status === "latent_ready").length,
+      developing_count: r.frames.filter((f) => f.status === "contact_queued").length,
       contact_ready_count: r.frames.filter((f) => !!f.contact_url).length,
-      print_ready_count: r.frames.filter((f) => f.status === "print_ready").length,
+      printing_count: r.frames.filter((f) => f.status === "print_queued").length,
+      print_ready_count: r.frames.filter((f) => f.status === "print_ready" && !f.print_dirty).length,
       preview_urls: r.frames
         .slice(0, 4)
         .map((f) => f.contact_thumb_url ?? f.latent_thumb_url ?? ""),
@@ -416,7 +469,9 @@ export class DemoFilmLabApi implements FilmLabApi {
   }
 
   async listRolls(): Promise<RollSummary[]> {
-    return this.rolls.map((r) => this.toSummary(r));
+    return this.rolls
+      .map((r) => this.toSummary(r))
+      .sort((a, b) => b.sort_timestamp.localeCompare(a.sort_timestamp));
   }
 
   async createRoll(input: CreateRollInput): Promise<RollDetail> {
@@ -427,7 +482,11 @@ export class DemoFilmLabApi implements FilmLabApi {
       id,
       slug: `${today}_${clean || "Roll"}`,
       title: input.title.trim(),
-      default_stock: input.default_stock,
+      default_stock: input.default_stock ?? "kodak_portra_160",
+      stock_locked: Boolean(input.default_stock),
+      exposure_rating: "box",
+      process_mode: "normal",
+      auto_created: false,
       raw_purged: false,
       created_at: new Date().toISOString(),
       frames: [],
@@ -442,6 +501,15 @@ export class DemoFilmLabApi implements FilmLabApi {
     return this.toDetail(roll);
   }
 
+  async deleteRoll(rollId: string): Promise<void> {
+    const idx = this.rolls.findIndex((r) => r.id === rollId);
+    if (idx < 0) throw new Error("Roll not found");
+    if (this.rolls[idx].frames.length > 0) {
+      throw new Error("HTTP 409 Conflict: Cannot discard non-empty roll.");
+    }
+    this.rolls.splice(idx, 1);
+  }
+
   async developRoll(rollId: string, opts?: StockId | DevelopRollOptions): Promise<RollDetail> {
     this.assertNotHalted();
     const roll = this.rolls.find((r) => r.id === rollId);
@@ -451,6 +519,9 @@ export class DemoFilmLabApi implements FilmLabApi {
     const parsed: DevelopRollOptions = typeof opts === "string" ? { stock: opts } : (opts ?? {});
     const chosenStock = parsed.stock ?? roll.default_stock;
     roll.default_stock = chosenStock;
+    roll.stock_locked = true;
+    if (parsed.exposure_rating) roll.exposure_rating = parsed.exposure_rating;
+    if (parsed.process_mode) roll.process_mode = parsed.process_mode;
     const meta = getStockMeta(chosenStock);
     this.modalStatus.health_state = "active";
     this.modalStatus.active_containers = Math.min(4, roll.frames.length);
@@ -496,6 +567,9 @@ export class DemoFilmLabApi implements FilmLabApi {
     if (roll.raw_purged) throw new Error("原片已清理，无法重出样");
 
     roll.default_stock = stock;
+    roll.stock_locked = true;
+    if (opts?.exposure_rating) roll.exposure_rating = opts.exposure_rating;
+    if (opts?.process_mode) roll.process_mode = opts.process_mode;
     this.modalStatus.health_state = "active";
     this.modalStatus.active_containers = Math.min(4, roll.frames.length);
     await wait(500);
@@ -580,6 +654,17 @@ export class DemoFilmLabApi implements FilmLabApi {
         f.selected_for_print = selectedForPrint;
         const { scene: _scene, ...rest } = f;
         return { ...rest };
+      }
+    }
+    throw new Error("Frame not found");
+  }
+
+  async deleteFrame(frameId: string): Promise<void> {
+    for (const r of this.rolls) {
+      const idx = r.frames.findIndex((x) => x.id === frameId);
+      if (idx >= 0) {
+        r.frames.splice(idx, 1);
+        return;
       }
     }
     throw new Error("Frame not found");
@@ -694,6 +779,10 @@ export class DemoFilmLabApi implements FilmLabApi {
           slug: `${roll.slug}-2`,
           title: overflowTitle,
           default_stock: roll.default_stock,
+          stock_locked: roll.stock_locked,
+          exposure_rating: roll.exposure_rating,
+          process_mode: roll.process_mode,
+          auto_created: true,
           raw_purged: false,
           created_at: new Date().toISOString(),
           frames: [],
@@ -703,7 +792,8 @@ export class DemoFilmLabApi implements FilmLabApi {
       roll = overflow;
     }
 
-    const nextIdx = roll.frames.length + 1;
+    const maxIdx = roll.frames.reduce((m, f) => Math.max(m, f.frame_index), 0);
+    const nextIdx = maxIdx + 1;
     const frameNumber = `${String(nextIdx).padStart(2, "0")}A`;
     const scene = SCENES[nextIdx % SCENES.length];
     const params: DarkroomParams = normalizeDarkroomParams({
@@ -745,6 +835,49 @@ export class DemoFilmLabApi implements FilmLabApi {
       scene,
     });
     return this.toDetail(roll);
+  }
+
+  async getArchiveStats(): Promise<ArchiveStatsResponse> {
+    const validRolls = this.rolls.filter((r) => r.stock_locked && r.frames.length > 0);
+    let totalFrames = 0;
+    const allDates: string[] = [];
+    const byStock = new Map<StockId, { rollCount: number; frameCount: number }>();
+
+    for (const roll of validRolls) {
+      const cnt = roll.frames.length;
+      totalFrames += cnt;
+      const cur = byStock.get(roll.default_stock) ?? { rollCount: 0, frameCount: 0 };
+      cur.rollCount += 1;
+      cur.frameCount += cnt;
+      byStock.set(roll.default_stock, cur);
+      for (const f of roll.frames) {
+        if (f.captured_at) {
+          allDates.push(`${f.captured_at.replace(" ", "T")}Z`);
+        }
+      }
+    }
+
+    allDates.sort();
+    const stocks: ArchiveStockStat[] = Array.from(byStock.entries())
+      .map(([stockId, stats]) => {
+        const meta = getStockMeta(stockId);
+        return {
+          stock_id: stockId,
+          display_name: meta.displayName,
+          short_name: meta.shortName,
+          roll_count: stats.rollCount,
+          frame_count: stats.frameCount,
+        };
+      })
+      .sort((a, b) => b.frame_count - a.frame_count || b.roll_count - a.roll_count);
+
+    return {
+      valid_roll_count: validRolls.length,
+      total_frame_count: totalFrames,
+      earliest_captured_at: allDates[0] ?? null,
+      latest_captured_at: allDates[allDates.length - 1] ?? null,
+      stocks,
+    };
   }
 
   async getModalStatus(): Promise<ModalStatusResponse> {

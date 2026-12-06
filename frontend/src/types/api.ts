@@ -48,6 +48,7 @@ export interface StockMeta {
   edgeMark: string;
   badgeVar: string;
   canisterImage: string;
+  canisterThumbImage: string;
   shortNote: string;
   supportsOverexposureRating: boolean;
   supportsPushProcess: boolean;
@@ -55,6 +56,7 @@ export interface StockMeta {
 }
 
 export const UNEXPOSED_CANISTER_IMAGE = "/canisters/unexposed_black.png";
+export const UNEXPOSED_CANISTER_THUMB = "/canisters/thumbs/unexposed_black.webp";
 
 export const STOCK_CATALOG: readonly StockMeta[] = [
   {
@@ -69,7 +71,8 @@ export const STOCK_CATALOG: readonly StockMeta[] = [
     edgeMark: "FUJICHROME RDP III 100F",
     badgeVar: "var(--stock-provia)",
     canisterImage: "/canisters/fuji_provia_100f.png",
-    shortNote: "中性通透 · D50 观片灯箱",
+    canisterThumbImage: "/canisters/thumbs/fuji_provia_100f.webp",
+    shortNote: "E-6 · D50",
     supportsOverexposureRating: false,
     supportsPushProcess: false,
     supportsColorTempFilter: true,
@@ -86,7 +89,8 @@ export const STOCK_CATALOG: readonly StockMeta[] = [
     edgeMark: "KODAK EKTACHROME E100",
     badgeVar: "var(--stock-e100)",
     canisterImage: "/canisters/kodak_ektachrome_e100.png",
-    shortNote: "清冷高洁 · D50 观片灯箱",
+    canisterThumbImage: "/canisters/thumbs/kodak_ektachrome_e100.webp",
+    shortNote: "E-6 · D50",
     supportsOverexposureRating: false,
     supportsPushProcess: false,
     supportsColorTempFilter: true,
@@ -103,7 +107,8 @@ export const STOCK_CATALOG: readonly StockMeta[] = [
     edgeMark: "FUJICHROME RVP 50",
     badgeVar: "var(--stock-velvia50)",
     canisterImage: "/canisters/fuji_velvia_50.png",
-    shortNote: "RVP 50 浓郁反差 · 风景反转",
+    canisterThumbImage: "/canisters/thumbs/fuji_velvia_50.webp",
+    shortNote: "E-6 · RVP 50",
     supportsOverexposureRating: false,
     supportsPushProcess: false,
     supportsColorTempFilter: true,
@@ -120,7 +125,8 @@ export const STOCK_CATALOG: readonly StockMeta[] = [
     edgeMark: "KODAK PORTRA 160",
     badgeVar: "var(--stock-portra160)",
     canisterImage: "/canisters/kodak_portra_160.png",
-    shortNote: "暖金肤色 · 日常主力负片",
+    canisterThumbImage: "/canisters/thumbs/kodak_portra_160.webp",
+    shortNote: "C-41 · NEG",
     supportsOverexposureRating: true,
     supportsPushProcess: true,
     supportsColorTempFilter: true,
@@ -137,7 +143,8 @@ export const STOCK_CATALOG: readonly StockMeta[] = [
     edgeMark: "KODAK PORTRA 400",
     badgeVar: "var(--stock-portra400)",
     canisterImage: "/canisters/kodak_portra_400.png",
-    shortNote: "琥珀宽容 · 全天候负片",
+    canisterThumbImage: "/canisters/thumbs/kodak_portra_400.webp",
+    shortNote: "C-41 · NEG",
     supportsOverexposureRating: true,
     supportsPushProcess: true,
     supportsColorTempFilter: true,
@@ -154,7 +161,8 @@ export const STOCK_CATALOG: readonly StockMeta[] = [
     edgeMark: "KODAK EKTAR 100",
     badgeVar: "var(--stock-ektar100)",
     canisterImage: "/canisters/kodak_ektar_100.png",
-    shortNote: "红金饱和 · 极细颗粒负片",
+    canisterThumbImage: "/canisters/thumbs/kodak_ektar_100.webp",
+    shortNote: "C-41 · NEG",
     supportsOverexposureRating: true,
     supportsPushProcess: true,
     supportsColorTempFilter: true,
@@ -171,7 +179,8 @@ export const STOCK_CATALOG: readonly StockMeta[] = [
     edgeMark: "CINESTILL 800T",
     badgeVar: "var(--stock-cinestill800t)",
     canisterImage: "/canisters/cinestill_800t.png",
-    shortNote: "3200K 电影灯光 · 霓虹夜色",
+    canisterThumbImage: "/canisters/thumbs/cinestill_800t.webp",
+    shortNote: "C-41 · 3200K",
     supportsOverexposureRating: true,
     supportsPushProcess: true,
     supportsColorTempFilter: true,
@@ -189,7 +198,8 @@ export const STOCK_CATALOG: readonly StockMeta[] = [
     edgeMark: "KODAK 5207 250D",
     badgeVar: "var(--stock-vision250d)",
     canisterImage: "/canisters/kodak_vision3_250d.png",
-    shortNote: "5207 日光电影负片 · ECN-2",
+    canisterThumbImage: "/canisters/thumbs/kodak_vision3_250d.webp",
+    shortNote: "ECN-2 · 5207",
     supportsOverexposureRating: true,
     supportsPushProcess: true,
     supportsColorTempFilter: true,
@@ -207,7 +217,8 @@ export const STOCK_CATALOG: readonly StockMeta[] = [
     edgeMark: "KODAK 5219 500T",
     badgeVar: "var(--stock-vision500t)",
     canisterImage: "/canisters/kodak_vision3_500t.png",
-    shortNote: "5219 钨丝电影负片 · ECN-2",
+    canisterThumbImage: "/canisters/thumbs/kodak_vision3_500t.webp",
+    shortNote: "ECN-2 · 5219",
     supportsOverexposureRating: true,
     supportsPushProcess: true,
     supportsColorTempFilter: true,
@@ -225,7 +236,8 @@ export const STOCK_CATALOG: readonly StockMeta[] = [
     edgeMark: "KODAK 5203 50D",
     badgeVar: "var(--stock-vision50d)",
     canisterImage: "/canisters/kodak_vision3_50d.png",
-    shortNote: "5203 极细日光电影 · ECN-2",
+    canisterThumbImage: "/canisters/thumbs/kodak_vision3_50d.webp",
+    shortNote: "ECN-2 · 5203",
     supportsOverexposureRating: true,
     supportsPushProcess: true,
     supportsColorTempFilter: true,
@@ -242,7 +254,8 @@ export const STOCK_CATALOG: readonly StockMeta[] = [
     edgeMark: "ILFORD HP5 PLUS 400",
     badgeVar: "var(--stock-hp5)",
     canisterImage: "/canisters/ilford_hp5_plus.png",
-    shortNote: "宽容度银盐黑白 · 柔顺灰阶",
+    canisterThumbImage: "/canisters/thumbs/ilford_hp5_plus.webp",
+    shortNote: "B&W · ISO 400",
     supportsOverexposureRating: true,
     supportsPushProcess: true,
     supportsColorTempFilter: false,
@@ -259,7 +272,8 @@ export const STOCK_CATALOG: readonly StockMeta[] = [
     edgeMark: "KODAK 400TX",
     badgeVar: "var(--stock-trix400)",
     canisterImage: "/canisters/kodak_trix_400.png",
-    shortNote: "经典硬朗黑白 · 街拍银盐颗粒",
+    canisterThumbImage: "/canisters/thumbs/kodak_trix_400.webp",
+    shortNote: "B&W · 400TX",
     supportsOverexposureRating: true,
     supportsPushProcess: true,
     supportsColorTempFilter: false,
@@ -289,9 +303,9 @@ export const EXPOSURE_RATING_OPTIONS: readonly {
   label: string;
   note: string;
 }[] = [
-  { id: "box", label: "标准 (Box)", note: "按额定感光度准确测光冲洗" },
-  { id: "over_2_3", label: "过曝 +2/3", note: "降 ISO 过曝 2/3 档，拉回高光、提亮暗部质感" },
-  { id: "over_1", label: "过曝 +1", note: "负片经典过曝 1 档定调，肤色与高光更柔滑" },
+  { id: "box", label: "0", note: "EI BOX" },
+  { id: "over_2_3", label: "+⅔", note: "EI +2/3" },
+  { id: "over_1", label: "+1", note: "EI +1" },
 ];
 
 export const PROCESS_MODE_OPTIONS: readonly {
@@ -299,9 +313,9 @@ export const PROCESS_MODE_OPTIONS: readonly {
   label: string;
   note: string;
 }[] = [
-  { id: "normal", label: "标准 (N)", note: "标准药水时长显影 · 原生反差与颗粒" },
-  { id: "push_1", label: "迫冲 +1", note: "延长显影 +1 档 · 反差更硬、银盐颗粒略显" },
-  { id: "push_2", label: "迫冲 +2", note: "强迫显影 +2 档 · 浓郁阴影与粗犷胶片颗粒" },
+  { id: "normal", label: "N", note: "STD" },
+  { id: "push_1", label: "+1", note: "PUSH +1" },
+  { id: "push_2", label: "+2", note: "PUSH +2" },
 ];
 
 export const DIFFUSION_FILTER_OPTIONS: readonly {
@@ -309,9 +323,9 @@ export const DIFFUSION_FILTER_OPTIONS: readonly {
   label: string;
   note: string;
 }[] = [
-  { id: "none", label: "无柔光", note: "忠实保留 Leica ASPH 锐利反差" },
-  { id: "bpm_1_8", label: "黑柔 1/8", note: "高光微晕散、保持暗部扎实不发灰" },
-  { id: "bpm_1_4", label: "黑柔 1/4", note: "明显夜灯柔焦光晕 · 适合人像与街灯" },
+  { id: "none", label: "OFF", note: "BPM OFF" },
+  { id: "bpm_1_8", label: "⅛", note: "BPM 1/8" },
+  { id: "bpm_1_4", label: "¼", note: "BPM 1/4" },
 ];
 
 export const COLOR_TEMP_FILTER_OPTIONS: readonly {
@@ -319,11 +333,11 @@ export const COLOR_TEMP_FILTER_OPTIONS: readonly {
   label: string;
   note: string;
 }[] = [
-  { id: "none", label: "无滤镜", note: "默认沿用机身实拍白平衡（As-Shot），稳妥出片" },
-  { id: "80a", label: "80A", note: "强效蓝滤镜 · 校正日光卷在室内钨丝灯下的暖黄偏色" },
-  { id: "80b", label: "80B", note: "温和蓝滤镜 · 适度中和暖光室内黄调" },
-  { id: "85", label: "85", note: "日光暖滤镜 · 让 500T / 800T 灯光卷在户外不泛冷蓝" },
-  { id: "85b", label: "85B", note: "强效暖滤镜 · 灯光卷户外日光经典矫正" },
+  { id: "none", label: "AS", note: "AS-SHOT" },
+  { id: "80a", label: "80A", note: "80A" },
+  { id: "80b", label: "80B", note: "80B" },
+  { id: "85", label: "85", note: "85" },
+  { id: "85b", label: "85B", note: "85B" },
 ];
 
 export interface LensFilterParams {
@@ -375,20 +389,45 @@ export interface RollSummary {
   slug: string;
   title: string;
   default_stock: StockId;
+  stock_locked: boolean;
+  exposure_rating: ExposureRating;
+  process_mode: ProcessMode;
+  auto_created: boolean;
   raw_purged: boolean;
   created_at: string;
+  captured_at: string | null;
+  sort_timestamp: string;
+  year_month: string;
   total_frames: number;
   max_frames: number;
   is_full: boolean;
   selected_count: number;
   latent_count: number;
+  developing_count: number;
   contact_ready_count: number;
+  printing_count: number;
   print_ready_count: number;
   preview_urls: string[];
 }
 
 export interface RollDetail extends RollSummary {
   frames: FrameRecord[];
+}
+
+export interface ArchiveStockStat {
+  stock_id: StockId;
+  display_name: string;
+  short_name: string;
+  roll_count: number;
+  frame_count: number;
+}
+
+export interface ArchiveStatsResponse {
+  valid_roll_count: number;
+  total_frame_count: number;
+  earliest_captured_at: string | null;
+  latest_captured_at: string | null;
+  stocks: ArchiveStockStat[];
 }
 
 export interface PrintsZipTicketResponse {

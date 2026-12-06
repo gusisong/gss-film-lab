@@ -63,6 +63,12 @@ frontend/dist/
 frontend/.vite/
 *.tsbuildinfo
 
+# Proprietary Leica Fonts (copyrighted local slots)
+frontend/public/fonts/*.woff2
+frontend/public/fonts/*.woff
+frontend/public/fonts/*.ttf
+frontend/public/fonts/*.otf
+
 # Rust / Cargo (if local benchmarks or helpers exist)
 target/
 

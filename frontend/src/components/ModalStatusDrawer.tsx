@@ -1,0 +1,82 @@
+import { useEffect } from "react";
+import { X } from "lucide-react";
+import { LabStatusPage } from "../pages/LabStatusPage";
+import { ModalStatusResponse, StorageStatusResponse } from "../types/api";
+
+interface ModalStatusDrawerProps {
+  open: boolean;
+  modalStatus: ModalStatusResponse | null;
+  storageStatus: StorageStatusResponse | null;
+  isDemoMode: boolean;
+  onClose: () => void;
+  onProbe: () => Promise<void>;
+  onCalibrate: (officialUsedUsd: number) => Promise<void>;
+  onUnlock: () => Promise<void>;
+  onSimulateBudget?: (ratio: 0.82 | 0.92) => Promise<void>;
+}
+
+export function ModalStatusDrawer({
+  open,
+  modalStatus,
+  storageStatus,
+  isDemoMode,
+  onClose,
+  onProbe,
+  onCalibrate,
+  onUnlock,
+  onSimulateBudget,
+}: ModalStatusDrawerProps) {
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose, open]);
+
+  if (!open) return null;
+
+  return (
+    <div
+      className="status-drawer-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Modal Channel and Ledger"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <aside className="status-drawer-panel">
+        <div className="status-drawer-head">
+          <span className="status-drawer-title mono">MODAL CHANNEL & LEDGER</span>
+          <button
+            type="button"
+            className="topbar-icon-btn"
+            onClick={onClose}
+            aria-label="Close"
+          >
+            <X size={18} strokeWidth={1.5} />
+          </button>
+        </div>
+        <div className="status-drawer-body">
+          {modalStatus && storageStatus ? (
+            <LabStatusPage
+              modalStatus={modalStatus}
+              storageStatus={storageStatus}
+              isDemoMode={isDemoMode}
+              onProbe={onProbe}
+              onCalibrate={onCalibrate}
+              onUnlock={onUnlock}
+              onSimulateBudget={onSimulateBudget}
+            />
+          ) : (
+            <div className="panel mono" style={{ color: "var(--text-secondary)" }}>
+              LOADING TELEMETRY...
+            </div>
+          )}
+        </div>
+      </aside>
+    </div>
+  );
+}

@@ -4,6 +4,7 @@
  */
 
 import {
+  ArchiveStatsResponse,
   BorderMode,
   DarkroomParams,
   ExposureRating,
@@ -22,7 +23,7 @@ import { DemoFilmLabApi } from "./demoApi";
 
 export interface CreateRollInput {
   title: string;
-  default_stock: StockId;
+  default_stock?: StockId;
 }
 
 export interface DevelopRollOptions {
@@ -38,6 +39,7 @@ export interface FilmLabApi {
   listRolls(): Promise<RollSummary[]>;
   createRoll(input: CreateRollInput): Promise<RollDetail>;
   getRoll(rollId: string): Promise<RollDetail>;
+  deleteRoll(rollId: string): Promise<void>;
   developRoll(rollId: string, opts?: StockId | DevelopRollOptions): Promise<RollDetail>;
   applyRollStock(
     rollId: string,
@@ -49,6 +51,7 @@ export interface FilmLabApi {
   createPrintsZipTicket(rollId: string, border: BorderMode): Promise<PrintsZipTicketResponse>;
   deleteRollRaw(rollId: string): Promise<{ deleted_files: number; freed_bytes: number }>;
   toggleSelection(frameId: string, selectedForPrint: boolean): Promise<FrameRecord>;
+  deleteFrame(frameId: string): Promise<void>;
   reproofFrame(frameId: string, params: DarkroomParams): Promise<FrameRecord>;
   printFrame(frameId: string): Promise<FrameRecord>;
   uploadFilesSerial(
@@ -57,6 +60,7 @@ export interface FilmLabApi {
     onProgress?: (progress: UploadProgress) => void
   ): Promise<{ uploaded: number; skippedDuplicates: number; targetRollIds: string[] }>;
   simulateUploadDng(rollId: string, rejectAsJpg?: boolean): Promise<RollDetail>;
+  getArchiveStats(): Promise<ArchiveStatsResponse>;
   getModalStatus(): Promise<ModalStatusResponse>;
   probeModal(): Promise<ModalStatusResponse>;
   calibrateLedger(officialUsedUsd: number): Promise<ModalStatusResponse>;
@@ -116,14 +120,24 @@ export class HttpFilmLabApi implements FilmLabApi {
   }
 
   createRoll(input: CreateRollInput): Promise<RollDetail> {
+    const payload: Record<string, unknown> = { title: input.title };
+    if (input.default_stock) {
+      payload.default_stock = input.default_stock;
+    }
     return jsonFetch<RollDetail>("/api/v1/rolls", {
       method: "POST",
-      body: JSON.stringify(input),
+      body: JSON.stringify(payload),
     });
   }
 
   getRoll(rollId: string): Promise<RollDetail> {
     return jsonFetch<RollDetail>(`/api/v1/rolls/${encodeURIComponent(rollId)}`);
+  }
+
+  async deleteRoll(rollId: string): Promise<void> {
+    await jsonFetch<unknown>(`/api/v1/rolls/${encodeURIComponent(rollId)}`, {
+      method: "DELETE",
+    });
   }
 
   developRoll(rollId: string, opts?: StockId | DevelopRollOptions): Promise<RollDetail> {
@@ -177,6 +191,12 @@ export class HttpFilmLabApi implements FilmLabApi {
     });
   }
 
+  async deleteFrame(frameId: string): Promise<void> {
+    await jsonFetch<unknown>(`/api/v1/frames/${encodeURIComponent(frameId)}`, {
+      method: "DELETE",
+    });
+  }
+
   reproofFrame(frameId: string, params: DarkroomParams): Promise<FrameRecord> {
     return jsonFetch<FrameRecord>(`/api/v1/frames/${encodeURIComponent(frameId)}/preview`, {
       method: "POST",
@@ -222,7 +242,7 @@ export class HttpFilmLabApi implements FilmLabApi {
           filename: file.name,
           chunkIndex: 0,
           totalChunks: 1,
-          statusLabel: `初始化分片 ${file.name}...`,
+          statusLabel: `INIT ${file.name}`,
         });
 
         const initResp = await jsonFetch<UploadInitResponse>("/api/v1/uploads/init", {
@@ -265,7 +285,7 @@ export class HttpFilmLabApi implements FilmLabApi {
             filename: file.name,
             chunkIndex: c + 1,
             totalChunks: initResp.total_chunks,
-            statusLabel: `串行上传 ${file.name} (${c + 1}/${initResp.total_chunks})`,
+            statusLabel: `UPLOAD ${file.name} (${c + 1}/${initResp.total_chunks})`,
           });
         }
 
@@ -275,7 +295,7 @@ export class HttpFilmLabApi implements FilmLabApi {
           filename: file.name,
           chunkIndex: initResp.total_chunks,
           totalChunks: initResp.total_chunks,
-          statusLabel: `服务端验真与生成潜影 ${file.name}...`,
+          statusLabel: `VERIFY ${file.name}`,
         });
         const frame = await jsonFetch<FrameRecord>(
           `/api/v1/uploads/${encodeURIComponent(initResp.session_id)}/complete`,
@@ -299,6 +319,10 @@ export class HttpFilmLabApi implements FilmLabApi {
 
   async simulateUploadDng(): Promise<RollDetail> {
     throw new Error("Live mode uses uploadFilesSerial().");
+  }
+
+  getArchiveStats(): Promise<ArchiveStatsResponse> {
+    return jsonFetch<ArchiveStatsResponse>("/api/v1/stats/archive");
   }
 
   getModalStatus(): Promise<ModalStatusResponse> {
