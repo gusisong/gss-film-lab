@@ -21,12 +21,12 @@
     "lip_tangent_protrusion_mm": 4.5,
     "lip_outer_thickness_mm": 3.2,
     "lip_slot_gap_mm": 2.66,
-    "velvet_recess_mm": 0.6,
+    "velvet_recess_mm": -0.15,
     "sources": {
       "lip_tangent_protrusion_mm": "Commercial tangent lip protrusion 4.2–4.8 mm from cylinder tangent (overall radial span ~29.3 mm, within ISO 1007 30.5 mm camera chamber envelope)",
       "lip_outer_thickness_mm": "Commercial double-wall tangent lip thickness 3.0–3.5 mm (ISO 1007 max 4.0 mm)",
       "lip_slot_gap_mm": "Derived interior cavity: lip_outer_thickness_mm (3.2) - 2 * sheet_metal_thickness_mm (0.27) = 2.66 mm housing opposing velvet strips + film",
-      "velvet_recess_mm": "Plush black velvet bonded strictly inside metal lips, recessed 0.5–0.8 mm behind the rolled lip front edge"
+      "velvet_recess_mm": "Plush black velvet protrudes 0.15 mm past the rolled lip front edge and extends 1.0 mm past top/bottom lip shoulders beneath circular end caps"
     }
   },
   "crimped_steel_end_caps": {
@@ -43,13 +43,13 @@
     "total_height_with_spool_mm": 47.2,
     "spool_top_protrusion_mm": 5.6,
     "spool_top_od_mm": 11.5,
-    "spool_top_id_mm": 7.1,
+    "spool_top_id_mm": 9.15,
     "spool_bottom_flush_offset_mm": 0.2,
     "sources": {
       "total_height_with_spool_mm": "ISO 1007:2000 Table 7 overall spool-to-cap height 46.9–48.0 mm (nominal 47.1–47.3 mm)",
       "spool_top_protrusion_mm": "Derived: total_height_with_spool_mm (47.2) - shell_height_mm (41.6) = 5.6 mm (nominal 5.2–6.0 mm)",
       "spool_top_od_mm": "ISO 1007:2000 spool hub OD nominal 11.2–11.6 mm (max 11.8 mm)",
-      "spool_top_id_mm": "Standard rewind fork hollow bore 7.0–7.2 mm with internal cross-bar key",
+      "spool_top_id_mm": "Thin-walled molded ABS rewind fork bore 9.15 mm (radial wall 1.175 mm) with internal cross-bar key and 4 axial splines",
       "spool_bottom_flush_offset_mm": "Bottom spool face recessed 0.2 mm inside bottom cap plane so canister rests flush at Z = 0"
     }
   },
@@ -61,7 +61,7 @@
     "ks_perf_height_mm": 2.80,
     "ks_perf_pitch_mm": 4.75,
     "ks_perf_corner_radius_mm": 0.50,
-    "leader_exposed_length_mm": 48.5,
+    "leader_exposed_length_mm": 43.0,
     "sources": {
       "film_width_mm": "ISO 1007:2000 Table 2 Dim A: 34.975 ± 0.025 mm (35.0 mm nominal)",
       "film_thickness_mm": "Triacetate / PET film base + emulsion 0.13–0.14 mm",
@@ -69,7 +69,7 @@
       "ks_perf_height_mm": "ISO 1007:2000 Table 2 Dim C: 2.80 ± 0.03 mm (across 35 mm film width)",
       "ks_perf_pitch_mm": "ISO 1007:2000 Table 2 Dim B: 4.75 ± 0.03 mm (KS-1870 pitch)",
       "ks_perf_corner_radius_mm": "ISO 1007:2000 Table 2 Dim R: 0.50 mm nominal",
-      "leader_exposed_length_mm": "48.5 mm CW back-wrapped leader exiting left lip, wrapping behind shell, and protruding ~14 mm past right edge with 3 visible top KS perforations (matching real-photo reference)"
+      "leader_exposed_length_mm": "43.0 mm CW back-wrapped leader exiting left lip, wrapping behind shell with gentle organic curl, and protruding ~10.85 mm past right edge ending cleanly past the 3rd visible top KS perforation"
     }
   }
 }

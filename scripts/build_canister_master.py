@@ -155,8 +155,8 @@ def build_body_shell(spec: dict, collection: bpy.types.Collection) -> bpy.types.
     rim_h = caps["cap_rim_height_mm"]
     printable_h = shell["printable_height_mm"]
 
-    z_bot = 0.25
-    z_top = h_shell - 0.25
+    z_bot = rim_h - 0.15
+    z_top = h_shell - rim_h + 0.15
 
     outer_pts = build_canister_perimeter_mm(spec, radial_offset_mm=0.0)
     inner_pts: list[tuple[float, float]] = []
@@ -251,25 +251,33 @@ def build_body_shell(spec: dict, collection: bpy.types.Collection) -> bpy.types.
 
     obj = bpy.data.objects.new("Body_Shell", mesh)
     collection.objects.link(obj)
+    bpy.context.view_layer.objects.active = obj
+    obj.select_set(True)
+    edge_split = obj.modifiers.new("EdgeSplit", type="EDGE_SPLIT")
+    edge_split.split_angle = math.radians(35.0)
+    bpy.ops.object.modifier_apply(modifier=edge_split.name)
+    obj.select_set(False)
     return obj
 
 
 def build_velvet_trap(spec: dict, collection: bpy.types.Collection) -> bpy.types.Object:
-    """Build Velvet_Trap strictly inside the front-tangent metal lip cavity (never external)."""
+    """Build Velvet_Trap between metal lip jaws with subtle front reveal & top/bottom shoulders."""
     shell = spec["tinplate_shell"]
     lip = spec["tangent_light_trap_lip"]
+    caps = spec["crimped_steel_end_caps"]
 
     r = shell["shell_outer_diameter_mm"] / 2.0
     t_wall = shell["sheet_metal_thickness_mm"]
+    rim_h = caps["cap_rim_height_mm"]
     x_lip_edge = -(r + lip["lip_tangent_protrusion_mm"])
     x_velvet_front = x_lip_edge + lip["velvet_recess_mm"]
     x_velvet_back = -(r - 2.0)
 
     y_front_inner = -r + t_wall
     y_back_inner = -r + lip["lip_outer_thickness_mm"] - t_wall
-    pad_thick = 0.92
-    z0 = 1.4
-    z1 = shell["shell_height_mm"] - 1.4
+    pad_thick = 0.96
+    z0 = rim_h - 1.15
+    z1 = shell["shell_height_mm"] - rim_h + 1.15
 
     bm = bmesh.new()
     pads = [
@@ -285,8 +293,8 @@ def build_velvet_trap(spec: dict, collection: bpy.types.Collection) -> bpy.types
     bmesh.ops.bevel(
         bm,
         geom=list(bm.edges),
-        offset=0.12 * MM,
-        segments=2,
+        offset=0.22 * MM,
+        segments=3,
         affect="EDGES",
     )
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
@@ -303,119 +311,49 @@ def build_velvet_trap(spec: dict, collection: bpy.types.Collection) -> bpy.types
 
 
 def _build_end_cap(spec: dict, name: str, is_top: bool, collection: bpy.types.Collection) -> bpy.types.Object:
-    """Build stamped steel Cap_Top or Cap_Bottom with planar 2D deck + concentric circular recess (zero pinching)."""
+    """Build pure circular stamped sheet-metal Cap_Top or Cap_Bottom (never enveloping tangent lip)."""
     shell = spec["tinplate_shell"]
     caps = spec["crimped_steel_end_caps"]
     spool = spec["asymmetric_spool_core"]
 
     h_shell = shell["shell_height_mm"]
-    cap_rad_off = (caps["cap_outer_diameter_mm"] - shell["shell_outer_diameter_mm"]) / 2.0
+    r_cap = caps["cap_outer_diameter_mm"] / 2.0
+    r_in_edge = shell["shell_outer_diameter_mm"] / 2.0 - 0.02
     rim_h = caps["cap_rim_height_mm"]
     recess_d = caps["cap_recess_depth_mm"]
+    r_bore = spool["spool_top_od_mm"] / 2.0 + 0.25
 
-    outer_xy = build_canister_perimeter_mm(spec, radial_offset_mm=cap_rad_off)
-    r_step = 10.1
-    r_bore = spool["spool_top_od_mm"] / 2.0 + 0.35
-
-    z_rim_edge = (h_shell - rim_h) if is_top else rim_h
-    z_bead = (h_shell - 0.32) if is_top else 0.32
-    z_top = h_shell if is_top else 0.0
-    z_recess = (h_shell - recess_d) if is_top else recess_d
-    z_inner_skirt = (h_shell - rim_h * 0.85) if is_top else (rim_h * 0.85)
-
-    # 1. Compute inward inset perimeter (0.68 mm) for the top of the rounded crimp bead
-    n_out = len(outer_xy)
-    inset_xy: list[tuple[float, float]] = []
-    for i in range(n_out):
-        p = Vector((outer_xy[i][0], outer_xy[i][1], 0.0))
-        p_prev = Vector((outer_xy[(i - 1) % n_out][0], outer_xy[(i - 1) % n_out][1], 0.0))
-        p_next = Vector((outer_xy[(i + 1) % n_out][0], outer_xy[(i + 1) % n_out][1], 0.0))
-        t1 = (p - p_prev).normalized() if (p - p_prev).length > 1e-5 else Vector((1, 0, 0))
-        t2 = (p_next - p).normalized() if (p_next - p).length > 1e-5 else Vector((1, 0, 0))
-        inward = Vector((-(t1 + t2).y, (t1 + t2).x, 0.0)).normalized()
-        ip = p + inward * 0.68
-        inset_xy.append((ip.x, ip.y))
-
-    # 2. Build flat stamped annulus between inset_xy (outer) and circle r_step (inner) via 2D Curve fill
-    curve_data = bpy.data.curves.new(f"{name}_Deck_Curve", type="CURVE")
-    curve_data.dimensions = "2D"
-    curve_data.fill_mode = "BOTH"
-
-    sp_out = curve_data.splines.new("POLY")
-    sp_out.points.add(len(inset_xy) - 1)
-    for idx, (px, py) in enumerate(inset_xy):
-        sp_out.points[idx].co = (px * MM, py * MM, 0.0, 1.0)
-    sp_out.use_cyclic_u = True
-
-    segs = 96
-    sp_hole = curve_data.splines.new("POLY")
-    sp_hole.points.add(segs - 1)
-    for s in range(segs):
-        th = (2.0 * math.pi * s) / segs
-        sp_hole.points[s].co = (r_step * math.cos(th) * MM, r_step * math.sin(th) * MM, 0.0, 1.0)
-    sp_hole.use_cyclic_u = True
-
-    deck_obj = bpy.data.objects.new(f"{name}_Tmp", curve_data)
-    collection.objects.link(deck_obj)
-    bpy.context.view_layer.objects.active = deck_obj
-    deck_obj.select_set(True)
-    bpy.ops.object.convert(target="MESH")
-    deck_mesh = bpy.context.active_object
+    top_profile = [
+        (r_in_edge, h_shell - rim_h),
+        (r_cap, h_shell - rim_h),
+        (r_cap, h_shell - 0.18),
+        (r_cap - 0.053, h_shell - 0.053),
+        (r_cap - 0.18, h_shell),
+        (10.25, h_shell),
+        (10.12, h_shell - 0.08),
+        (9.85, h_shell - recess_d),
+        (r_bore, h_shell - recess_d),
+        (r_bore, h_shell - rim_h * 0.85),
+    ]
+    profile = top_profile if is_top else [(rad, h_shell - zz) for (rad, zz) in top_profile]
 
     bm = bmesh.new()
-    bm.from_mesh(deck_mesh.data)
-    for v in bm.verts:
-        v.co.z = z_top * MM
-    for f in bm.faces:
-        f.smooth = False
+    segs = 96
+    rings: list[list[bmesh.types.BMVert]] = []
+    for rad, zz in profile:
+        ring = []
+        for s in range(segs):
+            th = (2.0 * math.pi * s) / segs
+            ring.append(bm.verts.new((rad * math.cos(th) * MM, rad * math.sin(th) * MM, zz * MM)))
+        rings.append(ring)
 
-    # Remove helper mesh object cleanly
-    bpy.data.objects.remove(deck_mesh, do_unlink=True)
-
-    # 3. Add outer crimp skirt & bead around outer_xy -> inset_xy
-    ring_skirt = [bm.verts.new((px * MM, py * MM, z_rim_edge * MM)) for (px, py) in outer_xy]
-    ring_bead = [bm.verts.new((px * MM, py * MM, z_bead * MM)) for (px, py) in outer_xy]
-    ring_inset = [bm.verts.new((px * MM, py * MM, z_top * MM)) for (px, py) in inset_xy]
-    ring_skirt_in = []
-    for i in range(n_out):
-        p = Vector((outer_xy[i][0], outer_xy[i][1], 0.0))
-        p_prev = Vector((outer_xy[(i - 1) % n_out][0], outer_xy[(i - 1) % n_out][1], 0.0))
-        p_next = Vector((outer_xy[(i + 1) % n_out][0], outer_xy[(i + 1) % n_out][1], 0.0))
-        t1 = (p - p_prev).normalized() if (p - p_prev).length > 1e-5 else Vector((1, 0, 0))
-        t2 = (p_next - p).normalized() if (p_next - p).length > 1e-5 else Vector((1, 0, 0))
-        inward = Vector((-(t1 + t2).y, (t1 + t2).x, 0.0)).normalized()
-        ip = p + inward * 0.35
-        ring_skirt_in.append(bm.verts.new((ip.x * MM, ip.y * MM, z_rim_edge * MM)))
-
-    for ra, rb in ((ring_skirt_in, ring_skirt), (ring_skirt, ring_bead), (ring_bead, ring_inset)):
-        for i in range(n_out):
-            ni = (i + 1) % n_out
-            verts = (ra[i], ra[ni], rb[ni], rb[i]) if is_top else (ra[i], rb[i], rb[ni], ra[ni])
-            f = bm.faces.new(verts)
-            f.smooth = True
-
-    # 4. Add pure circular concentric stamped recess (r_step -> r_step-0.55 -> r_bore -> bore lip)
-    c_step_top = []
-    c_step_bot = []
-    c_bore = []
-    c_bore_lip = []
-    for s in range(segs):
-        th = (2.0 * math.pi * s) / segs
-        ca, sa = math.cos(th), math.sin(th)
-        c_step_top.append(bm.verts.new((r_step * ca * MM, r_step * sa * MM, z_top * MM)))
-        c_step_bot.append(bm.verts.new(((r_step - 0.55) * ca * MM, (r_step - 0.55) * sa * MM, z_recess * MM)))
-        c_bore.append(bm.verts.new((r_bore * ca * MM, r_bore * sa * MM, z_recess * MM)))
-        c_bore_lip.append(bm.verts.new((r_bore * ca * MM, r_bore * sa * MM, z_inner_skirt * MM)))
-
-    for ra, rb in ((c_step_top, c_step_bot), (c_step_bot, c_bore), (c_bore, c_bore_lip)):
+    for ri in range(len(rings) - 1):
+        ra, rb = rings[ri], rings[ri + 1]
         for s in range(segs):
             ns = (s + 1) % segs
             verts = (ra[s], ra[ns], rb[ns], rb[s]) if is_top else (ra[s], rb[s], rb[ns], ra[ns])
             f = bm.faces.new(verts)
             f.smooth = True
-
-    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.005 * MM)
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
 
     mesh = bpy.data.meshes.new(f"{name}_Mesh")
     bm.to_mesh(mesh)
@@ -423,11 +361,17 @@ def _build_end_cap(spec: dict, name: str, is_top: bool, collection: bpy.types.Co
 
     obj = bpy.data.objects.new(name, mesh)
     collection.objects.link(obj)
+    bpy.context.view_layer.objects.active = obj
+    obj.select_set(True)
+    edge_split = obj.modifiers.new("EdgeSplit", type="EDGE_SPLIT")
+    edge_split.split_angle = math.radians(32.0)
+    bpy.ops.object.modifier_apply(modifier=edge_split.name)
+    obj.select_set(False)
     return obj
 
 
 def build_spool_core(spec: dict, collection: bpy.types.Collection) -> bpy.types.Object:
-    """Build asymmetric hollow ABS Spool_Core with internal rewind crossbar."""
+    """Build thin-walled hollow ABS Spool_Core with internal crossbar & 4 axial drive splines."""
     spool = spec["asymmetric_spool_core"]
     z0 = spool["spool_bottom_flush_offset_mm"]
     z1 = spool["total_height_with_spool_mm"]
@@ -439,10 +383,10 @@ def build_spool_core(spec: dict, collection: bpy.types.Collection) -> bpy.types.
     z_floor = z1 - 8.0
     prof = [
         (r_out, z0),
-        (r_out, z1 - 0.35),
-        (r_out - 0.3, z1),
-        (r_in + 0.25, z1),
-        (r_in, z1 - 0.3),
+        (r_out, z1 - 0.16),
+        (r_out - 0.16, z1),
+        (r_in + 0.16, z1),
+        (r_in, z1 - 0.16),
         (r_in, z_floor),
     ]
     rings: list[list[bmesh.types.BMVert]] = []
@@ -472,11 +416,27 @@ def build_spool_core(spec: dict, collection: bpy.types.Collection) -> bpy.types.
         f = bm.faces.new((center_floor, rings[-1][s], rings[-1][ns]))
         f.smooth = False
 
+    # Internal rewind fork crossbar key
     ret = bmesh.ops.create_cube(bm, size=1.0)
     for v in ret["verts"]:
-        v.co.x = (-r_in - 0.1 if v.co.x < 0 else r_in + 0.1) * MM
-        v.co.y = (-0.65 if v.co.y < 0 else 0.65) * MM
-        v.co.z = ((z_floor + 0.5) if v.co.z < 0 else (z1 - 2.2)) * MM
+        v.co.x = (-r_in - 0.05 if v.co.x < 0 else r_in + 0.05) * MM
+        v.co.y = (-0.55 if v.co.y < 0 else 0.55) * MM
+        v.co.z = ((z_floor + 0.5) if v.co.z < 0 else (z1 - 2.4)) * MM
+
+    # 4 internal axial drive splines at 45 / 135 / 225 / 315 deg
+    r_rib_in = r_in - 0.55
+    r_rib_out = r_in + 0.05
+    for deg in (45.0, 135.0, 225.0, 315.0):
+        ang = math.radians(deg)
+        ca, sa = math.cos(ang), math.sin(ang)
+        rib = bmesh.ops.create_cube(bm, size=1.0)
+        for v in rib["verts"]:
+            lr = r_rib_in if v.co.x < 0 else r_rib_out
+            lt = -0.40 if v.co.y < 0 else 0.40
+            lz = z_floor if v.co.z < 0 else (z1 - 1.2)
+            v.co.x = (lr * ca - lt * sa) * MM
+            v.co.y = (lr * sa + lt * ca) * MM
+            v.co.z = lz * MM
 
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     mesh = bpy.data.meshes.new("Spool_Core_Mesh")
@@ -485,6 +445,12 @@ def build_spool_core(spec: dict, collection: bpy.types.Collection) -> bpy.types.
 
     obj = bpy.data.objects.new("Spool_Core", mesh)
     collection.objects.link(obj)
+    bpy.context.view_layer.objects.active = obj
+    obj.select_set(True)
+    edge_split = obj.modifiers.new("EdgeSplit", type="EDGE_SPLIT")
+    edge_split.split_angle = math.radians(35.0)
+    bpy.ops.object.modifier_apply(modifier=edge_split.name)
+    obj.select_set(False)
     return obj
 
 
@@ -558,8 +524,8 @@ def build_film_leader(
     # Smooth C1 Bezier from P_lip_w to back wrap point P3 = (0.0, +14.4) with tangent (+1, 0)
     r_wrap = 14.4
     p0 = Vector((p_lip_w[0], p_lip_w[1]))
-    p1 = p0 + Vector(dir_lip_w) * 6.0
-    p2 = Vector((-8.5, r_wrap))
+    p1 = p0 + Vector(dir_lip_w) * 4.5
+    p2 = Vector((-7.5, r_wrap))
     p3 = Vector((0.0, r_wrap))
 
     # Sample path densely by arc length
@@ -580,22 +546,27 @@ def build_film_leader(
         pt = (mt ** 3) * p0 + 3 * (mt ** 2) * t * p1 + 3 * mt * (t ** 2) * p2 + (t ** 3) * p3
         path_pts.append((pt.x, pt.y))
 
-    # 3) Brief CW arc on R_wrap from 90 deg down to 78 deg
-    n_arc = 10
-    th_exit = math.radians(78.0)
+    # 3) Brief CW arc on R_wrap from 90 deg down to 66 deg
+    n_arc = 12
+    th_exit = math.radians(66.0)
     for i in range(n_arc + 1):
         t = i / n_arc
         th = math.pi * 0.5 + (th_exit - math.pi * 0.5) * t
         path_pts.append((r_wrap * math.cos(th), r_wrap * math.sin(th)))
 
-    # 4) Straight tangent exit past right cylinder edge (+12.4 mm) out to +26.5 mm
+    # 4) Tangent exit past right cylinder edge (+12.4 mm) out to ~+23.72 mm with organic gentle curl
     p_ex = Vector((r_wrap * math.cos(th_exit), r_wrap * math.sin(th_exit)))
-    dir_ex = Vector((math.sin(th_exit), -math.cos(th_exit)))  # (+0.978, -0.208)
-    exit_len = 24.5
+    dir_ex = Vector((math.sin(th_exit), -math.cos(th_exit)))
+    norm_ex = Vector((-dir_ex.y, dir_ex.x))
+    exit_len = 19.2
+    u_ex_start = sum(
+        math.hypot(path_pts[i][0] - path_pts[i - 1][0], path_pts[i][1] - path_pts[i - 1][1])
+        for i in range(1, len(path_pts))
+    )
     n_ex = 32
     for i in range(1, n_ex + 1):
         t = i / n_ex
-        pt = p_ex + dir_ex * (exit_len * t)
+        pt = p_ex + dir_ex * (exit_len * t) + norm_ex * (0.80 * (t ** 2))
         path_pts.append((pt.x, pt.y))
 
     # Compute cumulative arc length u_mm along path_pts
@@ -609,10 +580,8 @@ def build_film_leader(
     curve_data.dimensions = "2D"
     curve_data.fill_mode = "BOTH"
 
-    # Bottom edge steps up behind the canister around u = l_total - 21.0 .. l_total - 17.0
-    # leaving upper ~20.5 mm tongue (v from -3.0 up to +17.5) protruding cleanly on the right!
-    u_cut_start = l_total - 22.0
-    u_cut_end = l_total - 17.5
+    u_cut_start = l_total - 16.5
+    u_cut_end = l_total - 12.5
     v_step_bot = -3.0
 
     outer_uv: list[tuple[float, float]] = [
@@ -627,17 +596,18 @@ def build_film_leader(
         vv = -w_film * 0.5 + (v_step_bot - (-w_film * 0.5)) * s
         outer_uv.append((uu, vv))
 
-    outer_uv.append((l_total - 3.2, v_step_bot))
+    tip_r = 2.0
+    outer_uv.append((l_total - tip_r, v_step_bot))
     # Rounded bottom-right corner of tongue
     for i in range(1, 9):
         t = i / 8.0
         a = -math.pi * 0.5 + math.pi * 0.5 * t
-        outer_uv.append((l_total - 3.2 + 3.2 * math.cos(a), (v_step_bot + 3.2) + 3.2 * math.sin(a)))
+        outer_uv.append((l_total - tip_r + tip_r * math.cos(a), (v_step_bot + tip_r) + tip_r * math.sin(a)))
     # Rounded top-right corner of tongue
     for i in range(1, 9):
         t = i / 8.0
         a = 0.0 + math.pi * 0.5 * t
-        outer_uv.append((l_total - 3.2 + 3.2 * math.cos(a), (w_film * 0.5 - 3.2) + 3.2 * math.sin(a)))
+        outer_uv.append((l_total - tip_r + tip_r * math.cos(a), (w_film * 0.5 - tip_r) + tip_r * math.sin(a)))
     outer_uv.append((0.0, w_film * 0.5))
 
     spline = curve_data.splines.new("POLY")
@@ -654,16 +624,16 @@ def build_film_leader(
     v_perf_bot = -w_film * 0.5 + 2.0 + ph * 0.5
     v_perf_top = w_film * 0.5 - 2.0 - ph * 0.5
 
-    u_first = u_lip + 1.0
-    k = 0
-    while True:
-        uc = u_first + k * pitch
-        if uc + pw * 0.5 >= l_total - 2.4:
-            break
+    # Anchor perforation grid backwards from the right tip so the 3rd hole terminates cleanly near the end
+    u_holes: list[float] = []
+    uc = l_total - 1.9
+    while uc > u_lip + 1.0:
+        u_holes.append(uc)
+        uc -= pitch
+    for uc in reversed(u_holes):
         _add_rounded_rect_spline(curve_data, uc * MM, v_perf_top * MM, pw * MM, ph * MM, pr * MM)
         if uc + pw * 0.5 < u_cut_start - 0.8:
             _add_rounded_rect_spline(curve_data, uc * MM, v_perf_bot * MM, pw * MM, ph * MM, pr * MM)
-        k += 1
 
     curve_obj = bpy.data.objects.new("Film_Leader_Tmp", curve_data)
     collection.objects.link(curve_obj)
@@ -711,10 +681,16 @@ def build_film_leader(
         )
 
     me = mesh_obj.data
+    u_ex_span = max(1e-6, l_total - u_ex_start)
     for vert in me.vertices:
         u_mm = vert.co.x / MM
         v_mm = vert.co.y / MM
         wx, wy = sample_path_world(u_mm)
+        if u_mm > u_ex_start:
+            t_exit = min(1.0, max(0.0, (u_mm - u_ex_start) / u_ex_span))
+            twist = 0.25 * (t_exit ** 2) * (v_mm / (w_film * 0.5))
+            wx += norm_ex.x * twist
+            wy += norm_ex.y * twist
         lx, ly = to_local(wx, wy)
         vert.co = (lx * MM, ly * MM, (z_mid + v_mm) * MM)
 
@@ -803,8 +779,8 @@ def setup_canonical_camera(scene: bpy.types.Scene) -> bpy.types.Object:
     cam_obj = bpy.data.objects.new("Canonical_Camera", cam_data)
     scene.collection.objects.link(cam_obj)
 
-    target = Vector((4.2 * MM, 0.0, 22.8 * MM))
-    pitch_deg = 10.0
+    target = Vector((2.5 * MM, 0.0, 22.8 * MM))
+    pitch_deg = 8.5
     dist = 232.0 * MM
     cam_pos = target + Vector((
         0.0,
@@ -843,13 +819,13 @@ def render_clay_collage(scene: bpy.types.Scene, leader: bpy.types.Object, clay_o
     tmp_dir.mkdir(parents=True, exist_ok=True)
 
     can_cam = bpy.data.objects["Canonical_Camera"]
-    # View 3: Close-up looking at the left tangent lip mouth & recessed velvet (rotated -60 deg)
+    # View 3: Close-up looking at circular cap shoulder, thin metal lip & proud velvet wing (-71 deg)
     lip_cam = add_view_camera(
         scene,
         "Cam_Closeup_Lip",
-        location_mm=(-48.0, +46.0, 28.0),
-        target_mm=(-17.2, +9.2, 22.0),
-        lens_mm=105.0,
+        location_mm=(-58.0, +42.0, 44.0),
+        target_mm=(-14.0, +10.0, 36.5),
+        lens_mm=95.0,
     )
     # View 4: Close-up of top crimped cap + asymmetric spool core
     top_cam = add_view_camera(
@@ -863,7 +839,7 @@ def render_clay_collage(scene: bpy.types.Scene, leader: bpy.types.Object, clay_o
     views = [
         ("1. CANONICAL FRONT (NO LEADER)", can_cam, False, (660, 840), tmp_dir / "v1.png"),
         ("2. CANONICAL FRONT (UNEXPOSED LEADER)", can_cam, True, (660, 840), tmp_dir / "v2.png"),
-        ("3. CLOSEUP: TANGENT LIP & RECESSED VELVET", lip_cam, False, (660, 840), tmp_dir / "v3.png"),
+        ("3. CLOSEUP: TANGENT LIP & EXPOSED VELVET", lip_cam, False, (660, 840), tmp_dir / "v3.png"),
         ("4. CLOSEUP: CRIMPED CAP & SPOOL CORE", top_cam, False, (660, 840), tmp_dir / "v4.png"),
     ]
 
@@ -924,9 +900,8 @@ def main() -> None:
     col = bpy.data.collections.new("Canister_Master")
     scene.collection.children.link(col)
 
-    # Rotate -60 deg CW around Z to match user's real Kodak 400TX reference photo:
-    # flat tangent wing on front-left, broad round cylinder front, and CW back-wrapped leader emerging on right.
-    yaw_deg = -60.0
+    # Rotate -71 deg CW around Z to slim the left tangent wing while keeping front cylinder broad
+    yaw_deg = -71.0
     root_empty = bpy.data.objects.new("Canister_Root", None)
     root_empty.rotation_euler = Euler((0.0, 0.0, math.radians(yaw_deg)), "XYZ")
     col.objects.link(root_empty)
