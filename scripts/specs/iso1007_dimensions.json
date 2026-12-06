@@ -1,0 +1,75 @@
+{
+  "_meta": {
+    "standard": "ISO 1007:2000 / GB/T 9185-2003 (Photography — 135-size film and magazine — Specifications)",
+    "unit": "mm",
+    "blender_scene_scale": "1 mm = 0.001 m (unit_settings.system = METRIC, length_unit = MILLIMETERS)",
+    "notes": "Physical 1:1 nominal dimensions anchored to ISO 1007:2000 Table 2 / Table 7 / Figure 4 and commercial tinplate cassette caliper measurements. Subjective legacy guesses (PERSP_TOP, arbitrary flange percentages) are strictly deprecated."
+  },
+  "tinplate_shell": {
+    "shell_outer_diameter_mm": 24.8,
+    "shell_height_mm": 41.6,
+    "sheet_metal_thickness_mm": 0.27,
+    "printable_height_mm": 37.6,
+    "sources": {
+      "shell_outer_diameter_mm": "Commercial tinplate cylinder nominal 24.8–25.0 mm (within ISO 1007 Table 7 max cassette body OD 25.4 mm, leaving 0.30 mm radial step beneath crimped steel cap)",
+      "shell_height_mm": "Commercial Kodak/Fuji nominal 41.4–41.8 mm (within ISO 1007 Table 7 max shell body height 42.5 mm)",
+      "sheet_metal_thickness_mm": "Standard electrolytic tinplate stock 0.25–0.30 mm",
+      "printable_height_mm": "Derived: shell_height_mm (41.6) - 2 * cap_rim_height_mm (2.0) = 37.6 mm clear lithographic band"
+    }
+  },
+  "tangent_light_trap_lip": {
+    "lip_tangent_protrusion_mm": 4.5,
+    "lip_outer_thickness_mm": 3.2,
+    "lip_slot_gap_mm": 2.66,
+    "velvet_recess_mm": 0.6,
+    "sources": {
+      "lip_tangent_protrusion_mm": "Commercial tangent lip protrusion 4.2–4.8 mm from cylinder tangent (overall radial span ~29.3 mm, within ISO 1007 30.5 mm camera chamber envelope)",
+      "lip_outer_thickness_mm": "Commercial double-wall tangent lip thickness 3.0–3.5 mm (ISO 1007 max 4.0 mm)",
+      "lip_slot_gap_mm": "Derived interior cavity: lip_outer_thickness_mm (3.2) - 2 * sheet_metal_thickness_mm (0.27) = 2.66 mm housing opposing velvet strips + film",
+      "velvet_recess_mm": "Plush black velvet bonded strictly inside metal lips, recessed 0.5–0.8 mm behind the rolled lip front edge"
+    }
+  },
+  "crimped_steel_end_caps": {
+    "cap_outer_diameter_mm": 25.4,
+    "cap_rim_height_mm": 2.0,
+    "cap_recess_depth_mm": 1.1,
+    "sources": {
+      "cap_outer_diameter_mm": "ISO 1007:2000 Table 7 / Figure 4 max outer diameter 25.4 mm",
+      "cap_rim_height_mm": "Stamped crimp skirt height 1.8–2.2 mm",
+      "cap_recess_depth_mm": "Concentric stamped end-cap face step depth 1.0–1.2 mm"
+    }
+  },
+  "asymmetric_spool_core": {
+    "total_height_with_spool_mm": 47.2,
+    "spool_top_protrusion_mm": 5.6,
+    "spool_top_od_mm": 11.5,
+    "spool_top_id_mm": 7.1,
+    "spool_bottom_flush_offset_mm": 0.2,
+    "sources": {
+      "total_height_with_spool_mm": "ISO 1007:2000 Table 7 overall spool-to-cap height 46.9–48.0 mm (nominal 47.1–47.3 mm)",
+      "spool_top_protrusion_mm": "Derived: total_height_with_spool_mm (47.2) - shell_height_mm (41.6) = 5.6 mm (nominal 5.2–6.0 mm)",
+      "spool_top_od_mm": "ISO 1007:2000 spool hub OD nominal 11.2–11.6 mm (max 11.8 mm)",
+      "spool_top_id_mm": "Standard rewind fork hollow bore 7.0–7.2 mm with internal cross-bar key",
+      "spool_bottom_flush_offset_mm": "Bottom spool face recessed 0.2 mm inside bottom cap plane so canister rests flush at Z = 0"
+    }
+  },
+  "exposed_film_leader": {
+    "enabled_for_stocks": ["unexposed_black"],
+    "film_width_mm": 35.0,
+    "film_thickness_mm": 0.14,
+    "ks_perf_width_mm": 1.98,
+    "ks_perf_height_mm": 2.80,
+    "ks_perf_pitch_mm": 4.75,
+    "ks_perf_corner_radius_mm": 0.50,
+    "leader_exposed_length_mm": 14.5,
+    "sources": {
+      "film_width_mm": "ISO 1007:2000 Table 2 Dim A: 34.975 ± 0.025 mm (35.0 mm nominal)",
+      "film_thickness_mm": "Triacetate / PET film base + emulsion 0.13–0.14 mm",
+      "ks_perf_width_mm": "ISO 1007:2000 Table 2 Dim D: 1.98 ± 0.03 mm (along film travel direction)",
+      "ks_perf_height_mm": "ISO 1007:2000 Table 2 Dim C: 2.80 ± 0.03 mm (across 35 mm film width)",
+      "ks_perf_pitch_mm": "ISO 1007:2000 Table 2 Dim B: 4.75 ± 0.03 mm (KS-1870 pitch)",
+      "ks_perf_corner_radius_mm": "ISO 1007:2000 Table 2 Dim R: 0.50 mm nominal",
+      "leader_exposed_length_mm": "Restrained 14.5 mm short tongue (2–3 visible KS perforations + classic asymmetric tongue taper) to preserve canvas balance on 3-col shelves"
+    }
+  }
+}
