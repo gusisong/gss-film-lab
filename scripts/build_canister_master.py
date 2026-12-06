@@ -84,16 +84,14 @@ def setup_units(scene: bpy.types.Scene) -> None:
 
 
 def build_canister_perimeter_mm(spec: dict, radial_offset_mm: float = 0.0) -> list[tuple[float, float]]:
-    """Return C1-continuous closed XY cross-section (in mm) with back-tangent left lip.
+    """Return C1-continuous closed XY cross-section (in mm) with physical CW handedness.
 
-    Coordinate convention:
-      - Cylinder centered at (0, 0), front brand face on -Y (round cylindrical!).
-      - Lip protrudes along -X from the back-left (+Y, -X) tangent:
-          * Back outer wall: y_back = +R + off, tangent at (0, +R + off) extending to x_lip.
-          * Front outer wall: y_front = +R - lip_outer_thickness - off, smoothly filleting
-            onto the cylinder around (+159 deg) so the entire front (-Y) face is 100% round!
-    Ordered counter-clockwise starting at front lip tip (x_lip, y_front) -> concave C1 fillet
-    -> round front (-Y), right (+X), back (+Y) cylinder arc -> back straight lip to (x_lip, y_back).
+    Standing upright (long spool up +Z), 135 film unwinds CLOCKWISE when viewed from +Z:
+      - Front outer wall: y_front = -R - off, tangent at (0, -R - off) extending along -X to x_lip.
+      - Back outer wall: y_back = -R + lip_outer_thickness + off, smoothly filleting onto the
+        cylinder around (-159 deg) so the shell wraps clockwise from the lip around +Y, +X to -Y.
+    Ordered counter-clockwise starting at front lip tip (x_lip, y_front) -> across front tangent
+    to (0, y_front) -> CCW around +X, +Y, -X -> concave C1 fillet -> back lip tip (x_lip, y_back).
     """
     shell = spec["tinplate_shell"]
     lip = spec["tangent_light_trap_lip"]
@@ -101,50 +99,49 @@ def build_canister_perimeter_mm(spec: dict, radial_offset_mm: float = 0.0) -> li
     r_base = shell["shell_outer_diameter_mm"] / 2.0
     r = r_base + radial_offset_mm
     x_lip = -(r_base + lip["lip_tangent_protrusion_mm"] + radial_offset_mm)
-    y_back = r
-    y_front = r_base - lip["lip_outer_thickness_mm"] - radial_offset_mm
+    y_front = -r
+    y_back = -r_base + lip["lip_outer_thickness_mm"] + radial_offset_mm
 
-    # Concave fillet tangent to cylinder (radius r) and straight wall y = y_front
+    # Concave fillet tangent to cylinder (radius r) and back straight wall (y = y_back)
     r_fillet = max(1.6, 3.5 - radial_offset_mm)
-    cy = y_front - r_fillet  # fillet center below y_front
+    cy = y_back + r_fillet
     cx_sq = (r + r_fillet) ** 2 - cy ** 2
     cx = -math.sqrt(max(0.1, cx_sq))
-    theta_tan = math.atan2(cy, cx)  # ~ +159 deg (2.77 rad)
+    theta_tan = math.atan2(cy, cx)  # ~ -159 deg
+    theta_start = -math.pi / 2.0
+    theta_end = theta_tan if theta_tan > theta_start else theta_tan + 2.0 * math.pi
 
     pts: list[tuple[float, float]] = []
 
-    # 1. Front straight lip: from x_lip to cx at y = y_front
-    n_front = 6
+    # 1. Front straight lip: from (x_lip, y_front) to (0, y_front)
+    n_front = 10
     for i in range(n_front):
         t = i / n_front
-        pts.append((x_lip + (cx - x_lip) * t, y_front))
+        pts.append((x_lip + (0.0 - x_lip) * t, y_front))
 
-    # 2. Concave C1 fillet from +pi/2 (cx, y_front) down to theta_tan on cylinder
-    phi_start = math.pi / 2.0
-    phi_end = math.atan2(r * math.sin(theta_tan) - cy, r * math.cos(theta_tan) - cx)
-    # Sweep CCW or CW? From +90 deg to ~ -21 deg (decreasing angle)
-    if phi_end > phi_start:
-        phi_end -= 2.0 * math.pi
-    n_fillet = 18
-    for i in range(n_fillet):
-        t = i / n_fillet
-        ph = phi_start + (phi_end - phi_start) * t
-        pts.append((cx + r_fillet * math.cos(ph), cy + r_fillet * math.sin(ph)))
-
-    # 3. Cylinder arc CCW from theta_tan (~+159 deg) through +180 -> +270 (-Y front) -> 360 (+X) -> +90 (+Y back = 450 deg)
-    theta_start = theta_tan
-    theta_end = 2.5 * math.pi  # +450 deg = +90 deg
+    # 2. Cylinder arc CCW from -pi/2 (-Y) -> 0 (+X) -> +pi/2 (+Y) -> theta_end (~+201 deg)
     n_arc = 92
     for i in range(n_arc + 1):
         t = i / n_arc
         th = theta_start + (theta_end - theta_start) * t
         pts.append((r * math.cos(th), r * math.sin(th)))
 
-    # 4. Back straight lip from (0, +r) to (x_lip, y_back)
-    n_back = 10
+    # 3. Concave C1 fillet from theta_end down to -pi/2 (cx, y_back)
+    phi_start = math.atan2(r * math.sin(theta_end) - cy, r * math.cos(theta_end) - cx)
+    phi_end = -math.pi / 2.0
+    if phi_start < phi_end:
+        phi_start += 2.0 * math.pi
+    n_fillet = 18
+    for i in range(1, n_fillet + 1):
+        t = i / n_fillet
+        ph = phi_start + (phi_end - phi_start) * t
+        pts.append((cx + r_fillet * math.cos(ph), cy + r_fillet * math.sin(ph)))
+
+    # 4. Back straight lip from (cx, y_back) to (x_lip, y_back)
+    n_back = 6
     for i in range(1, n_back + 1):
         t = i / n_back
-        pts.append((0.0 + (x_lip - 0.0) * t, y_back))
+        pts.append((cx + (x_lip - cx) * t, y_back))
 
     return pts
 
@@ -258,7 +255,7 @@ def build_body_shell(spec: dict, collection: bpy.types.Collection) -> bpy.types.
 
 
 def build_velvet_trap(spec: dict, collection: bpy.types.Collection) -> bpy.types.Object:
-    """Build Velvet_Trap strictly inside the back-tangent metal lip cavity (never external)."""
+    """Build Velvet_Trap strictly inside the front-tangent metal lip cavity (never external)."""
     shell = spec["tinplate_shell"]
     lip = spec["tangent_light_trap_lip"]
 
@@ -268,8 +265,8 @@ def build_velvet_trap(spec: dict, collection: bpy.types.Collection) -> bpy.types
     x_velvet_front = x_lip_edge + lip["velvet_recess_mm"]
     x_velvet_back = -(r - 2.0)
 
-    y_back_inner = r - t_wall
-    y_front_inner = r - lip["lip_outer_thickness_mm"] + t_wall
+    y_front_inner = -r + t_wall
+    y_back_inner = -r + lip["lip_outer_thickness_mm"] - t_wall
     pad_thick = 0.92
     z0 = 1.4
     z1 = shell["shell_height_mm"] - 1.4
@@ -531,7 +528,7 @@ def build_film_leader(spec: dict, collection: bpy.types.Collection) -> bpy.types
     x_lip_tip = -(r + lip["lip_tangent_protrusion_mm"])  # -16.9 mm
     x_root = -(r - 2.0)  # -10.4 mm inside velvet trap
     x_end = x_lip_tip - ldr["leader_exposed_length_mm"]  # -31.4 mm
-    y_slot = r - lip["lip_outer_thickness_mm"] * 0.5  # +10.8 mm
+    y_slot = -r + lip["lip_outer_thickness_mm"] * 0.5  # -10.8 mm
 
     w_film = ldr["film_width_mm"]  # 35.0 mm
     z_mid = shell["shell_height_mm"] * 0.5  # 20.8 mm
@@ -613,17 +610,16 @@ def build_film_leader(spec: dict, collection: bpy.types.Collection) -> bpy.types
     bm.to_mesh(mesh_obj.data)
     bm.free()
 
-    # Bend smoothly along X/Y (gentle curl forward toward camera -Y)
+    # Bend smoothly along X/Y (gentle curl following CW spool memory toward +Y)
     me = mesh_obj.data
     for vert in me.vertices:
         u_mm = vert.co.x / MM
         v_mm = vert.co.y / MM
         out_mm = max(0.0, u_mm - u_lip)
         if out_mm > 0:
-            # Smooth quadratic curl forward toward -Y
             t = out_mm / max(1.0, ldr["leader_exposed_length_mm"])
-            x_world = x_root - (u_lip + out_mm * (1.0 - 0.14 * t * t))
-            y_world = y_slot - 4.2 * (t * t)
+            x_world = x_root - (u_lip + out_mm * (1.0 - 0.12 * t * t))
+            y_world = y_slot + 2.8 * (t * t)
         else:
             x_world = x_root - u_mm
             y_world = y_slot
@@ -716,9 +712,9 @@ def setup_canonical_camera(scene: bpy.types.Scene) -> bpy.types.Object:
     cam_obj = bpy.data.objects.new("Canonical_Camera", cam_data)
     scene.collection.objects.link(cam_obj)
 
-    target = Vector((-4.8 * MM, 0.0, 22.8 * MM))
+    target = Vector((-5.2 * MM, 0.0, 22.8 * MM))
     pitch_deg = 9.5
-    dist = 212.0 * MM
+    dist = 224.0 * MM
     cam_pos = target + Vector((
         0.0,
         -dist * math.cos(math.radians(pitch_deg)),
@@ -756,20 +752,20 @@ def render_clay_collage(scene: bpy.types.Scene, leader: bpy.types.Object, clay_o
     tmp_dir.mkdir(parents=True, exist_ok=True)
 
     can_cam = bpy.data.objects["Canonical_Camera"]
-    # View 3: Close-up looking into the back-tangent lip mouth & recessed velvet trap
+    # View 3: Close-up looking into the CW front-tangent lip mouth (rotated -28 deg -> mouth normal (-0.88, +0.47))
     lip_cam = add_view_camera(
         scene,
         "Cam_Closeup_Lip",
-        location_mm=(-58.0, -24.0, 28.0),
-        target_mm=(-16.5, +8.0, 22.0),
+        location_mm=(-58.0, +24.0, 28.0),
+        target_mm=(-17.5, -1.6, 22.0),
         lens_mm=105.0,
     )
     # View 4: Close-up of top crimped cap + asymmetric spool core
     top_cam = add_view_camera(
         scene,
         "Cam_Closeup_Top",
-        location_mm=(-22.0, -56.0, 68.0),
-        target_mm=(-1.5, 1.5, 41.5),
+        location_mm=(-20.0, -56.0, 68.0),
+        target_mm=(-1.5, 0.0, 41.5),
         lens_mm=105.0,
     )
 
@@ -837,10 +833,10 @@ def main() -> None:
     col = bpy.data.collections.new("Canister_Master")
     scene.collection.children.link(col)
 
-    # Rotate +8 deg around Z so round front cylinder stays dead-center while left tangent lip
-    # and recessed velvet slot face slightly toward the camera.
+    # Rotate -28 deg CW around Z (true CW handedness) so the front cylinder stays broad
+    # while the left tangent lip angles sleekly back-left without looking flat-slabbed.
     root_empty = bpy.data.objects.new("Canister_Root", None)
-    root_empty.rotation_euler = Euler((0.0, 0.0, math.radians(8.0)), "XYZ")
+    root_empty.rotation_euler = Euler((0.0, 0.0, math.radians(-28.0)), "XYZ")
     col.objects.link(root_empty)
 
     body = build_body_shell(spec, col)
