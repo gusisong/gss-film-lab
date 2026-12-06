@@ -61,7 +61,7 @@
     "ks_perf_height_mm": 2.80,
     "ks_perf_pitch_mm": 4.75,
     "ks_perf_corner_radius_mm": 0.50,
-    "leader_exposed_length_mm": 14.5,
+    "leader_exposed_length_mm": 48.5,
     "sources": {
       "film_width_mm": "ISO 1007:2000 Table 2 Dim A: 34.975 ± 0.025 mm (35.0 mm nominal)",
       "film_thickness_mm": "Triacetate / PET film base + emulsion 0.13–0.14 mm",
@@ -69,7 +69,7 @@
       "ks_perf_height_mm": "ISO 1007:2000 Table 2 Dim C: 2.80 ± 0.03 mm (across 35 mm film width)",
       "ks_perf_pitch_mm": "ISO 1007:2000 Table 2 Dim B: 4.75 ± 0.03 mm (KS-1870 pitch)",
       "ks_perf_corner_radius_mm": "ISO 1007:2000 Table 2 Dim R: 0.50 mm nominal",
-      "leader_exposed_length_mm": "Restrained 14.5 mm short tongue (2–3 visible KS perforations + classic asymmetric tongue taper) to preserve canvas balance on 3-col shelves"
+      "leader_exposed_length_mm": "48.5 mm CW back-wrapped leader exiting left lip, wrapping behind shell, and protruding ~14 mm past right edge with 3 visible top KS perforations (matching real-photo reference)"
     }
   }
 }

@@ -518,8 +518,16 @@ def _add_rounded_rect_spline(
     spline.use_cyclic_u = True
 
 
-def build_film_leader(spec: dict, collection: bpy.types.Collection) -> bpy.types.Object:
-    """Build smooth 35mm Film_Leader exiting back-tangent velvet slot with ISO 1007 KS perforations."""
+def build_film_leader(
+    spec: dict,
+    collection: bpy.types.Collection,
+    yaw_deg: float,
+) -> bpy.types.Object:
+    """Build CW back-wrapped 35mm Film_Leader in local space matching the real reference photo.
+
+    Exiting left front-tangent lip, wrapping clockwise behind the canister (+Y), and emerging
+    to screen right (+X) ~14 mm past the cylinder with 3 visible top KS perforations.
+    """
     shell = spec["tinplate_shell"]
     lip = spec["tangent_light_trap_lip"]
     ldr = spec["exposed_film_leader"]
@@ -527,41 +535,109 @@ def build_film_leader(spec: dict, collection: bpy.types.Collection) -> bpy.types
     r = shell["shell_outer_diameter_mm"] / 2.0
     x_lip_tip = -(r + lip["lip_tangent_protrusion_mm"])  # -16.9 mm
     x_root = -(r - 2.0)  # -10.4 mm inside velvet trap
-    x_end = x_lip_tip - ldr["leader_exposed_length_mm"]  # -31.4 mm
     y_slot = -r + lip["lip_outer_thickness_mm"] * 0.5  # -10.8 mm
+    u_lip = x_root - x_lip_tip  # 6.5 mm inside slot
 
     w_film = ldr["film_width_mm"]  # 35.0 mm
     z_mid = shell["shell_height_mm"] * 0.5  # 20.8 mm
-    l_total = x_root - x_end  # 21.0 mm
-    u_lip = x_root - x_lip_tip  # 6.5 mm
 
+    # Build C1 centerline path in WORLD XY (mm), then convert into local coords by inverse yaw (-yaw_deg)
+    yaw_rad = math.radians(yaw_deg)
+    cy, sy = math.cos(yaw_rad), math.sin(yaw_rad)
+
+    def to_world(lx: float, ly: float) -> tuple[float, float]:
+        return (lx * cy - ly * sy, lx * sy + ly * cy)
+
+    def to_local(wx: float, wy: float) -> tuple[float, float]:
+        return (wx * cy + wy * sy, -wx * sy + wy * cy)
+
+    p_root_w = to_world(x_root, y_slot)
+    p_lip_w = to_world(x_lip_tip, y_slot)
+    dir_lip_w = (-cy, -sy)  # (-1, 0) rotated by yaw
+
+    # Smooth C1 Bezier from P_lip_w to back wrap point P3 = (0.0, +14.4) with tangent (+1, 0)
+    r_wrap = 14.4
+    p0 = Vector((p_lip_w[0], p_lip_w[1]))
+    p1 = p0 + Vector(dir_lip_w) * 6.0
+    p2 = Vector((-8.5, r_wrap))
+    p3 = Vector((0.0, r_wrap))
+
+    # Sample path densely by arc length
+    path_pts: list[tuple[float, float]] = []
+    # 1) Inside slot: p_root_w -> p_lip_w
+    for i in range(12):
+        t = i / 12.0
+        path_pts.append((
+            p_root_w[0] + (p_lip_w[0] - p_root_w[0]) * t,
+            p_root_w[1] + (p_lip_w[1] - p_root_w[1]) * t,
+        ))
+
+    # 2) Cubic Bezier P0 -> P3
+    n_bez = 40
+    for i in range(n_bez):
+        t = i / n_bez
+        mt = 1.0 - t
+        pt = (mt ** 3) * p0 + 3 * (mt ** 2) * t * p1 + 3 * mt * (t ** 2) * p2 + (t ** 3) * p3
+        path_pts.append((pt.x, pt.y))
+
+    # 3) Brief CW arc on R_wrap from 90 deg down to 78 deg
+    n_arc = 10
+    th_exit = math.radians(78.0)
+    for i in range(n_arc + 1):
+        t = i / n_arc
+        th = math.pi * 0.5 + (th_exit - math.pi * 0.5) * t
+        path_pts.append((r_wrap * math.cos(th), r_wrap * math.sin(th)))
+
+    # 4) Straight tangent exit past right cylinder edge (+12.4 mm) out to +26.5 mm
+    p_ex = Vector((r_wrap * math.cos(th_exit), r_wrap * math.sin(th_exit)))
+    dir_ex = Vector((math.sin(th_exit), -math.cos(th_exit)))  # (+0.978, -0.208)
+    exit_len = 24.5
+    n_ex = 32
+    for i in range(1, n_ex + 1):
+        t = i / n_ex
+        pt = p_ex + dir_ex * (exit_len * t)
+        path_pts.append((pt.x, pt.y))
+
+    # Compute cumulative arc length u_mm along path_pts
+    cum_u = [0.0]
+    for i in range(1, len(path_pts)):
+        cum_u.append(cum_u[-1] + math.hypot(path_pts[i][0] - path_pts[i - 1][0], path_pts[i][1] - path_pts[i - 1][1]))
+    l_total = cum_u[-1]
+
+    # Build 2D curve with UPPER tongue matching reference photo (top edge straight, bottom edge steps up behind cylinder)
     curve_data = bpy.data.curves.new("Film_Leader_Curve", type="CURVE")
     curve_data.dimensions = "2D"
     curve_data.fill_mode = "BOTH"
 
-    # Full 35mm height extends 5.8 mm past lip before curving into asymmetric tongue
-    u_cut_start = u_lip + 5.8
-    u_cut_end = u_lip + 9.2
-    v_step = -1.0
+    # Bottom edge steps up behind the canister around u = l_total - 21.0 .. l_total - 17.0
+    # leaving upper ~20.5 mm tongue (v from -3.0 up to +17.5) protruding cleanly on the right!
+    u_cut_start = l_total - 22.0
+    u_cut_end = l_total - 17.5
+    v_step_bot = -3.0
 
     outer_uv: list[tuple[float, float]] = [
         (0.0, -w_film * 0.5),
-        (l_total - 3.6, -w_film * 0.5),
+        (u_cut_start, -w_film * 0.5),
     ]
-    for i in range(1, 9):
-        t = i / 8.0
-        a = -math.pi * 0.5 + math.pi * 0.5 * t
-        outer_uv.append((l_total - 3.6 + 3.6 * math.cos(a), -w_film * 0.5 + 3.6 + 3.6 * math.sin(a)))
-    for i in range(1, 9):
-        t = i / 8.0
-        a = 0.0 + math.pi * 0.5 * t
-        outer_uv.append((l_total - 3.2 + 3.2 * math.cos(a), (v_step - 3.2) + 3.2 * math.sin(a)))
+    # Smooth S-curve step up from -17.5 mm to -3.0 mm
     for i in range(1, 13):
         t = i / 12.0
         s = t * t * (3.0 - 2.0 * t)
-        uu = u_cut_end + (u_cut_start - u_cut_end) * s
-        vv = v_step + (w_film * 0.5 - v_step) * t
+        uu = u_cut_start + (u_cut_end - u_cut_start) * t
+        vv = -w_film * 0.5 + (v_step_bot - (-w_film * 0.5)) * s
         outer_uv.append((uu, vv))
+
+    outer_uv.append((l_total - 3.2, v_step_bot))
+    # Rounded bottom-right corner of tongue
+    for i in range(1, 9):
+        t = i / 8.0
+        a = -math.pi * 0.5 + math.pi * 0.5 * t
+        outer_uv.append((l_total - 3.2 + 3.2 * math.cos(a), (v_step_bot + 3.2) + 3.2 * math.sin(a)))
+    # Rounded top-right corner of tongue
+    for i in range(1, 9):
+        t = i / 8.0
+        a = 0.0 + math.pi * 0.5 * t
+        outer_uv.append((l_total - 3.2 + 3.2 * math.cos(a), (w_film * 0.5 - 3.2) + 3.2 * math.sin(a)))
     outer_uv.append((0.0, w_film * 0.5))
 
     spline = curve_data.splines.new("POLY")
@@ -578,13 +654,16 @@ def build_film_leader(spec: dict, collection: bpy.types.Collection) -> bpy.types
     v_perf_bot = -w_film * 0.5 + 2.0 + ph * 0.5
     v_perf_top = w_film * 0.5 - 2.0 - ph * 0.5
 
-    u_first = u_lip + 1.2
-    for k in range(5):
+    u_first = u_lip + 1.0
+    k = 0
+    while True:
         uc = u_first + k * pitch
-        if uc + pw * 0.5 < l_total - 3.2:
-            _add_rounded_rect_spline(curve_data, uc * MM, v_perf_bot * MM, pw * MM, ph * MM, pr * MM)
+        if uc + pw * 0.5 >= l_total - 2.4:
+            break
+        _add_rounded_rect_spline(curve_data, uc * MM, v_perf_top * MM, pw * MM, ph * MM, pr * MM)
         if uc + pw * 0.5 < u_cut_start - 0.8:
-            _add_rounded_rect_spline(curve_data, uc * MM, v_perf_top * MM, pw * MM, ph * MM, pr * MM)
+            _add_rounded_rect_spline(curve_data, uc * MM, v_perf_bot * MM, pw * MM, ph * MM, pr * MM)
+        k += 1
 
     curve_obj = bpy.data.objects.new("Film_Leader_Tmp", curve_data)
     collection.objects.link(curve_obj)
@@ -594,7 +673,7 @@ def build_film_leader(spec: dict, collection: bpy.types.Collection) -> bpy.types
     mesh_obj = bpy.context.active_object
     mesh_obj.name = "Film_Leader"
 
-    # Bisect flat 2D mesh every 1.0 mm along U BEFORE bending so curvature is 100% crease-free!
+    # Bisect flat 2D mesh every 1.0 mm along travel u BEFORE wrapping around canister
     bm = bmesh.new()
     bm.from_mesh(mesh_obj.data)
     n_slices = int(l_total)
@@ -610,21 +689,34 @@ def build_film_leader(spec: dict, collection: bpy.types.Collection) -> bpy.types
     bm.to_mesh(mesh_obj.data)
     bm.free()
 
-    # Bend smoothly along X/Y (gentle curl following CW spool memory toward +Y)
+    # Map u_mm along path_pts -> world XY -> inverse-yaw local XY
+    def sample_path_world(u_val: float) -> tuple[float, float]:
+        if u_val <= 0.0:
+            return path_pts[0]
+        if u_val >= l_total:
+            return path_pts[-1]
+        # Binary/linear search
+        lo, hi = 0, len(cum_u) - 1
+        while lo + 1 < hi:
+            mid = (lo + hi) // 2
+            if cum_u[mid] <= u_val:
+                lo = mid
+            else:
+                hi = mid
+        seg_len = max(1e-6, cum_u[hi] - cum_u[lo])
+        alpha = (u_val - cum_u[lo]) / seg_len
+        return (
+            path_pts[lo][0] + (path_pts[hi][0] - path_pts[lo][0]) * alpha,
+            path_pts[lo][1] + (path_pts[hi][1] - path_pts[lo][1]) * alpha,
+        )
+
     me = mesh_obj.data
     for vert in me.vertices:
         u_mm = vert.co.x / MM
         v_mm = vert.co.y / MM
-        out_mm = max(0.0, u_mm - u_lip)
-        if out_mm > 0:
-            t = out_mm / max(1.0, ldr["leader_exposed_length_mm"])
-            x_world = x_root - (u_lip + out_mm * (1.0 - 0.12 * t * t))
-            y_world = y_slot + 2.8 * (t * t)
-        else:
-            x_world = x_root - u_mm
-            y_world = y_slot
-        z_world = z_mid + v_mm
-        vert.co = (x_world * MM, y_world * MM, z_world * MM)
+        wx, wy = sample_path_world(u_mm)
+        lx, ly = to_local(wx, wy)
+        vert.co = (lx * MM, ly * MM, (z_mid + v_mm) * MM)
 
     solid = mesh_obj.modifiers.new("FilmThickness", type="SOLIDIFY")
     solid.thickness = ldr["film_thickness_mm"] * MM
@@ -632,7 +724,6 @@ def build_film_leader(spec: dict, collection: bpy.types.Collection) -> bpy.types
     solid.use_rim = True
     bpy.ops.object.modifier_apply(modifier=solid.name)
 
-    # Set sharp edge split on rim so flat film faces have zero smooth-normal distortion across perforations
     bm = bmesh.new()
     bm.from_mesh(mesh_obj.data)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
@@ -712,9 +803,9 @@ def setup_canonical_camera(scene: bpy.types.Scene) -> bpy.types.Object:
     cam_obj = bpy.data.objects.new("Canonical_Camera", cam_data)
     scene.collection.objects.link(cam_obj)
 
-    target = Vector((-5.2 * MM, 0.0, 22.8 * MM))
-    pitch_deg = 9.5
-    dist = 224.0 * MM
+    target = Vector((4.2 * MM, 0.0, 22.8 * MM))
+    pitch_deg = 10.0
+    dist = 232.0 * MM
     cam_pos = target + Vector((
         0.0,
         -dist * math.cos(math.radians(pitch_deg)),
@@ -752,12 +843,12 @@ def render_clay_collage(scene: bpy.types.Scene, leader: bpy.types.Object, clay_o
     tmp_dir.mkdir(parents=True, exist_ok=True)
 
     can_cam = bpy.data.objects["Canonical_Camera"]
-    # View 3: Close-up looking into the CW front-tangent lip mouth (rotated -28 deg -> mouth normal (-0.88, +0.47))
+    # View 3: Close-up looking at the left tangent lip mouth & recessed velvet (rotated -60 deg)
     lip_cam = add_view_camera(
         scene,
         "Cam_Closeup_Lip",
-        location_mm=(-58.0, +24.0, 28.0),
-        target_mm=(-17.5, -1.6, 22.0),
+        location_mm=(-48.0, +46.0, 28.0),
+        target_mm=(-17.2, +9.2, 22.0),
         lens_mm=105.0,
     )
     # View 4: Close-up of top crimped cap + asymmetric spool core
@@ -833,10 +924,11 @@ def main() -> None:
     col = bpy.data.collections.new("Canister_Master")
     scene.collection.children.link(col)
 
-    # Rotate -28 deg CW around Z (true CW handedness) so the front cylinder stays broad
-    # while the left tangent lip angles sleekly back-left without looking flat-slabbed.
+    # Rotate -60 deg CW around Z to match user's real Kodak 400TX reference photo:
+    # flat tangent wing on front-left, broad round cylinder front, and CW back-wrapped leader emerging on right.
+    yaw_deg = -60.0
     root_empty = bpy.data.objects.new("Canister_Root", None)
-    root_empty.rotation_euler = Euler((0.0, 0.0, math.radians(-28.0)), "XYZ")
+    root_empty.rotation_euler = Euler((0.0, 0.0, math.radians(yaw_deg)), "XYZ")
     col.objects.link(root_empty)
 
     body = build_body_shell(spec, col)
@@ -844,7 +936,7 @@ def main() -> None:
     cap_top = _build_end_cap(spec, "Cap_Top", True, col)
     cap_bot = _build_end_cap(spec, "Cap_Bottom", False, col)
     spool = build_spool_core(spec, col)
-    leader = build_film_leader(spec, col)
+    leader = build_film_leader(spec, col, yaw_deg=yaw_deg)
 
     for obj in (body, velvet, cap_top, cap_bot, spool, leader):
         obj.parent = root_empty
