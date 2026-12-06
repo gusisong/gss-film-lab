@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CreateRollInput, DevelopRollOptions, filmLabApi } from "./api/client";
 import { ModalStatusDrawer } from "./components/ModalStatusDrawer";
 import { PinLockScreen } from "./components/PinLockScreen";
@@ -31,6 +31,32 @@ function rollHasInFlightTasks(roll: RollDetail | null): boolean {
   );
 }
 
+interface FlipRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+interface FlipFlightState {
+  src: string;
+  from: FlipRect;
+  to: FlipRect;
+  active: boolean;
+  direction: "in" | "out";
+}
+
+function toFlipRect(r: DOMRect): FlipRect {
+  return { left: r.left, top: r.top, width: r.width, height: r.height };
+}
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
 export function App() {
   const [homeView, setHomeView] = useState<HomeViewMode>("shelf");
   const [statusDrawerOpen, setStatusDrawerOpen] = useState(false);
@@ -41,6 +67,21 @@ export function App() {
   const [modalStatus, setModalStatus] = useState<ModalStatusResponse | null>(null);
   const [storageStatus, setStorageStatus] = useState<StorageStatusResponse | null>(null);
   const [loading, setLoading] = useState(true);
+
+  const [flipFlight, setFlipFlight] = useState<FlipFlightState | null>(null);
+  const dockCanisterRef = useRef<HTMLImageElement | null>(null);
+  const pendingFlipInRef = useRef<{ rollId: string; src: string; from: FlipRect } | null>(null);
+  const pendingFlipOutRef = useRef<{ rollId: string; src: string; from: FlipRect } | null>(null);
+  const flipCleanupTimerRef = useRef<number | null>(null);
+
+  const clearFlipTimers = useCallback(() => {
+    if (flipCleanupTimerRef.current !== null) {
+      window.clearTimeout(flipCleanupTimerRef.current);
+      flipCleanupTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => clearFlipTimers(), [clearFlipTimers]);
 
   const refreshGlobals = useCallback(async () => {
     const [rollsData, statsData, mStatus, sStatus] = await Promise.all([
@@ -112,6 +153,67 @@ export function App() {
     return () => document.removeEventListener("visibilitychange", onVisibilityChange);
   }, [authenticated, activeRollId, refreshActiveRoll, refreshGlobals]);
 
+  // Trigger inbound FLIP flight into 46px docked canister
+  useLayoutEffect(() => {
+    const pending = pendingFlipInRef.current;
+    if (!pending || !activeRoll || activeRoll.id !== pending.rollId) return;
+    pendingFlipInRef.current = null;
+    const target = dockCanisterRef.current;
+    if (!target || prefersReducedMotion()) return;
+    const to = toFlipRect(target.getBoundingClientRect());
+    if (to.width <= 0 || to.height <= 0) return;
+
+    clearFlipTimers();
+    setFlipFlight({
+      src: pending.src,
+      from: pending.from,
+      to,
+      active: false,
+      direction: "in",
+    });
+    const raf = requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        setFlipFlight((prev) => (prev ? { ...prev, active: true } : null));
+      });
+    });
+    flipCleanupTimerRef.current = window.setTimeout(() => {
+      setFlipFlight(null);
+    }, 300);
+    return () => cancelAnimationFrame(raf);
+  }, [activeRoll, clearFlipTimers]);
+
+  // Trigger outbound FLIP flight back to Dry Cabinet shelf
+  useLayoutEffect(() => {
+    const pending = pendingFlipOutRef.current;
+    if (!pending || activeRoll !== null) return;
+    pendingFlipOutRef.current = null;
+    if (prefersReducedMotion()) return;
+    const target = document.querySelector<HTMLImageElement>(
+      `[data-roll-canister="${CSS.escape(pending.rollId)}"]`
+    );
+    if (!target) return;
+    const to = toFlipRect(target.getBoundingClientRect());
+    if (to.width <= 0 || to.height <= 0) return;
+
+    clearFlipTimers();
+    setFlipFlight({
+      src: pending.src,
+      from: pending.from,
+      to,
+      active: false,
+      direction: "out",
+    });
+    const raf = requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        setFlipFlight((prev) => (prev ? { ...prev, active: true } : null));
+      });
+    });
+    flipCleanupTimerRef.current = window.setTimeout(() => {
+      setFlipFlight(null);
+    }, 280);
+    return () => cancelAnimationFrame(raf);
+  }, [activeRoll, clearFlipTimers, rolls]);
+
   const handleVerifyPin = useCallback(
     async (pin: string): Promise<boolean> => {
       const ok = await filmLabApi.login(pin);
@@ -129,14 +231,51 @@ export function App() {
   );
 
   const handleOpenRoll = async (rollId: string) => {
+    if (!prefersReducedMotion()) {
+      const img = document.querySelector<HTMLImageElement>(
+        `[data-roll-canister="${CSS.escape(rollId)}"]`
+      );
+      if (img) {
+        const rect = img.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          pendingFlipInRef.current = {
+            rollId,
+            src: img.currentSrc || img.src,
+            from: toFlipRect(rect),
+          };
+        }
+      }
+    }
     const detail = await filmLabApi.getRoll(rollId);
     setActiveRoll(detail);
+  };
+
+  const handleBackFromRoll = () => {
+    if (activeRoll && !prefersReducedMotion() && dockCanisterRef.current) {
+      const rect = dockCanisterRef.current.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        pendingFlipOutRef.current = {
+          rollId: activeRoll.id,
+          src: dockCanisterRef.current.currentSrc || dockCanisterRef.current.src,
+          from: toFlipRect(rect),
+        };
+      }
+    }
+    setActiveRoll(null);
+    void refreshGlobals();
   };
 
   const handleCreateRoll = async (input: CreateRollInput) => {
     await filmLabApi.createRoll(input);
     await refreshGlobals();
     setHomeView("shelf");
+  };
+
+  const handleDeleteRoll = async () => {
+    if (!activeRoll) return;
+    await filmLabApi.deleteRoll(activeRoll.id);
+    setActiveRoll(null);
+    await refreshGlobals();
   };
 
   const handleToggleSelection = async (frame: FrameRecord) => {
@@ -151,6 +290,12 @@ export function App() {
       };
     });
     await refreshGlobals();
+  };
+
+  const handleDeleteFrame = async (frame: FrameRecord) => {
+    if (!activeRoll) return;
+    await filmLabApi.deleteFrame(frame.id);
+    await refreshActiveRoll(activeRoll.id);
   };
 
   const handleDevelopRoll = async (opts: DevelopRollOptions) => {
@@ -240,12 +385,17 @@ export function App() {
       <main
         className={`main-container ${
           !activeRoll && homeView === "shadowbox" ? "is-shadowbox" : ""
-        } ${!activeRoll && homeView === "shelf" ? "is-cabinet" : ""}`}
+        } ${!activeRoll && homeView === "shelf" ? "is-cabinet" : ""} ${
+          activeRoll ? "is-workspace" : ""
+        }`}
       >
         {loading ? (
           <div className="darkroom-boot-wait">
             <div className="safelight-orb" />
-            <div className="mono" style={{ fontSize: "11px", letterSpacing: "0.22em", color: "var(--text-muted)" }}>
+            <div
+              className="mono"
+              style={{ fontSize: "11px", letterSpacing: "0.22em", color: "var(--text-muted)" }}
+            >
               FILM LAB
             </div>
           </div>
@@ -253,11 +403,12 @@ export function App() {
           <RollWorkspacePage
             roll={activeRoll}
             isDemoMode={filmLabApi.isDemoMode}
-            onBack={() => {
-              setActiveRoll(null);
-              void refreshGlobals();
-            }}
+            dockCanisterRef={dockCanisterRef}
+            hideDockCanister={flipFlight?.direction === "in"}
+            onBack={handleBackFromRoll}
             onToggleSelection={handleToggleSelection}
+            onDeleteFrame={handleDeleteFrame}
+            onDeleteRoll={handleDeleteRoll}
             onDevelopRoll={handleDevelopRoll}
             onReproofFrame={handleReproofFrame}
             onPrintFrame={handlePrintFrame}
@@ -280,6 +431,31 @@ export function App() {
           />
         )}
       </main>
+
+      {/* GPU-Composited FLIP Canister Ghost */}
+      {flipFlight && (
+        <img
+          src={flipFlight.src}
+          alt=""
+          aria-hidden="true"
+          className="flip-canister-ghost"
+          style={{
+            left: `${flipFlight.from.left}px`,
+            top: `${flipFlight.from.top}px`,
+            width: `${flipFlight.from.width}px`,
+            height: `${flipFlight.from.height}px`,
+            transform: flipFlight.active
+              ? `translate3d(${flipFlight.to.left - flipFlight.from.left}px, ${
+                  flipFlight.to.top - flipFlight.from.top
+                }px, 0) scale(${flipFlight.to.width / flipFlight.from.width}, ${
+                  flipFlight.to.height / flipFlight.from.height
+                })`
+              : "translate3d(0, 0, 0) scale(1, 1)",
+            opacity: flipFlight.active && flipFlight.direction === "out" ? 0.92 : 1,
+          }}
+          onTransitionEnd={() => setFlipFlight(null)}
+        />
+      )}
 
       <ModalStatusDrawer
         open={statusDrawerOpen}

@@ -66,6 +66,7 @@ export function CanisterCard({ roll, onOpenRoll }: CanisterCardProps) {
             src={canisterPng}
             alt={unexposed ? "Unexposed 35mm Canister" : stockMeta.displayName}
             className="canister-asset"
+            data-roll-canister={roll.id}
             loading="lazy"
             draggable={false}
           />

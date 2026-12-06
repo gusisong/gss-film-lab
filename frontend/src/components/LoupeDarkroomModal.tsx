@@ -1,11 +1,20 @@
-import { CSSProperties, PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from "react";
+import {
+  CSSProperties,
+  PointerEvent as ReactPointerEvent,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   ChevronLeft,
   ChevronRight,
   Flame,
+  MoreHorizontal,
   RotateCcw,
   Share,
   Sparkles,
+  Trash2,
   X,
   ZoomIn,
   ZoomOut,
@@ -34,6 +43,7 @@ interface LoupeDarkroomModalProps {
   onSelectIndex: (idx: number) => void;
   onClose: () => void;
   onToggleSelection: (frame: FrameRecord) => Promise<void>;
+  onDeleteFrame: (frame: FrameRecord) => Promise<void>;
   onReproof: (frame: FrameRecord, params: DarkroomParams) => Promise<void>;
   onPrintFrame: (frame: FrameRecord) => Promise<void>;
 }
@@ -84,7 +94,7 @@ function SegmentedDetentControl<T extends string>({
           key={opt.id}
           type="button"
           disabled={disabled}
-          className={`seg-btn ${value === opt.id ? "active" : ""}`}
+          className={`seg-btn mono ${value === opt.id ? "active" : ""}`}
           onClick={() => onChange(opt.id)}
         >
           {opt.label}
@@ -147,7 +157,7 @@ function VernierEvDial({
       ref={trackRef}
       role="slider"
       tabIndex={disabled ? -1 : 0}
-      aria-label="曝光补偿 EV"
+      aria-label="EV"
       aria-valuemin={-2}
       aria-valuemax={2}
       aria-valuenow={value}
@@ -170,7 +180,6 @@ function VernierEvDial({
           onChange(0);
         }
       }}
-      title="拖拽或点击刻度调节 EV · 双击归零"
     >
       <div className="ev-vernier-zero-notch" aria-hidden="true" />
       <div className="ev-vernier-ticks" aria-hidden="true">
@@ -207,27 +216,36 @@ export function LoupeDarkroomModal({
   onSelectIndex,
   onClose,
   onToggleSelection,
+  onDeleteFrame,
   onReproof,
   onPrintFrame,
 }: LoupeDarkroomModalProps) {
   const frame = frames[activeIndex];
   const [draft, setDraft] = useState<DarkroomParams>(() => normalizeDarkroomParams(frame.params));
-  const [borderMode, setBorderMode] = useState<BorderMode>("35mm");
+  const [borderMode, setBorderMode] = useState<BorderMode>("none");
   const [isReproofing, setIsReproofing] = useState(false);
   const [isPrinting, setIsPrinting] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [isRemoving, setIsRemoving] = useState(false);
+  const [showOverflow, setShowOverflow] = useState(false);
+  const [showRemoveConfirm, setShowRemoveConfirm] = useState(false);
+  const [cleanMode, setCleanMode] = useState(false);
   const [zoom, setZoom] = useState<number>(1);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [comparingOriginal, setComparingOriginal] = useState(false);
   const [prevContactMap, setPrevContactMap] = useState<Record<string, string>>({});
+
   const lastSeenContactRef = useRef<Record<string, string>>({});
-  const dragRef = useRef<{ x: number; y: number; startX: number; startY: number } | null>(null);
+  const dragRef = useRef<{ x: number; y: number; startX: number; startY: number; moved: boolean } | null>(null);
+  const tapTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     setDraft(normalizeDarkroomParams(frame.params));
     setZoom(1);
     setPan({ x: 0, y: 0 });
     setComparingOriginal(false);
+    setShowOverflow(false);
+    setShowRemoveConfirm(false);
   }, [frame.id, frame.params]);
 
   useEffect(() => {
@@ -241,8 +259,17 @@ export function LoupeDarkroomModal({
   }, [frame.id, frame.contact_url]);
 
   useEffect(() => {
+    return () => {
+      if (tapTimerRef.current !== null) window.clearTimeout(tapTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        if (showRemoveConfirm) setShowRemoveConfirm(false);
+        else onClose();
+      }
       if (e.key === "ArrowLeft" && activeIndex > 0) onSelectIndex(activeIndex - 1);
       if (e.key === "ArrowRight" && activeIndex < frames.length - 1) {
         onSelectIndex(activeIndex + 1);
@@ -253,7 +280,7 @@ export function LoupeDarkroomModal({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeIndex, frame, frames.length, onClose, onSelectIndex, onToggleSelection]);
+  }, [activeIndex, frame, frames.length, onClose, onSelectIndex, onToggleSelection, showRemoveConfirm]);
 
   const hasPendingChanges = useMemo(
     () => !paramsEqual(draft, frame.params),
@@ -262,17 +289,12 @@ export function LoupeDarkroomModal({
 
   const rollStockMeta = getStockMeta(frame.params.stock);
   const ratingLabel =
-    EXPOSURE_RATING_OPTIONS.find((o) => o.id === frame.params.exposure_rating)?.label ?? "Box";
+    EXPOSURE_RATING_OPTIONS.find((o) => o.id === frame.params.exposure_rating)?.label ?? "0";
   const processLabel =
-    PROCESS_MODE_OPTIONS.find((o) => o.id === frame.params.process_mode)?.label ??
-    rollStockMeta.processLabel;
-  const activeDiffusionNote =
-    DIFFUSION_FILTER_OPTIONS.find((o) => o.id === draft.lens_filter.diffusion)?.note ?? "";
-  const activeColorTempNote =
-    COLOR_TEMP_FILTER_OPTIONS.find((o) => o.id === draft.lens_filter.color_temp)?.note ?? "";
+    PROCESS_MODE_OPTIONS.find((o) => o.id === frame.params.process_mode)?.label ?? "N";
 
   const handleReproofClick = async () => {
-    if (rawPurged) return;
+    if (rawPurged || !hasPendingChanges) return;
     setIsReproofing(true);
     try {
       await onReproof(frame, normalizeDarkroomParams(draft));
@@ -288,6 +310,17 @@ export function LoupeDarkroomModal({
       await onPrintFrame(frame);
     } finally {
       setIsPrinting(false);
+    }
+  };
+
+  const handleConfirmRemove = async () => {
+    if (isRemoving) return;
+    setIsRemoving(true);
+    try {
+      await onDeleteFrame(frame);
+      setShowRemoveConfirm(false);
+    } finally {
+      setIsRemoving(false);
     }
   };
 
@@ -327,88 +360,146 @@ export function LoupeDarkroomModal({
     }
   };
 
+  const handleViewportTap = () => {
+    if (tapTimerRef.current !== null) {
+      window.clearTimeout(tapTimerRef.current);
+      tapTimerRef.current = null;
+      setZoom((z) => (z > 1 ? 1 : 2));
+      setPan({ x: 0, y: 0 });
+      return;
+    }
+    tapTimerRef.current = window.setTimeout(() => {
+      tapTimerRef.current = null;
+      setCleanMode((c) => !c);
+    }, 220);
+  };
+
   const prevContactUrl = prevContactMap[frame.id] ?? null;
   const activeUrl = frame.contact_url ?? frame.latent_url ?? "";
   const displayImgUrl = comparingOriginal && prevContactUrl ? prevContactUrl : activeUrl;
 
   return (
-    <div className="loupe-backdrop" role="dialog" aria-modal="true" aria-label="10x 暗房观片放大镜">
+    <div
+      className={`loupe-backdrop ${cleanMode ? "is-clean" : ""}`}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`LOUPE ${frame.frame_number}`}
+    >
       {/* Left: 10x Loupe Stage (#161618 neutral anti-OLED matte surround) */}
       <div className="loupe-stage">
-        <div className="loupe-topbar">
-          <div className="loupe-frame-meta mono">
-            <span className="frame-num">{frame.frame_number}</span>
-            <span>·</span>
-            <span>
-              {frame.aperture} · {frame.shutter_speed} · ISO {frame.iso}
-            </span>
-          </div>
+        {!cleanMode && (
+          <div className="loupe-topbar">
+            <div className="loupe-frame-meta mono">
+              <span className="frame-num">{frame.frame_number}</span>
+              <span>·</span>
+              <span>
+                {frame.aperture} · {frame.shutter_speed} · ISO {frame.iso}
+              </span>
+            </div>
 
-          <div className="loupe-top-actions">
-            <button
-              type="button"
-              className="btn btn-sm"
-              disabled={activeIndex <= 0}
-              onClick={() => onSelectIndex(activeIndex - 1)}
-              title="上一张 (←)"
-            >
-              <ChevronLeft size={14} />
-            </button>
-            <span className="mono" style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
-              {activeIndex + 1}/{frames.length}
-            </span>
-            <button
-              type="button"
-              className="btn btn-sm"
-              disabled={activeIndex >= frames.length - 1}
-              onClick={() => onSelectIndex(activeIndex + 1)}
-              title="下一张 (→)"
-            >
-              <ChevronRight size={14} />
-            </button>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => {
-                setZoom((z) => (z > 1 ? 1 : 2.5));
-                setPan({ x: 0, y: 0 });
-              }}
-              title="切换放大检视 (双击图片)"
-            >
-              {zoom > 1 ? <ZoomOut size={14} /> : <ZoomIn size={14} />}
-            </button>
-            <button
-              type="button"
-              className={`cull-toggle-btn ${!frame.selected_for_print ? "culled" : ""}`}
-              onClick={() => void onToggleSelection(frame)}
-              title="红蜡笔挑片 (快捷键 X)"
-            >
-              {frame.selected_for_print ? "保留" : "跳过"}
-            </button>
-            <button type="button" className="btn btn-sm" onClick={onClose} title="关闭 (Esc)">
-              <X size={14} />
-            </button>
+            <div className="loupe-top-actions">
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={activeIndex <= 0}
+                onClick={() => onSelectIndex(activeIndex - 1)}
+                aria-label="Previous Frame"
+              >
+                <ChevronLeft size={14} strokeWidth={1.5} />
+              </button>
+              <span className="mono" style={{ fontSize: "11px", color: "var(--text-secondary)" }}>
+                {activeIndex + 1}/{frames.length}
+              </span>
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={activeIndex >= frames.length - 1}
+                onClick={() => onSelectIndex(activeIndex + 1)}
+                aria-label="Next Frame"
+              >
+                <ChevronRight size={14} strokeWidth={1.5} />
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  setZoom((z) => (z > 1 ? 1 : 2));
+                  setPan({ x: 0, y: 0 });
+                }}
+                aria-label="Toggle 2x Zoom"
+              >
+                {zoom > 1 ? <ZoomOut size={14} strokeWidth={1.5} /> : <ZoomIn size={14} strokeWidth={1.5} />}
+              </button>
+              <button
+                type="button"
+                className={`cull-toggle-btn mono ${!frame.selected_for_print ? "culled" : ""}`}
+                onClick={() => void onToggleSelection(frame)}
+              >
+                {frame.selected_for_print ? "CULL" : "RESTORE"}
+              </button>
+
+              <div className="overflow-menu-wrap">
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  aria-label="Frame Menu"
+                  aria-expanded={showOverflow}
+                  onClick={() => setShowOverflow((v) => !v)}
+                >
+                  <MoreHorizontal size={14} strokeWidth={1.5} />
+                </button>
+                {showOverflow && (
+                  <div className="overflow-menu mono" role="menu">
+                    <button
+                      type="button"
+                      className="overflow-item danger"
+                      onClick={() => {
+                        setShowOverflow(false);
+                        setShowRemoveConfirm(true);
+                      }}
+                    >
+                      <Trash2 size={13} strokeWidth={1.5} />
+                      <span>REMOVE</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <button type="button" className="btn btn-sm" onClick={onClose} aria-label="Close">
+                <X size={14} strokeWidth={1.5} />
+              </button>
+            </div>
           </div>
-        </div>
+        )}
 
         <div
           className="loupe-viewport"
-          onDoubleClick={() => {
-            setZoom((z) => (z > 1 ? 1 : 2.5));
-            setPan({ x: 0, y: 0 });
-          }}
           onPointerDown={(e) => {
-            if (zoom <= 1) return;
-            dragRef.current = { x: e.clientX, y: e.clientY, startX: pan.x, startY: pan.y };
+            dragRef.current = {
+              x: e.clientX,
+              y: e.clientY,
+              startX: pan.x,
+              startY: pan.y,
+              moved: false,
+            };
           }}
           onPointerMove={(e) => {
             if (!dragRef.current) return;
+            const dx = e.clientX - dragRef.current.x;
+            const dy = e.clientY - dragRef.current.y;
+            if (Math.hypot(dx, dy) > 5) dragRef.current.moved = true;
+            if (zoom <= 1) return;
             setPan({
-              x: dragRef.current.startX + (e.clientX - dragRef.current.x),
-              y: dragRef.current.startY + (e.clientY - dragRef.current.y),
+              x: dragRef.current.startX + dx,
+              y: dragRef.current.startY + dy,
             });
           }}
           onPointerUp={() => {
+            const wasMoved = dragRef.current?.moved ?? false;
+            dragRef.current = null;
+            if (!wasMoved) handleViewportTap();
+          }}
+          onPointerCancel={() => {
             dragRef.current = null;
           }}
         >
@@ -435,188 +526,222 @@ export function LoupeDarkroomModal({
                 e.stopPropagation();
                 setComparingOriginal(true);
               }}
-              onPointerUp={() => setComparingOriginal(false)}
+              onPointerUp={(e) => {
+                e.stopPropagation();
+                setComparingOriginal(false);
+              }}
               onPointerLeave={() => setComparingOriginal(false)}
               onPointerCancel={() => setComparingOriginal(false)}
             >
-              {comparingOriginal ? "正在显示上一版" : "按住对比原样"}
+              HOLD A/B
             </button>
           )}
           {(isReproofing || isPrinting) && (
             <DevelopingOverlay
-              message={
-                isPrinting
-                  ? `精冲 24MP ${rollStockMeta.shortName} · ExifTool 归档...`
-                  : `放大机重新出样 · ${rollStockMeta.shortName}...`
-              }
+              message={isPrinting ? `PRINT · 24M` : `PROOF · ${rollStockMeta.shortName.toUpperCase()}`}
             />
           )}
         </div>
       </div>
 
-      {/* Right: Physical-Roll Enlarger Bench (EV + Lens Filters ONLY; Stock/Process locked per roll) */}
-      <aside className="loupe-drawer">
-        <div className="loupe-drawer-scroll">
-          {/* Read-only Roll Engraving */}
-          <div className="roll-engraving-bar">
-            <div>
-              <div className="mono" style={{ fontSize: "12px", color: "var(--text-primary)" }}>
-                {rollStockMeta.shortName.toUpperCase()} · {rollStockMeta.processLabel}
-              </div>
-              <div className="mono" style={{ fontSize: "11px", color: "var(--text-muted)" }}>
-                {ratingLabel} · {processLabel} · 36.0mm
-              </div>
-            </div>
-            {hasPendingChanges && !rawPurged && (
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => setDraft(normalizeDarkroomParams(frame.params))}
-                title="还原参数"
-              >
-                <RotateCcw size={12} />
-              </button>
-            )}
-          </div>
-
-          {/* 1. Enlarger Exposure Compensation EV (Mechanical Vernier Dial) */}
-          <div className="control-block">
-            <div className="control-label">
-              <span>放大机曝光补偿（EV）</span>
-              <span className="mono" style={{ color: "var(--accent-safelight-bright)" }}>
-                {draft.exposure_ev > 0 ? `+${draft.exposure_ev.toFixed(1)}` : draft.exposure_ev.toFixed(1)} EV
-              </span>
-            </div>
-            <VernierEvDial
-              value={draft.exposure_ev}
-              disabled={rawPurged}
-              onChange={(ev) => setDraft((prev) => ({ ...prev, exposure_ev: ev }))}
-            />
-            <div className="control-note">左右滑动刻度 · 双击归零</div>
-          </div>
-
-          {/* 2. Lens Front Filters (Diffusion + capability-gated Color Temp) */}
-          <div className="control-block">
-            <div className="control-label">
-              <span>镜头前置滤镜</span>
-            </div>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+      {/* Right / Bottom: Physical-Roll Enlarger Bench */}
+      {!cleanMode && (
+        <aside className="loupe-drawer">
+          <div className="loupe-drawer-scroll">
+            {/* Read-only Roll Engraving */}
+            <div className="roll-engraving-bar">
               <div>
-                <div style={{ fontSize: "11px", color: "var(--text-muted)", marginBottom: "5px" }}>
-                  黑柔镜（Black Pro-Mist）
+                <div className="mono" style={{ fontSize: "12px", color: "var(--text-primary)" }}>
+                  {rollStockMeta.shortName.toUpperCase()} · {rollStockMeta.processLabel}
                 </div>
-                <SegmentedDetentControl<DiffusionFilterId>
-                  options={DIFFUSION_FILTER_OPTIONS}
-                  value={draft.lens_filter.diffusion}
+                <div className="mono" style={{ fontSize: "10.5px", color: "var(--text-muted)" }}>
+                  EI {ratingLabel} · PUSH {processLabel} · 36.0MM
+                </div>
+              </div>
+              {hasPendingChanges && !rawPurged && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => setDraft(normalizeDarkroomParams(frame.params))}
+                  aria-label="Reset Draft"
+                >
+                  <RotateCcw size={12} strokeWidth={1.5} />
+                </button>
+              )}
+            </div>
+
+            {/* 1. Enlarger EV Vernier Ruler */}
+            <div className="control-block">
+              <div className="control-label mono">
+                <span>EV</span>
+                <span style={{ color: "var(--accent-safelight-bright)" }}>
+                  {draft.exposure_ev > 0
+                    ? `+${draft.exposure_ev.toFixed(1)}`
+                    : draft.exposure_ev.toFixed(1)}
+                </span>
+              </div>
+              <VernierEvDial
+                value={draft.exposure_ev}
+                disabled={rawPurged}
+                onChange={(ev) => setDraft((prev) => ({ ...prev, exposure_ev: ev }))}
+              />
+            </div>
+
+            {/* 2. Lens Front Filters: BPM & WB */}
+            <div className="control-block">
+              <div className="control-label mono">
+                <span>BPM</span>
+              </div>
+              <SegmentedDetentControl<DiffusionFilterId>
+                options={DIFFUSION_FILTER_OPTIONS}
+                value={draft.lens_filter.diffusion}
+                disabled={rawPurged}
+                onChange={(next) =>
+                  setDraft((prev) => ({
+                    ...prev,
+                    lens_filter: { ...prev.lens_filter, diffusion: next },
+                  }))
+                }
+              />
+            </div>
+
+            {rollStockMeta.supportsColorTempFilter && (
+              <div className="control-block" data-testid="color-temp-control">
+                <div className="control-label mono">
+                  <span>WB</span>
+                </div>
+                <SegmentedDetentControl<ColorTempFilterId>
+                  options={COLOR_TEMP_FILTER_OPTIONS}
+                  value={draft.lens_filter.color_temp}
                   disabled={rawPurged}
                   onChange={(next) =>
                     setDraft((prev) => ({
                       ...prev,
-                      lens_filter: { ...prev.lens_filter, diffusion: next },
+                      lens_filter: { ...prev.lens_filter, color_temp: next },
                     }))
                   }
                 />
-                {activeDiffusionNote && <div className="control-note">{activeDiffusionNote}</div>}
               </div>
+            )}
 
-              {rollStockMeta.supportsColorTempFilter && (
-                <div data-testid="color-temp-control">
-                  <div style={{ fontSize: "11px", color: "var(--text-muted)", marginBottom: "5px" }}>
-                    色温转换滤镜
-                  </div>
-                  <SegmentedDetentControl<ColorTempFilterId>
-                    options={COLOR_TEMP_FILTER_OPTIONS.map((opt) => ({
-                      id: opt.id,
-                      label: opt.id === "none" ? "无" : opt.label,
-                    }))}
-                    value={draft.lens_filter.color_temp}
-                    disabled={rawPurged}
-                    onChange={(next) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        lens_filter: { ...prev.lens_filter, color_temp: next },
-                      }))
-                    }
-                  />
-                  {activeColorTempNote && <div className="control-note">{activeColorTempNote}</div>}
+            {/* Print Save Border Format (Defaults to FULL / none) */}
+            {frame.print_url && (
+              <div className="control-block">
+                <div className="control-label mono">
+                  <span>EXPORT</span>
                 </div>
-              )}
-            </div>
-          </div>
-
-          {/* Export Border Switch (for 24MP print saved to Apple Photos) */}
-          {frame.print_url && (
-            <div className="control-block">
-              <div className="control-label">
-                <span>相册导出版式</span>
+                <SegmentedDetentControl<BorderMode>
+                  options={[
+                    { id: "none", label: "FULL" },
+                    { id: "35mm", label: "35MM" },
+                  ]}
+                  value={borderMode}
+                  onChange={setBorderMode}
+                />
               </div>
-              <SegmentedDetentControl<BorderMode>
-                options={[
-                  { id: "35mm", label: "35mm 齿孔版" },
-                  { id: "none", label: "纯净全画幅" },
-                ]}
-                value={borderMode}
-                onChange={setBorderMode}
-              />
+            )}
+
+            {/* EXIF Readout */}
+            <div className="loupe-exif-footnote mono">
+              {frame.camera_model} · {frame.lens_model} · {frame.width}×{frame.height} · sRGB
             </div>
-          )}
-
-          {/* Subtle EXIF Readout */}
-          <div className="loupe-exif-footnote mono">
-            {frame.camera_model} · {frame.lens_model} · {frame.width}×{frame.height} · sRGB
           </div>
-        </div>
 
-        {/* Drawer Footer */}
-        <div className="loupe-drawer-footer">
-          {!rawPurged && hasPendingChanges && (
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={isReproofing || isPrinting}
-              onClick={() => void handleReproofClick()}
-            >
-              <Sparkles size={14} />
-              <span>{isReproofing ? "出样中..." : "重新出样（1200px）"}</span>
-            </button>
-          )}
-
-          <div style={{ display: "flex", gap: "8px" }}>
+          {/* Drawer Footer */}
+          <div className="loupe-drawer-footer">
             {!rawPurged && (
               <button
                 type="button"
-                className={`btn ${!hasPendingChanges && !frame.print_url ? "btn-primary" : ""}`}
-                style={{ flex: 1 }}
-                disabled={isReproofing || isPrinting}
-                onClick={() => void handlePrintClick()}
+                className={`btn mono ${hasPendingChanges ? "btn-primary" : ""}`}
+                disabled={!hasPendingChanges || isReproofing || isPrinting}
+                onClick={() => void handleReproofClick()}
               >
-                <Flame size={14} />
-                <span>
-                  {frame.print_dirty
-                    ? "重冲 24MP"
-                    : frame.status === "print_ready"
-                      ? "重冲 24MP"
-                      : "精冲 24MP"}
-                </span>
+                <Sparkles size={14} strokeWidth={1.5} />
+                <span>{isReproofing ? "PROOF..." : "PROOF"}</span>
               </button>
             )}
 
-            {frame.print_url && (
+            <div style={{ display: "flex", gap: "8px" }}>
+              {!rawPurged && (
+                <button
+                  type="button"
+                  className={`btn mono ${!hasPendingChanges && !frame.print_url ? "btn-primary" : ""}`}
+                  style={{ flex: 1 }}
+                  disabled={isReproofing || isPrinting}
+                  onClick={() => void handlePrintClick()}
+                >
+                  <Flame size={14} strokeWidth={1.5} />
+                  <span>{frame.print_dirty || frame.status === "print_ready" ? "RE-DEV 24M" : "PRINT 24M"}</span>
+                </button>
+              )}
+
+              {frame.print_url && (
+                <button
+                  type="button"
+                  className="btn btn-primary mono"
+                  style={{ flex: 1 }}
+                  disabled={isSaving || !displayImgUrl}
+                  onClick={() => void handleSaveToPhotos()}
+                >
+                  <Share size={14} strokeWidth={1.5} />
+                  <span>{isSaving ? "SAVE..." : "SAVE"}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </aside>
+      )}
+
+      {/* Hard-Delete Single Frame Confirmation (REMOVE) */}
+      {showRemoveConfirm && (
+        <div
+          className="modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="REMOVE FRAME"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isRemoving) setShowRemoveConfirm(false);
+          }}
+        >
+          <div className="modal-card modal-card-compact">
+            <div className="modal-head-row">
+              <span className="modal-code-title mono" style={{ color: "var(--accent-china-red)" }}>
+                REMOVE {frame.frame_number}
+              </span>
               <button
                 type="button"
-                className="btn btn-primary"
-                style={{ flex: 1 }}
-                disabled={isSaving || !displayImgUrl}
-                onClick={() => void handleSaveToPhotos()}
+                className="topbar-icon-btn"
+                disabled={isRemoving}
+                onClick={() => setShowRemoveConfirm(false)}
+                aria-label="Close"
               >
-                <Share size={14} />
-                <span>{isSaving ? "准备中..." : "存至相册"}</span>
+                <X size={16} strokeWidth={1.5} />
               </button>
-            )}
+            </div>
+            <p className="mono" style={{ margin: 0, fontSize: "11px", color: "var(--text-secondary)", lineHeight: 1.6 }}>
+              PERMANENTLY DELETE {frame.original_filename} · SURVIVING FRAME NUMBERS STAY FROZEN
+            </p>
+            <div className="modal-actions-row">
+              <button
+                type="button"
+                className="btn mono"
+                disabled={isRemoving}
+                onClick={() => setShowRemoveConfirm(false)}
+              >
+                CANCEL
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger mono"
+                disabled={isRemoving}
+                onClick={() => void handleConfirmRemove()}
+              >
+                {isRemoving ? "REMOVING..." : "REMOVE"}
+              </button>
+            </div>
           </div>
         </div>
-      </aside>
+      )}
     </div>
   );
 }
