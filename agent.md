@@ -23,10 +23,10 @@
 
 ## 2. 标准技术栈与代码目录结构
 
-* **云端算力面（`modal_worker/`）**：Python Modal App + `LibRaw`/`rawpy`（16-bit 线性解码，默认 `as_shot` 白平衡基线与 `80A/80B/85/85B` 物理滤镜覆盖）+ 优先复用 `noahhaasis/negs` 优化渲染基座与官方数字化胶卷库（现行阶段 0 兼容 `turbasvin/spektrafilm-rs` CLI 与 `andreavolpato/spektrafilm` 协议）+ `sRGB.icc` + 12 款官方物理胶卷 Profile（6 款主力 + CineStill 800T、Vision3 5207/5219/5203、Ilford HP5 Plus、Kodak Tri-X 400）+ 阶段 0 参数对比评测脚本（`benchmark.py --mode calibrate`）。
+* **云端算力面（`modal_worker/`）**：Python Modal App + `LibRaw`/`rawpy`（16-bit 线性解码，默认 `as_shot` 白平衡基线与 `80A/80B/85/85B` 物理滤镜覆盖）+ 优先复用 `noahhaasis/negs` 优化渲染基座与官方数字化胶卷库（现行阶段 0 兼容 `turbasvin/spektrafilm-rs` CLI 与 `andreavolpato/spektrafilm` 协议）+ `sRGB.icc` + 27 款官方物理胶卷 Profile（`C-41 · NEG` 11 款、`E-6 · SLIDE` 3 款、`CINE · MOTION` 6 款、`B&W · SILVER` 7 款，全部复用 `noahhaasis/negs`）+ 阶段 0 参数对比评测脚本（`benchmark.py --mode calibrate`）。
 * **本地控制面（`backend/`）**：Python 3.12+ / FastAPI（强制 `uvicorn --workers 1` 单进程，阻塞 I/O 与子进程统一走 `asyncio.to_thread`；生产容器通过 `FRONTEND_DIST_DIR=/app/frontend_dist` 统一托管编译后前端 SPA 与 `/api/v1/*`） / SQLAlchemy + Alembic / SQLite (WAL) / `httpx` / `exiftool` / `pytest` / `ruff`；负责文件名排序入库、36 张自动拆卷与 `MAX+1` 帧号冻结（`REMOVE` 硬删除不重排）、建卷解耦与任意阶段 `ADD DNG`/`DEV +N`、`RE-ROLL` 整卷换卷与能力位滤镜清洗、空盒 `DISCARD` 与 24h/7d GC、服务端磁盘流式 SHA-256 去重、EXIF 物理旋正 800px 安全灯潜影 + 320px 缩略图提取、`render_generation` 乐观锁防旧图覆盖、`GET /api/v1/stats/archive` 全局档案统计、60s 一次性 ZIP Ticket、`DELETE /raw` 熔断（`409`）、`~/film-lab-data/immich-prints/<roll_slug>/` 零空间 POSIX 硬链接（`IMMICH_EXPORT_BORDER=none|35mm`，默认 `none`），以及精冲后后台 `nice -n 15` + `Semaphore(1)` 预合成 `negs/film35` 齿孔版（并经 `ExifTool` 继承母版 EXIF 与 `sRGB` ICC）。
-* **前端应用（`frontend/`）**：React + TypeScript + Vite（独立 PWA 路线）；全暗房前端严格执行**零汉字与 Leica 字体双层栈**（`tokens.css` 预置 `LeicaSans`/`LG1050` 本地插槽并默认加载 `D-DIN`，仅「Modal 通道与账本」后台抽屉与卷主题名允许中文）；严格通过 `/api/v1/*` RESTful JSON 通信；采用 4 位数字自动解锁 PIN、48px 单顶栏 + 零占位 `Pull-to-Load`、3/5/4-5/6 列 35mm 商业暗盒干燥箱（无牛皮胶带贴纸、EXIF 年/月吸顶、方案 A 硼硅玻璃显影缸）、单页零滚动暗盒收藏柜（`160×204` 缩略 WebP + 底部蚀刻档案铭牌）、三段固定选卷台（`frontend/public/film-tabs/` 机背标墙 + 真拖拽 `EI`/`PUSH` 滚花拨轮）、46px 微缩暗盒停泊栏 + FLIP 物理过渡、PrintFile 35-6B 三级渐进式检视（Level 1 三阶视觉反差 → Level 2 `l2-middle-viewport` 垂直切条与 `rAF` 缩图联动 → Level 3 `#161618` 10× 放大镜与 `HOLD A/B`）、Print Box 默认 `FULL` 无齿孔保存（按需单张切换 `35MM`）直存 iOS 相册，以及 4MB 串行上传队列与 `2.5s` 条件轮询。
-* **资产与运维脚本（`scripts/`）**：13 张 35mm 暗盒物理实物参考纯矢量标签与 3D 圆柱渲染管线（`emit_canister_labels.py` + `generate_canisters.py` + `canister_labels/`：平面标签基于真实物理暗盒实拍图仿制矢量布局并预留后续按特写图微调；3D 渲染采用 C¹ 圆面切线连续壳体、保持居中贴纸、直角左法兰与左/上/下三面深黑植绒包边及 C∞ 光照平滑，产出 `660×840` 主图及 `160×204` 收藏柜缩略 `thumbs/*.webp`，已完成 `ADR-015` 目视门禁并写入生产目录；`frontend/public/film-tabs/` 暂置干净 `256×256` 深色空白占位槽，待用户后续提供 `1:1` 纸盒素材替换）、iOS/iPadOS PWA PNG 图标生成管线（`generate_pwa_icons.py`），以及阶段 2 每日热备（`backup_db.sh` + `systemd/film-lab-backup.{service,timer}`）、黄金样张回归脚本（`run_golden_suite.py`）与宿主机负载/温度遥测采样脚本（`collect_host_telemetry.py`）。
+* **前端应用（`frontend/`）**：React + TypeScript + Vite（独立 PWA 路线）；全暗房前端严格执行**零汉字与 Leica 字体双层栈**（`tokens.css` 预置 `LeicaSans`/`LG1050` 本地插槽并默认加载 `D-DIN`，仅「Modal 通道与账本」后台抽屉与卷主题名允许中文）；严格通过 `/api/v1/*` RESTful JSON 通信；采用 4 位数字自动解锁 PIN、48px 单顶栏 + 零占位 `Pull-to-Load`、3/5/4-5/6 列 35mm 商业暗盒干燥箱（无牛皮胶带贴纸、EXIF 年/月吸顶、方案 A 硼硅玻璃显影缸）、单页零滚动暗盒收藏柜（`160×204` 缩略 WebP + 底部蚀刻档案铭牌）、三段固定选卷台（`frontend/public/film-tabs/` 27 款机背标墙 + 真拖拽 `EI`/`PUSH` 滚花拨轮）、46px 微缩暗盒停泊栏 + FLIP 物理过渡、PrintFile 35-6B 三级渐进式检视（Level 1 三阶视觉反差 → Level 2 `l2-middle-viewport` 垂直切条与 `rAF` 缩图联动 → Level 3 `#161618` 10× 放大镜与 `HOLD A/B`）、Print Box 默认 `FULL` 无齿孔保存（按需单张切换 `35MM`）直存 iOS 相册，以及 4MB 串行上传队列与 `2.5s` 条件轮询。
+* **资产与运维脚本（`scripts/`）**：`ADR-015 v4` 暗盒与机背标工具链（`scripts/specs/canister_palettes.json` 27+1 款配色模板、`validate_canister_palettes.py` 校验器与 AI Prompt/色卡生成器、`normalize_canisters.py` 自动去底 + 主筒身高度归一化 + 底边 `0 px` 齐平 + `660×840` / `160×204` 导出与 28 枚验收拼图、`generate_film_tabs.py` 基于配色表自动生成 27 张 `256×256` `1:1` 机背方块标至 `frontend/public/film-tabs/*.webp`）、iOS/iPadOS PWA PNG 图标生成管线（`generate_pwa_icons.py`），以及阶段 2 每日热备（`backup_db.sh` + `systemd/film-lab-backup.{service,timer}`）、黄金样张回归脚本（`run_golden_suite.py`）与宿主机负载/温度遥测采样脚本（`collect_host_telemetry.py`）。
 
 ```text
 gss-film-lab/
@@ -80,9 +80,10 @@ cd frontend
 npm run typecheck
 npm run build
 
-# 重新生成 12 份矢量标签 SVG、13 张 660x840 RGBA 35mm 暗盒资产及 iOS/PWA PNG 图标（依赖系统 /usr/bin/magick RSVG 与 .venv Pillow）
-.venv/bin/python scripts/emit_canister_labels.py
-.venv/bin/python scripts/generate_canisters.py
+# 校验 27+1 配色表、生成色卡与 AI 生图 Prompt；对 scratch/ai_canisters_raw/ 执行归一化并导出 660x840 / 160x204 暗盒与 256x256 机背标（依赖 .venv Pillow / Pydantic 与系统 /usr/bin/magick）
+.venv/bin/python scripts/validate_canister_palettes.py --swatch-sheet scratch/palette_swatches_review.png
+.venv/bin/python scripts/normalize_canisters.py --review-out scratch/canisters_28_review.png
+.venv/bin/python scripts/generate_film_tabs.py --review-out scratch/film_tabs_27_review.png
 .venv/bin/python scripts/generate_pwa_icons.py
 ```
 

@@ -26,9 +26,8 @@ rolls/
 uploads/
 benchmark_outputs/
 modal_worker/benchmark_outputs/
-scripts/assets/*.exr
-scripts/assets/*.blend*
 scripts/scratch/
+scratch/
 *.dng
 *.DNG
 *.raw

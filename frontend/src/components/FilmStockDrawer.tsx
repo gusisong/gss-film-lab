@@ -32,7 +32,19 @@ interface StockGroup {
 const PROCESS_GROUPS: readonly StockGroup[] = [
   {
     label: "C-41 · NEG",
-    stocks: ["kodak_portra_160", "kodak_portra_400", "kodak_ektar_100"],
+    stocks: [
+      "kodak_portra_160",
+      "kodak_portra_400",
+      "kodak_portra_800",
+      "kodak_ektar_100",
+      "kodak_gold_200",
+      "kodak_ultramax_400",
+      "kodak_aerocolor_iv_2460",
+      "fuji_pro_400h",
+      "fuji_superia_xtra_400",
+      "fuji_c200",
+      "harman_phoenix_200",
+    ],
   },
   {
     label: "E-6 · SLIDE",
@@ -43,13 +55,23 @@ const PROCESS_GROUPS: readonly StockGroup[] = [
     stocks: [
       "kodak_vision3_50d",
       "kodak_vision3_250d",
+      "kodak_vision3_200t",
       "kodak_vision3_500t",
+      "cinestill_400d",
       "cinestill_800t",
     ],
   },
   {
     label: "B&W · SILVER",
-    stocks: ["ilford_hp5_plus", "kodak_trix_400"],
+    stocks: [
+      "ilford_fp4_plus",
+      "ilford_hp5_plus",
+      "ilford_delta_3200",
+      "kodak_tmax_100",
+      "kodak_trix_400",
+      "kodak_double_x_5222",
+      "fuji_acros_100_ii",
+    ],
   },
 ];
 

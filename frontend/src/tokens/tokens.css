@@ -71,19 +71,34 @@
   --state-degraded: #e07a2f;
   --state-halted: #e03c31;
 
-  /* 12 Locked Film Stock Canister Badges */
+  /* 27 Locked Film Stock Canister Badges & Emulsion Spectrum Strip */
   --stock-provia: #008b8b;
   --stock-e100: #0055a4;
   --stock-velvia50: #b22266;
   --stock-portra160: #e5a93c;
   --stock-portra400: #d98a2b;
+  --stock-portra800: #c47628;
   --stock-ektar100: #c83e2b;
+  --stock-gold200: #dda026;
+  --stock-ultramax400: #c95f28;
+  --stock-aerocolor100: #b5503a;
+  --stock-pro400h: #489680;
+  --stock-superia400: #2d8a56;
+  --stock-c200: #4fa348;
+  --stock-phoenix200: #b84735;
+  --stock-cinestill400d: #d66a36;
   --stock-cinestill800t: #1e90a8;
-  --stock-vision250d: #d4892a;
-  --stock-vision500t: #2d6e9e;
   --stock-vision50d: #e6b84c;
+  --stock-vision250d: #d4892a;
+  --stock-vision200t: #4a8999;
+  --stock-vision500t: #2d6e9e;
+  --stock-fp4: #8e959e;
   --stock-hp5: #7e848c;
+  --stock-delta3200: #5c6168;
+  --stock-tmax100: #a89f88;
   --stock-trix400: #c9a43b;
+  --stock-doublex5222: #7a7368;
+  --stock-acros100ii: #6b8c7e;
 
   /* Typography */
   --font-sans: "LeicaSans", "D-DIN-PRO", "D-DIN", -apple-system, BlinkMacSystemFont, "SF Pro Text",

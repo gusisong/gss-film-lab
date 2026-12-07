@@ -50,8 +50,8 @@ FORBIDDEN_CUSTOM_MATH_SYMBOLS = {
 }
 
 
-def test_locked_twelve_stocks_and_physical_param_validation() -> None:
-    assert len(STOCK_CATALOG) == 12
+def test_locked_twenty_seven_stocks_and_physical_param_validation() -> None:
+    assert len(STOCK_CATALOG) == 27
     for stock_id in STOCK_CATALOG:
         p = RenderParams(stock=stock_id)  # type: ignore[arg-type]
         assert p.exposure_rating == "box"
@@ -61,12 +61,21 @@ def test_locked_twelve_stocks_and_physical_param_validation() -> None:
         assert p.exposure_ev == 0.0
 
     assert STOCK_CATALOG["kodak_vision3_250d"].upstream_name == "kodak_vision3_250d"
+    assert STOCK_CATALOG["kodak_vision3_200t"].upstream_name == "kodak_vision3_200t"
     assert STOCK_CATALOG["kodak_vision3_500t"].upstream_name == "kodak_vision3_500t"
     assert STOCK_CATALOG["kodak_vision3_50d"].upstream_name == "kodak_vision3_50d"
+    assert STOCK_CATALOG["cinestill_400d"].upstream_name == "cinestill_400d"
     assert STOCK_CATALOG["cinestill_800t"].upstream_name == "cinestill_800t"
+    assert STOCK_CATALOG["kodak_aerocolor_iv_2460"].upstream_name == "kodak_aerocolor_2460"
+    assert STOCK_CATALOG["fuji_superia_xtra_400"].upstream_name == "fujifilm_xtra_400"
+    assert STOCK_CATALOG["harman_phoenix_200"].upstream_name == "harman_phoenix_200"
     assert STOCK_CATALOG["ilford_hp5_plus"].is_bw is True
     assert STOCK_CATALOG["kodak_trix_400"].upstream_name == "kodak_trix400_d76_8min"
     assert STOCK_CATALOG["kodak_trix_400"].is_bw is True
+    assert STOCK_CATALOG["kodak_double_x_5222"].upstream_name == "kodak_doublex"
+    assert STOCK_CATALOG["kodak_double_x_5222"].is_bw is True
+    assert STOCK_CATALOG["fuji_acros_100_ii"].upstream_name == "fujifilm_acros_100_ii"
+    assert STOCK_CATALOG["fuji_acros_100_ii"].is_bw is True
 
     # Reversal films are locked to box speed, normal E-6, and scan_film=True
     for slide in ("fuji_provia_100f", "kodak_ektachrome_e100", "fuji_velvia_50"):
@@ -92,8 +101,18 @@ def test_locked_twelve_stocks_and_physical_param_validation() -> None:
     assert neg.effective_color_temp_filter() == "80a"
 
     # B&W negatives support overexposure rating and push processing, but disable color_temp filters
-    for bw_id in ("ilford_hp5_plus", "kodak_trix_400"):
+    bw_stocks = (
+        "ilford_fp4_plus",
+        "ilford_hp5_plus",
+        "ilford_delta_3200",
+        "kodak_tmax_100",
+        "kodak_trix_400",
+        "kodak_double_x_5222",
+        "fuji_acros_100_ii",
+    )
+    for bw_id in bw_stocks:
         bw_meta = STOCK_CATALOG[bw_id]
+        assert bw_meta.is_bw is True
         assert bw_meta.supports_overexposure_rating is True
         assert bw_meta.supports_push_process is True
         assert bw_meta.supports_color_temp_filter is False
@@ -111,7 +130,7 @@ def test_locked_twelve_stocks_and_physical_param_validation() -> None:
     with pytest.raises(ValidationError):
         RenderParams(stock="kodak_portra_160", exposure_ev=2.5)
     with pytest.raises(ValidationError):
-        RenderParams(stock="kodak_gold_200")  # type: ignore[arg-type]
+        RenderParams(stock="unknown_film_999")  # type: ignore[arg-type]
     for removed_field in ("grain", "halation", "paper", "temp_shift", "tint_shift", "vignette"):
         with pytest.raises(ValidationError):
             RenderParams(stock="kodak_portra_160", **{removed_field: "foo"})  # type: ignore[arg-type]
@@ -163,34 +182,36 @@ def test_house_calibration_negs_stage0_baseline() -> None:
     # Per-stock and brand-matched paper resolution
     assert resolve_paper_name(RenderParams(stock="fuji_velvia_50"), cal) is None
     assert resolve_paper_name(RenderParams(stock="kodak_portra_160"), cal) == "kodak_portra_endura"
+    assert resolve_paper_name(RenderParams(stock="kodak_gold_200"), cal) == "kodak_portra_endura"
+    assert resolve_paper_name(RenderParams(stock="kodak_portra_800"), cal) == "kodak_portra_endura"
+    assert resolve_paper_name(RenderParams(stock="kodak_ultramax_400"), cal) == "kodak_portra_endura"
+    assert resolve_paper_name(RenderParams(stock="kodak_aerocolor_iv_2460"), cal) == "kodak_portra_endura"
+    assert resolve_paper_name(RenderParams(stock="fuji_pro_400h"), cal) == "fujifilm_crystal_archive_typeii"
+    assert resolve_paper_name(RenderParams(stock="fuji_superia_xtra_400"), cal) == "fujifilm_crystal_archive_typeii"
+    assert resolve_paper_name(RenderParams(stock="fuji_c200"), cal) == "fujifilm_crystal_archive_typeii"
+    assert resolve_paper_name(RenderParams(stock="harman_phoenix_200"), cal) == "kodak_portra_endura"
+    assert resolve_paper_name(RenderParams(stock="cinestill_400d"), cal) == "kodak_portra_endura"
     assert resolve_paper_name(RenderParams(stock="cinestill_800t"), cal) == "kodak_portra_endura"
     assert resolve_paper_name(RenderParams(stock="kodak_vision3_250d"), cal) == "kodak_2383"
+    assert resolve_paper_name(RenderParams(stock="kodak_vision3_200t"), cal) == "kodak_2383"
     assert resolve_paper_name(RenderParams(stock="kodak_vision3_500t"), cal) == "kodak_2383"
     assert resolve_paper_name(RenderParams(stock="kodak_vision3_50d"), cal) == "kodak_2383"
+    assert resolve_paper_name(RenderParams(stock="ilford_fp4_plus"), cal) == "ilford_mgrc_deluxe_grade2"
     assert resolve_paper_name(RenderParams(stock="ilford_hp5_plus"), cal) == "ilford_mgrc_deluxe_grade2"
+    assert resolve_paper_name(RenderParams(stock="ilford_delta_3200"), cal) == "ilford_mgrc_deluxe_grade2"
+    assert resolve_paper_name(RenderParams(stock="kodak_tmax_100"), cal) == "ilford_mgrc_deluxe_grade2"
     assert resolve_paper_name(RenderParams(stock="kodak_trix_400"), cal) == "ilford_mgrc_deluxe_grade2"
+    assert resolve_paper_name(RenderParams(stock="kodak_double_x_5222"), cal) == "ilford_mgrc_deluxe_grade2"
+    assert resolve_paper_name(RenderParams(stock="fuji_acros_100_ii"), cal) == "ilford_mgrc_deluxe_grade2"
 
     # Brand fallback when stock_default_papers entry is omitted
-    fuji_fallback_cal = {
-        "brand_default_papers": {"fuji": "fujifilm_crystal_archive_typeii"},
-        "default_negative_paper": "kodak_portra_endura",
-    }
-    from modal_worker.schema import StockMeta
-
-    assert cal["brand_default_papers"]["fuji"] == fuji_fallback_cal["brand_default_papers"]["fuji"]
-    # Verify brand fallback path directly on StockMeta brand="fuji"
+    assert cal["brand_default_papers"]["fuji"] == "fujifilm_crystal_archive_typeii"
     cal_no_stock_override = load_calibration()
     cal_no_stock_override["stock_default_papers"] = {}
     assert resolve_paper_name(RenderParams(stock="kodak_portra_160"), cal_no_stock_override) == "kodak_portra_endura"
+    assert resolve_paper_name(RenderParams(stock="fuji_pro_400h"), cal_no_stock_override) == "fujifilm_crystal_archive_typeii"
     assert resolve_paper_name(RenderParams(stock="ilford_hp5_plus"), cal_no_stock_override) == "ilford_mgrc_deluxe_grade2"
-    assert StockMeta(
-        stock_id="fuji_pro_400h",
-        upstream_name="fujifilm_pro_400h",
-        display_name="Fuji Pro 400H",
-        is_positive=False,
-        badge_color="#000000",
-        brand="fuji",
-    ).brand == "fuji"
+    assert resolve_paper_name(RenderParams(stock="harman_phoenix_200"), cal_no_stock_override) == "kodak_portra_endura"
 
     merged = load_calibration(overrides={"raw_decode": {"wb_mode": "daylight"}})
     assert merged["raw_decode"]["wb_mode"] == "daylight"

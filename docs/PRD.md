@@ -38,31 +38,61 @@
 * 少量应急单张可通过机身 Wi-Fi（Leica FOTOS 导出纯 DNG）；
 * 旅行整卷优先通过外接 SD 读卡器直连 iPhone/iPad，使用 iOS「文件（Files）」App 批量选图上传，规避 iOS「照片」App 将 `DNG+JPG` 合并导致误传 JPG 的问题。
 
-### 2.3 首批 12 款常用胶卷库（严格锁定）
-> **上游底座与资料库复用原则（`ADR-014`）**：光谱渲染基座、官方数字化胶卷资料库（`data/profiles/*.json`，CC BY-SA 4.0）以及 ISO 1007 齿孔边条引擎（`film35`）均直接复用 **`noahhaasis/negs`**（并参考上游 `andreavolpato/spektrafilm` 与 `turbasvin/spektrafilm-rs`），不从头造轮子。
+### 2.3 全量 27 + 1 款常用胶卷库（4 大工艺分组 + `unexposed_black` 未显影态）
+> **上游底座与资料库复用原则（`ADR-014`）**：光谱渲染基座、官方数字化胶卷资料库（`data/profiles/*.json`，CC BY-SA 4.0）以及 ISO 1007 齿孔边条引擎（`film35`）均直接复用 **`noahhaasis/negs`**（并参考上游 `andreavolpato/spektrafilm` 与 `turbasvin/spektrafilm-rs`），严禁手写编造曲线。
 
-| 分类 | 胶卷代号（ID） | 展示名称 | 暗盒微标色点 | 物理建模路径与相纸配对 |
+#### `C-41 · NEG`（11 款）
+| 胶卷代号（ID） | 展示名称 | 上游 Profile JSON（`data/profiles/`） | 暗盒微标色点 | 物理建模路径与相纸配对 |
 | :--- | :--- | :--- | :--- | :--- |
-| **彩色反转片** | `fuji_provia_100f` | Fuji Provia 100F | 富士绿蓝 | 正片染料透射光谱 + D50 观片灯箱 |
-| **彩色反转片** | `kodak_ektachrome_e100` | Kodak Ektachrome E100 | 柯达蓝 | 正片染料透射光谱 + D50 观片灯箱 |
-| **彩色反转片** | `fuji_velvia_50` | Fuji Velvia 50 | 富士品红 | 采自 `noahhaasis/negs` 社区数字化官方 Datasheet（AF3-0221E2，CC BY-SA 4.0） |
-| **彩色负片** | `kodak_portra_160` | Kodak Portra 160 | 暖金（主力日常） | 虚拟负片 + `kodak_portra_endura` |
-| **彩色负片** | `kodak_portra_400` | Kodak Portra 400 | 琥珀金 | 虚拟负片 + `kodak_portra_endura` |
-| **彩色负片** | `kodak_ektar_100` | Kodak Ektar 100 | 红金 | 虚拟负片 + `kodak_portra_endura` |
-| **电影改/灯光卷** | `cinestill_800t` | CineStill 800T | 霓虹青蓝 | 虚拟负片 + `kodak_portra_endura` |
-| **电影负片** | `kodak_vision3_250d` | Kodak Vision3 250D (5207) | 日光琥珀 | 虚拟负片 + `kodak_2383` 电影正片打印 |
-| **电影负片** | `kodak_vision3_500t` | Kodak Vision3 500T (5219) | 钨丝钢蓝 | 虚拟负片 + `kodak_2383` 电影正片打印 |
-| **电影负片** | `kodak_vision3_50d` | Kodak Vision3 50D (5203) | 阳光金 | 虚拟负片 + `kodak_2383` 电影正片打印 |
-| **黑白负片** | `ilford_hp5_plus` | Ilford HP5 Plus 400 | 银盐灰 | 虚拟黑白负片 + `ilford_mgrc_deluxe_grade2` |
-| **黑白负片** | `kodak_trix_400` | Kodak Tri-X 400 (TX400) | 经典暗黄 | 虚拟黑白负片 + `ilford_mgrc_deluxe_grade2` |
+| `kodak_portra_160` | Kodak Portra 160 | `kodak_portra_160.json` | 暖金（主力日常） | 虚拟负片 + `kodak_portra_endura` |
+| `kodak_portra_400` | Kodak Portra 400 | `kodak_portra_400.json` | 琥珀金 | 虚拟负片 + `kodak_portra_endura` |
+| `kodak_portra_800` | Kodak Portra 800 | `kodak_portra_800.json` | 焦糖琥珀 | 虚拟负片 + `kodak_portra_endura` |
+| `kodak_ektar_100` | Kodak Ektar 100 | `kodak_ektar_100.json` | 红金 | 虚拟负片 + `kodak_portra_endura` |
+| `kodak_gold_200` | Kodak Gold 200 | `kodak_gold_200.json` | 暖金日光 | 虚拟负片 + `kodak_portra_endura` |
+| `kodak_ultramax_400` | Kodak Ultramax 400 | `kodak_ultramax_400.json` | 街头橙金 | 虚拟负片 + `kodak_portra_endura` |
+| `kodak_aerocolor_iv_2460` | Kodak Aerocolor 100 | `kodak_aerocolor_2460.json` | 航空朱红 | 虚拟负片 + `kodak_portra_endura` |
+| `fuji_pro_400h` | Fujifilm Pro 400H | `fujifilm_pro_400h.json` | 青绿人像 | 虚拟负片 + `fujifilm_crystal_archive_typeii` |
+| `fuji_superia_xtra_400` | Fujifilm Superia 400 | `fujifilm_xtra_400.json` | 日系翠绿 | 虚拟负片 + `fujifilm_crystal_archive_typeii` |
+| `fuji_c200` | Fujifilm C200 | `fujifilm_c200.json` | 经典草绿 | 虚拟负片 + `fujifilm_crystal_archive_typeii` |
+| `harman_phoenix_200` | Harman Phoenix 200 | `harman_phoenix_200.json` | 火焰砖红 | 虚拟负片 + `kodak_portra_endura` |
+
+#### `E-6 · SLIDE`（3 款）
+| 胶卷代号（ID） | 展示名称 | 上游 Profile JSON（`data/profiles/`） | 暗盒微标色点 | 物理建模路径与相纸配对 |
+| :--- | :--- | :--- | :--- | :--- |
+| `fuji_provia_100f` | Fujifilm Provia 100F | `fujifilm_provia_100f.json` | 富士绿蓝 | 正片染料透射光谱 + D50 观片灯箱 |
+| `fuji_velvia_50` | Fujifilm Velvia 50 | `fujifilm_velvia_50.json` | 富士品红 | 正片染料透射光谱（AF3-0221E2，CC BY-SA 4.0） |
+| `kodak_ektachrome_e100` | Kodak E100 | `kodak_ektachrome_100.json` | 柯达蓝 | 正片染料透射光谱 + D50 观片灯箱 |
+
+#### `CINE · MOTION`（6 款）
+| 胶卷代号（ID） | 展示名称 | 上游 Profile JSON（`data/profiles/`） | 暗盒微标色点 | 物理建模路径与相纸配对 |
+| :--- | :--- | :--- | :--- | :--- |
+| `kodak_vision3_50d` | Kodak Vision3 50D | `kodak_vision3_50d.json` | 阳光金 | 虚拟负片 + `kodak_2383` 电影正片打印 |
+| `kodak_vision3_250d` | Kodak Vision3 250D | `kodak_vision3_250d.json` | 日光琥珀 | 虚拟负片 + `kodak_2383` 电影正片打印 |
+| `kodak_vision3_200t` | Kodak Vision3 200T | `kodak_vision3_200t.json` | 青蓝钨丝 | 虚拟负片 + `kodak_2383` 电影正片打印 |
+| `kodak_vision3_500t` | Kodak Vision3 500T | `kodak_vision3_500t.json` | 钨丝钢蓝 | 虚拟负片 + `kodak_2383` 电影正片打印 |
+| `cinestill_400d` | CineStill 400D | `cinestill_400d.json` | 日光朱橙 | 虚拟负片 + `kodak_portra_endura` |
+| `cinestill_800t` | CineStill 800T | `cinestill_800t.json` | 霓虹青蓝 | 虚拟负片 + `kodak_portra_endura` |
+
+#### `B&W · SILVER`（7 款）
+| 胶卷代号（ID） | 展示名称 | 上游 Profile JSON（`data/profiles/`） | 暗盒微标色点 | 物理建模路径与相纸配对 |
+| :--- | :--- | :--- | :--- | :--- |
+| `ilford_fp4_plus` | Ilford FP4 Plus | `ilford_fp4_plus.json` | 温润银灰 | 虚拟黑白负片 + `ilford_mgrc_deluxe_grade2` |
+| `ilford_hp5_plus` | Ilford HP5 Plus | `ilford_hp5_plus.json` | 银盐灰 | 虚拟黑白负片 + `ilford_mgrc_deluxe_grade2` |
+| `ilford_delta_3200` | Ilford Delta 3200 | `ilford_delta_3200.json` | 深炭银灰 | 虚拟黑白负片 + `ilford_mgrc_deluxe_grade2` |
+| `kodak_tmax_100` | Kodak T-MAX 100 | `kodak_tmax_100.json` | 现代浅锡 | 虚拟黑白负片 + `ilford_mgrc_deluxe_grade2` |
+| `kodak_trix_400` | Kodak Tri-X 400 | `kodak_trix400_d76_8min.json` | 经典暗黄 | 虚拟黑白负片 + `ilford_mgrc_deluxe_grade2` |
+| `kodak_double_x_5222` | Kodak Double-X 5222 | `kodak_doublex.json` | 电影暖灰 | 虚拟黑白负片 + `ilford_mgrc_deluxe_grade2` |
+| `fuji_acros_100_ii` | Fujifilm Acros 100 II | `fujifilm_acros_100_ii.json` | 精密青灰 | 虚拟黑白负片 + `ilford_mgrc_deluxe_grade2` |
+
+> **未显影状态暗盒（`unexposed_black`）**：全库仅 `unexposed_black` 保留外露暗琥珀色 35mm 片头，其余 27 款已显影胶卷暗盒一律无外露片头。
 
 ### 2.4 物理拍摄与送冲决策项（严格区分“整卷化学定调”与“单张印相光学微调”）
 
 > **参数克制与物理一卷一味原则**：一卷 135 胶片在真实暗房中只会装入同一片种、用同一套测光定调拍摄、在同一个显影罐中完成一次化学显影（`C-41` / `E-6` / `B&W`）。因此前 **3 项（胶卷型号、曝光定调、冲洗工艺）严格锁定在「整卷级别」**（在暗房工作台「入罐显影 / 整卷重冲」时统一指定）；单张 10× 观片放大镜（Level 3）仅保留真实放大机与拍摄镜头阶段的 **2 项光学微调（前置滤镜、成片曝光补偿）**。继续**明确移除**独立颗粒开关（`grain`）、独立光晕开关（`halation`）、前端相纸选择（`paper`，后端按品牌与片种自动匹配专属相纸）以及数码扫描校色（`temp_shift` / `tint_shift`）等数码修图参数。
 
 **整卷级决策项（入罐显影 / 整卷重冲）**：
-1. **胶卷型号（`stock`）**：上述 12 选 1。加载对应官方 Datasheet 光谱、银盐颗粒、防光晕特性及自动匹配的品牌/片种冲印相纸基线。
-2. **彩负/电影/黑白曝光定调（`exposure_rating`）**：`标准 (Box)` | `过曝 +2/3`（`over_2_3`） | `过曝 +1`（`over_1`）。由 12 款卷的能力位矩阵控制（`supports_overexposure_rating`：彩色负片、电影负片、黑白负片开放；彩色反转片自动隐藏并锁定 `box`）。后端提高底片端 `camera.exposure_compensation_ev`（`+0.67` / `+1.0`）并开启放大机 `print_exposure_compensation` 自动抵消亮度，还原“负片低 ISO 过曝拍摄、冲扫拉回正常亮度”的柔滑高光与细腻暗部。
+1. **胶卷型号（`stock`）**：上述 27 选 1。加载对应官方 Datasheet 光谱、银盐颗粒、防光晕特性及自动匹配的品牌/片种冲印相纸基线。
+2. **彩负/电影/黑白曝光定调（`exposure_rating`）**：`标准 (Box)` | `过曝 +2/3`（`over_2_3`） | `过曝 +1`（`over_1`）。由 27 款卷的能力位矩阵控制（`supports_overexposure_rating`：彩色负片、电影负片、黑白负片开放；彩色反转片自动隐藏并锁定 `box`）。后端提高底片端 `camera.exposure_compensation_ev`（`+0.67` / `+1.0`）并开启放大机 `print_exposure_compensation` 自动抵消亮度，还原“负片低 ISO 过曝拍摄、冲扫拉回正常亮度”的柔滑高光与细腻暗部。
 3. **冲洗工艺（`process_mode`）**：`标准 (N)`（`normal`） | `迫冲 +1`（`push_1`） | `迫冲 +2`（`push_2`）。由 `supports_push_process` 控制（彩色负片、电影负片、黑白负片开放；**反转片锁定 `标准 E-6`**，前端仅展示只读工艺标牌）。迫冲时联动提升原生 `density_curves_morph.gamma_factor` 并按比例放大原生 `grain.rms_granularity`。（*架构预留未来 P2 黑白卷显影液扩展位*）。
 
 **单张级决策项（Level 3 观片放大镜 · 光学微调）**：
@@ -117,19 +147,19 @@ print_dirty ──(点击「重冲此张 24MP」)──────────�
 ### 4.2 Standalone 桌面应用化（`Film Lab`）
 * `manifest.webmanifest`：`name: "GSS Film Lab"`、`short_name: "Film Lab"`、`display: "standalone"`、`orientation: "any"`、`background_color: "#0D0D0F"`、`theme_color: "#0D0D0F"`。
 * Apple Meta：`apple-mobile-web-app-capable="yes"`、`apple-mobile-web-app-status-bar-style="black-translucent"`、`viewport-fit=cover` + 全局 `env(safe-area-inset-*)` 贴合刘海/灵动岛与底部指示条。
-* **定制图标与无缝暗色启动屏（阶段 2 提供 3 套几何工业风方案终选）**：
+* **定制图标与无缝暗色启动屏**：
   * 高分辨率直角正方形 PNG（`180×180`、`192×192`、`512×512`，**严禁自带圆角**，由 iOS 自动裁切 Squircle 蒙版，主视觉收敛于中心 **72% 安全区**内），具体规格见 [`docs/PWA_UX_AND_QA_GUIDE.md`](./PWA_UX_AND_QA_GUIDE.md)；
-  * 默认挂载 **`rangefinder`**（哑光黑铝底 + Leica M 35mm 切角亮线取景框 + 联动测距黄斑与红点），其内部 35mm 亮线取景框须严格呈 **3:2 横向长方形（36×24mm 比例）**，而非正方形；另备 `canister`（正俯视同心圆盖 + 琥珀片头）与 `loupe`（D50 灯箱放大镜）。
+  * 默认目标方案为 **`canister_frame`（暗盒取景框）**：哑光黑铝底（`#0D0D0F`）+ 居中 60s 西德喷绘暗炭黑 35mm 暗盒（含外露暗琥珀片头）+ 4 道安全灯琥珀亮线切角框 + 左上角呼吸点；另保留旧版 `rangefinder` / `canister` / `loupe` 候选方案。
   * 启动屏背景严格锁定 `#0D0D0F`（中央极简等宽 `FILM LAB` 与弱琥珀呼吸点），杜绝冷启动白屏闪切。
 * **防误触与手势**：全局禁用文本选择与系统长按保存浮层（`user-select: none`、`-webkit-touch-callout: none`）以及整页橡皮筋露白回弹（`overscroll-behavior: none`）；放大镜支持双指捏合与双击缩放。
 
-### 4.3 视觉语言、双端布局与“赛博胶片”精修原则（v3.3）
+### 4.3 视觉语言、双端布局与“赛博胶片”精修原则（v3.3 / ADR-015 v4）
 * **全暗房「零汉字」与 Leica 字体双层栈**：除「Modal 通道与账本」后台诊断抽屉及用户自定义卷名外，**所有暗房前端界面严禁出现任何汉字 UI 文案与说明性长句**（移除所有教学式人话注释与状态汉字胶带贴纸），以 `1.5px` 金属蚀刻图标与极简英文机械代码呈现（`C-41 · NEG` / `EI` / `PUSH` / `EV` / `BPM` / `WB` / `PROOF` / `HOLD A/B` 等）。`tokens.css` 预置 `LeicaSans` / `LG1050` 本地 `.gitignore` 插槽并默认加载开源 `D-DIN` / `DINish`（`tabular-nums`）。
-* **色彩**：炭黑磨砂基底（`#0D0D0F` / `#141416` / `#161618` / `#1C1C20`）、安全灯琥珀（`#D98A2B`）、中国红蜡笔（`#E03C31`）与 12 款胶卷暗盒点缀色。
+* **色彩**：炭黑磨砂基底（`#0D0D0F` / `#141416` / `#161618` / `#1C1C20`）、安全灯琥珀（`#D98A2B`）、中国红蜡笔（`#E03C31`）与 27 款胶卷暗盒点缀色。
 * **首页 48px 单顶栏、零占位 `Pull-to-Load` 与四端响应式干燥箱（Dry Cabinet Shelf）**：
   * 顶栏左侧为 3:2 旁轴微标 + `FILM LAB`（轻点平滑回顶），右侧仅保留双态视图切换图标（`3×3` 收藏柜 ↔ 双层搁板干燥箱）与微缩状态灯 `●`；
   * 顶部通过 `Pull-to-Load` 下拉装卷（`0→64px` 阻尼 `0.45` `↓ PULL TO LOAD`、`>=68px` 琥珀 `RELEASE TO LOAD`，`0 ROLLS` 时中央虚影暗盒 `LOAD FIRST ROLL` 兜底）；
-  * 13 张写实暗盒（含 `7%–9%` 左侧出片口法兰、`PERSP_TOP=0.065`/`PERSP_BOT=0.095`、双灯轮廓光与权威矢量重绘标签，**强制人工目视确认门禁后渲染**）按 iPhone 竖屏 **`3 列`** / 横屏 **`5 列`**、iPad 竖屏 **`4–5 列`** / 横屏 **`6 列`** 齐底站立于 `20px` 俯视拉丝暗铝层板；**彻底移除旧版右上角牛皮胶带状态贴纸**，仅留 **2 行极简铭文**（卷主题 + 日期/张数或琥珀 `UNEXPOSED · N/36`），并按首帧 EXIF `DateTimeOriginal` 归类年/月吸顶与速跳索引；`developing`/`printing` 时外罩方案 A 硼硅玻璃显影缸（SVG 波纹与弯月面）。
+  * 28 枚 60s 西德图录喷绘暗盒（约 20° 微俯视、纯圆缎面钢盖暖香槟卷边、左侧 C 形哑黑植绒护边，仅 `unexposed_black` 保留右侧暗琥珀 35mm 片头，经「AI 视觉锚点生图 + `scripts/normalize_canisters.py` 主筒身高度归一化与底边 `0 px` 齐平」及三道门禁输出 `660×840` RGBA）按 iPhone 竖屏 **`3 列`** / 横屏 **`5 列`**、iPad 竖屏 **`4–5 列`** / 横屏 **`6 列`** 齐底站立于 `20px` 俯视拉丝暗铝层板；**彻底移除旧版右上角牛皮胶带状态贴纸**，仅留 **2 行极简铭文**（卷主题 + 日期/张数或琥珀 `UNEXPOSED · N/36`），并按首帧 EXIF `DateTimeOriginal` 归类年/月吸顶与速跳索引；`developing`/`printing` 时外罩方案 A 硼硅玻璃显影缸（SVG 波纹与弯月面）。
 * **单页零滚动「暗盒收藏柜（Collector's Shadowbox）」与「蚀刻档案铭牌」**：$C_{\min}=5$、$R(C)=\operatorname{round}(C/0.78)$ 动态扩格（`30/48/63/80/108/...`、横屏转置），按时间正序加载 `160×204` 缩略 WebP；底部铭牌展示有效卷时间跨度、总卷数与总导入帧数（含红蜡笔、不含 24M）、`6px` 乳剂光谱色带与上拉分卷明细抽屉。
 * **选卷抽屉、46px 停泊栏与 PrintFile 35-6B 三级检视**：
   * 选卷抽屉采用三段固定 Flex（吸顶头 + 按 `C-41 · NEG` / `E-6 · SLIDE` / `CINE · MOTION` / `B&W · SILVER` 聚合排序的 `1:1` 机背标墙 `frontend/public/film-tabs/` + 永久吸底可拖拽 `EI`/`PUSH` 滚花拨轮与 `E-6 LOCK` 锁片）；
@@ -213,7 +243,7 @@ print_dirty ──(点击「重冲此张 24MP」)──────────�
 ### 6.4 底片操作与资产获取（Frames）
 * `PATCH /api/v1/frames/{frame_id}/selection`：`{ "selected_for_print": false }`（红蜡笔挑片状态切换；不释放 `36` 张物理帧号额度）。
 * `DELETE /api/v1/frames/{frame_id}`（Level 3 `REMOVE`）：硬删除单帧，**存留帧号永久不可变**（新帧严格按 `MAX + 1` 分配），同步清理宿主机 `raw/`、`latent/`、`contact/`、`prints/` 与 `immich-prints/` 硬链接；删空最后一帧时绝不自动销毁卷。
-* `POST /api/v1/frames/{frame_id}/preview`：`{ "stock", "exposure_rating", "process_mode", "lens_filter": { "diffusion", "color_temp" }, "exposure_ev" }` -> 显式 `PROOF` 并递增 `render_generation` 乐观锁（当前前端 UI 锁定整卷 `stock`/`exposure_rating`/`process_mode`，单张仅传当前卷值并调整 `lens_filter` 与 `exposure_ev`；仅更新接触印相 + 320px 缩略图，若已有 24MP 终稿则置 `print_dirty = true`；按 12 款卷能力位矩阵规范化参数）。
+* `POST /api/v1/frames/{frame_id}/preview`：`{ "stock", "exposure_rating", "process_mode", "lens_filter": { "diffusion", "color_temp" }, "exposure_ev" }` -> 显式 `PROOF` 并递增 `render_generation` 乐观锁（当前前端 UI 锁定整卷 `stock`/`exposure_rating`/`process_mode`，单张仅传当前卷值并调整 `lens_filter` 与 `exposure_ev`；仅更新接触印相 + 320px 缩略图，若已有 24MP 终稿则置 `print_dirty = true`；按 27 款卷能力位矩阵规范化参数）。
 * *(P1 后期/P2 预留)* `POST /api/v1/frames/{frame_id}/test-strip`：在 10x 放大镜对单张底片触发单次 DNG 解码连跑 6 款胶卷 1200px 试条对比（优先路由 8 vCPU CPU）。
 * `POST /api/v1/frames/{frame_id}/print`：单独将本张提交/重冲 24MP 纯净母版并同步更新 `immich-prints/` 硬链接，同时触发后台 `Semaphore(1)` 预合成 35mm 齿孔版（覆盖旧母版与 `recipe.json`）。
 * `GET /api/v1/frames/{frame_id}/latent?size=full|thumb&v={gen}`：返回 800px 潜影或 320px 缩略图 JPEG（带 `?v=` 时返回 `immutable` 缓存头）。
@@ -221,7 +251,7 @@ print_dirty ──(点击「重冲此张 24MP」)──────────�
 * `GET /api/v1/frames/{frame_id}/print?border=none|35mm&v={gen}`：纯静态读取返回 24MP 终稿 JPEG（**默认 `border=none` 返回纯净全画幅母版**；`border=35mm` 返回后台预合成且已继承 EXIF/`sRGB` ICC 的齿孔版；带 `?v=` 时返回 `immutable` 缓存头）。
 
 ### 6.5 全局档案统计、Modal 通道与系统状态（Stats, Modal & System）
-* `GET /api/v1/stats/archive`：返回收藏柜底部「蚀刻档案铭牌」所需的全局统计数据——仅统计有效卷（`frame_count > 0` 且已完成显影锁定胶卷型号），底片数量统计**总导入帧数（含红蜡笔划除帧，不含 24MP 精冲数）**，时间跨度取全部有效卷内最早与最晚 EXIF `DateTimeOriginal`，并返回按 12 款胶卷降序排列的分卷卷数与帧数明细。
+* `GET /api/v1/stats/archive`：返回收藏柜底部「蚀刻档案铭牌」所需的全局统计数据——仅统计有效卷（`frame_count > 0` 且已完成显影锁定胶卷型号），底片数量统计**总导入帧数（含红蜡笔划除帧，不含 24MP 精冲数）**，时间跨度取全部有效卷内最早与最晚 EXIF `DateTimeOriginal`，并返回按 27 款胶卷降序排列的分卷卷数与帧数明细。
 * `GET /api/v1/modal/status`：返回四态状态灯、当前并发数、本月账本汇总（估算已用/校准后已用/剩余额度、小样数、终稿数、均价、是否 80% 预警或 90% 熔断）、最近一次任务遥测。
 * `POST /api/v1/modal/probe`：用户手动点击「测试通道」时调用一次轻量无 GPU 探活路由。
 * `POST /api/v1/modal/ledger/calibrate`：`{ "official_used_usd": 1.25 }`（手动对齐官方 Dashboard 账单）。
@@ -240,7 +270,7 @@ film-lab-data/
 │   └── backups/                           # 每日 VACUUM INTO 在线热备包
 ├── benchmarks/                            # mac-server 实机负载/内存/温度基准遥测持久化
 │   └── mac-server-telemetry.jsonl         # 追加式 JSONL（loadavg, CPU%, RAM/Swap, Temp °C）
-├── profiles/                              # 12 款常用胶卷物理配置文件与 house_calibration.json
+├── profiles/                              # 27 款常用胶卷物理配置文件（noahhaasis/negs）与 house_calibration.json
 ├── golden-suite/                          # 5 张固定基准 M10 DNG（升级回归验收用）
 ├── tmp_uploads/                           # 4MB 临时分片目录（超过 24h 自动 GC）
 ├── immich-prints/                         # 零空间同盘 POSIX 硬链接只读导出（受 IMMICH_EXPORT_BORDER=none|35mm 默认 none 控制）
@@ -284,7 +314,7 @@ film-lab-data/
   * **阶段 2B（初版暗房器材美学与核心交互，已完成）**：初版干燥箱搁板、PrintFile D50 灯箱、连续 ISO 1007 35mm KS 齿孔胶片带、`#161618` 放大镜与直存 iOS 相册联调落地；
   * **阶段 2D（v3.3 视觉精修、交互重构与物理光影动效，按 4 步推进）**：
     * **2D-1（后端与 API 闭环，已完成）**：建卷解耦（可选 `default_stock` / `stock_locked`）、EXIF 归类年月、`RE-ROLL`（强制 `scope="all"` + 滤镜清洗）、任意阶段 `ADD DNG` / `DEV +N`、`DELETE /frames/{id}` 硬删除不重排帧号（`MAX+1`）、空盒 `DISCARD` 与 24h/7d GC、`GET /api/v1/stats/archive`，以及 `immich-prints/` 零空间硬链接（`IMMICH_EXPORT_BORDER` 默认 `none`）；
-    * **2D-2（暗盒 3D 管线升级与强制目视门禁，已完成）**：保留 `scripts/emit_canister_labels.py` 基于真实物理暗盒的 12 份矢量标签方案，将 `frontend/public/film-tabs/`（`256×256`）设为干净空白占位槽待后续补充正方形素材；通过 `scripts/generate_canisters.py` 升级 C¹ 切线连续几何与 C∞ 高斯平滑光照、主贴纸保持居中、直角左法兰与左/上/下三面植绒包边（对照实物图定稿），**经用户目视确认批准并写入生产目录**（13 张 `660×840` 主图及 `160×204` 收藏柜缩略 `thumbs/*.webp`）；
+    * **2D-2（暗盒与机背标管线升级至 `ADR-015 v4`）**：废弃旧版 Blender 建模与 UV 烘焙方案，转向「AI 视觉锚点批量生图（60s 西德图录喷绘风） + `scripts/normalize_canisters.py` 自动化抠底与 `0 px` 齐平校准」；全量胶卷库扩充至 27 + 1 款（共 28 枚暗盒，仅 `unexposed_black` 保留右侧外露片头），并通过 `scripts/generate_film_tabs.py` 基于 `scripts/specs/canister_palettes.json` 自动生成 27 张 `256×256` `1:1` 机背方块标至 `frontend/public/film-tabs/<stock_id>.webp`（严格执行三道人工目视确认门禁后写入生产目录）；
     * **2D-3（全局基线、4 位 PIN、3 列干燥箱与单页收藏柜，已完成）**：全暗房零汉字重构、`LeicaSans`/`LG1050` 本地插槽 + `D-DIN` 字体栈、4 位 PIN 自动解锁、48px 单顶栏 + 零占位 `Pull-to-Load`、3/5/4-5/6 列干燥箱（移除牛皮胶带贴纸、20px 层板、EXIF 吸顶与方案 A 硼硅玻璃显影缸）、单页零滚动暗盒收藏柜（$R(C)=\operatorname{round}(C/0.78)$、时间正序、横屏转置）与底部「蚀刻档案铭牌」；
     * **2D-4（选卷台滚花拨轮、停泊栏、Level 2/3 与 FLIP 动效，已完成）**：三段 Flex 固定选卷抽屉 + 真拖拽 `EI`/`PUSH` 滚花拨轮 + `E-6 LOCK`、卷详情 46px 停泊栏 + 干燥箱↔底片袋 FLIP 过渡、废除绿点改用三阶介质反差、Print Box 默认 `FULL` 无齿孔交付（按需单张切换 `35MM`）、Level 2 `l2-middle-viewport` 垂直切条与 `rAF` 缩图联动、Level 3 `#161618` + `REMOVE` + 可拖拽 `EV` 标尺与 `HOLD A/B`。
   * **阶段 2C（宿主机部署、真机 QA Gate 与 `v1.0.0` 发布）**：部署更新后的 `mac-server` 统一容器与每日 `VACUUM INTO` 定时热备，通过 5 张 M10 黄金样张回归与 `mac-server-telemetry.jsonl` 负载/温度持久化基准门禁；iPhone/iPad 通过 Tailscale Serve HTTPS 安装为 `Film Lab`，逐项通过 `docs/PWA_UX_AND_QA_GUIDE.md` 第 5 节全部真机 QA Gate 后，发布不可变 `v1.0.0` Tag。

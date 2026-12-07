@@ -20,13 +20,12 @@
 1. **私有官方字体本地插槽（最高优先级）**：预置 `@font-face` 声明 `LeicaSans`（现代菜单）与 `LG1050`（经典机顶/镜头刻字），用户将官方 `.woff2` 文件放入 `frontend/public/fonts/`（加入 `.gitignore`，严禁提交版权字体）即可零改代码生效。
 2. **开箱即用默认字体**：内置开源 **`D-DIN` / `DINish`**（德标 DIN 1451 高精度复刻，全等宽 `tabular-nums`），还原 Leica 镜头标尺与机顶刻字的刚硬几何数字质感。
 
-### 1.3 PWA 图标视觉方向（3 套候选用以终选）与 iOS 硬约束
-拒绝“复古小相机”或将整枚 3D 暗盒塞进小方框，统一采用 **Braun / Leica 机顶刻字式的几何工业抽象**：
-* **方案 A（旁轴亮线取景框，默认挂载方案 `rangefinder`）**：哑光阳极氧化黑铝底（微弱径向金属光泽），中央刻画极细的 Leica M 35mm 切角亮线取景框与联动测距黄斑，配一枚微小红点或琥珀点作为锚点。**关键几何约束**：外框虽为纯净直角正方形 PNG，但内部 **35mm 旁轴亮线取景框本身必须严格呈 3:2 横向长方形（36×24mm 比例），严禁画成正方形框线**。
-* **方案 B（135 暗盒正俯视几何，`canister`）**：深枪灰同心细纹金属圆盖 + 中心黑色卷片轴心 + 右侧防光植绒口探出的一小段安全灯琥珀色（`#D98A2B`）片头折角。
-* **方案 C（D50 灯箱上的 10× 观片放大镜，`loupe`）**：磨砂黑金属圆环内透出温润 D50 微光，隐约映出精准 35mm 齿孔轮廓与一道红蜡笔微痕。
+### 1.3 PWA 图标视觉方向（`canister_frame` 暗盒取景框为新默认目标方案）与 iOS 硬约束
+拒绝“复古小相机”花哨拟物，统一采用 **60s 西德图录暗盒 + Leica 亮线取景框** 工业几何抽象：
+* **默认目标方案（`canister_frame` 暗盒取景框）**：哑光阳极氧化黑铝直角正方形底（`#0D0D0F` 微弱径向提亮），正中央放置一枚 **60s 西德喷绘暗炭黑 35mm 暗盒**（纯圆钢盖、左切向唇与右侧外露暗琥珀带齿孔片头），外围环绕 4 道极细 **安全灯琥珀（`#D98A2B`）切角亮线取景框**，左上角内侧点缀 1 枚同色呼吸点。
+* **历史备选方案（保留于 `frontend/public/`）**：`rangefinder`（3:2 横向亮线取景框）、`canister`（正俯视同心圆盖 + 琥珀片头）、`loupe`（D50 灯箱放大镜）。
 * **iOS / iPadOS 资产硬约束**：
-  1. **严禁自带圆角**：输出纯净直角正方形 PNG（`180×180`、`192×192`、`512×512`），由 iOS 系统自动裁切 Squircle 超椭圆蒙版；主视觉严格收敛在中心 **72% 安全区**内。
+  1. **严禁自带圆角**：输出纯净直角正方形 PNG（`180×180`、`192×192`、`512×512`），由 iOS 系统自动裁切 Squircle 超椭圆蒙版；主视觉（含 4 道切角框）严格收敛在中心 **72% 安全区**内。
   2. **无缝暗色启动屏（Splash Screen）**：`manifest.webmanifest` 与 iOS 启动图背景色严格锁死 `#0D0D0F`，杜绝冷启动白屏闪切；中央仅置等宽细字 `FILM LAB` 与极弱琥珀呼吸点。
   3. **深色 / 色调模式可读性**：在 iOS 主屏幕深色与单色调图标模式下，核心几何轮廓保持清晰不糊。
 
@@ -61,19 +60,17 @@
 * **EXIF 年/月吸顶时间轴**：后端严格按卷内第一张底片的 EXIF `DateTimeOriginal` 归类年/月倒序排列（仅 `0/36` 空卷临时回退 `created_at`）；空月份自动隐藏。吸顶条高 `28–30 pt`，半透明磨砂炭黑，左 **`2026 · 12`**、右 **`4 ROLLS`**，轻点滑出「年/月速跳索引浮层」。
 * **俯视层板与「方案 A」硼硅玻璃显影缸**：每排暗盒齐底踩在 `20px` 深俯视拉丝暗铝层板台面上（纵向渐变 + `2px` 前缘高光倒角 + `14px` 下垂黑影 + 双层椭圆贴地闭塞影）。后台执行 `developing` / `printing` 时，暗盒外罩微透硼硅玻璃圆筒，随真实进度自底向上注满琥珀显影液 / 银白定影液并附带 SVG 液面波纹与弯月面反光。
 
-### 2.4 35mm 暗盒 3D 渲染管线升级与强制目视确认门禁
-延续 `ADR-015` 确定性程序渲染路线（**禁止 AI 生图**），同步产出 `660×840` 主图（`.png` + `.webp`）与 `160×204` 收藏柜超轻缩略 WebP：
-1. **四项立体几何与光影升级参数（`scripts/generate_canisters.py`）**：
-   * **清晰左侧出片口法兰（Light-Trap Flange）**：左侧防光植绒出片口明确向外探出 **`7%–9%` 缸径**，贯穿上下金属压接封边之间，外缘勾勒极细金属折角高光、与主缸体交界处压出窄暗缝阴影，确保 `80pt` 尺寸下依然一眼认出 135 暗盒剪影；
-   * **自然微俯视与敦实比例**：将俯视系数收缓至接近自然平视微俯（`PERSP_TOP = 0.065`、`PERSP_BOT = 0.095`），略微增宽缸身长宽比，配合清晰金属卷边压接环提升实体分量感；
-   * **棚拍双灯着色**：柱面叠加偏左的锐利垂直柔光箱主高光带、远右侧极细轮廓边缘光（Rim Light），以及上下金属封边与卷片轴顶缘的 `1px` 车削高光，确保纯黑未定卷暗盒在 `#0D0D0F` 背景上依然轮廓分明；
-   * **纸盒平面语言符号化提炼**：放弃 1:1 堆砌零售暗盒上的细碎小字，改以各款胶卷纸盒经典色块 + 超大号品牌/型号主视觉重构 `scripts/canister_labels/` 矢量标签，使 3 列干燥箱、收藏柜与 `frontend/public/film-tabs/` 机背纸盒方块标三端视觉完全统一。
-2. **权威纸盒图案获取渠道与纯矢量重绘规范**：
-   * 优先从 **B&H Photo Video**、**Adorama**、**Freestyle Photo** 获取无透视畸变白底 Packshot，配合 **Kodak Alaris** / **Kodak Motion Picture**（`5203/5207/5219`）/ **Fujifilm Global** / **Ilford Photo** / **CineStill Film** 官方 Datasheet，以及 **Wikimedia Commons** / **Worldvectorlogo** 官方 SVG 矢量字标（存入 `scripts/canister_labels/logos/`）；
-   * **禁止直接位图贴图**：抓取位图仅用于 HEX 色值吸取与排版比例参考，通过 `scripts/emit_canister_labels.py` 纯矢量重绘全部 12 份平面标签 SVG 并同步切出 `frontend/public/film-tabs/<stock_id>.webp` 所需的 `1:1` 机背方块标。
-3. **强制「人工目视确认门禁（Visual Approval Gate）」**：
-   * 在完成参考素材采集与 12 份 2D 矢量标签 + `1:1` 机背方块标重绘后，**必须暂停管线**，生成汇总拼图样张 `scratch/labels_and_tabs_review.png` 呈交用户目视审核；
-   * **仅在收到用户明确书面确认（或按反馈微调定稿）后**，才允许运行 `scripts/generate_canisters.py` 生成最终 13 张 3D 暗盒主图与 `160×204` 收藏柜缩略 WebP 并替换生产目录。
+### 2.4 35mm 暗盒「AI 视觉锚点生图 + Python 像素归一化」管线（`ADR-015 v4`）与三道门禁
+正式废弃旧版 Blender 建模 / UV 烘焙 / Pillow 3D 渲染方案，执行 **`ADR-015 v4`** 管线，同步产出 28 枚（27 款胶卷 + `unexposed_black`）`660×840` 主图（`.png` + `.webp`）与 `160×204` 收藏柜超轻缩略 WebP，以及 27 张 `256×256` `1:1` 机背方块标：
+1. **视觉规范与视觉锚点锁定**：
+   * 采用 **1960s 西德工业图录喷绘风（Mid-Century Leitz / Agfa Catalog Style）**，严禁卡通黑描边，固定约 **18°–20° 微俯视视角**、纯圆形深炭黑缎面钢盖与暖香槟/古铜金属卷边、中空黑塑料片轴及左切向 C 形哑黑植绒护边；
+   * **仅 `unexposed_black` 右侧外露暗琥珀半透 35mm 片头**，其余 27 款已显影胶卷一律无外露片头；
+   * 正面仅保留 **2–3 块微降饱和复古油墨主题色块 + 极简竖排大号商业品牌名与胶卷型号**（去除条码、DX 码与警示小字）。
+2. **确定性自动化工具链**：
+   * `scripts/specs/canister_palettes.json` + `scripts/validate_canister_palettes.py`：由实拍图提炼核心主题色与构图模板，固化 28 枚配色表并生成标准化 AI Prompt 与 **门禁 1** 色卡拼图；
+   * **门禁 2（原稿质检）**：人工核查 `scratch/ai_canisters_raw/<stock_id>.png` 的品牌/型号拼写、20° 俯角与无多余片头；
+   * `scripts/normalize_canisters.py`：自动高精度 `#0D0D0F` 边界连通域抠底与边缘色彩去污、忽略右伸片头的主筒身中心轴与 `72%` 高度归一化、底部 `0 px` 齐平校准，导出 `660×840`（`.png`/`.webp`）与 `160×204`（`thumbs/*.webp`），并生成 **门禁 3** 验收拼图 `scratch/canisters_28_review.png`；
+   * `scripts/generate_film_tabs.py`：基于 `canister_palettes.json` 自动矢量绘制 27 张 `256×256` `1:1` 机背方块标至 `frontend/public/film-tabs/<stock_id>.webp`。
 
 ### 2.5 单页「暗盒收藏柜（Collector's Shadowbox）」与全局档案统计铭牌
 点击首页顶栏双态图标平滑切入，将「实体陈列赏玩」与「全局统计」合二为一：
@@ -82,11 +79,11 @@
   * 设有效卷总数为 $N$，竖屏目标列行比系数 $k = 0.78$，最小起步列数 $C_{\min} = 5$；
   * 从 $C = 5$ 开始递增，对应行数 $R(C) = \operatorname{round}(C / 0.78)$，取满足 $C \cdot R(C) \ge N$ 的最小整数 $C$：$N \le 30 \Rightarrow 5 \times 6 = 30$；$31 \le N \le 48 \Rightarrow 6 \times 8 = 48$；$49 \le N \le 63 \Rightarrow 7 \times 9 = 63$；$64 \le N \le 80 \Rightarrow 8 \times 10 = 80$；$81 \le N \le 108 \Rightarrow 9 \times 12 = 108$；$N > 108$ 按同一公式继续扩展（如 $10 \times 13 = 130$）；
   * **横屏自适应**：当视口宽大于高（$W > H$）时，保持同容量档位并将行列互换为 $R \times C$。
-* **排序与性能铁律**：严格按拍摄时间**正序（最早 → 最新）**从左上角第 1 格逐行往右下角填满，轻点任意已填暗盒可弹出极简卷标或直达该卷底片袋；强制加载 `160×204` 超轻缩略 WebP（共 13 个文件复用于全部格位），保证 108 格满载在 iPhone 上保持 120fps 零卡顿。
+* **排序与性能铁律**：严格按拍摄时间**正序（最早 → 最新）**从左上角第 1 格逐行往右下角填满，轻点任意已填暗盒可弹出极简卷标或直达该卷底片袋；强制加载 `160×204` 超轻缩略 WebP（共 28 个文件复用于全部格位），保证 108 格满载在 iPhone 上保持 120fps 零卡顿。
 * **底部「蚀刻档案铭牌（Archive Plaque）」与全局统计（`GET /api/v1/stats/archive`）**：
   * **严格数据口径**：仅统计**有效卷**（`frame_count > 0` 且已完成显影锁定胶卷型号，排除空盒与未定卷纯黑潜影）；底片数量统计**总导入帧数（含红蜡笔划除帧）**，**不显示 24MP 精冲数**；时间跨度取全部有效卷内最早与最晚 EXIF `DateTimeOriginal`。
   * **常态铭牌**：嵌于收藏柜黑框正下方，单行左显时间跨度（如 `2026.01 — 2027.01`）、右显总卷数与总帧数（如 `42 ROLLS · 1,428 FRAMES`），紧贴其下为一条 **`6px` 高的乳剂光谱比例色带（Emulsion Spectrum Strip）**（按各卷底片占比切分品牌色段）。
-  * **点击 / 上拉铭牌展开分卷明细抽屉**：按 12 款胶卷降序列出有效卷数与总导入帧数（`14×14px` 迷你色块 + `PORTRA 160` + 右侧等宽 `12R · 418F`），每行底部贴一条 **`2px` 金属游标比例细线**（零重型图表库）。
+  * **点击 / 上拉铭牌展开分卷明细抽屉**：按 27 款胶卷降序列出有效卷数与总导入帧数（`14×14px` 迷你色块 + `PORTRA 160` + 右侧等宽 `12R · 418F`），每行底部贴一条 **`2px` 金属游标比例细线**（零重型图表库）。
 
 ---
 
@@ -104,11 +101,11 @@
 **严禁需要向下滚动才能看到拨轮或击发按钮（`DEV` / `RE-ROLL`）**。
 
 ### 3.3 按工艺聚合 + 品牌排序的「机背纸盒方块标墙」
-12 款 `1:1` 纸盒底标（资产插槽 `frontend/public/film-tabs/<stock_id>.webp`）按 4 大工艺聚合、组内按品牌排序：
-* **`C-41 · NEG`**：Kodak（`PORTRA 160`、`PORTRA 400`、`EKTAR 100`）
-* **`E-6 · SLIDE`**：Fujifilm（`PROVIA 100F`、`VELVIA 50`）｜ Kodak（`E100`）
-* **`CINE · MOTION`**：Kodak（`5203`、`5207`、`5219`）｜ CineStill（`800T`）
-* **`B&W · SILVER`**：Ilford（`HP5 PLUS`）｜ Kodak（`TRI-X 400`）
+27 款 `1:1` 纸盒底标（资产路径 `frontend/public/film-tabs/<stock_id>.webp`，由 `scripts/generate_film_tabs.py` 基于 `canister_palettes.json` 生成）按 4 大工艺聚合、组内按品牌排序：
+* **`C-41 · NEG`（11 款）**：Kodak（`PORTRA 160`、`PORTRA 400`、`PORTRA 800`、`EKTAR 100`、`GOLD 200`、`ULTRAMAX 400`、`AEROCOLOR 100`）｜ Fujifilm（`PRO 400H`、`SUPERIA 400`、`FUJI C200`）｜ Harman（`PHOENIX 200`）
+* **`E-6 · SLIDE`（3 款）**：Fujifilm（`PROVIA 100F`、`VELVIA 50`）｜ Kodak（`E100`）
+* **`CINE · MOTION`（6 款）**：Kodak（`VISION3 50D / 5203`、`VISION3 250D / 5207`、`VISION3 200T / 5213`、`VISION3 500T / 5219`）｜ CineStill（`400D`、`800T`）
+* **`B&W · SILVER`（7 款）**：Ilford（`FP4 PLUS`、`HP5 PLUS`、`DELTA 3200`）｜ Kodak（`T-MAX 100`、`TRI-X 400`、`DOUBLE-X 5222`）｜ Fujifilm（`ACROS 100 II`）
 
 ### 3.4 真实可拨动：阳极氧化黑铝「滚花金属拨轮（Knurled Drum Dial）」
 * 内凹倒角金属窗框 + 纵向细密滚花纹理 + 左右柱面暗角渐变 + 顶部正中**徕卡红三角基准刻痕（`▼`）**；左侧仅刻 `14px` 蚀刻图标（`[±]` `EI`、`[⚗]` `PUSH`），滚筒仅印白/红漆档位 **`0` · `+⅔` · `+1`** 与 **`N` · `+1` · `+2`**。
@@ -151,7 +148,7 @@
 部署至 `mac-server` 并通过 Tailscale Serve HTTPS 安装到 iPhone 与 iPad 桌面后，必须逐项通过以下 5 组实测：
 
 ### 1. 暗室低光视觉体检与零汉字红线（关灯、屏幕 50% 亮度）
-- [ ] **暗盒边缘洁净度**：13 张新暗盒（7%–9% 左侧出片口法兰 + 微俯视 + 双灯轮廓光）在 `#0D0D0F` 深底上无白边、锯齿或透明通道杂色，接触阴影自然落地于 20px 拉丝暗铝层板。
+- [ ] **暗盒边缘洁净度**：28 枚 60s 西德图录喷绘暗盒（统一约 20° 微俯视、暖香槟卷边、左侧 C 形黑绒，仅 `unexposed_black` 带片头，且底边严格 `0 px` 齐平）在 `#0D0D0F` 深底上无白边、锯齿或透明通道杂色，接触阴影自然落地于 20px 拉丝暗铝层板。
 - [ ] **全暗房零汉字**：核查 PIN 锁屏、3 列干燥箱、收藏柜、档案铭牌、选卷台、Contact Sheet、Level 2、Level 3 与 Print Box 全程零汉字 UI 文案（除用户卷名与后台「Modal 通道与账本」抽屉）。
 - [ ] **6×6 总览与三阶反差**：红蜡笔 `0.35`/斜杠、小样 `82%`、24MP `100%` 银色四角准星 + `24M` 冲孔与 `print_dirty` 琥珀虚线扫一眼可辨。
 
@@ -181,10 +178,9 @@
 - [x] 生命周期闭环：`RE-ROLL`（`POST /api/v1/rolls/{id}/apply-stock` 强制 `scope="all"` + 能力位清洗不支持滤镜 + `print_dirty=true` + `render_generation` 递增，`raw_purged=true` 返回 `409`）；任意阶段 `ADD DNG` 与 `DEV +N`；`DELETE /api/v1/frames/{id}` 硬删除单帧（不重排存留帧号、新帧 `MAX+1`、清理衍生文件与硬链接）；`DELETE /api/v1/rolls/{id}` 空盒 `DISCARD`（非空 `409`）及 24h/7d GC。
 - [x] 全局档案统计与零空间硬链接：`GET /api/v1/stats/archive`（有效卷总导入帧数含红蜡笔、不含 24M、EXIF 时间跨度与分卷明细）；`~/film-lab-data/immich-prints/<roll_slug>/` 同盘 POSIX 硬链接（`IMMICH_EXPORT_BORDER=none|35mm`，**默认 `none`**）。
 
-### 阶段 2D-2：暗盒 3D 管线升级与「强制人工目视确认门禁」（已完成）
-- [x] 保留 `scripts/emit_canister_labels.py` 基于真实物理暗盒实拍图的 12 份高辨识纯矢量标签（后续随用户特写实拍图逐步精修），并将 `frontend/public/film-tabs/<stock_id>.webp`（`256×256`）先统一置为极简深色空白占位槽，等待用户后续提供 `1:1` 纸盒素材。
-- [x] 生成拼图样张 `scratch/labels_and_tabs_review.png` 与单体特写，并获用户明确书面目视批准。
-- [x] 执行 `scripts/generate_canisters.py`（C¹ 圆面切线连续壳体、主贴纸居中、直角左法兰与左/上/下三面植绒包边、`PERSP_TOP=0.065`/`PERSP_BOT=0.095`、C∞ 平滑棚拍双灯与边缘光），产出 13 张 `660×840` 主图及 `160×204` 收藏柜 `thumbs/*.webp` 并写入生产目录 `frontend/public/canisters/`。
+### 阶段 2D-2：暗盒与机背标 `ADR-015 v4` 管线重构（AI 视觉锚点 + Python 归一化，进行中）
+- [x] 清理/归档旧版 Blender 建模与 UV 烘焙脚本，完成 `scripts/specs/canister_palettes.json`、`scripts/validate_canister_palettes.py`、`scripts/normalize_canisters.py` 与 `scripts/generate_film_tabs.py` 工具链建设，并批量生成 27 张 `256×256` `1:1` 机背方块标至 `frontend/public/film-tabs/`。
+- [ ] 收集 27 款实拍图提炼主题配色并完成门禁 1（色卡表确认）→ 门禁 2（28 枚 AI 原稿逐批质检）→ 门禁 3（`normalize_canisters.py` 输出 `660×840` & `160×204` 并通过 `scratch/canisters_28_review.png` 终审），同时更新 `canister_frame` PWA 图标。
 
 ### 阶段 2D-3：全局基线、4 位 PIN、3 列干燥箱与单页收藏柜（已完成）
 - [x] 全暗房 UI 零汉字重构；`tokens.css` 预置 `LeicaSans` / `LG1050` 本地 `.gitignore` 插槽并默认加载 `D-DIN`（`tabular-nums`）。

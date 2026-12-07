@@ -308,3 +308,50 @@ def test_roll_level_develop_and_apply_stock_params(client: TestClient) -> None:
         assert fr["params"]["stock"] == "fuji_provia_100f"
         assert fr["params"]["exposure_rating"] == "box"
         assert fr["params"]["process_mode"] == "normal"
+
+
+def test_twenty_seven_stock_catalog_capabilities() -> None:
+    from app.schemas import STOCK_CATALOG, DarkroomParams, LensFilterParams
+
+    assert len(STOCK_CATALOG) == 27
+
+    slides = [s for s in STOCK_CATALOG.values() if s.category == "positive"]
+    bw_stocks = [s for s in STOCK_CATALOG.values() if s.is_bw]
+    color_negs = [s for s in STOCK_CATALOG.values() if s.category == "negative" and not s.is_bw]
+
+    assert len(slides) == 3
+    assert len(bw_stocks) == 7
+    assert len(color_negs) == 17
+
+    new_stocks = (
+        "kodak_gold_200",
+        "kodak_portra_800",
+        "kodak_ultramax_400",
+        "kodak_aerocolor_iv_2460",
+        "fuji_pro_400h",
+        "fuji_superia_xtra_400",
+        "fuji_c200",
+        "harman_phoenix_200",
+        "cinestill_400d",
+        "kodak_vision3_200t",
+        "kodak_double_x_5222",
+        "fuji_acros_100_ii",
+        "ilford_fp4_plus",
+        "ilford_delta_3200",
+        "kodak_tmax_100",
+    )
+    for stock_id in new_stocks:
+        assert stock_id in STOCK_CATALOG
+        p = DarkroomParams(
+            stock=stock_id,  # type: ignore[arg-type]
+            exposure_rating="over_1",
+            process_mode="push_2",
+            lens_filter=LensFilterParams(diffusion="bpm_1_8", color_temp="80a"),
+            exposure_ev=0.5,
+        ).normalized()
+        assert p.exposure_rating == "over_1"
+        assert p.process_mode == "push_2"
+        if STOCK_CATALOG[stock_id].is_bw:
+            assert p.lens_filter.color_temp == "none"
+        else:
+            assert p.lens_filter.color_temp == "80a"

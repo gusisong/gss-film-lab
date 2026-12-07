@@ -14,7 +14,7 @@ class StockMeta:
     display_name: str
     short_name: str
     category: Literal["positive", "negative"]
-    brand: Literal["fuji", "kodak", "cinestill", "ilford"]
+    brand: Literal["fuji", "kodak", "cinestill", "ilford", "harman"]
     is_bw: bool = False
     supports_overexposure_rating: bool = True
     supports_push_process: bool = True
@@ -22,9 +22,10 @@ class StockMeta:
 
 
 STOCK_CATALOG: dict[str, StockMeta] = {
+    # E-6 · SLIDE (3)
     "fuji_provia_100f": StockMeta(
         "fuji_provia_100f",
-        "Fuji Provia 100F",
+        "Fujifilm Provia 100F",
         "Provia 100F",
         "positive",
         "fuji",
@@ -34,8 +35,8 @@ STOCK_CATALOG: dict[str, StockMeta] = {
     ),
     "kodak_ektachrome_e100": StockMeta(
         "kodak_ektachrome_e100",
-        "Kodak Ektachrome E100",
-        "Ektachrome E100",
+        "Kodak E100",
+        "E100",
         "positive",
         "kodak",
         supports_overexposure_rating=False,
@@ -44,7 +45,7 @@ STOCK_CATALOG: dict[str, StockMeta] = {
     ),
     "fuji_velvia_50": StockMeta(
         "fuji_velvia_50",
-        "Fuji Velvia 50",
+        "Fujifilm Velvia 50",
         "Velvia 50",
         "positive",
         "fuji",
@@ -52,30 +53,78 @@ STOCK_CATALOG: dict[str, StockMeta] = {
         supports_push_process=False,
         supports_color_temp_filter=True,
     ),
+    # C-41 · NEG (11)
     "kodak_portra_160": StockMeta(
         "kodak_portra_160", "Kodak Portra 160", "Portra 160", "negative", "kodak"
     ),
     "kodak_portra_400": StockMeta(
         "kodak_portra_400", "Kodak Portra 400", "Portra 400", "negative", "kodak"
     ),
+    "kodak_portra_800": StockMeta(
+        "kodak_portra_800", "Kodak Portra 800", "Portra 800", "negative", "kodak"
+    ),
     "kodak_ektar_100": StockMeta(
         "kodak_ektar_100", "Kodak Ektar 100", "Ektar 100", "negative", "kodak"
+    ),
+    "kodak_gold_200": StockMeta(
+        "kodak_gold_200", "Kodak Gold 200", "Gold 200", "negative", "kodak"
+    ),
+    "kodak_ultramax_400": StockMeta(
+        "kodak_ultramax_400", "Kodak Ultramax 400", "Ultramax 400", "negative", "kodak"
+    ),
+    "kodak_aerocolor_iv_2460": StockMeta(
+        "kodak_aerocolor_iv_2460",
+        "Kodak Aerocolor 100",
+        "Aerocolor 100",
+        "negative",
+        "kodak",
+    ),
+    "fuji_pro_400h": StockMeta(
+        "fuji_pro_400h", "Fujifilm Pro 400H", "Pro 400H", "negative", "fuji"
+    ),
+    "fuji_superia_xtra_400": StockMeta(
+        "fuji_superia_xtra_400", "Fujifilm Superia 400", "Superia 400", "negative", "fuji"
+    ),
+    "fuji_c200": StockMeta(
+        "fuji_c200", "Fujifilm C200", "Fuji C200", "negative", "fuji"
+    ),
+    "harman_phoenix_200": StockMeta(
+        "harman_phoenix_200", "Harman Phoenix 200", "Phoenix 200", "negative", "harman"
+    ),
+    # CINE · MOTION (6)
+    "cinestill_400d": StockMeta(
+        "cinestill_400d", "CineStill 400D", "CineStill 400D", "negative", "cinestill"
     ),
     "cinestill_800t": StockMeta(
         "cinestill_800t", "CineStill 800T", "CineStill 800T", "negative", "cinestill"
     ),
+    "kodak_vision3_50d": StockMeta(
+        "kodak_vision3_50d", "Kodak Vision3 50D", "Vision3 50D", "negative", "kodak"
+    ),
     "kodak_vision3_250d": StockMeta(
-        "kodak_vision3_250d", "Kodak Vision3 250D (5207)", "Vision3 250D", "negative", "kodak"
+        "kodak_vision3_250d", "Kodak Vision3 250D", "Vision3 250D", "negative", "kodak"
+    ),
+    "kodak_vision3_200t": StockMeta(
+        "kodak_vision3_200t", "Kodak Vision3 200T", "Vision3 200T", "negative", "kodak"
     ),
     "kodak_vision3_500t": StockMeta(
-        "kodak_vision3_500t", "Kodak Vision3 500T (5219)", "Vision3 500T", "negative", "kodak"
+        "kodak_vision3_500t", "Kodak Vision3 500T", "Vision3 500T", "negative", "kodak"
     ),
-    "kodak_vision3_50d": StockMeta(
-        "kodak_vision3_50d", "Kodak Vision3 50D (5203)", "Vision3 50D", "negative", "kodak"
+    # B&W · SILVER (7)
+    "ilford_fp4_plus": StockMeta(
+        "ilford_fp4_plus",
+        "Ilford FP4 Plus",
+        "FP4 Plus",
+        "negative",
+        "ilford",
+        is_bw=True,
+        supports_overexposure_rating=True,
+        supports_push_process=True,
+        supports_color_temp_filter=False,
     ),
     "ilford_hp5_plus": StockMeta(
         "ilford_hp5_plus",
-        "Ilford HP5 Plus 400",
+        "Ilford HP5 Plus",
         "HP5 Plus",
         "negative",
         "ilford",
@@ -84,12 +133,56 @@ STOCK_CATALOG: dict[str, StockMeta] = {
         supports_push_process=True,
         supports_color_temp_filter=False,
     ),
+    "ilford_delta_3200": StockMeta(
+        "ilford_delta_3200",
+        "Ilford Delta 3200",
+        "Delta 3200",
+        "negative",
+        "ilford",
+        is_bw=True,
+        supports_overexposure_rating=True,
+        supports_push_process=True,
+        supports_color_temp_filter=False,
+    ),
+    "kodak_tmax_100": StockMeta(
+        "kodak_tmax_100",
+        "Kodak T-MAX 100",
+        "T-MAX 100",
+        "negative",
+        "kodak",
+        is_bw=True,
+        supports_overexposure_rating=True,
+        supports_push_process=True,
+        supports_color_temp_filter=False,
+    ),
     "kodak_trix_400": StockMeta(
         "kodak_trix_400",
-        "Kodak Tri-X 400 (TX400)",
+        "Kodak Tri-X 400",
         "Tri-X 400",
         "negative",
         "kodak",
+        is_bw=True,
+        supports_overexposure_rating=True,
+        supports_push_process=True,
+        supports_color_temp_filter=False,
+    ),
+    "kodak_double_x_5222": StockMeta(
+        "kodak_double_x_5222",
+        "Kodak Double-X 5222",
+        "Double-X 5222",
+        "negative",
+        "kodak",
+        is_bw=True,
+        supports_overexposure_rating=True,
+        supports_push_process=True,
+        supports_color_temp_filter=False,
+    ),
+    "fuji_acros_100_ii": StockMeta(
+        "fuji_acros_100_ii",
+        "Fujifilm Acros 100 II",
+        "Acros 100 II",
+        "negative",
+        "fuji",
         is_bw=True,
         supports_overexposure_rating=True,
         supports_push_process=True,
@@ -103,13 +196,28 @@ StockId = Literal[
     "fuji_velvia_50",
     "kodak_portra_160",
     "kodak_portra_400",
+    "kodak_portra_800",
     "kodak_ektar_100",
+    "kodak_gold_200",
+    "kodak_ultramax_400",
+    "kodak_aerocolor_iv_2460",
+    "fuji_pro_400h",
+    "fuji_superia_xtra_400",
+    "fuji_c200",
+    "harman_phoenix_200",
+    "cinestill_400d",
     "cinestill_800t",
-    "kodak_vision3_250d",
-    "kodak_vision3_500t",
     "kodak_vision3_50d",
+    "kodak_vision3_250d",
+    "kodak_vision3_200t",
+    "kodak_vision3_500t",
+    "ilford_fp4_plus",
     "ilford_hp5_plus",
+    "ilford_delta_3200",
+    "kodak_tmax_100",
     "kodak_trix_400",
+    "kodak_double_x_5222",
+    "fuji_acros_100_ii",
 ]
 ExposureRating = Literal["box", "over_2_3", "over_1"]
 ProcessMode = Literal["normal", "push_1", "push_2"]
