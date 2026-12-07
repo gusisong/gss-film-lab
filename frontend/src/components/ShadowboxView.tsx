@@ -3,6 +3,7 @@ import { ChevronUp, X } from "lucide-react";
 import {
   ArchiveStatsResponse,
   RollSummary,
+  UNEXPOSED_CANISTER_THUMB,
   getStockMeta,
 } from "../types/api";
 
@@ -166,6 +167,11 @@ export function ShadowboxView({
                   loading="eager"
                   decoding="async"
                   draggable={false}
+                  onError={(e) => {
+                    if (e.currentTarget.dataset.fallbackApplied) return;
+                    e.currentTarget.dataset.fallbackApplied = "1";
+                    e.currentTarget.src = UNEXPOSED_CANISTER_THUMB;
+                  }}
                 />
               </button>
             );

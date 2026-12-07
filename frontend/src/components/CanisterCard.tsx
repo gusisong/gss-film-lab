@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import {
   RollSummary,
   UNEXPOSED_CANISTER_IMAGE,
@@ -47,7 +48,14 @@ export function CanisterCard({ roll, onOpenRoll }: CanisterCardProps) {
   const unexposed = !roll.stock_locked;
   const stockMeta = getStockMeta(roll.default_stock);
   const canisterPng = unexposed ? UNEXPOSED_CANISTER_IMAGE : stockMeta.canisterImage;
-  const canisterWebp = canisterPng.replace(/\.png$/i, ".webp");
+  const [imgFallback, setImgFallback] = useState(false);
+
+  useEffect(() => {
+    setImgFallback(false);
+  }, [canisterPng]);
+
+  const resolvedPng = imgFallback ? UNEXPOSED_CANISTER_IMAGE : canisterPng;
+  const resolvedWebp = resolvedPng.replace(/\.png$/i, ".webp");
   const tank = getTankState(roll);
   const dateLabel = formatRollMonthDay(roll.captured_at ?? roll.created_at);
 
@@ -61,14 +69,17 @@ export function CanisterCard({ roll, onOpenRoll }: CanisterCardProps) {
       <div className="canister-stage">
         <span className="canister-contact-shadow" aria-hidden="true" />
         <picture className="canister-picture">
-          <source srcSet={canisterWebp} type="image/webp" />
+          <source srcSet={resolvedWebp} type="image/webp" />
           <img
-            src={canisterPng}
+            src={resolvedPng}
             alt={unexposed ? "Unexposed 35mm Canister" : stockMeta.displayName}
             className="canister-asset"
             data-roll-canister={roll.id}
             loading="lazy"
             draggable={false}
+            onError={() => {
+              if (!unexposed && !imgFallback) setImgFallback(true);
+            }}
           />
         </picture>
 

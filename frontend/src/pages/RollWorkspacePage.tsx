@@ -137,7 +137,14 @@ export function RollWorkspacePage({
   const isUnexposed = !roll.stock_locked;
   const defaultMeta = getStockMeta(roll.default_stock);
   const dockPng = isUnexposed ? UNEXPOSED_CANISTER_IMAGE : defaultMeta.canisterImage;
-  const dockWebp = dockPng.replace(/\.png$/i, ".webp");
+  const [dockImgFallback, setDockImgFallback] = useState(false);
+
+  useEffect(() => {
+    setDockImgFallback(false);
+  }, [dockPng]);
+
+  const resolvedDockPng = dockImgFallback ? UNEXPOSED_CANISTER_IMAGE : dockPng;
+  const resolvedDockWebp = resolvedDockPng.replace(/\.png$/i, ".webp");
 
   const selectedPendingPrintCount = roll.frames.filter(
     (f) => f.selected_for_print && (f.status !== "print_ready" || f.print_dirty)
@@ -496,13 +503,16 @@ export function RollWorkspacePage({
       <div className="docked-canister-bar">
         <div className="docked-canister-slot">
           <picture className={`docked-canister-pic ${hideDockCanister ? "is-hidden" : ""}`}>
-            <source srcSet={dockWebp} type="image/webp" />
+            <source srcSet={resolvedDockWebp} type="image/webp" />
             <img
               ref={dockCanisterRef}
-              src={dockPng}
+              src={resolvedDockPng}
               alt={isUnexposed ? "UNEXPOSED" : defaultMeta.shortName}
               className="docked-canister-img"
               draggable={false}
+              onError={() => {
+                if (!isUnexposed && !dockImgFallback) setDockImgFallback(true);
+              }}
             />
           </picture>
         </div>
