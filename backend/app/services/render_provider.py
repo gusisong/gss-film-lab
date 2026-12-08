@@ -9,6 +9,7 @@ import hashlib
 import io
 import json
 import logging
+import os
 import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
@@ -299,6 +300,11 @@ class ModalRenderProvider(RenderProvider):
 
         gc_s, upload_s = await asyncio.to_thread(self._upload_sync, dng_path, staging_key)
 
+        return_inline = os.environ.get("MODAL_RETURN_INLINE", "").strip().lower() in (
+            "1",
+            "true",
+            "yes",
+        )
         payload = {
             "job_id": job_id,
             "staging_key": staging_key,
@@ -309,7 +315,7 @@ class ModalRenderProvider(RenderProvider):
                 "use_luts": True,
             },
             "keep_staged": False,
-            "return_inline": True,
+            "return_inline": return_inline,
         }
 
         t_rpc0 = time.perf_counter()

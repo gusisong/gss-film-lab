@@ -117,6 +117,7 @@ def test_modal_render_provider_inline_jpeg_stream(tmp_path: Path, monkeypatch) -
     provider = ModalRenderProvider(settings)
 
     monkeypatch.setattr(provider, "_upload_sync", lambda _p, _k: (0.0, 0.25))
+    monkeypatch.setenv("MODAL_RETURN_INLINE", "true")
 
     def _fail_download(*_args, **_kwargs):
         raise AssertionError("_download_and_cleanup_sync must not be called for inline JPEG")
@@ -174,3 +175,58 @@ def test_modal_render_provider_inline_jpeg_stream(tmp_path: Path, monkeypatch) -
     assert res.stage_timings["upload_s"] == 0.25
     assert res.stage_timings["cleanup_s"] == 0.0
     assert res.stage_timings["download_s"] >= 0.0
+
+
+def test_modal_render_provider_defaults_to_volume_v2(tmp_path: Path, monkeypatch) -> None:
+    dng_path = tmp_path / "L1000072.DNG"
+    dng_path.write_bytes(b"II*\x00" + b"\x00" * 1024)
+
+    settings = replace(
+        Settings.from_env(),
+        data_root=tmp_path,
+        modal_endpoint_url="https://modal.example.invalid/render",
+        modal_proxy_key="wk-test-key",
+        modal_proxy_secret="ws-test-secret",
+    )
+    provider = ModalRenderProvider(settings)
+
+    monkeypatch.delenv("MODAL_RETURN_INLINE", raising=False)
+    monkeypatch.setattr(provider, "_upload_sync", lambda _p, _k: (0.0, 0.25))
+    fake_jpeg = b"\xff\xd8\xff\xe0VOLV2JPEG\xff\xd9"
+    monkeypatch.setattr(provider, "_download_and_cleanup_sync", lambda _j, _k: (fake_jpeg, 1.25, 0.3))
+
+    captured_payload: dict[str, object] = {}
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        captured_payload.update(json.loads(request.content.decode("utf-8")))
+        return httpx.Response(
+            200,
+            json={"width": 1200, "height": 800, "compute_seconds": 3.01},
+            headers={"X-Compute-Seconds": "3.01", "X-Engine-Commit": "91bf26d842"},
+        )
+
+    transport = httpx.MockTransport(_handler)
+    orig_async_client = httpx.AsyncClient
+
+    class _PatchedAsyncClient(orig_async_client):
+        def __init__(self, *args, **kwargs):
+            kwargs["transport"] = transport
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", _PatchedAsyncClient)
+
+    res = asyncio.run(
+        provider.render(
+            job_id="vol-job-1",
+            dng_path=dng_path,
+            params=DarkroomParams(stock="fuji_provia_100f"),
+            output_mode="contact",
+        )
+    )
+
+    assert captured_payload.get("return_inline") is False
+    assert res.jpeg_bytes == fake_jpeg
+    assert res.width == 1200
+    assert res.height == 800
+    assert res.stage_timings["download_s"] == 1.25
+    assert res.stage_timings["cleanup_s"] == 0.3
