@@ -12,12 +12,13 @@ Hard operational guardrails enforced here (agent.md §3, ADR-002, ADR-007, ADR-0
 
 from __future__ import annotations
 
+import contextlib
 import time
 from pathlib import Path
 
 import modal
 from fastapi import HTTPException
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from modal_worker import NEGS_COMMIT, NEGS_REPO, WORKER_VERSION
 from modal_worker.pipeline import (
@@ -95,7 +96,7 @@ async def _handle_render_request(
     hardware_profile: str,
     binary_path: str,
     backend: str,
-) -> JSONResponse:
+) -> Response:
     global _CONTAINERS_HANDLED
 
     clean_job_id = payload.job_id.strip()
@@ -141,11 +142,18 @@ async def _handle_render_request(
         )
 
         t_write0 = time.perf_counter()
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        output_path.write_bytes(out.jpeg_bytes)
-        if not payload.keep_staged:
-            staged_path.unlink(missing_ok=True)
-        await staging_vol.commit.aio()
+        if payload.return_inline:
+            if not payload.keep_staged:
+                staged_path.unlink(missing_ok=True)
+                with contextlib.suppress(OSError):
+                    staged_path.parent.rmdir()
+                await staging_vol.commit.aio()
+        else:
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            output_path.write_bytes(out.jpeg_bytes)
+            if not payload.keep_staged:
+                staged_path.unlink(missing_ok=True)
+            await staging_vol.commit.aio()
         staging_write_seconds = time.perf_counter() - t_write0
     except PayloadTooLargeError as exc:
         if not payload.keep_staged:
@@ -179,7 +187,15 @@ async def _handle_render_request(
         "X-Profile-Hash": out.profile_hash,
         "X-Job-Id": clean_job_id,
         "X-Output-Dimensions": f"{out.width}x{out.height}",
+        "X-Output-Width": str(out.width),
+        "X-Output-Height": str(out.height),
     }
+    if payload.return_inline:
+        return Response(
+            content=out.jpeg_bytes,
+            media_type="image/jpeg",
+            headers=headers,
+        )
     return JSONResponse(
         content={
             "job_id": clean_job_id,
@@ -227,7 +243,7 @@ async def health_probe() -> dict[str, object]:
     timeout=TIMEOUT_SECONDS,
 )
 @modal.fastapi_endpoint(method="POST", requires_proxy_auth=True)
-async def render_frame(payload: RenderJobRequest) -> JSONResponse:
+async def render_frame(payload: RenderJobRequest) -> Response:
     """Primary stateless render endpoint (NVIDIA T4 + CUDA f32 backend)."""
     return await _handle_render_request(
         payload,
@@ -247,7 +263,7 @@ async def render_frame(payload: RenderJobRequest) -> JSONResponse:
     timeout=TIMEOUT_SECONDS,
 )
 @modal.fastapi_endpoint(method="POST", requires_proxy_auth=True)
-async def bench_cpu_8vcpu(payload: RenderJobRequest) -> JSONResponse:
+async def bench_cpu_8vcpu(payload: RenderJobRequest) -> Response:
     """Stage 0 comparison endpoint: 8 vCPU (4 physical cores) f64 CPU backend."""
     return await _handle_render_request(
         payload,
@@ -268,7 +284,7 @@ async def bench_cpu_8vcpu(payload: RenderJobRequest) -> JSONResponse:
     timeout=TIMEOUT_SECONDS,
 )
 @modal.fastapi_endpoint(method="POST", requires_proxy_auth=True)
-async def bench_gpu_l4(payload: RenderJobRequest) -> JSONResponse:
+async def bench_gpu_l4(payload: RenderJobRequest) -> Response:
     """Stage 0 comparison endpoint: NVIDIA L4 + CUDA f32 backend."""
     return await _handle_render_request(
         payload,

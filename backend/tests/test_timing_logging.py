@@ -6,10 +6,14 @@ import asyncio
 import json
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 
+import httpx
+
+from app.config import Settings
 from app.schemas import DarkroomParams
-from app.services.render_provider import MockRenderProvider
+from app.services.render_provider import MockRenderProvider, ModalRenderProvider
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -97,3 +101,76 @@ def test_run_golden_suite_mock_timings_and_logs(tmp_path: Path) -> None:
     assert jsonl_rec["cases_run"] == 2
     assert jsonl_rec["all_passed"] is True
     assert "suite_total_s" in jsonl_rec["timings"]
+
+
+def test_modal_render_provider_inline_jpeg_stream(tmp_path: Path, monkeypatch) -> None:
+    dng_path = tmp_path / "L1000072.DNG"
+    dng_path.write_bytes(b"II*\x00" + b"\x00" * 1024)
+
+    settings = replace(
+        Settings.from_env(),
+        data_root=tmp_path,
+        modal_endpoint_url="https://modal.example.invalid/render",
+        modal_proxy_key="wk-test-key",
+        modal_proxy_secret="ws-test-secret",
+    )
+    provider = ModalRenderProvider(settings)
+
+    monkeypatch.setattr(provider, "_upload_sync", lambda _p, _k: (0.0, 0.25))
+
+    def _fail_download(*_args, **_kwargs):
+        raise AssertionError("_download_and_cleanup_sync must not be called for inline JPEG")
+
+    monkeypatch.setattr(provider, "_download_and_cleanup_sync", _fail_download)
+
+    fake_jpeg = b"\xff\xd8\xff\xe0MOCKJPEGDATA\xff\xd9"
+    captured_payload: dict[str, object] = {}
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        captured_payload.update(json.loads(request.content.decode("utf-8")))
+        return httpx.Response(
+            200,
+            content=fake_jpeg,
+            headers={
+                "Content-Type": "image/jpeg",
+                "X-Output-Width": "5976",
+                "X-Output-Height": "3984",
+                "X-Compute-Seconds": "3.456",
+                "X-Cold-Start-Seconds": "0.123",
+                "X-Engine-Commit": "91bf26d842",
+                "X-Hardware-Profile": "gpu_t4_cuda",
+                "X-Backend-Used": "cuda",
+                "X-Engine-Version": "negs",
+                "X-Profile-Hash": "abc123def456",
+            },
+        )
+
+    transport = httpx.MockTransport(_handler)
+    orig_async_client = httpx.AsyncClient
+
+    class _PatchedAsyncClient(orig_async_client):
+        def __init__(self, *args, **kwargs):
+            kwargs["transport"] = transport
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", _PatchedAsyncClient)
+
+    res = asyncio.run(
+        provider.render(
+            job_id="inline-job-1",
+            dng_path=dng_path,
+            params=DarkroomParams(stock="fuji_provia_100f"),
+            output_mode="print",
+        )
+    )
+
+    assert captured_payload.get("return_inline") is True
+    assert res.jpeg_bytes == fake_jpeg
+    assert res.width == 5976
+    assert res.height == 3984
+    assert res.compute_seconds == 3.456
+    assert res.cold_start_seconds == 0.123
+    assert res.engine_commit == "91bf26d842"
+    assert res.stage_timings["upload_s"] == 0.25
+    assert res.stage_timings["cleanup_s"] == 0.0
+    assert res.stage_timings["download_s"] >= 0.0

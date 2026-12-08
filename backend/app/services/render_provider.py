@@ -7,6 +7,7 @@ import contextlib
 import functools
 import hashlib
 import io
+import json
 import logging
 import time
 from abc import ABC, abstractmethod
@@ -308,19 +309,102 @@ class ModalRenderProvider(RenderProvider):
                 "use_luts": True,
             },
             "keep_staged": False,
+            "return_inline": True,
         }
 
         t_rpc0 = time.perf_counter()
         try:
-            async with httpx.AsyncClient(
-                timeout=float(self.settings.modal_timeout_seconds),
-                follow_redirects=True,
-            ) as client:
-                resp = await client.post(
+            async with (
+                httpx.AsyncClient(
+                    timeout=float(self.settings.modal_timeout_seconds),
+                    follow_redirects=True,
+                ) as client,
+                client.stream(
+                    "POST",
                     self.settings.modal_endpoint_url,
                     headers=self._headers(),
                     json=payload,
-                )
+                ) as resp,
+            ):
+                    rpc_s = round(time.perf_counter() - t_rpc0, 3)
+                    resp_headers = resp.headers
+                    status_code = resp.status_code
+
+                    if status_code in (401, 402, 403):
+                        await asyncio.to_thread(self._cleanup_job_sync, job_id)
+                        logger.warning(
+                            "Modal render auth error job=%s mode=%s stock=%s status=%d gc_s=%.3f upload_s=%.3f rpc_s=%.3f",
+                            job_id,
+                            output_mode,
+                            norm.stock,
+                            status_code,
+                            gc_s,
+                            upload_s,
+                            rpc_s,
+                        )
+                        raise RenderAuthError(
+                            status_code,
+                            f"Modal rejected request with HTTP {status_code}",
+                        )
+                    if status_code >= 500:
+                        err_bytes = await resp.aread()
+                        err_text = err_bytes.decode("utf-8", errors="replace")[:300]
+                        await asyncio.to_thread(self._cleanup_job_sync, job_id)
+                        logger.warning(
+                            "Modal render HTTP 5xx job=%s mode=%s stock=%s status=%d gc_s=%.3f upload_s=%.3f rpc_s=%.3f",
+                            job_id,
+                            output_mode,
+                            norm.stock,
+                            status_code,
+                            gc_s,
+                            upload_s,
+                            rpc_s,
+                        )
+                        raise RenderTransientError(
+                            f"Modal returned HTTP {status_code}: {err_text}"
+                        )
+                    if status_code >= 400:
+                        err_bytes = await resp.aread()
+                        err_text = err_bytes.decode("utf-8", errors="replace")[:300]
+                        await asyncio.to_thread(self._cleanup_job_sync, job_id)
+                        logger.warning(
+                            "Modal render HTTP 4xx job=%s mode=%s stock=%s status=%d gc_s=%.3f upload_s=%.3f rpc_s=%.3f",
+                            job_id,
+                            output_mode,
+                            norm.stock,
+                            status_code,
+                            gc_s,
+                            upload_s,
+                            rpc_s,
+                        )
+                        raise RenderTransientError(
+                            f"Modal rejected payload HTTP {status_code}: {err_text}"
+                        )
+
+                    content_type = resp_headers.get("content-type", "").lower()
+                    if content_type.startswith("image/jpeg"):
+                        t_dl0 = time.perf_counter()
+                        jpeg_bytes = await resp.aread()
+                        download_s = round(time.perf_counter() - t_dl0, 3)
+                        cleanup_s = 0.0
+                        body: dict[str, Any] = {}
+                        width_str = resp_headers.get("X-Output-Width")
+                        height_str = resp_headers.get("X-Output-Height")
+                        if width_str and height_str:
+                            width, height = int(width_str), int(height_str)
+                        else:
+                            dims = resp_headers.get("X-Output-Dimensions", "0x0")
+                            w_part, _, h_part = dims.lower().partition("x")
+                            width = int(w_part) if w_part.isdigit() else 0
+                            height = int(h_part) if h_part.isdigit() else 0
+                    else:
+                        body_bytes = await resp.aread()
+                        body = json.loads(body_bytes.decode("utf-8"))
+                        width = int(body.get("width", 0))
+                        height = int(body.get("height", 0))
+                        jpeg_bytes, download_s, cleanup_s = await asyncio.to_thread(
+                            self._download_and_cleanup_sync, job_id, output_key
+                        )
         except (httpx.TimeoutException, httpx.RequestError) as exc:
             rpc_s = round(time.perf_counter() - t_rpc0, 3)
             await asyncio.to_thread(self._cleanup_job_sync, job_id)
@@ -337,62 +421,10 @@ class ModalRenderProvider(RenderProvider):
             )
             raise RenderTransientError(f"Modal request failed: {exc}") from exc
 
-        rpc_s = round(time.perf_counter() - t_rpc0, 3)
-        if resp.status_code in (401, 402, 403):
-            await asyncio.to_thread(self._cleanup_job_sync, job_id)
-            logger.warning(
-                "Modal render auth error job=%s mode=%s stock=%s status=%d gc_s=%.3f upload_s=%.3f rpc_s=%.3f",
-                job_id,
-                output_mode,
-                norm.stock,
-                resp.status_code,
-                gc_s,
-                upload_s,
-                rpc_s,
-            )
-            raise RenderAuthError(
-                resp.status_code,
-                f"Modal rejected request with HTTP {resp.status_code}",
-            )
-        if resp.status_code >= 500:
-            await asyncio.to_thread(self._cleanup_job_sync, job_id)
-            logger.warning(
-                "Modal render HTTP 5xx job=%s mode=%s stock=%s status=%d gc_s=%.3f upload_s=%.3f rpc_s=%.3f",
-                job_id,
-                output_mode,
-                norm.stock,
-                resp.status_code,
-                gc_s,
-                upload_s,
-                rpc_s,
-            )
-            raise RenderTransientError(
-                f"Modal returned HTTP {resp.status_code}: {resp.text[:300]}"
-            )
-        if resp.status_code >= 400:
-            await asyncio.to_thread(self._cleanup_job_sync, job_id)
-            logger.warning(
-                "Modal render HTTP 4xx job=%s mode=%s stock=%s status=%d gc_s=%.3f upload_s=%.3f rpc_s=%.3f",
-                job_id,
-                output_mode,
-                norm.stock,
-                resp.status_code,
-                gc_s,
-                upload_s,
-                rpc_s,
-            )
-            raise RenderTransientError(
-                f"Modal rejected payload HTTP {resp.status_code}: {resp.text[:300]}"
-            )
-
-        body = resp.json()
-        jpeg_bytes, download_s, cleanup_s = await asyncio.to_thread(
-            self._download_and_cleanup_sync, job_id, output_key
-        )
         compute_seconds = float(
-            resp.headers.get("X-Compute-Seconds", body.get("compute_seconds", 0.0))
+            resp_headers.get("X-Compute-Seconds", body.get("compute_seconds", 0.0))
         )
-        cold_start_seconds = float(resp.headers.get("X-Cold-Start-Seconds", 0.0))
+        cold_start_seconds = float(resp_headers.get("X-Cold-Start-Seconds", 0.0))
         total_s = round(time.perf_counter() - t_total0, 3)
         jpeg_mb = round(len(jpeg_bytes) / (1024 * 1024), 2)
         stage_timings = {
@@ -421,15 +453,15 @@ class ModalRenderProvider(RenderProvider):
         )
         return RenderResult(
             jpeg_bytes=jpeg_bytes,
-            width=int(body.get("width", 0)),
-            height=int(body.get("height", 0)),
-            hardware_profile=resp.headers.get("X-Hardware-Profile", "gpu_t4_cuda"),
-            backend_used=resp.headers.get("X-Backend-Used", "cuda"),
-            engine_version=resp.headers.get("X-Engine-Version", "negs"),
-            profile_hash=resp.headers.get("X-Profile-Hash", ""),
+            width=width,
+            height=height,
+            hardware_profile=resp_headers.get("X-Hardware-Profile", "gpu_t4_cuda"),
+            backend_used=resp_headers.get("X-Backend-Used", "cuda"),
+            engine_version=resp_headers.get("X-Engine-Version", "negs"),
+            profile_hash=resp_headers.get("X-Profile-Hash", ""),
             compute_seconds=compute_seconds,
             cold_start_seconds=cold_start_seconds,
-            engine_commit=resp.headers.get(
+            engine_commit=resp_headers.get(
                 "X-Engine-Commit", str(body.get("engine_commit", ""))
             ),
             stage_timings=stage_timings,

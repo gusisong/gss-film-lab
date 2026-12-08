@@ -444,6 +444,16 @@ def test_render_job_request_validation() -> None:
     assert req.staging_key == "jobs/bench-abc123/input.DNG"
     assert req.output_key == "jobs/bench-abc123/output.jpg"
     assert req.keep_staged is False
+    assert req.return_inline is False
+
+    req_inline = RenderJobRequest(
+        job_id="bench-abc124",
+        staging_key="jobs/bench-abc124/input.DNG",
+        output_key="jobs/bench-abc124/output.jpg",
+        params=RenderParams(stock="kodak_portra_160"),
+        return_inline=True,
+    )
+    assert req_inline.return_inline is True
 
     for bad_key in ("../etc/passwd.DNG", "sub/frame.DNG", "jobs/a/b/frame.DNG", "photo.jpg", ""):
         with pytest.raises(ValidationError):

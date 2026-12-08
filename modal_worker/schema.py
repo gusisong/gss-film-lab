@@ -408,6 +408,7 @@ class RenderJobRequest(BaseModel):
     output_key: str
     params: RenderParams
     keep_staged: bool = False
+    return_inline: bool = False
     calibration_overrides: dict[str, Any] | None = None
 
     @field_validator("staging_key")
