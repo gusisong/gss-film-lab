@@ -27,7 +27,7 @@ import {
 } from "../types/api";
 import { ChinaRedSlash } from "../components/ChinaRedSlash";
 import { FilmStockDrawer } from "../components/FilmStockDrawer";
-import { FilmStripModal } from "../components/FilmStripModal";
+import { FilmStripModal, StripSlot } from "../components/FilmStripModal";
 import { LoupeDarkroomModal } from "../components/LoupeDarkroomModal";
 import { formatRollDateFull } from "../utils/dateFormat";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
@@ -88,6 +88,7 @@ export function RollWorkspacePage({
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("contact");
   const [stripIndex, setStripIndex] = useState<number | null>(null);
   const [stripFocusFrameId, setStripFocusFrameId] = useState<string | null>(null);
+  const [stripFocusSlotNumber, setStripFocusSlotNumber] = useState<number | null>(null);
   const [loupeIndex, setLoupeIndex] = useState<number | null>(null);
   const [showOverflow, setShowOverflow] = useState(false);
   const [stockDrawerMode, setStockDrawerMode] = useState<"dev" | "reroll" | null>(null);
@@ -101,9 +102,10 @@ export function RollWorkspacePage({
   const [notice, setNotice] = useState<{ kind: "warn" | "info"; text: string } | null>(null);
   const [emergingIds, setEmergingIds] = useState<Record<string, boolean>>({});
   const prevStatusRef = useRef<Record<string, string>>({});
-  const lastStripPosRef = useRef<{ stripIdx: number; frameId: string | null }>({
+  const lastStripPosRef = useRef<{ stripIdx: number; frameId: string | null; slotNumber: number | null }>({
     stripIdx: 0,
     frameId: null,
+    slotNumber: null,
   });
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -112,7 +114,7 @@ export function RollWorkspacePage({
   }, [roll.id, roll.title]);
 
   useEffect(() => {
-    lastStripPosRef.current = { stripIdx: 0, frameId: null };
+    lastStripPosRef.current = { stripIdx: 0, frameId: null, slotNumber: null };
   }, [roll.id]);
 
   useEffect(() => {
@@ -181,17 +183,17 @@ export function RollWorkspacePage({
       if (f.frame_index > maxIdx) maxIdx = f.frame_index;
     }
 
-    const rows: Array<Array<{ slotNumber: number; frame: FrameRecord | null; isCutout: boolean }>> = [];
-    const popStrips: FrameRecord[][] = [];
+    const rows: StripSlot[][] = [];
+    const popStrips: StripSlot[][] = [];
     const idxMap: Record<number, number> = {};
 
     for (let row = 0; row < 6; row += 1) {
-      const cells: Array<{ slotNumber: number; frame: FrameRecord | null; isCutout: boolean }> = [];
-      const rowFrames: FrameRecord[] = [];
+      const cells: StripSlot[] = [];
+      let hasFrames = false;
       for (let col = 0; col < 6; col += 1) {
         const slotNumber = row * 6 + col + 1;
         const frame = byIndex.get(slotNumber) ?? null;
-        if (frame) rowFrames.push(frame);
+        if (frame) hasFrames = true;
         cells.push({
           slotNumber,
           frame,
@@ -199,14 +201,22 @@ export function RollWorkspacePage({
         });
       }
       rows.push(cells);
-      if (rowFrames.length > 0) {
+      if (hasFrames) {
         idxMap[row] = popStrips.length;
-        popStrips.push(rowFrames);
+        popStrips.push(cells.filter((c) => c.frame !== null || c.isCutout));
       }
     }
 
     return { sleeveRows: rows, populatedStrips: popStrips, stripIndexMap: idxMap };
   }, [roll.frames]);
+
+  useEffect(() => {
+    if (stripIndex !== null && populatedStrips.length === 0) {
+      setStripIndex(null);
+    } else if (stripIndex !== null && stripIndex >= populatedStrips.length) {
+      setStripIndex(populatedStrips.length - 1);
+    }
+  }, [populatedStrips.length, stripIndex]);
 
   const rollProcessSuffix =
     roll.process_mode === "push_1"
@@ -400,9 +410,10 @@ export function RollWorkspacePage({
     if (idx >= 0) setLoupeIndex(idx);
   };
 
-  const openStripAt = (populatedIdx: number, frameId: string | null) => {
-    lastStripPosRef.current = { stripIdx: populatedIdx, frameId };
+  const openStripAt = (populatedIdx: number, frameId: string | null, slotNumber: number | null = null) => {
+    lastStripPosRef.current = { stripIdx: populatedIdx, frameId, slotNumber };
     setStripFocusFrameId(frameId);
+    setStripFocusSlotNumber(slotNumber);
     setStripIndex(populatedIdx);
   };
 
@@ -692,6 +703,28 @@ export function RollWorkspacePage({
                         {rowCells.map((cell, slotIdx) => {
                           const frame = cell.frame;
                           if (!frame) {
+                            if (cell.isCutout && populatedIdx !== undefined) {
+                              return (
+                                <div
+                                  key={`cut-${rIdx}-${slotIdx}`}
+                                  role="button"
+                                  tabIndex={0}
+                                  className="sleeve-cell is-cutout"
+                                  aria-label={`CUT SLOT ${String(cell.slotNumber).padStart(2, "0")}A`}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    openStripAt(populatedIdx, null, cell.slotNumber);
+                                  }}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter" || e.key === " ") {
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      openStripAt(populatedIdx, null, cell.slotNumber);
+                                    }
+                                  }}
+                                />
+                              );
+                            }
                             return (
                               <div
                                 key={`empty-${rIdx}-${slotIdx}`}
@@ -716,6 +749,7 @@ export function RollWorkspacePage({
                           const isPrintReady = frame.status === "print_ready" && !frame.print_dirty;
                           const isDirty = frame.print_dirty || frame.status === "print_dirty";
                           const isEmerging = !!emergingIds[frame.id];
+                          const isPortrait = frame.height > frame.width;
 
                           return (
                             <div
@@ -730,13 +764,17 @@ export function RollWorkspacePage({
                               data-testid={`sleeve-frame-${frame.frame_number}`}
                               onClick={(e) => {
                                 e.stopPropagation();
-                                if (populatedIdx !== undefined) openStripAt(populatedIdx, frame.id);
+                                if (populatedIdx !== undefined) {
+                                  openStripAt(populatedIdx, frame.id, cell.slotNumber);
+                                }
                               }}
                               onKeyDown={(e) => {
                                 if (e.key === "Enter" || e.key === " ") {
                                   e.preventDefault();
                                   e.stopPropagation();
-                                  if (populatedIdx !== undefined) openStripAt(populatedIdx, frame.id);
+                                  if (populatedIdx !== undefined) {
+                                    openStripAt(populatedIdx, frame.id, cell.slotNumber);
+                                  }
                                 }
                               }}
                             >
@@ -744,7 +782,9 @@ export function RollWorkspacePage({
                                 <img
                                   src={latentSrc}
                                   alt=""
-                                  className="sleeve-thumb-img sleeve-latent-underlay"
+                                  className={`sleeve-thumb-img sleeve-latent-underlay ${
+                                    isPortrait ? "is-portrait-ccw" : ""
+                                  }`}
                                   loading="lazy"
                                   draggable={false}
                                 />
@@ -753,7 +793,9 @@ export function RollWorkspacePage({
                                 <img
                                   src={thumbSrc}
                                   alt=""
-                                  className={`sleeve-thumb-img ${isEmerging ? "is-emerging" : ""}`}
+                                  className={`sleeve-thumb-img ${isPortrait ? "is-portrait-ccw" : ""} ${
+                                    isEmerging ? "is-emerging" : ""
+                                  }`}
                                   loading="lazy"
                                   draggable={false}
                                 />
@@ -942,11 +984,13 @@ export function RollWorkspacePage({
           strips={populatedStrips}
           stripIndex={stripIndex}
           initialFrameId={stripFocusFrameId}
-          onFocusChange={(sIdx, frameId) => {
-            lastStripPosRef.current = { stripIdx: sIdx, frameId };
+          initialSlotNumber={stripFocusSlotNumber}
+          onFocusChange={(sIdx, frameId, slotNumber) => {
+            lastStripPosRef.current = { stripIdx: sIdx, frameId, slotNumber };
           }}
           onSelectStrip={(nextIdx) => {
             setStripFocusFrameId(null);
+            setStripFocusSlotNumber(null);
             setStripIndex(nextIdx);
           }}
           onOpenLoupe={openLoupeByFrame}

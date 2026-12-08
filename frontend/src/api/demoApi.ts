@@ -595,12 +595,10 @@ export class DemoFilmLabApi implements FilmLabApi {
       f.contact_url = assets.contactUrl;
       f.contact_thumb_url = assets.contactThumbUrl;
       f.render_generation += 1;
-      if (f.print_url) {
-        f.print_dirty = true;
-        f.status = "print_dirty";
-      } else {
-        f.status = "contact_ready";
-      }
+      f.print_url = null;
+      f.print_dirty = false;
+      f.border_35mm_status = "none";
+      f.status = "contact_ready";
       this.chargeMock(0.0012, "contact", 1.5);
     }
 

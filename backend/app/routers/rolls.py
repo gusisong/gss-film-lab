@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import secrets
@@ -42,6 +43,7 @@ from app.services.storage import (
     create_roll_dirs,
     delete_roll_directories,
     iter_zip_entries_file,
+    remove_immich_print_hardlink,
     sanitize_roll_slug,
 )
 
@@ -211,6 +213,7 @@ def develop_roll(
             batch_size=batch_size,
         )
 
+    db.expire_all()
     return serialize_roll_detail(_load_roll_or_404(db, roll_id))
 
 
@@ -224,8 +227,9 @@ def apply_stock_to_roll(
     payload: ApplyStockRequest,
     request: Request,
     db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
 ) -> RollDetail:
-    """RE-ROLL whole roll to a new stock/recipe (scope='all', sanitizes filters, marks prints dirty)."""
+    """RE-ROLL whole roll to a new stock/recipe (scope='all', sanitizes filters, purges 24MP prints)."""
     roll = _load_roll_or_404(db, roll_id)
     _ensure_raw_not_purged(roll)
     queue = _get_queue(request)
@@ -250,8 +254,16 @@ def apply_stock_to_roll(
         f for f in sorted(roll.frames, key=lambda x: x.frame_index) if f.raw_relpath
     ]
     for frame in targets:
-        if frame.print_relpath is not None:
-            frame.print_dirty = True
+        for rel in (frame.print_relpath, frame.print_35mm_relpath, frame.recipe_relpath):
+            if rel:
+                with contextlib.suppress(FileNotFoundError):
+                    (settings.data_root / rel).unlink()
+        remove_immich_print_hardlink(settings, roll.slug, frame.frame_number)
+        frame.print_relpath = None
+        frame.print_35mm_relpath = None
+        frame.recipe_relpath = None
+        frame.border_35mm_status = "none"
+        frame.print_dirty = False
     db.commit()
 
     batch_size = max(1, len(targets))
@@ -271,6 +283,7 @@ def apply_stock_to_roll(
             batch_size=batch_size,
         )
 
+    db.expire_all()
     return serialize_roll_detail(_load_roll_or_404(db, roll_id))
 
 
@@ -303,6 +316,7 @@ def print_roll(
             batch_size=batch_size,
         )
 
+    db.expire_all()
     return serialize_roll_detail(_load_roll_or_404(db, roll_id))
 
 

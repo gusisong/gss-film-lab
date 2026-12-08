@@ -151,7 +151,7 @@
 * **状态**：Accepted（2026-12-05）
 * **背景**：用户需要完整闭环的胶片生命周期操作（已显影后整卷 `RE-ROLL` 换卷、任意活跃阶段补加 `ADD DNG` 显式 `DEV +N`、Level 3 永久移除单张废片 `REMOVE`、空暗盒 `DISCARD` 与自动化孤儿回收），同时希望同机运行的 Immich External Library 能零空间占用、只读访问 `Film Lab` 的 24MP 终稿而不耦合双向状态或产生额外磁盘拷贝。
 * **决策**：
-  1. **整卷换卷（`RE-ROLL`）**：`POST /api/v1/rolls/{roll_id}/apply-stock` 强制 `scope = "all"`；原 `print_ready` 帧自动标记 `print_dirty = true`；按 27 款卷能力位矩阵自动清洗不支持的滤镜（如切黑白时清 `color_temp`，保留 `diffusion` 与 `exposure_ev`）；全卷递增 `render_generation`；若 `raw_purged = true` 返回 `409 Conflict`。
+  1. **整卷换卷（`RE-ROLL`）**：`POST /api/v1/rolls/{roll_id}/apply-stock` 强制 `scope = "all"`；清空并删除原有 24MP 终稿、35mm 齿孔版、recipe sidecar 与 `immich-prints/` 硬链接（`print_dirty = false`、`border_35mm_status = "none"`），使全卷彻底回退到新配方重洗流程；按 27 款卷能力位矩阵自动清洗不支持的滤镜（如切黑白时清 `color_temp`，保留 `diffusion` 与 `exposure_ev`）；全卷递增 `render_generation`；若 `raw_purged = true` 返回 `409 Conflict`。
   2. **任意阶段单帧追加与硬删除**：任意活跃阶段（`raw_purged = false`）允许 `ADD DNG` 追加新帧落入本地 `latent_ready`（自动继承当前整卷配方），由前端底部显式触发 `DEV +N` 补冲，绝不自动消耗云端算力；`DELETE /api/v1/frames/{frame_id}`（`REMOVE`）同步清理磁盘衍生文件与硬链接，**存留帧号永久不变**，后续新帧按 `MAX + 1` 分配；删空最后一帧不自动销毁卷。
   3. **空暗盒回收与分片 GC**：`DELETE /api/v1/rolls/{roll_id}` 支持仅针对空卷的手动 `DISCARD`（非空卷返回 `409 Conflict`）；后台 24h 分片 GC 同步自动回收 24h 失败溢出空卷（`auto_created = true`）与 7 天废弃空暗盒。
   4. **Immich 零空间单向硬链接导出（`immich-prints/`）**：`mac-server` 在 `~/film-lab-data/immich-prints/<roll_slug>/` 通过同盘 POSIX 硬链接（`os.link`）维护 24MP 终稿映射，受 `IMMICH_EXPORT_BORDER=none|35mm` 控制（**默认 `none`**，即同步无齿孔 24MP 纯净全画幅母版；单张需 `35mm` 齿孔版可在应用内按需切换下载）；当重新冲洗覆盖或删除单帧时原子同步更新/清理对应硬链接。该目录仅作文件系统单向输出供 Immich 只读 External Library 扫描，**不违背 `PRD §1.1` 禁止与 Immich 双向同步之红线**。

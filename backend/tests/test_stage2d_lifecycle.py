@@ -92,8 +92,9 @@ def test_rolls_sorted_by_exif_datetime_with_empty_fallback(client: TestClient) -
     assert by_id[r_empty["id"]]["captured_at"] is None
 
 
-def test_reroll_sanitizes_filters_marks_print_dirty_and_respects_raw_purged(
+def test_reroll_sanitizes_filters_purges_prints_and_respects_raw_purged(
     client: TestClient,
+    test_settings: Settings,
 ) -> None:
     roll = client.post("/api/v1/rolls", json={"title": "Re-Roll Test"}).json()
     f1 = upload_dng_via_api(
@@ -133,8 +134,11 @@ def test_reroll_sanitizes_filters_marks_print_dirty_and_respects_raw_purged(
     pre_reroll = client.get(f"/api/v1/rolls/{roll['id']}").json()
     gen_before = {fr["id"]: fr["render_generation"] for fr in pre_reroll["frames"]}
     assert pre_reroll["frames"][0]["status"] == "print_ready"
+    roll_slug = pre_reroll["slug"]
+    assert list((test_settings.rolls_dir / roll_slug / "prints").glob("*")) != []
+    assert list((test_settings.immich_prints_dir / roll_slug).glob("*")) != []
 
-    # RE-ROLL whole roll to B&W Tri-X 400 (must force scope="all", clear 80a, keep bpm_1_8 & +0.4 EV)
+    # RE-ROLL whole roll to B&W Tri-X 400 (must immediately return queued/cleared state, clear 80a, keep bpm_1_8 & +0.4 EV)
     reroll_resp = client.post(
         f"/api/v1/rolls/{roll['id']}/apply-stock",
         json={
@@ -145,6 +149,9 @@ def test_reroll_sanitizes_filters_marks_print_dirty_and_respects_raw_purged(
         },
     )
     assert reroll_resp.status_code == 200
+    immediate = reroll_resp.json()
+    assert immediate["frames"][0]["print_url"] is None
+    assert immediate["frames"][0]["status"] in ("contact_queued", "contact_ready")
     client.app.state.render_queue.wait_idle_sync()  # type: ignore[attr-defined]
 
     after = client.get(f"/api/v1/rolls/{roll['id']}").json()
@@ -157,8 +164,12 @@ def test_reroll_sanitizes_filters_marks_print_dirty_and_respects_raw_purged(
     assert a2["id"] == f2["id"]
     assert a1["render_generation"] > gen_before[f1["id"]]
     assert a2["render_generation"] > gen_before[f2["id"]]
-    assert a1["print_dirty"] is True
-    assert a1["status"] == "print_dirty"
+    assert a1["print_dirty"] is False
+    assert a1["status"] == "contact_ready"
+    assert a1["print_url"] is None
+    assert a1["border_35mm_status"] == "none"
+    assert list((test_settings.rolls_dir / roll_slug / "prints").glob("*")) == []
+    assert not (test_settings.immich_prints_dir / roll_slug).exists()
     assert a1["params"]["stock"] == "kodak_trix_400"
     assert a1["params"]["lens_filter"]["color_temp"] == "none"
     assert a1["params"]["lens_filter"]["diffusion"] == "bpm_1_8"
