@@ -27,6 +27,19 @@ logger = logging.getLogger(__name__)
 mimetypes.add_type("image/webp", ".webp")
 
 
+def _configure_app_logging() -> None:
+    """Ensure `app.*` INFO logs emit with timestamps in container stdout without duplicating pytest caplog."""
+    app_logger = logging.getLogger("app")
+    if not app_logger.handlers and not logging.getLogger().handlers:
+        handler = logging.StreamHandler()
+        handler.setFormatter(
+            logging.Formatter("%(asctime)s %(levelname)s [%(name)s] %(message)s")
+        )
+        app_logger.addHandler(handler)
+    if app_logger.level == logging.NOTSET:
+        app_logger.setLevel(logging.INFO)
+
+
 async def _orphan_chunk_gc_loop(app: FastAPI) -> None:
     """Periodic local-only GC for expired >24h upload chunks and abandoned empty rolls."""
     while True:
@@ -54,6 +67,7 @@ def create_app(
     init_schema: bool = False,
 ) -> FastAPI:
     cfg = settings or Settings.from_env()
+    _configure_app_logging()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:

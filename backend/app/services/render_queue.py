@@ -6,6 +6,7 @@ import asyncio
 import concurrent.futures
 import json
 import logging
+import time
 from pathlib import Path
 from uuid import uuid4
 
@@ -265,11 +266,15 @@ class RenderQueue:
                 )
             return
 
+        t_job0 = time.perf_counter()
         delays = self.settings.retry_backoff_seconds
         max_attempts = 1 + len(delays)
         last_exc: Exception | None = None
+        used_attempts = 0
+        render_s = 0.0
 
         for attempt in range(1, max_attempts + 1):
+            used_attempts = attempt
             try:
                 with self.session_factory() as db:
                     frame = db.get(Frame, frame_id)
@@ -286,14 +291,25 @@ class RenderQueue:
                     job.attempts = attempt
                     db.commit()
 
+                t_render0 = time.perf_counter()
                 result = await self.provider.render(
                     job_id=job_id,
                     dng_path=raw_path,
                     params=params,
                     output_mode=output_mode,
                 )
+                render_s = round(time.perf_counter() - t_render0, 3)
                 break
             except RenderAuthError as exc:
+                logger.error(
+                    "Render auth/billing halt job=%s frame=%s mode=%s stock=%s status=%d err=%s",
+                    job_id,
+                    frame_number,
+                    output_mode,
+                    params.stock,
+                    exc.status_code,
+                    exc,
+                )
                 with self.session_factory() as db:
                     set_queue_halted(db, str(exc))
                     self._mark_halted(db, job_id, frame_id, generation, str(exc))
@@ -303,8 +319,29 @@ class RenderQueue:
                 with self.session_factory() as db:
                     record_transient_failure(db, str(exc))
                 if attempt < max_attempts:
-                    await asyncio.sleep(delays[attempt - 1])
+                    delay_s = delays[attempt - 1]
+                    logger.warning(
+                        "Render transient failure job=%s frame=%s mode=%s stock=%s attempt=%d/%d retry_in=%.1fs err=%s",
+                        job_id,
+                        frame_number,
+                        output_mode,
+                        params.stock,
+                        attempt,
+                        max_attempts,
+                        delay_s,
+                        exc,
+                    )
+                    await asyncio.sleep(delay_s)
                 else:
+                    logger.error(
+                        "Render failed permanently job=%s frame=%s mode=%s stock=%s attempts=%d err=%s",
+                        job_id,
+                        frame_number,
+                        output_mode,
+                        params.stock,
+                        attempt,
+                        last_exc,
+                    )
                     with self.session_factory() as db:
                         self._mark_failed(
                             db,
@@ -326,13 +363,17 @@ class RenderQueue:
 
         # Prepare thumbnails & staged outputs off the event loop before generation check
         contact_thumb_bytes: bytes | None = None
+        thumb_s = 0.0
         if output_mode == "contact":
+            t_thumb0 = time.perf_counter()
             contact_thumb_bytes = await asyncio.to_thread(
                 generate_thumb_jpeg, result.jpeg_bytes, long_edge=320, quality=80
             )
+            thumb_s = round(time.perf_counter() - t_thumb0, 3)
 
         print_master_dest: Path | None = None
         schedule_border = False
+        t_post0 = time.perf_counter()
 
         with self.session_factory() as db:
             frame = db.get(Frame, frame_id)
@@ -455,6 +496,22 @@ class RenderQueue:
                 cold_start_seconds=result.cold_start_seconds,
                 estimated_cost_usd=est_cost,
             )
+
+        post_s = round(time.perf_counter() - t_post0, 3)
+        total_s = round(time.perf_counter() - t_job0, 3)
+        logger.info(
+            "Render job done job=%s frame=%s mode=%s stock=%s attempts=%d render_s=%.3f thumb_s=%.3f post_s=%.3f total_s=%.3f provider_timings=%s",
+            job_id,
+            frame_number,
+            output_mode,
+            params.stock,
+            used_attempts,
+            render_s,
+            thumb_s,
+            post_s,
+            total_s,
+            result.stage_timings,
+        )
 
         if schedule_border and print_master_dest is not None:
             self._track_coro(

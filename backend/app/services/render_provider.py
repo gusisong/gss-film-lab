@@ -7,9 +7,10 @@ import contextlib
 import functools
 import hashlib
 import io
+import logging
 import time
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
@@ -19,6 +20,7 @@ from PIL import Image, ImageCms, ImageDraw
 from app.config import Settings
 from app.schemas import STOCK_CATALOG, DarkroomParams
 
+logger = logging.getLogger(__name__)
 OutputMode = Literal["contact", "print"]
 
 
@@ -46,6 +48,7 @@ class RenderResult:
     compute_seconds: float
     cold_start_seconds: float
     engine_commit: str = ""
+    stage_timings: dict[str, float] = field(default_factory=dict)
 
 
 class RenderProvider(ABC):
@@ -126,6 +129,7 @@ class MockRenderProvider(RenderProvider):
         params: DarkroomParams,
         output_mode: OutputMode,
     ) -> RenderResult:
+        t0 = time.perf_counter()
         norm = params.normalized()
         self.calls.append(
             {
@@ -166,6 +170,7 @@ class MockRenderProvider(RenderProvider):
             icc_profile=_srgb_icc_bytes(),
         )
         p_hash = hashlib.sha256(norm.model_dump_json().encode("utf-8")).hexdigest()[:12]
+        elapsed = round(time.perf_counter() - t0, 4)
         return RenderResult(
             jpeg_bytes=buf.getvalue(),
             width=width,
@@ -177,6 +182,14 @@ class MockRenderProvider(RenderProvider):
             compute_seconds=self.simulated_compute_seconds,
             cold_start_seconds=0.0,
             engine_commit="mock-91bf26d842",
+            stage_timings={
+                "gc_s": 0.0,
+                "upload_s": 0.0,
+                "rpc_s": elapsed,
+                "download_s": 0.0,
+                "cleanup_s": 0.0,
+                "total_s": elapsed,
+            },
         )
 
     async def probe_health(self) -> tuple[bool, float, dict[str, Any]]:
@@ -222,25 +235,38 @@ class ModalRenderProvider(RenderProvider):
                         removed += 1
         return removed
 
-    def _upload_sync(self, dng_path: Path, staging_key: str) -> None:
+    def _upload_sync(self, dng_path: Path, staging_key: str) -> tuple[float, float]:
+        gc_s = 0.0
         now = time.monotonic()
         if (now - self._last_gc_monotonic) > 1800.0:
             self._last_gc_monotonic = now
+            t_gc0 = time.perf_counter()
             self.cleanup_stale_volume_jobs_sync(max_age_seconds=7200)
+            gc_s = round(time.perf_counter() - t_gc0, 3)
 
+        t_up0 = time.perf_counter()
         vol = self._staging_volume(create_if_missing=True)
         with vol.batch_upload(force=True) as batch:
             batch.put_file(str(dng_path), f"/{staging_key}")
+        upload_s = round(time.perf_counter() - t_up0, 3)
+        return gc_s, upload_s
 
-    def _download_and_cleanup_sync(self, job_id: str, output_key: str) -> bytes:
+    def _download_and_cleanup_sync(
+        self, job_id: str, output_key: str
+    ) -> tuple[bytes, float, float]:
         vol = self._staging_volume(create_if_missing=False)
         buf = io.BytesIO()
+        t_dl0 = time.perf_counter()
         try:
             vol.read_file_into_fileobj(f"/{output_key}", buf)
-            return buf.getvalue()
+            download_s = round(time.perf_counter() - t_dl0, 3)
+            data = buf.getvalue()
         finally:
+            t_cl0 = time.perf_counter()
             with contextlib.suppress(Exception):
                 vol.remove_file(f"/jobs/{job_id}", recursive=True)
+            cleanup_s = round(time.perf_counter() - t_cl0, 3)
+        return data, download_s, cleanup_s
 
     def _cleanup_job_sync(self, job_id: str) -> None:
         vol = self._staging_volume(create_if_missing=False)
@@ -264,11 +290,13 @@ class ModalRenderProvider(RenderProvider):
         ):
             raise RenderAuthError(401, "Modal Proxy Auth credentials are not configured.")
 
+        t_total0 = time.perf_counter()
         norm = params.normalized()
         staging_key = f"jobs/{job_id}/input.DNG"
         output_key = f"jobs/{job_id}/output.jpg"
+        dng_mb = round(dng_path.stat().st_size / (1024 * 1024), 2) if dng_path.exists() else 0.0
 
-        await asyncio.to_thread(self._upload_sync, dng_path, staging_key)
+        gc_s, upload_s = await asyncio.to_thread(self._upload_sync, dng_path, staging_key)
 
         payload = {
             "job_id": job_id,
@@ -282,6 +310,7 @@ class ModalRenderProvider(RenderProvider):
             "keep_staged": False,
         }
 
+        t_rpc0 = time.perf_counter()
         try:
             async with httpx.AsyncClient(
                 timeout=float(self.settings.modal_timeout_seconds),
@@ -293,32 +322,103 @@ class ModalRenderProvider(RenderProvider):
                     json=payload,
                 )
         except (httpx.TimeoutException, httpx.RequestError) as exc:
+            rpc_s = round(time.perf_counter() - t_rpc0, 3)
             await asyncio.to_thread(self._cleanup_job_sync, job_id)
+            logger.warning(
+                "Modal render transport error job=%s mode=%s stock=%s dng_mb=%.2f gc_s=%.3f upload_s=%.3f rpc_s=%.3f err=%s",
+                job_id,
+                output_mode,
+                norm.stock,
+                dng_mb,
+                gc_s,
+                upload_s,
+                rpc_s,
+                exc,
+            )
             raise RenderTransientError(f"Modal request failed: {exc}") from exc
 
+        rpc_s = round(time.perf_counter() - t_rpc0, 3)
         if resp.status_code in (401, 402, 403):
             await asyncio.to_thread(self._cleanup_job_sync, job_id)
+            logger.warning(
+                "Modal render auth error job=%s mode=%s stock=%s status=%d gc_s=%.3f upload_s=%.3f rpc_s=%.3f",
+                job_id,
+                output_mode,
+                norm.stock,
+                resp.status_code,
+                gc_s,
+                upload_s,
+                rpc_s,
+            )
             raise RenderAuthError(
                 resp.status_code,
                 f"Modal rejected request with HTTP {resp.status_code}",
             )
         if resp.status_code >= 500:
             await asyncio.to_thread(self._cleanup_job_sync, job_id)
+            logger.warning(
+                "Modal render HTTP 5xx job=%s mode=%s stock=%s status=%d gc_s=%.3f upload_s=%.3f rpc_s=%.3f",
+                job_id,
+                output_mode,
+                norm.stock,
+                resp.status_code,
+                gc_s,
+                upload_s,
+                rpc_s,
+            )
             raise RenderTransientError(
                 f"Modal returned HTTP {resp.status_code}: {resp.text[:300]}"
             )
         if resp.status_code >= 400:
             await asyncio.to_thread(self._cleanup_job_sync, job_id)
+            logger.warning(
+                "Modal render HTTP 4xx job=%s mode=%s stock=%s status=%d gc_s=%.3f upload_s=%.3f rpc_s=%.3f",
+                job_id,
+                output_mode,
+                norm.stock,
+                resp.status_code,
+                gc_s,
+                upload_s,
+                rpc_s,
+            )
             raise RenderTransientError(
                 f"Modal rejected payload HTTP {resp.status_code}: {resp.text[:300]}"
             )
 
         body = resp.json()
-        jpeg_bytes = await asyncio.to_thread(self._download_and_cleanup_sync, job_id, output_key)
+        jpeg_bytes, download_s, cleanup_s = await asyncio.to_thread(
+            self._download_and_cleanup_sync, job_id, output_key
+        )
         compute_seconds = float(
             resp.headers.get("X-Compute-Seconds", body.get("compute_seconds", 0.0))
         )
         cold_start_seconds = float(resp.headers.get("X-Cold-Start-Seconds", 0.0))
+        total_s = round(time.perf_counter() - t_total0, 3)
+        jpeg_mb = round(len(jpeg_bytes) / (1024 * 1024), 2)
+        stage_timings = {
+            "gc_s": gc_s,
+            "upload_s": upload_s,
+            "rpc_s": rpc_s,
+            "download_s": download_s,
+            "cleanup_s": cleanup_s,
+            "total_s": total_s,
+        }
+        logger.info(
+            "Modal render done job=%s mode=%s stock=%s dng_mb=%.2f jpeg_mb=%.2f gc_s=%.3f upload_s=%.3f rpc_s=%.3f compute_s=%.3f cold_start_s=%.3f download_s=%.3f cleanup_s=%.3f total_s=%.3f",
+            job_id,
+            output_mode,
+            norm.stock,
+            dng_mb,
+            jpeg_mb,
+            gc_s,
+            upload_s,
+            rpc_s,
+            compute_seconds,
+            cold_start_seconds,
+            download_s,
+            cleanup_s,
+            total_s,
+        )
         return RenderResult(
             jpeg_bytes=jpeg_bytes,
             width=int(body.get("width", 0)),
@@ -332,6 +432,7 @@ class ModalRenderProvider(RenderProvider):
             engine_commit=resp.headers.get(
                 "X-Engine-Commit", str(body.get("engine_commit", ""))
             ),
+            stage_timings=stage_timings,
         )
 
     async def probe_health(self) -> tuple[bool, float, dict[str, Any]]:
@@ -342,11 +443,14 @@ class ModalRenderProvider(RenderProvider):
             async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as client:
                 resp = await client.get(self.settings.modal_health_url, headers=self._headers())
             latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-            if resp.status_code == 200:
+            ok = resp.status_code == 200
+            logger.info("Modal health probe ok=%s status=%d latency_ms=%.2f", ok, resp.status_code, latency_ms)
+            if ok:
                 return True, latency_ms, resp.json()
             return False, latency_ms, {"status_code": resp.status_code, "detail": resp.text[:200]}
         except Exception as exc:
             latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+            logger.warning("Modal health probe ok=False latency_ms=%.2f err=%s", latency_ms, exc)
             return False, latency_ms, {"error": str(exc)}
 
 
