@@ -297,6 +297,19 @@ class CreateRollRequest(BaseModel):
     default_stock: StockId | None = None
 
 
+class UpdateRollRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    title: str = Field(..., min_length=1, max_length=120)
+
+    @field_validator("title")
+    @classmethod
+    def validate_title(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("title must not be empty or whitespace only.")
+        return stripped
+
+
 class DevelopRollRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     stock: StockId | None = None

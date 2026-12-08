@@ -789,3 +789,8 @@ export interface StorageStatusResponse {
   min_free_gb: number;
   low_disk_halted: boolean;
 }
+
+export function getBorder35mmImage(stockId: StockId | null | undefined): string {
+  if (!stockId) return "/borders/35mm/generic.webp";
+  return `/borders/35mm/${stockId}.webp`;
+}

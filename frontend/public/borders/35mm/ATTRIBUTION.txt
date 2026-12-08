@@ -1,0 +1,9 @@
+35mm Film Strip Border Assets — Attribution & License
+
+Source: noahhaasis/negs (commit 91bf26d8420ce77f8a6cd957af82519fdc088b91)
+Path:   data/borders/35mm/full/*.png (resized to 760x700 WebP, exact 38:35 ISO 1007 pitch)
+Gate:   data/borders/35mm/frames.json window = [0.026316, 0.157143, 0.947368, 0.685714]
+Base Scan Attribution:
+  "135 film. Konica VX 10. DX encoding" by Dmitry Makeev, CC BY-SA 4.0
+  https://commons.wikimedia.org/wiki/File:135_film._Konica_VX_10._DX_encoding.jpg
+License: CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/)

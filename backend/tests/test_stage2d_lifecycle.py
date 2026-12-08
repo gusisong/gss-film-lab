@@ -537,3 +537,20 @@ def test_roll_timestamps_utc_z_and_exif_local_wall_clock(client: TestClient) -> 
     assert detail["captured_at"] == "2026-12-08T01:15:00"
     assert not detail["captured_at"].endswith("Z")
     assert "+00:00" not in detail["captured_at"]
+
+
+def test_rename_roll_updates_title_and_rejects_blank(client: TestClient) -> None:
+    created = client.post("/api/v1/rolls", json={"title": "Kyoto Roll"}).json()
+    orig_slug = created["slug"]
+
+    renamed = client.patch(
+        f"/api/v1/rolls/{created['id']}",
+        json={"title": "  Tokyo Night Walk  "},
+    )
+    assert renamed.status_code == 200
+    body = renamed.json()
+    assert body["title"] == "Tokyo Night Walk"
+    assert body["slug"] == orig_slug
+
+    bad = client.patch(f"/api/v1/rolls/{created['id']}", json={"title": "   "})
+    assert bad.status_code == 422

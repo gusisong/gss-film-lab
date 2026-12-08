@@ -495,6 +495,15 @@ export class DemoFilmLabApi implements FilmLabApi {
     return this.toDetail(created);
   }
 
+  async renameRoll(rollId: string, title: string): Promise<RollDetail> {
+    const roll = this.rolls.find((r) => r.id === rollId);
+    if (!roll) throw new Error("Roll not found");
+    const trimmed = title.trim();
+    if (!trimmed) throw new Error("Title must not be empty");
+    roll.title = trimmed;
+    return this.toDetail(roll);
+  }
+
   async getRoll(rollId: string): Promise<RollDetail> {
     const roll = this.rolls.find((r) => r.id === rollId);
     if (!roll) throw new Error("Roll not found");

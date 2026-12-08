@@ -23,6 +23,8 @@ body {
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 
 img,
@@ -58,17 +60,17 @@ button:disabled {
   font-variant-numeric: tabular-nums;
 }
 
-/* Scrollbars */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+/* Scrollbars hidden across darkroom surfaces */
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
-::-webkit-scrollbar-track {
-  background: var(--bg-canvas);
-}
-::-webkit-scrollbar-thumb {
-  background: rgba(194, 166, 121, 0.22);
-  border-radius: var(--radius-pill);
+*::-webkit-scrollbar,
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 /* Global Static 2.8% SVG Micro-Grain (Zero dynamic repaint) */
@@ -1671,13 +1673,17 @@ button:disabled {
   min-height: 100dvh;
 }
 
-.ws-topbar {
+.ws-sticky-header {
   position: sticky;
   top: 0;
   z-index: var(--z-topbar);
-  background: rgba(18, 17, 15, 0.9);
+  background: rgba(18, 17, 15, 0.94);
   backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
+}
+
+.ws-topbar {
+  position: relative;
   border-bottom: 1px solid var(--border-subtle);
   padding: var(--safe-top) 10px 0;
 }
@@ -1783,6 +1789,36 @@ button:disabled {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.docked-title-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  align-self: flex-start;
+  max-width: 100%;
+  text-align: left;
+  padding: 0;
+}
+
+.docked-title-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.docked-title-edit-icon {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  opacity: 0.6;
+  transition: opacity var(--duration-fast) var(--ease-detent),
+    color var(--duration-fast) var(--ease-detent);
+}
+
+.docked-title-btn:hover .docked-title-edit-icon,
+.docked-title-btn:active .docked-title-edit-icon {
+  opacity: 1;
+  color: var(--accent-brass);
 }
 
 .docked-line-progress {
@@ -2072,8 +2108,18 @@ button:disabled {
   }
 }
 
+@keyframes sleeve-developing-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 0.85;
+  }
+}
+
 .sleeve-cell.is-developing .sleeve-thumb-img {
-  animation: safelight-breathe 1.6s ease-in-out infinite;
+  animation: sleeve-developing-pulse 1.6s ease-in-out infinite;
 }
 
 /* Silver 4-Corner Crop Reticles & 24M Punch Mark */
@@ -2675,8 +2721,17 @@ button:disabled {
   background: rgba(242, 240, 235, 0.52);
 }
 
+.l2-minimap-cell.is-culled {
+  background: rgba(201, 59, 43, 0.85);
+}
+
+.l2-minimap-cell.is-active-row.is-culled {
+  background: #e03c31;
+}
+
 .l2-minimap-amber-dot {
   position: absolute;
+  z-index: 2;
   width: 5px;
   height: 5px;
   border-radius: 50%;
@@ -2707,6 +2762,7 @@ button:disabled {
 }
 
 .strip-scroll-stage {
+  --bay-w: clamp(276px, 76vw, 360px);
   width: 100%;
   height: 100%;
   display: flex;
@@ -2714,32 +2770,38 @@ button:disabled {
   overflow-x: auto;
   scroll-snap-type: x mandatory;
   -webkit-overflow-scrolling: touch;
-  padding: var(--space-2) 12vw;
+  padding: var(--space-2) 0;
+}
+
+.strip-scroll-stage::before,
+.strip-scroll-stage::after {
+  content: "";
+  flex: 0 0 calc(50% - var(--bay-w) / 2);
+  height: 1px;
 }
 
 .celluloid-strip {
   display: flex;
   flex-direction: row;
   width: max-content;
-  margin: auto;
-  padding: 0 10px;
-  background: #0a0908;
-  border-top: 1px solid rgba(255, 255, 255, 0.07);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  margin: 0;
+  padding: 0;
+  gap: 0;
+  background: #26221e;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.9);
 }
 
 .celluloid-strip.is-slide {
-  background: #07080b;
+  background: #3c3932;
 }
 
 .celluloid-frame-bay {
-  flex: 0 0 clamp(260px, 74vw, 340px);
-  display: flex;
-  flex-direction: column;
-  padding: 6px 4px;
+  flex: 0 0 var(--bay-w);
+  aspect-ratio: 38 / 35;
+  position: relative;
+  padding: 0;
   scroll-snap-align: center;
-  opacity: 0.76;
+  opacity: 0.78;
   transition: opacity var(--duration-detent) var(--ease-detent);
 }
 
@@ -2747,76 +2809,16 @@ button:disabled {
   opacity: 1;
 }
 
-.celluloid-rabbet {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  padding: 4px 4px;
-}
-
-.rabbet-edge-text {
-  display: flex;
-  justify-content: space-between;
-  font-size: 9px;
-  letter-spacing: 0.1em;
-  color: rgba(212, 148, 62, 0.7);
-  white-space: nowrap;
-}
-
-.is-slide .rabbet-edge-text {
-  color: rgba(232, 198, 72, 0.72);
-}
-
-.ks-perforations {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 0 6px;
-}
-
-.ks-hole {
-  width: 9px;
-  height: 13px;
-  border-radius: 2.2px;
-  background: rgba(238, 240, 246, 0.18);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.75);
-}
-
-.is-slide .ks-hole {
-  background: rgba(246, 248, 255, 0.25);
-}
-
 .celluloid-picture-window {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 3 / 2;
+  position: absolute;
+  left: 2.6316%;
+  top: 15.7143%;
+  width: 94.7368%;
+  height: 68.5714%;
   overflow: hidden;
   background: #0a0908;
   padding: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.celluloid-photo-frame {
-  position: relative;
-  max-width: 100%;
-  max-height: 100%;
-  height: 100%;
   display: block;
-}
-
-.celluloid-photo-frame.is-landscape {
-  width: 100%;
-}
-
-.celluloid-photo-frame::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  border: 1px solid rgba(194, 166, 121, 0.14);
-  box-shadow: inset 0 0 8px rgba(0, 0, 0, 0.42);
 }
 
 .celluloid-photo {
@@ -2827,6 +2829,26 @@ button:disabled {
   transition:
     opacity var(--duration-base) var(--ease-detent),
     filter var(--duration-base) var(--ease-detent);
+}
+
+.celluloid-photo.is-portrait-ccw {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 66.6667%;
+  height: 150%;
+  transform: translate(-50%, -50%) rotate(-90deg);
+  object-fit: cover;
+}
+
+.celluloid-border-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  pointer-events: none;
+  z-index: 2;
 }
 
 .celluloid-picture-window.culled .celluloid-photo {

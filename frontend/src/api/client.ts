@@ -38,6 +38,7 @@ export interface FilmLabApi {
   login(pin: string): Promise<boolean>;
   listRolls(): Promise<RollSummary[]>;
   createRoll(input: CreateRollInput): Promise<RollDetail>;
+  renameRoll(rollId: string, title: string): Promise<RollDetail>;
   getRoll(rollId: string): Promise<RollDetail>;
   deleteRoll(rollId: string): Promise<void>;
   developRoll(rollId: string, opts?: StockId | DevelopRollOptions): Promise<RollDetail>;
@@ -127,6 +128,13 @@ export class HttpFilmLabApi implements FilmLabApi {
     return jsonFetch<RollDetail>("/api/v1/rolls", {
       method: "POST",
       body: JSON.stringify(payload),
+    });
+  }
+
+  renameRoll(rollId: string, title: string): Promise<RollDetail> {
+    return jsonFetch<RollDetail>(`/api/v1/rolls/${encodeURIComponent(rollId)}`, {
+      method: "PATCH",
+      body: JSON.stringify({ title }),
     });
   }
 

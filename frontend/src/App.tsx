@@ -271,6 +271,13 @@ export function App() {
     setHomeView("shelf");
   };
 
+  const handleRenameRoll = async (title: string) => {
+    if (!activeRoll) return;
+    const updated = await filmLabApi.renameRoll(activeRoll.id, title);
+    setActiveRoll(updated);
+    await refreshGlobals();
+  };
+
   const handleDeleteRoll = async () => {
     if (!activeRoll) return;
     await filmLabApi.deleteRoll(activeRoll.id);
@@ -407,6 +414,7 @@ export function App() {
             dockCanisterRef={dockCanisterRef}
             hideDockCanister={flipFlight?.direction === "in"}
             onBack={handleBackFromRoll}
+            onRenameRoll={handleRenameRoll}
             onToggleSelection={handleToggleSelection}
             onDeleteFrame={handleDeleteFrame}
             onDeleteRoll={handleDeleteRoll}

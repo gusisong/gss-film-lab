@@ -1,9 +1,10 @@
-import { ChangeEvent, RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { ChangeEvent, FormEvent, RefObject, useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronLeft,
   Download,
   Flame,
   MoreHorizontal,
+  Pencil,
   Plus,
   ShieldAlert,
   Sparkles,
@@ -37,6 +38,7 @@ interface RollWorkspacePageProps {
   dockCanisterRef?: RefObject<HTMLImageElement | null>;
   hideDockCanister?: boolean;
   onBack: () => void;
+  onRenameRoll: (title: string) => Promise<void>;
   onToggleSelection: (frame: FrameRecord) => Promise<void>;
   onDeleteFrame: (frame: FrameRecord) => Promise<void>;
   onDeleteRoll: () => Promise<void>;
@@ -71,6 +73,7 @@ export function RollWorkspacePage({
   dockCanisterRef,
   hideDockCanister = false,
   onBack,
+  onRenameRoll,
   onToggleSelection,
   onDeleteFrame,
   onDeleteRoll,
@@ -84,9 +87,12 @@ export function RollWorkspacePage({
 }: RollWorkspacePageProps) {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("contact");
   const [stripIndex, setStripIndex] = useState<number | null>(null);
+  const [stripFocusFrameId, setStripFocusFrameId] = useState<string | null>(null);
   const [loupeIndex, setLoupeIndex] = useState<number | null>(null);
   const [showOverflow, setShowOverflow] = useState(false);
   const [stockDrawerMode, setStockDrawerMode] = useState<"dev" | "reroll" | null>(null);
+  const [showRenameModal, setShowRenameModal] = useState(false);
+  const [renameValue, setRenameValue] = useState(roll.title);
   const [showPurgeConfirm, setShowPurgeConfirm] = useState(false);
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
   const [printBorders, setPrintBorders] = useState<Record<string, BorderMode>>({});
@@ -95,7 +101,19 @@ export function RollWorkspacePage({
   const [notice, setNotice] = useState<{ kind: "warn" | "info"; text: string } | null>(null);
   const [emergingIds, setEmergingIds] = useState<Record<string, boolean>>({});
   const prevStatusRef = useRef<Record<string, string>>({});
+  const lastStripPosRef = useRef<{ stripIdx: number; frameId: string | null }>({
+    stripIdx: 0,
+    frameId: null,
+  });
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    setRenameValue(roll.title);
+  }, [roll.id, roll.title]);
+
+  useEffect(() => {
+    lastStripPosRef.current = { stripIdx: 0, frameId: null };
+  }, [roll.id]);
 
   useEffect(() => {
     const newlyEmerged: string[] = [];
@@ -382,6 +400,34 @@ export function RollWorkspacePage({
     if (idx >= 0) setLoupeIndex(idx);
   };
 
+  const openStripAt = (populatedIdx: number, frameId: string | null) => {
+    lastStripPosRef.current = { stripIdx: populatedIdx, frameId };
+    setStripFocusFrameId(frameId);
+    setStripIndex(populatedIdx);
+  };
+
+  const handleOpenRenameModal = () => {
+    setRenameValue(roll.title);
+    setShowOverflow(false);
+    setShowRenameModal(true);
+  };
+
+  const handleRenameSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    const trimmed = renameValue.trim();
+    if (!trimmed) return;
+    setBusyLabel("RENAME");
+    try {
+      await onRenameRoll(trimmed);
+      setShowRenameModal(false);
+      playMechanicalSound("latch");
+    } catch (err) {
+      setNotice({ kind: "warn", text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setBusyLabel(null);
+    }
+  };
+
   const rollDateStr = formatRollDateFull(roll.captured_at, roll.created_at);
 
   return (
@@ -395,148 +441,167 @@ export function RollWorkspacePage({
         onChange={(e) => void handleFileChange(e)}
       />
 
-      {/* 48px Single TopBar: < | 6x6 <-> 24M | ... */}
-      <header className="ws-topbar">
-        <div className="ws-topbar-inner">
-          <button
-            type="button"
-            className="topbar-icon-btn"
-            onClick={onBack}
-            aria-label="Back to Dry Cabinet"
-          >
-            <ChevronLeft size={20} strokeWidth={1.5} />
-          </button>
-
-          <div className="ws-mode-switch" role="tablist" aria-label="Workspace View">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "contact"}
-              className={`ws-mode-btn ${activeTab === "contact" ? "is-active" : ""}`}
-              onClick={() => setActiveTab("contact")}
-              title="6x6 CONTACT SHEET"
-            >
-              <svg width="18" height="14" viewBox="0 0 18 14" fill="none" aria-hidden="true">
-                <line x1="2" y1="2.5" x2="16" y2="2.5" stroke="currentColor" strokeWidth="1.5" />
-                <line x1="2" y1="7" x2="16" y2="7" stroke="currentColor" strokeWidth="1.5" />
-                <line x1="2" y1="11.5" x2="16" y2="11.5" stroke="currentColor" strokeWidth="1.5" />
-              </svg>
-              <span className="mono">6×6</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "prints"}
-              className={`ws-mode-btn ${activeTab === "prints" ? "is-active" : ""}`}
-              onClick={() => setActiveTab("prints")}
-              title="24M PRINT BOX"
-            >
-              <svg width="16" height="14" viewBox="0 0 16 14" fill="none" aria-hidden="true">
-                <rect x="1.5" y="1.5" width="13" height="11" stroke="currentColor" strokeWidth="1.5" />
-                <rect x="4" y="4" width="8" height="6" stroke="currentColor" strokeWidth="1.2" />
-              </svg>
-              <span className="mono">24M</span>
-            </button>
-          </div>
-
-          <div className="overflow-menu-wrap">
+      {/* Sticky 48px TopBar + 46px Docked Canister Bar */}
+      <div className="ws-sticky-header">
+        <header className="ws-topbar">
+          <div className="ws-topbar-inner">
             <button
               type="button"
               className="topbar-icon-btn"
-              aria-label="Roll Actions"
-              aria-expanded={showOverflow}
-              onClick={() => setShowOverflow((v) => !v)}
+              onClick={onBack}
+              aria-label="Back to Dry Cabinet"
             >
-              <MoreHorizontal size={18} strokeWidth={1.5} />
+              <ChevronLeft size={20} strokeWidth={1.5} />
             </button>
 
-            {showOverflow && (
-              <div className="overflow-menu mono" role="menu">
-                {!roll.raw_purged && !roll.is_full && (
+            <div className="ws-mode-switch" role="tablist" aria-label="Workspace View">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "contact"}
+                className={`ws-mode-btn ${activeTab === "contact" ? "is-active" : ""}`}
+                onClick={() => setActiveTab("contact")}
+                title="6x6 CONTACT SHEET"
+              >
+                <svg width="18" height="14" viewBox="0 0 18 14" fill="none" aria-hidden="true">
+                  <line x1="2" y1="2.5" x2="16" y2="2.5" stroke="currentColor" strokeWidth="1.5" />
+                  <line x1="2" y1="7" x2="16" y2="7" stroke="currentColor" strokeWidth="1.5" />
+                  <line x1="2" y1="11.5" x2="16" y2="11.5" stroke="currentColor" strokeWidth="1.5" />
+                </svg>
+                <span className="mono">6×6</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "prints"}
+                className={`ws-mode-btn ${activeTab === "prints" ? "is-active" : ""}`}
+                onClick={() => setActiveTab("prints")}
+                title="24M PRINT BOX"
+              >
+                <svg width="16" height="14" viewBox="0 0 16 14" fill="none" aria-hidden="true">
+                  <rect x="1.5" y="1.5" width="13" height="11" stroke="currentColor" strokeWidth="1.5" />
+                  <rect x="4" y="4" width="8" height="6" stroke="currentColor" strokeWidth="1.2" />
+                </svg>
+                <span className="mono">24M</span>
+              </button>
+            </div>
+
+            <div className="overflow-menu-wrap">
+              <button
+                type="button"
+                className="topbar-icon-btn"
+                aria-label="Roll Actions"
+                aria-expanded={showOverflow}
+                onClick={() => setShowOverflow((v) => !v)}
+              >
+                <MoreHorizontal size={18} strokeWidth={1.5} />
+              </button>
+
+              {showOverflow && (
+                <div className="overflow-menu mono" role="menu">
                   <button
                     type="button"
                     className="overflow-item"
-                    onClick={() => {
-                      setShowOverflow(false);
-                      fileInputRef.current?.click();
-                    }}
+                    onClick={handleOpenRenameModal}
                   >
-                    <Upload size={13} strokeWidth={1.5} />
-                    <span>ADD DNG</span>
+                    <Pencil size={13} strokeWidth={1.5} />
+                    <span>RENAME</span>
                   </button>
-                )}
-                {!roll.raw_purged && roll.total_frames > 0 && (
-                  <button
-                    type="button"
-                    className="overflow-item danger"
-                    onClick={() => {
-                      setShowOverflow(false);
-                      setShowPurgeConfirm(true);
-                    }}
-                  >
-                    <Trash2 size={13} strokeWidth={1.5} />
-                    <span>PURGE RAW</span>
-                  </button>
-                )}
-                {roll.total_frames === 0 && (
-                  <button
-                    type="button"
-                    className="overflow-item danger"
-                    onClick={() => {
-                      setShowOverflow(false);
-                      setShowDiscardConfirm(true);
-                    }}
-                  >
-                    <Trash2 size={13} strokeWidth={1.5} />
-                    <span>DISCARD</span>
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-      </header>
-
-      {/* 46px Docked Canister Bar */}
-      <div className="docked-canister-bar">
-        <div className="docked-canister-slot">
-          <picture className={`docked-canister-pic ${hideDockCanister ? "is-hidden" : ""}`}>
-            <source srcSet={resolvedDockWebp} type="image/webp" />
-            <img
-              ref={dockCanisterRef}
-              src={resolvedDockPng}
-              alt={isUnexposed ? "UNEXPOSED" : defaultMeta.shortName}
-              className="docked-canister-img"
-              draggable={false}
-              onError={() => {
-                if (!isUnexposed && !dockImgFallback) setDockImgFallback(true);
-              }}
-            />
-          </picture>
-        </div>
-
-        <div className="docked-canister-lines">
-          <div className="docked-line-title">{roll.title}</div>
-          <div className="docked-line-progress mono">
-            {rollDateStr} · {roll.total_frames}/{roll.max_frames}
-          </div>
-          {busyLabel || hasQueuedFrames ? (
-            <div className="docked-line-stock is-telemetry mono">
-              <span className="docked-pulse-dot" aria-hidden="true" />
-              <span>{busyLabel ?? processTelemetry}</span>
+                  {!roll.raw_purged && !roll.is_full && (
+                    <button
+                      type="button"
+                      className="overflow-item"
+                      onClick={() => {
+                        setShowOverflow(false);
+                        fileInputRef.current?.click();
+                      }}
+                    >
+                      <Upload size={13} strokeWidth={1.5} />
+                      <span>ADD DNG</span>
+                    </button>
+                  )}
+                  {!roll.raw_purged && roll.total_frames > 0 && (
+                    <button
+                      type="button"
+                      className="overflow-item danger"
+                      onClick={() => {
+                        setShowOverflow(false);
+                        setShowPurgeConfirm(true);
+                      }}
+                    >
+                      <Trash2 size={13} strokeWidth={1.5} />
+                      <span>PURGE RAW</span>
+                    </button>
+                  )}
+                  {roll.total_frames === 0 && (
+                    <button
+                      type="button"
+                      className="overflow-item danger"
+                      onClick={() => {
+                        setShowOverflow(false);
+                        setShowDiscardConfirm(true);
+                      }}
+                    >
+                      <Trash2 size={13} strokeWidth={1.5} />
+                      <span>DISCARD</span>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
-          ) : (
+          </div>
+        </header>
+
+        {/* 46px Docked Canister Bar */}
+        <div className="docked-canister-bar">
+          <div className="docked-canister-slot">
+            <picture className={`docked-canister-pic ${hideDockCanister ? "is-hidden" : ""}`}>
+              <source srcSet={resolvedDockWebp} type="image/webp" />
+              <img
+                ref={dockCanisterRef}
+                src={resolvedDockPng}
+                alt={isUnexposed ? "UNEXPOSED" : defaultMeta.shortName}
+                className="docked-canister-img"
+                draggable={false}
+                onError={() => {
+                  if (!isUnexposed && !dockImgFallback) setDockImgFallback(true);
+                }}
+              />
+            </picture>
+          </div>
+
+          <div className="docked-canister-lines">
             <button
               type="button"
-              className={`docked-line-stock mono ${isUnexposed ? "is-unexposed" : ""}`}
-              disabled={roll.raw_purged}
-              onClick={() => setStockDrawerMode(isUnexposed ? "dev" : "reroll")}
+              className="docked-line-title docked-title-btn"
+              onClick={handleOpenRenameModal}
+              title="RENAME ROLL"
+              aria-label="Rename Roll"
             >
-              {isUnexposed
-                ? "UNEXPOSED ▾"
-                : `${defaultMeta.shortName.toUpperCase()} · ${rollProcessLabel} ▾`}
+              <span className="docked-title-text">{roll.title}</span>
+              <Pencil size={11} strokeWidth={1.5} className="docked-title-edit-icon" />
             </button>
-          )}
+            <div className="docked-line-progress mono">
+              {rollDateStr} · {roll.total_frames}/{roll.max_frames}
+            </div>
+            {busyLabel || hasQueuedFrames ? (
+              <div className="docked-line-stock is-telemetry mono">
+                <span className="docked-pulse-dot" aria-hidden="true" />
+                <span>{busyLabel ?? processTelemetry}</span>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className={`docked-line-stock mono ${isUnexposed ? "is-unexposed" : ""}`}
+                disabled={roll.raw_purged}
+                onClick={() => setStockDrawerMode(isUnexposed ? "dev" : "reroll")}
+              >
+                {isUnexposed
+                  ? "UNEXPOSED ▾"
+                  : `${defaultMeta.shortName.toUpperCase()} · ${rollProcessLabel} ▾`}
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -597,13 +662,12 @@ export function RollWorkspacePage({
                   [...rowCells].reverse().find((c) => c.frame)?.frame?.frame_number ?? "";
 
                 return (
-                  <button
+                  <div
                     key={`strip-${rIdx}`}
-                    type="button"
-                    disabled={!hasAnyFrame}
+                    role={hasAnyFrame ? "group" : undefined}
                     className={`lightbox-pocket-row ${hasAnyFrame ? "" : "is-empty-pocket"}`}
                     onClick={() => {
-                      if (populatedIdx !== undefined) setStripIndex(populatedIdx);
+                      if (populatedIdx !== undefined) openStripAt(populatedIdx, null);
                     }}
                     aria-label={
                       hasAnyFrame ? `STRIP ${rIdx + 1} (${firstNum}–${lastNum})` : `EMPTY STRIP ${rIdx + 1}`
@@ -637,12 +701,18 @@ export function RollWorkspacePage({
                           }
                           const contactSrc = frame.contact_thumb_url ?? frame.contact_url ?? "";
                           const latentSrc = frame.latent_thumb_url ?? frame.latent_url ?? "";
-                          const thumbSrc = contactSrc || latentSrc;
-                          const isCulled = !frame.selected_for_print;
                           const isQueued =
                             frame.status === "uploading" ||
                             frame.status === "contact_queued" ||
                             frame.status === "print_queued";
+                          const isReDeveloping =
+                            frame.status === "uploading" ||
+                            frame.status === "latent_ready" ||
+                            frame.status === "contact_queued";
+                          const thumbSrc = isReDeveloping
+                            ? latentSrc || contactSrc
+                            : contactSrc || latentSrc;
+                          const isCulled = !frame.selected_for_print;
                           const isPrintReady = frame.status === "print_ready" && !frame.print_dirty;
                           const isDirty = frame.print_dirty || frame.status === "print_dirty";
                           const isEmerging = !!emergingIds[frame.id];
@@ -650,14 +720,27 @@ export function RollWorkspacePage({
                           return (
                             <div
                               key={frame.id}
+                              role="button"
+                              tabIndex={0}
                               className={`sleeve-cell ${isCulled ? "culled" : ""} ${
                                 isPrintReady ? "is-print-ready" : ""
                               } ${isDirty ? "is-print-dirty" : ""} ${
                                 !isPrintReady && !isDirty && !isCulled ? "is-contact-tier" : ""
                               } ${isQueued ? "is-developing" : ""}`}
                               data-testid={`sleeve-frame-${frame.frame_number}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (populatedIdx !== undefined) openStripAt(populatedIdx, frame.id);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter" || e.key === " ") {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  if (populatedIdx !== undefined) openStripAt(populatedIdx, frame.id);
+                                }
+                              }}
                             >
-                              {latentSrc && contactSrc && (
+                              {latentSrc && contactSrc && !isReDeveloping && (
                                 <img
                                   src={latentSrc}
                                   alt=""
@@ -706,7 +789,7 @@ export function RollWorkspacePage({
                         ))}
                       </div>
                     </div>
-                  </button>
+                  </div>
                 );
               })}
             </div>
@@ -858,7 +941,14 @@ export function RollWorkspacePage({
           frames={roll.frames}
           strips={populatedStrips}
           stripIndex={stripIndex}
-          onSelectStrip={setStripIndex}
+          initialFrameId={stripFocusFrameId}
+          onFocusChange={(sIdx, frameId) => {
+            lastStripPosRef.current = { stripIdx: sIdx, frameId };
+          }}
+          onSelectStrip={(nextIdx) => {
+            setStripFocusFrameId(null);
+            setStripIndex(nextIdx);
+          }}
           onOpenLoupe={openLoupeByFrame}
           onToggleSelection={onToggleSelection}
           onSaveFrame={(frame, border) => void handleSaveSinglePrint(frame, border)}
@@ -887,6 +977,54 @@ export function RollWorkspacePage({
           onReproof={onReproofFrame}
           onPrintFrame={onPrintFrame}
         />
+      )}
+
+      {/* Rename Roll Modal */}
+      {showRenameModal && (
+        <div
+          className="modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="RENAME ROLL"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowRenameModal(false);
+          }}
+        >
+          <form className="modal-card modal-card-compact" onSubmit={(e) => void handleRenameSubmit(e)}>
+            <div className="modal-head-row">
+              <span className="modal-code-title mono">RENAME ROLL</span>
+              <button
+                type="button"
+                className="topbar-icon-btn"
+                onClick={() => setShowRenameModal(false)}
+                aria-label="Close"
+              >
+                <X size={16} strokeWidth={1.5} />
+              </button>
+            </div>
+            <input
+              type="text"
+              className="dark-input"
+              maxLength={120}
+              value={renameValue}
+              onChange={(e) => setRenameValue(e.target.value)}
+              placeholder="ROLL LABEL"
+              autoFocus
+            />
+            <div className="modal-actions-row">
+              <button type="button" className="btn mono" onClick={() => setShowRenameModal(false)}>
+                CANCEL
+              </button>
+              <button
+                type="submit"
+                className="btn btn-primary mono"
+                disabled={!!busyLabel || !renameValue.trim()}
+              >
+                SAVE
+              </button>
+            </div>
+          </form>
+        </div>
       )}
 
       {/* Purge Raw Confirmation Modal */}

@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Share, ZoomIn } from "lucide-react";
-import { BorderMode, FrameRecord, getStockMeta } from "../types/api";
+import { BorderMode, FrameRecord, getBorder35mmImage, getStockMeta } from "../types/api";
 import { ChinaRedSlash } from "./ChinaRedSlash";
 import { DevelopingOverlay } from "./DevelopingOverlay";
 import { formatExifSummary } from "../utils/dateFormat";
@@ -10,6 +10,8 @@ interface FilmStripModalProps {
   frames: FrameRecord[];
   strips: FrameRecord[][];
   stripIndex: number;
+  initialFrameId?: string | null;
+  onFocusChange?: (stripIdx: number, frameId: string | null) => void;
   onSelectStrip: (idx: number) => void;
   onOpenLoupe: (frame: FrameRecord) => void;
   onToggleSelection: (frame: FrameRecord) => Promise<void>;
@@ -40,6 +42,8 @@ export function FilmStripModal({
   frames,
   strips,
   stripIndex,
+  initialFrameId = null,
+  onFocusChange,
   onSelectStrip,
   onOpenLoupe,
   onToggleSelection,
@@ -57,6 +61,8 @@ export function FilmStripModal({
   const stageRefs = useRef<Array<HTMLDivElement | null>>([]);
   const frameRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const rafRef = useRef<number | null>(null);
+  const desiredColRef = useRef<number>(0);
+  const appliedInitialRef = useRef<string | null>(null);
 
   const touchStateRef = useRef<{
     mode: "none" | "vertical" | "horizontal" | "pinch";
@@ -67,17 +73,57 @@ export function FilmStripModal({
     pinchTriggered: boolean;
   } | null>(null);
 
-  // Build 6x6 slot occupancy map for the top-right minimap
-  const occupiedSlots = useMemo(() => {
-    const set = new Set<number>();
-    for (const f of frames) set.add(f.frame_index);
-    return set;
+  // Build 6x6 slot occupancy & culled maps for the top-right minimap
+  const { occupiedSlots, culledSlots } = useMemo(() => {
+    const occ = new Set<number>();
+    const culled = new Set<number>();
+    for (const f of frames) {
+      occ.add(f.frame_index);
+      if (!f.selected_for_print) culled.add(f.frame_index);
+    }
+    return { occupiedSlots: occ, culledSlots: culled };
   }, [frames]);
 
   const activePhysicalRow = useMemo(() => {
     const f = activeStripFrames[0];
     return f ? Math.floor((f.frame_index - 1) / 6) : stripIndex;
   }, [activeStripFrames, stripIndex]);
+
+  const scrollToFrameOffset = useCallback(
+    (sIdx: number, offset: number, behavior: ScrollBehavior = "auto") => {
+      const container = stageRefs.current[sIdx];
+      const rowFrames = strips[sIdx] ?? [];
+      const targetFrame = rowFrames[offset];
+      if (!container || !targetFrame) return;
+      const el = frameRefs.current[targetFrame.id];
+      if (!el) return;
+      const bayEl = (el.closest(".celluloid-frame-bay") as HTMLElement | null) ?? el;
+      const targetLeft = bayEl.offsetLeft + bayEl.offsetWidth / 2 - container.clientWidth / 2;
+      const maxScroll = Math.max(1, container.scrollWidth - container.clientWidth);
+      const clampedLeft = Math.max(0, Math.min(maxScroll, targetLeft));
+      container.scrollTo({ left: clampedLeft, behavior });
+      setMinimapProgress(Math.max(0, Math.min(1, clampedLeft / maxScroll)));
+    },
+    [strips]
+  );
+
+  const findOffsetForDesiredCol = useCallback(
+    (rowFrames: FrameRecord[], desiredCol: number): number => {
+      if (rowFrames.length === 0) return 0;
+      let bestIdx = 0;
+      let bestDist = Number.POSITIVE_INFINITY;
+      rowFrames.forEach((f, idx) => {
+        const col = (f.frame_index - 1) % 6;
+        const dist = Math.abs(col - desiredCol);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestIdx = idx;
+        }
+      });
+      return bestIdx;
+    },
+    []
+  );
 
   const syncScrollAndMinimap = useCallback(
     (sIdx: number) => {
@@ -95,7 +141,8 @@ export function FilmStripModal({
       rowFrames.forEach((f, idx) => {
         const el = frameRefs.current[f.id];
         if (!el) return;
-        const elCenter = el.offsetLeft + el.offsetWidth / 2;
+        const bayEl = (el.closest(".celluloid-frame-bay") as HTMLElement | null) ?? el;
+        const elCenter = bayEl.offsetLeft + bayEl.offsetWidth / 2;
         const dist = Math.abs(centerX - elCenter);
         if (dist < bestDist) {
           bestDist = dist;
@@ -103,19 +150,48 @@ export function FilmStripModal({
         }
       });
       setActiveOffset(bestIdx);
+      const bestFrame = rowFrames[bestIdx];
+      if (bestFrame) {
+        desiredColRef.current = (bestFrame.frame_index - 1) % 6;
+        onFocusChange?.(sIdx, bestFrame.id);
+      }
     },
-    [strips]
+    [onFocusChange, strips]
   );
 
-  useEffect(() => {
-    setActiveOffset(0);
+  useLayoutEffect(() => {
     setVerticalDragY(0);
-    const container = stageRefs.current[stripIndex];
-    if (container) {
-      container.scrollTo({ left: 0, behavior: "auto" });
-      setMinimapProgress(0);
+    const rowFrames = strips[stripIndex] ?? [];
+    if (rowFrames.length === 0) return;
+
+    let targetOffset: number;
+    if (initialFrameId && appliedInitialRef.current !== initialFrameId) {
+      const idx = rowFrames.findIndex((f) => f.id === initialFrameId);
+      if (idx >= 0) {
+        appliedInitialRef.current = initialFrameId;
+        desiredColRef.current = (rowFrames[idx].frame_index - 1) % 6;
+        targetOffset = idx;
+      } else {
+        targetOffset = findOffsetForDesiredCol(rowFrames, desiredColRef.current);
+      }
+    } else {
+      targetOffset = findOffsetForDesiredCol(rowFrames, desiredColRef.current);
     }
-  }, [stripIndex]);
+
+    setActiveOffset(targetOffset);
+    scrollToFrameOffset(stripIndex, targetOffset, "auto");
+    const targetFrame = rowFrames[targetOffset];
+    if (targetFrame) {
+      onFocusChange?.(stripIndex, targetFrame.id);
+    }
+  }, [
+    findOffsetForDesiredCol,
+    initialFrameId,
+    onFocusChange,
+    scrollToFrameOffset,
+    stripIndex,
+    strips,
+  ]);
 
   useEffect(() => {
     return () => {
@@ -133,11 +209,8 @@ export function FilmStripModal({
         setActiveOffset(next);
         const f = activeStripFrames[next];
         if (f) {
-          frameRefs.current[f.id]?.scrollIntoView({
-            behavior: "smooth",
-            inline: "center",
-            block: "nearest",
-          });
+          desiredColRef.current = (f.frame_index - 1) % 6;
+          scrollToFrameOffset(stripIndex, next, "smooth");
         }
       }
       if (e.key === "ArrowRight" && activeOffset < activeStripFrames.length - 1) {
@@ -145,17 +218,22 @@ export function FilmStripModal({
         setActiveOffset(next);
         const f = activeStripFrames[next];
         if (f) {
-          frameRefs.current[f.id]?.scrollIntoView({
-            behavior: "smooth",
-            inline: "center",
-            block: "nearest",
-          });
+          desiredColRef.current = (f.frame_index - 1) % 6;
+          scrollToFrameOffset(stripIndex, next, "smooth");
         }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeOffset, activeStripFrames, onClose, onSelectStrip, stripIndex, totalStrips]);
+  }, [
+    activeOffset,
+    activeStripFrames,
+    onClose,
+    onSelectStrip,
+    scrollToFrameOffset,
+    stripIndex,
+    totalStrips,
+  ]);
 
   const handleStageScroll = (sIdx: number) => {
     if (sIdx !== stripIndex) return;
@@ -295,13 +373,14 @@ export function FilmStripModal({
               const slotNum = idx + 1;
               const rowIdx = Math.floor(idx / 6);
               const isOccupied = occupiedSlots.has(slotNum);
+              const isCulledSlot = culledSlots.has(slotNum);
               const isRowActive = rowIdx === activePhysicalRow;
               return (
                 <span
                   key={slotNum}
                   className={`l2-minimap-cell ${isOccupied ? "is-occupied" : ""} ${
-                    isRowActive ? "is-active-row" : ""
-                  }`}
+                    isCulledSlot ? "is-culled" : ""
+                  } ${isRowActive ? "is-active-row" : ""}`}
                 />
               );
             })}
@@ -358,29 +437,23 @@ export function FilmStripModal({
                   <div className={`celluloid-strip ${isSlide ? "is-slide" : "is-negative"}`}>
                     {stripFrames.map((frame, offset) => {
                       const isCulled = !frame.selected_for_print;
-                      const imgUrl = frame.contact_url ?? frame.latent_url ?? "";
+                      const isReDeveloping =
+                        frame.status === "uploading" ||
+                        frame.status === "latent_ready" ||
+                        frame.status === "contact_queued";
+                      const imgUrl = isReDeveloping
+                        ? frame.latent_url ?? frame.contact_url ?? ""
+                        : frame.contact_url ?? frame.latent_url ?? "";
                       const isQueued =
                         frame.status === "contact_queued" || frame.status === "print_queued";
-                      const stockEdge = getStockMeta(frame.params.stock).edgeMark;
                       const isFocused = sIdx === stripIndex && offset === activeOffset;
+                      const isPortrait = frame.height > frame.width;
 
                       return (
                         <div
                           key={frame.id}
                           className={`celluloid-frame-bay ${isFocused ? "is-focused" : ""}`}
                         >
-                          <div className="celluloid-rabbet top" aria-hidden="true">
-                            <div className="rabbet-edge-text mono">
-                              <span>{stockEdge}</span>
-                              <span>{frame.frame_number}</span>
-                            </div>
-                            <div className="ks-perforations">
-                              {Array.from({ length: 8 }).map((_, p) => (
-                                <span key={p} className="ks-hole" />
-                              ))}
-                            </div>
-                          </div>
-
                           <button
                             ref={(el) => {
                               frameRefs.current[frame.id] = el;
@@ -393,31 +466,19 @@ export function FilmStripModal({
                               } else {
                                 onSelectStrip(sIdx);
                                 setActiveOffset(offset);
-                                frameRefs.current[frame.id]?.scrollIntoView({
-                                  behavior: "smooth",
-                                  inline: "center",
-                                  block: "nearest",
-                                });
+                                desiredColRef.current = (frame.frame_index - 1) % 6;
+                                scrollToFrameOffset(sIdx, offset, "smooth");
                               }
                             }}
                             aria-label={`FRAME ${frame.frame_number}`}
                           >
                             {imgUrl ? (
-                              <span
-                                className={`celluloid-photo-frame ${
-                                  frame.height > frame.width ? "is-portrait" : "is-landscape"
-                                }`}
-                                style={{
-                                  aspectRatio: `${frame.width || 3} / ${frame.height || 2}`,
-                                }}
-                              >
-                                <img
-                                  src={imgUrl}
-                                  alt={frame.original_filename}
-                                  className="celluloid-photo"
-                                  draggable={false}
-                                />
-                              </span>
+                              <img
+                                src={imgUrl}
+                                alt={frame.original_filename}
+                                className={`celluloid-photo ${isPortrait ? "is-portrait-ccw" : ""}`}
+                                draggable={false}
+                              />
                             ) : null}
                             {isCulled && <ChinaRedSlash />}
                             {isQueued && (
@@ -427,17 +488,18 @@ export function FilmStripModal({
                             )}
                           </button>
 
-                          <div className="celluloid-rabbet bottom" aria-hidden="true">
-                            <div className="ks-perforations">
-                              {Array.from({ length: 8 }).map((_, p) => (
-                                <span key={p} className="ks-hole" />
-                              ))}
-                            </div>
-                            <div className="rabbet-edge-text mono">
-                              <span>{frame.frame_number}</span>
-                              <span>ISO 1007</span>
-                            </div>
-                          </div>
+                          <img
+                            src={getBorder35mmImage(frame.params.stock)}
+                            alt=""
+                            aria-hidden="true"
+                            className="celluloid-border-overlay"
+                            draggable={false}
+                            onError={(e) => {
+                              if (!e.currentTarget.src.endsWith("/generic.webp")) {
+                                e.currentTarget.src = "/borders/35mm/generic.webp";
+                              }
+                            }}
+                          />
                         </div>
                       );
                     })}

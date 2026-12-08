@@ -28,6 +28,7 @@ from app.schemas import (
     PrintsZipTicketResponse,
     RollDetail,
     RollSummary,
+    UpdateRollRequest,
 )
 from app.serializers import (
     ensure_utc,
@@ -118,6 +119,19 @@ def create_roll(
 def get_roll(roll_id: str, db: Session = Depends(get_db)) -> RollDetail:
     roll = _load_roll_or_404(db, roll_id)
     return serialize_roll_detail(roll)
+
+
+@router.patch("/{roll_id}", response_model=RollDetail, dependencies=[Depends(require_auth)])
+def update_roll(
+    roll_id: str,
+    payload: UpdateRollRequest,
+    db: Session = Depends(get_db),
+) -> RollDetail:
+    """Rename a roll's display title without altering its disk slug or directories."""
+    roll = _load_roll_or_404(db, roll_id)
+    roll.title = payload.title.strip()
+    db.commit()
+    return serialize_roll_detail(_load_roll_or_404(db, roll_id))
 
 
 @router.delete("/{roll_id}", dependencies=[Depends(require_auth)])
