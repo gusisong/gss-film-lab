@@ -15,6 +15,8 @@ services:
       - "127.0.0.1:${APP_PORT:-8090}:8090"
     volumes:
       - ~/film-lab-data:/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     mem_limit: 1g
     cpus: "1.5"
     healthcheck:

@@ -204,6 +204,24 @@ class ModalRenderProvider(RenderProvider):
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self._last_gc_monotonic: float = 0.0
+        self._proxy_disabled_until: float = 0.0
+
+    def _active_proxy_url(self) -> str | None:
+        proxy = self.settings.modal_http_proxy.strip()
+        if not proxy:
+            return None
+        if time.monotonic() < self._proxy_disabled_until:
+            return None
+        return proxy
+
+    def _mark_proxy_unhealthy(self, reason: str) -> None:
+        cooldown = max(10, self.settings.modal_proxy_cooldown_seconds)
+        self._proxy_disabled_until = time.monotonic() + cooldown
+        logger.warning(
+            "Modal proxy failed (%s); cooling down for %ds and falling back to direct Volume v2",
+            reason[:200],
+            cooldown,
+        )
 
     def _headers(self) -> dict[str, str]:
         return {
@@ -275,6 +293,98 @@ class ModalRenderProvider(RenderProvider):
         with contextlib.suppress(Exception):
             vol.remove_file(f"/jobs/{job_id}", recursive=True)
 
+    async def _invoke_endpoint(
+        self,
+        *,
+        job_id: str,
+        staging_key: str,
+        output_key: str,
+        norm: DarkroomParams,
+        output_mode: OutputMode,
+        return_inline: bool,
+        proxy_url: str | None,
+        timeout: httpx.Timeout,
+    ) -> tuple[bytes, int, int, httpx.Headers, dict[str, Any], float, float, float]:
+        payload = {
+            "job_id": job_id,
+            "staging_key": staging_key,
+            "output_key": output_key,
+            "params": {
+                **norm.model_dump(),
+                "output_mode": output_mode,
+                "use_luts": True,
+            },
+            "keep_staged": False,
+            "return_inline": return_inline,
+        }
+        client_kwargs: dict[str, Any] = {
+            "timeout": timeout,
+            "follow_redirects": True,
+        }
+        if proxy_url:
+            client_kwargs["proxy"] = proxy_url
+
+        t_rpc0 = time.perf_counter()
+        async with (
+            httpx.AsyncClient(**client_kwargs) as client,
+            client.stream(
+                "POST",
+                self.settings.modal_endpoint_url,
+                headers=self._headers(),
+                json=payload,
+            ) as resp,
+        ):
+            rpc_s = round(time.perf_counter() - t_rpc0, 3)
+            resp_headers = resp.headers
+            status_code = resp.status_code
+
+            if status_code in (401, 402, 403):
+                await asyncio.to_thread(self._cleanup_job_sync, job_id)
+                raise RenderAuthError(
+                    status_code,
+                    f"Modal rejected request with HTTP {status_code}",
+                )
+            if status_code >= 500:
+                err_bytes = await resp.aread()
+                err_text = err_bytes.decode("utf-8", errors="replace")[:300]
+                await asyncio.to_thread(self._cleanup_job_sync, job_id)
+                raise RenderTransientError(
+                    f"Modal returned HTTP {status_code}: {err_text}"
+                )
+            if status_code >= 400:
+                err_bytes = await resp.aread()
+                err_text = err_bytes.decode("utf-8", errors="replace")[:300]
+                await asyncio.to_thread(self._cleanup_job_sync, job_id)
+                raise RenderTransientError(
+                    f"Modal rejected payload HTTP {status_code}: {err_text}"
+                )
+
+            content_type = resp_headers.get("content-type", "").lower()
+            if content_type.startswith("image/jpeg"):
+                t_dl0 = time.perf_counter()
+                jpeg_bytes = await resp.aread()
+                download_s = round(time.perf_counter() - t_dl0, 3)
+                cleanup_s = 0.0
+                body: dict[str, Any] = {}
+                width_str = resp_headers.get("X-Output-Width")
+                height_str = resp_headers.get("X-Output-Height")
+                if width_str and height_str:
+                    width, height = int(width_str), int(height_str)
+                else:
+                    dims = resp_headers.get("X-Output-Dimensions", "0x0")
+                    w_part, _, h_part = dims.lower().partition("x")
+                    width = int(w_part) if w_part.isdigit() else 0
+                    height = int(h_part) if h_part.isdigit() else 0
+            else:
+                body_bytes = await resp.aread()
+                body = json.loads(body_bytes.decode("utf-8"))
+                width = int(body.get("width", 0))
+                height = int(body.get("height", 0))
+                jpeg_bytes, download_s, cleanup_s = await asyncio.to_thread(
+                    self._download_and_cleanup_sync, job_id, output_key
+                )
+        return jpeg_bytes, width, height, resp_headers, body, rpc_s, download_s, cleanup_s
+
     async def render(
         self,
         *,
@@ -300,132 +410,103 @@ class ModalRenderProvider(RenderProvider):
 
         gc_s, upload_s = await asyncio.to_thread(self._upload_sync, dng_path, staging_key)
 
-        return_inline = os.environ.get("MODAL_RETURN_INLINE", "").strip().lower() in (
+        env_inline = os.environ.get("MODAL_RETURN_INLINE", "").strip().lower() in (
             "1",
             "true",
             "yes",
         )
-        payload = {
-            "job_id": job_id,
-            "staging_key": staging_key,
-            "output_key": output_key,
-            "params": {
-                **norm.model_dump(),
-                "output_mode": output_mode,
-                "use_luts": True,
-            },
-            "keep_staged": False,
-            "return_inline": return_inline,
-        }
+        direct_timeout = httpx.Timeout(float(self.settings.modal_timeout_seconds))
+        proxy_url = self._active_proxy_url()
+        used_proxy = False
 
-        t_rpc0 = time.perf_counter()
-        try:
-            async with (
-                httpx.AsyncClient(
-                    timeout=float(self.settings.modal_timeout_seconds),
-                    follow_redirects=True,
-                ) as client,
-                client.stream(
-                    "POST",
-                    self.settings.modal_endpoint_url,
-                    headers=self._headers(),
-                    json=payload,
-                ) as resp,
-            ):
-                    rpc_s = round(time.perf_counter() - t_rpc0, 3)
-                    resp_headers = resp.headers
-                    status_code = resp.status_code
-
-                    if status_code in (401, 402, 403):
-                        await asyncio.to_thread(self._cleanup_job_sync, job_id)
-                        logger.warning(
-                            "Modal render auth error job=%s mode=%s stock=%s status=%d gc_s=%.3f upload_s=%.3f rpc_s=%.3f",
-                            job_id,
-                            output_mode,
-                            norm.stock,
-                            status_code,
-                            gc_s,
-                            upload_s,
-                            rpc_s,
-                        )
-                        raise RenderAuthError(
-                            status_code,
-                            f"Modal rejected request with HTTP {status_code}",
-                        )
-                    if status_code >= 500:
-                        err_bytes = await resp.aread()
-                        err_text = err_bytes.decode("utf-8", errors="replace")[:300]
-                        await asyncio.to_thread(self._cleanup_job_sync, job_id)
-                        logger.warning(
-                            "Modal render HTTP 5xx job=%s mode=%s stock=%s status=%d gc_s=%.3f upload_s=%.3f rpc_s=%.3f",
-                            job_id,
-                            output_mode,
-                            norm.stock,
-                            status_code,
-                            gc_s,
-                            upload_s,
-                            rpc_s,
-                        )
-                        raise RenderTransientError(
-                            f"Modal returned HTTP {status_code}: {err_text}"
-                        )
-                    if status_code >= 400:
-                        err_bytes = await resp.aread()
-                        err_text = err_bytes.decode("utf-8", errors="replace")[:300]
-                        await asyncio.to_thread(self._cleanup_job_sync, job_id)
-                        logger.warning(
-                            "Modal render HTTP 4xx job=%s mode=%s stock=%s status=%d gc_s=%.3f upload_s=%.3f rpc_s=%.3f",
-                            job_id,
-                            output_mode,
-                            norm.stock,
-                            status_code,
-                            gc_s,
-                            upload_s,
-                            rpc_s,
-                        )
-                        raise RenderTransientError(
-                            f"Modal rejected payload HTTP {status_code}: {err_text}"
-                        )
-
-                    content_type = resp_headers.get("content-type", "").lower()
-                    if content_type.startswith("image/jpeg"):
-                        t_dl0 = time.perf_counter()
-                        jpeg_bytes = await resp.aread()
-                        download_s = round(time.perf_counter() - t_dl0, 3)
-                        cleanup_s = 0.0
-                        body: dict[str, Any] = {}
-                        width_str = resp_headers.get("X-Output-Width")
-                        height_str = resp_headers.get("X-Output-Height")
-                        if width_str and height_str:
-                            width, height = int(width_str), int(height_str)
-                        else:
-                            dims = resp_headers.get("X-Output-Dimensions", "0x0")
-                            w_part, _, h_part = dims.lower().partition("x")
-                            width = int(w_part) if w_part.isdigit() else 0
-                            height = int(h_part) if h_part.isdigit() else 0
-                    else:
-                        body_bytes = await resp.aread()
-                        body = json.loads(body_bytes.decode("utf-8"))
-                        width = int(body.get("width", 0))
-                        height = int(body.get("height", 0))
-                        jpeg_bytes, download_s, cleanup_s = await asyncio.to_thread(
-                            self._download_and_cleanup_sync, job_id, output_key
-                        )
-        except (httpx.TimeoutException, httpx.RequestError) as exc:
-            rpc_s = round(time.perf_counter() - t_rpc0, 3)
-            await asyncio.to_thread(self._cleanup_job_sync, job_id)
-            logger.warning(
-                "Modal render transport error job=%s mode=%s stock=%s dng_mb=%.2f gc_s=%.3f upload_s=%.3f rpc_s=%.3f err=%s",
-                job_id,
-                output_mode,
-                norm.stock,
-                dng_mb,
-                gc_s,
-                upload_s,
-                rpc_s,
-                exc,
-            )
-            raise RenderTransientError(f"Modal request failed: {exc}") from exc
+        if proxy_url:
+            try:
+                (
+                    jpeg_bytes,
+                    width,
+                    height,
+                    resp_headers,
+                    body,
+                    rpc_s,
+                    download_s,
+                    cleanup_s,
+                ) = await self._invoke_endpoint(
+                    job_id=job_id,
+                    staging_key=staging_key,
+                    output_key=output_key,
+                    norm=norm,
+                    output_mode=output_mode,
+                    return_inline=True,
+                    proxy_url=proxy_url,
+                    timeout=httpx.Timeout(connect=10.0, read=60.0, write=15.0, pool=10.0),
+                )
+                used_proxy = True
+            except (httpx.TimeoutException, httpx.RequestError) as exc:
+                self._mark_proxy_unhealthy(str(exc))
+                # Re-stage input DNG in case the remote worker already unlinked it before the stream dropped.
+                _, reupload_s = await asyncio.to_thread(
+                    self._upload_sync, dng_path, staging_key
+                )
+                upload_s = round(upload_s + reupload_s, 3)
+                try:
+                    (
+                        jpeg_bytes,
+                        width,
+                        height,
+                        resp_headers,
+                        body,
+                        rpc_s,
+                        download_s,
+                        cleanup_s,
+                    ) = await self._invoke_endpoint(
+                        job_id=job_id,
+                        staging_key=staging_key,
+                        output_key=output_key,
+                        norm=norm,
+                        output_mode=output_mode,
+                        return_inline=False,
+                        proxy_url=None,
+                        timeout=direct_timeout,
+                    )
+                except (httpx.TimeoutException, httpx.RequestError) as direct_exc:
+                    await asyncio.to_thread(self._cleanup_job_sync, job_id)
+                    raise RenderTransientError(
+                        f"Modal request failed after proxy fallback: {direct_exc}"
+                    ) from direct_exc
+        else:
+            try:
+                (
+                    jpeg_bytes,
+                    width,
+                    height,
+                    resp_headers,
+                    body,
+                    rpc_s,
+                    download_s,
+                    cleanup_s,
+                ) = await self._invoke_endpoint(
+                    job_id=job_id,
+                    staging_key=staging_key,
+                    output_key=output_key,
+                    norm=norm,
+                    output_mode=output_mode,
+                    return_inline=env_inline,
+                    proxy_url=None,
+                    timeout=direct_timeout,
+                )
+            except (httpx.TimeoutException, httpx.RequestError) as exc:
+                await asyncio.to_thread(self._cleanup_job_sync, job_id)
+                logger.warning(
+                    "Modal render transport error job=%s mode=%s stock=%s dng_mb=%.2f gc_s=%.3f upload_s=%.3f err=%s",
+                    job_id,
+                    output_mode,
+                    norm.stock,
+                    dng_mb,
+                    gc_s,
+                    upload_s,
+                    exc,
+                )
+                raise RenderTransientError(f"Modal request failed: {exc}") from exc
 
         compute_seconds = float(
             resp_headers.get("X-Compute-Seconds", body.get("compute_seconds", 0.0))
@@ -440,12 +521,14 @@ class ModalRenderProvider(RenderProvider):
             "download_s": download_s,
             "cleanup_s": cleanup_s,
             "total_s": total_s,
+            "via_proxy": 1.0 if used_proxy else 0.0,
         }
         logger.info(
-            "Modal render done job=%s mode=%s stock=%s dng_mb=%.2f jpeg_mb=%.2f gc_s=%.3f upload_s=%.3f rpc_s=%.3f compute_s=%.3f cold_start_s=%.3f download_s=%.3f cleanup_s=%.3f total_s=%.3f",
+            "Modal render done job=%s mode=%s stock=%s via_proxy=%s dng_mb=%.2f jpeg_mb=%.2f gc_s=%.3f upload_s=%.3f rpc_s=%.3f compute_s=%.3f cold_start_s=%.3f download_s=%.3f cleanup_s=%.3f total_s=%.3f",
             job_id,
             output_mode,
             norm.stock,
+            used_proxy,
             dng_mb,
             jpeg_mb,
             gc_s,
@@ -476,13 +559,46 @@ class ModalRenderProvider(RenderProvider):
     async def probe_health(self) -> tuple[bool, float, dict[str, Any]]:
         if not self.settings.modal_health_url:
             return False, 0.0, {"error": "MODAL_HEALTH_URL is not configured"}
+
+        proxy_url = self._active_proxy_url()
+        if proxy_url:
+            t0 = time.perf_counter()
+            try:
+                async with httpx.AsyncClient(
+                    timeout=10.0, follow_redirects=True, proxy=proxy_url
+                ) as client:
+                    resp = await client.get(
+                        self.settings.modal_health_url, headers=self._headers()
+                    )
+                latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+                ok = resp.status_code == 200
+                logger.info(
+                    "Modal health probe via_proxy=True ok=%s status=%d latency_ms=%.2f",
+                    ok,
+                    resp.status_code,
+                    latency_ms,
+                )
+                if ok:
+                    return True, latency_ms, resp.json()
+                return False, latency_ms, {
+                    "status_code": resp.status_code,
+                    "detail": resp.text[:200],
+                }
+            except (httpx.TimeoutException, httpx.RequestError) as exc:
+                self._mark_proxy_unhealthy(str(exc))
+
         t0 = time.perf_counter()
         try:
             async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as client:
                 resp = await client.get(self.settings.modal_health_url, headers=self._headers())
             latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
             ok = resp.status_code == 200
-            logger.info("Modal health probe ok=%s status=%d latency_ms=%.2f", ok, resp.status_code, latency_ms)
+            logger.info(
+                "Modal health probe via_proxy=False ok=%s status=%d latency_ms=%.2f",
+                ok,
+                resp.status_code,
+                latency_ms,
+            )
             if ok:
                 return True, latency_ms, resp.json()
             return False, latency_ms, {"status_code": resp.status_code, "detail": resp.text[:200]}

@@ -6,6 +6,7 @@ import asyncio
 import json
 import subprocess
 import sys
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -230,3 +231,87 @@ def test_modal_render_provider_defaults_to_volume_v2(tmp_path: Path, monkeypatch
     assert res.height == 800
     assert res.stage_timings["download_s"] == 1.25
     assert res.stage_timings["cleanup_s"] == 0.3
+    assert res.stage_timings["via_proxy"] == 0.0
+
+
+def test_modal_render_provider_proxy_fail_open_fallback(tmp_path: Path, monkeypatch) -> None:
+    dng_path = tmp_path / "L1000072.DNG"
+    dng_path.write_bytes(b"II*\x00" + b"\x00" * 1024)
+
+    settings = replace(
+        Settings.from_env(),
+        data_root=tmp_path,
+        modal_endpoint_url="https://modal.example.invalid/render",
+        modal_proxy_key="wk-test-key",
+        modal_proxy_secret="ws-test-secret",
+        modal_http_proxy="http://127.0.0.1:7897",
+        modal_proxy_cooldown_seconds=300,
+    )
+    provider = ModalRenderProvider(settings)
+
+    upload_calls: list[str] = []
+    monkeypatch.setattr(
+        provider,
+        "_upload_sync",
+        lambda _p, key: (upload_calls.append(key) or (0.0, 0.2)),
+    )
+    fake_jpeg = b"\xff\xd8\xff\xe0FALLBACKJPEG\xff\xd9"
+    monkeypatch.setattr(
+        provider, "_download_and_cleanup_sync", lambda _j, _k: (fake_jpeg, 1.1, 0.2)
+    )
+
+    seen_calls: list[tuple[str | None, bool]] = []
+    orig_async_client = httpx.AsyncClient
+
+    class _PatchedAsyncClient(orig_async_client):
+        def __init__(self, *args, **kwargs):
+            self._captured_proxy = kwargs.pop("proxy", None)
+
+            def _handler(request: httpx.Request) -> httpx.Response:
+                body_json = json.loads(request.content.decode("utf-8"))
+                seen_calls.append((self._captured_proxy, bool(body_json.get("return_inline"))))
+                if self._captured_proxy is not None:
+                    raise httpx.ConnectError("TLS EOF via dead proxy", request=request)
+                return httpx.Response(
+                    200,
+                    json={"width": 1200, "height": 800, "compute_seconds": 3.01},
+                    headers={"X-Compute-Seconds": "3.01", "X-Engine-Commit": "91bf26d842"},
+                )
+
+            kwargs["transport"] = httpx.MockTransport(_handler)
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", _PatchedAsyncClient)
+
+    res1 = asyncio.run(
+        provider.render(
+            job_id="proxy-fallback-1",
+            dng_path=dng_path,
+            params=DarkroomParams(stock="fuji_provia_100f"),
+            output_mode="contact",
+        )
+    )
+    assert res1.jpeg_bytes == fake_jpeg
+    assert res1.stage_timings["via_proxy"] == 0.0
+    assert seen_calls == [
+        ("http://127.0.0.1:7897", True),
+        (None, False),
+    ]
+    assert len(upload_calls) == 2
+    assert provider._proxy_disabled_until > time.monotonic()
+
+    # Subsequent call during cooldown skips proxy directly.
+    res2 = asyncio.run(
+        provider.render(
+            job_id="proxy-fallback-2",
+            dng_path=dng_path,
+            params=DarkroomParams(stock="fuji_provia_100f"),
+            output_mode="contact",
+        )
+    )
+    assert res2.jpeg_bytes == fake_jpeg
+    assert seen_calls == [
+        ("http://127.0.0.1:7897", True),
+        (None, False),
+        (None, False),
+    ]

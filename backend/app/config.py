@@ -60,6 +60,8 @@ class Settings:
     empty_roll_gc_days: int = 7
     overflow_empty_roll_gc_hours: int = 24
     retry_backoff_seconds: tuple[float, ...] = (5.0, 15.0, 45.0)
+    modal_http_proxy: str = ""
+    modal_proxy_cooldown_seconds: int = 300
 
     @property
     def db_dir(self) -> Path:
@@ -127,4 +129,8 @@ class Settings:
             immich_export_border=immich_export_border,
             empty_roll_gc_days=_env_int("EMPTY_ROLL_GC_DAYS", 7),
             overflow_empty_roll_gc_hours=_env_int("OVERFLOW_EMPTY_ROLL_GC_HOURS", 24),
+            modal_http_proxy=os.environ.get("MODAL_HTTP_PROXY", "").strip(),
+            modal_proxy_cooldown_seconds=max(
+                10, _env_int("MODAL_PROXY_COOLDOWN_SECONDS", 300)
+            ),
         )
