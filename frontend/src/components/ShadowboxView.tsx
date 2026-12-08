@@ -3,9 +3,12 @@ import { ChevronUp, X } from "lucide-react";
 import {
   ArchiveStatsResponse,
   RollSummary,
+  STOCK_CATALOG,
   UNEXPOSED_CANISTER_THUMB,
   getStockMeta,
 } from "../types/api";
+import { formatRollDateFull } from "../utils/dateFormat";
+import { playMechanicalSound } from "../utils/mechanicalAudio";
 
 interface ShadowboxViewProps {
   rolls: RollSummary[];
@@ -34,12 +37,6 @@ function formatYearMonthDot(iso: string | null | undefined): string | null {
   const m = iso.match(/^(\d{4})-(\d{2})/);
   if (m) return `${m[1]}.${m[2]}`;
   return null;
-}
-
-function formatRollDateFull(iso: string): string {
-  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (m) return `${m[1]}.${m[2]}.${m[3]}`;
-  return iso.slice(0, 10).replace(/-/g, ".");
 }
 
 export function ShadowboxView({
@@ -127,6 +124,11 @@ export function ShadowboxView({
   const dateSpan =
     startYm && endYm ? (startYm === endYm ? startYm : `${startYm} — ${endYm}`) : "—";
 
+  const activeStocks = useMemo(
+    () => stats.stocks.filter((s) => s.roll_count > 0),
+    [stats.stocks]
+  );
+
   const rollCountLabel = `${stats.valid_roll_count} ${stats.valid_roll_count === 1 ? "ROLL" : "ROLLS"}`;
   const frameCountLabel = `${stats.total_frame_count.toLocaleString()} ${stats.total_frame_count === 1 ? "FRAME" : "FRAMES"}`;
 
@@ -189,7 +191,7 @@ export function ShadowboxView({
               <div className="shadowbox-popover-title">{selectedRoll.title}</div>
               <div className="shadowbox-popover-meta mono">
                 {getStockMeta(selectedRoll.default_stock).shortName.toUpperCase()} ·{" "}
-                {formatRollDateFull(selectedRoll.captured_at ?? selectedRoll.created_at)} ·{" "}
+                {formatRollDateFull(selectedRoll.captured_at, selectedRoll.created_at)} ·{" "}
                 {selectedRoll.total_frames}/{selectedRoll.max_frames}
               </div>
             </div>
@@ -197,7 +199,10 @@ export function ShadowboxView({
               <button
                 type="button"
                 className="btn btn-primary btn-sm mono"
-                onClick={() => onOpenRoll(selectedRoll.id)}
+                onClick={() => {
+                  playMechanicalSound("switch");
+                  onOpenRoll(selectedRoll.id);
+                }}
               >
                 OPEN
               </button>
@@ -242,8 +247,8 @@ export function ShadowboxView({
         </div>
 
         <div className="emulsion-spectrum-strip" aria-hidden="true">
-          {stats.total_frame_count > 0 && stats.stocks.length > 0 ? (
-            stats.stocks.map((s) => {
+          {stats.total_frame_count > 0 && activeStocks.length > 0 ? (
+            activeStocks.map((s) => {
               const meta = getStockMeta(s.stock_id);
               const pct = (s.frame_count / stats.total_frame_count) * 100;
               return (
@@ -294,10 +299,10 @@ export function ShadowboxView({
             </div>
 
             <div className="breakdown-list">
-              {stats.stocks.length === 0 ? (
+              {activeStocks.length === 0 ? (
                 <div className="breakdown-empty mono">NO DEVELOPED ROLLS</div>
               ) : (
-                stats.stocks.map((s) => {
+                activeStocks.map((s) => {
                   const meta = getStockMeta(s.stock_id);
                   const ratioPct =
                     stats.total_frame_count > 0
@@ -332,6 +337,10 @@ export function ShadowboxView({
                   );
                 })
               )}
+            </div>
+
+            <div className="breakdown-footer mono">
+              {activeStocks.length} / {STOCK_CATALOG.length} EMULSIONS
             </div>
           </div>
         </div>

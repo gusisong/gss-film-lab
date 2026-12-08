@@ -51,6 +51,11 @@ def ensure_utc(dt: datetime) -> datetime:
     return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
 
 
+def to_utc_iso_z(dt: datetime) -> str:
+    """Serialize a datetime as explicit UTC ISO-8601 ending in 'Z'."""
+    return ensure_utc(dt).isoformat().replace("+00:00", "Z")
+
+
 def roll_sort_datetime(roll: Roll) -> tuple[datetime, str | None]:
     """Return (sort_datetime_utc, earliest_exif_iso) using EXIF DateTimeOriginal, falling back to created_at."""
     exif_dts = [
@@ -60,7 +65,8 @@ def roll_sort_datetime(roll: Roll) -> tuple[datetime, str | None]:
     ]
     if exif_dts:
         earliest = min(exif_dts)
-        return earliest, earliest.isoformat()
+        # Preserve camera local wall-clock time without a UTC 'Z' suffix so clients do not re-shift EXIF time.
+        return earliest, earliest.replace(tzinfo=None).isoformat()
     return ensure_utc(roll.created_at), None
 
 
@@ -134,9 +140,9 @@ def serialize_roll_summary(roll: Roll) -> RollSummary:
         process_mode=roll.process_mode,  # type: ignore[arg-type]
         auto_created=roll.auto_created,
         raw_purged=roll.raw_purged,
-        created_at=roll.created_at.isoformat(),
+        created_at=to_utc_iso_z(roll.created_at),
         captured_at=captured_iso,
-        sort_timestamp=sort_dt.isoformat(),
+        sort_timestamp=to_utc_iso_z(sort_dt),
         year_month=sort_dt.strftime("%Y-%m"),
         total_frames=len(frames),
         max_frames=MAX_FRAMES_PER_ROLL,

@@ -518,3 +518,22 @@ def test_immich_hardlinks_respect_35mm_config(
         # Verify Frame table still clean
         with tc.app.state.session_factory() as db:  # type: ignore[attr-defined]
             assert db.get(Frame, f1["id"]) is not None
+
+
+def test_roll_timestamps_utc_z_and_exif_local_wall_clock(client: TestClient) -> None:
+    empty_roll = client.post("/api/v1/rolls", json={"title": "2026.12.08"}).json()
+    assert empty_roll["created_at"].endswith("Z")
+    assert empty_roll["sort_timestamp"].endswith("Z")
+    assert empty_roll["captured_at"] is None
+
+    upload_dng_via_api(
+        client,
+        empty_roll["id"],
+        "L1009901.DNG",
+        build_synthetic_m10_dng(captured_at="2026:12:08 01:15:00"),
+    )
+    detail = client.get(f"/api/v1/rolls/{empty_roll['id']}").json()
+    assert detail["created_at"].endswith("Z")
+    assert detail["captured_at"] == "2026-12-08T01:15:00"
+    assert not detail["captured_at"].endswith("Z")
+    assert "+00:00" not in detail["captured_at"]

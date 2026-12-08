@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Delete } from "lucide-react";
+import { playMechanicalSound } from "../utils/mechanicalAudio";
 
 interface PinLockScreenProps {
   onVerifyPin: (pin: string) => Promise<boolean>;
@@ -56,6 +57,7 @@ export function PinLockScreen({ onVerifyPin }: PinLockScreenProps) {
   const pushDigit = useCallback(
     (d: string) => {
       if (submitting || errorShake) return;
+      playMechanicalSound("switch");
       setDigits((prev) => {
         if (prev.length >= PIN_LENGTH) return prev;
         const next = prev + d;
@@ -70,11 +72,13 @@ export function PinLockScreen({ onVerifyPin }: PinLockScreenProps) {
 
   const popDigit = useCallback(() => {
     if (submitting || errorShake) return;
+    playMechanicalSound("switch");
     setDigits((prev) => prev.slice(0, -1));
   }, [errorShake, submitting]);
 
   const clearDigits = useCallback(() => {
     if (submitting || errorShake) return;
+    playMechanicalSound("switch");
     setDigits("");
   }, [errorShake, submitting]);
 

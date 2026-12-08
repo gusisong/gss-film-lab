@@ -178,7 +178,7 @@ export function App() {
     });
     flipCleanupTimerRef.current = window.setTimeout(() => {
       setFlipFlight(null);
-    }, 300);
+    }, 380);
     return () => cancelAnimationFrame(raf);
   }, [activeRoll, clearFlipTimers]);
 
@@ -210,7 +210,7 @@ export function App() {
     });
     flipCleanupTimerRef.current = window.setTimeout(() => {
       setFlipFlight(null);
-    }, 280);
+    }, 380);
     return () => cancelAnimationFrame(raf);
   }, [activeRoll, clearFlipTimers, rolls]);
 
@@ -369,6 +369,7 @@ export function App() {
 
   return (
     <div className="app-shell">
+      <div className="app-grain-overlay" aria-hidden="true" />
       {!activeRoll && (
         <TopBar
           homeView={homeView}

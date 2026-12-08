@@ -4,6 +4,7 @@ import {
   UNEXPOSED_CANISTER_IMAGE,
   getStockMeta,
 } from "../types/api";
+import { formatRollMonthDay } from "../utils/dateFormat";
 
 interface CanisterCardProps {
   roll: RollSummary;
@@ -11,14 +12,7 @@ interface CanisterCardProps {
 }
 
 export function isRollUndeveloped(roll: RollSummary): boolean {
-  return !roll.stock_locked;
-}
-
-function formatRollMonthDay(iso: string): string {
-  // Expected ISO like "2026-12-04T16:10:00..." or "2026-12-04 16:10:00"
-  const m = iso.match(/^\d{4}-(\d{2})-(\d{2})/);
-  if (m) return `${m[1]}.${m[2]}`;
-  return iso.slice(5, 10).replace(/-/g, ".");
+  return !roll.stock_locked || (roll.total_frames === 0 && !roll.raw_purged);
 }
 
 function getTankState(roll: RollSummary): {
@@ -45,7 +39,7 @@ function getTankState(roll: RollSummary): {
 }
 
 export function CanisterCard({ roll, onOpenRoll }: CanisterCardProps) {
-  const unexposed = !roll.stock_locked;
+  const unexposed = isRollUndeveloped(roll);
   const stockMeta = getStockMeta(roll.default_stock);
   const canisterPng = unexposed ? UNEXPOSED_CANISTER_IMAGE : stockMeta.canisterImage;
   const [imgFallback, setImgFallback] = useState(false);
@@ -57,7 +51,7 @@ export function CanisterCard({ roll, onOpenRoll }: CanisterCardProps) {
   const resolvedPng = imgFallback ? UNEXPOSED_CANISTER_IMAGE : canisterPng;
   const resolvedWebp = resolvedPng.replace(/\.png$/i, ".webp");
   const tank = getTankState(roll);
-  const dateLabel = formatRollMonthDay(roll.captured_at ?? roll.created_at);
+  const dateLabel = formatRollMonthDay(roll.captured_at, roll.created_at);
 
   return (
     <button

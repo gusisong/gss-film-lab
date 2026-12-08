@@ -28,6 +28,8 @@ import { ChinaRedSlash } from "../components/ChinaRedSlash";
 import { FilmStockDrawer } from "../components/FilmStockDrawer";
 import { FilmStripModal } from "../components/FilmStripModal";
 import { LoupeDarkroomModal } from "../components/LoupeDarkroomModal";
+import { formatRollDateFull } from "../utils/dateFormat";
+import { playMechanicalSound } from "../utils/mechanicalAudio";
 
 interface RollWorkspacePageProps {
   roll: RollDetail;
@@ -55,12 +57,6 @@ interface RollWorkspacePageProps {
 }
 
 type WorkspaceTab = "contact" | "prints";
-
-function formatRollDate(iso: string): string {
-  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (m) return `${m[1]}.${m[2]}.${m[3]}`;
-  return iso.slice(0, 10).replace(/-/g, ".");
-}
 
 function getProcessTelemetry(processLabel: string): string {
   if (processLabel === "E-6") return "E-6 · 38.0°C";
@@ -134,7 +130,7 @@ export function RollWorkspacePage({
     return undefined;
   }, [roll.frames]);
 
-  const isUnexposed = !roll.stock_locked;
+  const isUnexposed = !roll.stock_locked || (roll.total_frames === 0 && !roll.raw_purged);
   const defaultMeta = getStockMeta(roll.default_stock);
   const dockPng = isUnexposed ? UNEXPOSED_CANISTER_IMAGE : defaultMeta.canisterImage;
   const [dockImgFallback, setDockImgFallback] = useState(false);
@@ -255,6 +251,7 @@ export function RollWorkspacePage({
 
   const handleDevPlusN = async () => {
     if (roll.latent_count === 0 || roll.raw_purged) return;
+    playMechanicalSound("switch");
     setBusyLabel(`DEV +${roll.latent_count}`);
     setNotice(null);
     try {
@@ -271,6 +268,7 @@ export function RollWorkspacePage({
   };
 
   const handlePrintRoll = async () => {
+    playMechanicalSound("switch");
     setNotice(null);
     setBusyLabel(`PRINT · ${selectedPendingPrintCount}`);
     try {
@@ -384,7 +382,7 @@ export function RollWorkspacePage({
     if (idx >= 0) setLoupeIndex(idx);
   };
 
-  const rollDateStr = formatRollDate(roll.captured_at ?? roll.created_at);
+  const rollDateStr = formatRollDateFull(roll.captured_at, roll.created_at);
 
   return (
     <section className="roll-workspace">
@@ -716,14 +714,17 @@ export function RollWorkspacePage({
 
           {/* Explicit Bottom Action Dock (Never auto-renders) */}
           {!roll.raw_purged &&
-            (roll.latent_count > 0 || (roll.stock_locked && selectedPendingPrintCount > 0)) && (
+            (roll.latent_count > 0 || (!isUnexposed && selectedPendingPrintCount > 0)) && (
               <div className="ws-bottom-dock">
                 {isUnexposed && roll.latent_count > 0 && (
                   <button
                     type="button"
                     className="btn btn-primary mono"
                     disabled={!!busyLabel}
-                    onClick={() => setStockDrawerMode("dev")}
+                    onClick={() => {
+                      playMechanicalSound("switch");
+                      setStockDrawerMode("dev");
+                    }}
                   >
                     <Sparkles size={14} strokeWidth={1.5} />
                     <span>DEV ({roll.latent_count})</span>
@@ -865,7 +866,7 @@ export function RollWorkspacePage({
         />
       )}
 
-      {/* Level 3: 10x Loupe + Physical Frame Controls (#161618 + REMOVE + EV + BPM/WB + HOLD A/B) */}
+      {/* Level 3: 10x Loupe + Physical Frame Controls (#1C1A17 + REMOVE + EV + BPM/WB + HOLD A/B) */}
       {loupeIndex !== null && roll.frames[loupeIndex] && (
         <LoupeDarkroomModal
           frames={roll.frames}

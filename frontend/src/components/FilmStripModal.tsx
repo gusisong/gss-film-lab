@@ -3,6 +3,8 @@ import { Share, ZoomIn } from "lucide-react";
 import { BorderMode, FrameRecord, getStockMeta } from "../types/api";
 import { ChinaRedSlash } from "./ChinaRedSlash";
 import { DevelopingOverlay } from "./DevelopingOverlay";
+import { formatExifSummary } from "../utils/dateFormat";
+import { playMechanicalSound } from "../utils/mechanicalAudio";
 
 interface FilmStripModalProps {
   frames: FrameRecord[];
@@ -219,7 +221,7 @@ export function FilmStripModal({
       state.lastY = cy;
       let damped = dy;
       if ((stripIndex === 0 && dy > 0) || (stripIndex === totalStrips - 1 && dy < 0)) {
-        damped = dy * 0.28;
+        damped = Math.sign(dy) * 72 * Math.tanh(Math.abs(dy) / 140);
       }
       setVerticalDragY(damped);
     }
@@ -235,8 +237,10 @@ export function FilmStripModal({
     const dy = state.lastY - state.startY;
     setVerticalDragY(0);
     if (dy < -54 && stripIndex < totalStrips - 1) {
+      playMechanicalSound("detent");
       onSelectStrip(stripIndex + 1);
     } else if (dy > 54 && stripIndex > 0) {
+      playMechanicalSound("detent");
       onSelectStrip(stripIndex - 1);
     }
   };
@@ -326,7 +330,7 @@ export function FilmStripModal({
             transform: `translate3d(0, calc(${-stripIndex * 100}% + ${verticalDragY}px), 0)`,
             transition:
               verticalDragY === 0
-                ? "transform var(--duration-base) var(--ease-mechanical)"
+                ? "transform 360ms var(--ease-mechanical)"
                 : "none",
           }}
         >
@@ -399,12 +403,21 @@ export function FilmStripModal({
                             aria-label={`FRAME ${frame.frame_number}`}
                           >
                             {imgUrl ? (
-                              <img
-                                src={imgUrl}
-                                alt={frame.original_filename}
-                                className="celluloid-photo"
-                                draggable={false}
-                              />
+                              <span
+                                className={`celluloid-photo-frame ${
+                                  frame.height > frame.width ? "is-portrait" : "is-landscape"
+                                }`}
+                                style={{
+                                  aspectRatio: `${frame.width || 3} / ${frame.height || 2}`,
+                                }}
+                              >
+                                <img
+                                  src={imgUrl}
+                                  alt={frame.original_filename}
+                                  className="celluloid-photo"
+                                  draggable={false}
+                                />
+                              </span>
                             ) : null}
                             {isCulled && <ChinaRedSlash />}
                             {isQueued && (
@@ -437,49 +450,67 @@ export function FilmStripModal({
       </div>
 
       {/* External Active-Frame Metadata & Thumb-Zone Dock (Strictly Outside Film Strip) */}
-      {activeFrame && activeStatus && (
-        <div className="strip-external-dock">
-          <div className="strip-external-exif mono">
-            <span className="frame-num">{activeFrame.frame_number}</span>
-            <span>·</span>
-            <span>
-              {activeFrame.aperture} · {activeFrame.shutter_speed} · ISO {activeFrame.iso}
-            </span>
-            <span>·</span>
-            <span style={{ color: activeStatus.tone }}>{activeStatus.text}</span>
-          </div>
+      {activeFrame && activeStatus && (() => {
+        const exifText = formatExifSummary([
+          activeFrame.aperture,
+          activeFrame.shutter_speed,
+          activeFrame.iso ? `ISO ${activeFrame.iso}` : null,
+        ]);
+        return (
+          <div className="strip-external-dock">
+            <div className="strip-external-exif mono">
+              <span className="frame-num">{activeFrame.frame_number}</span>
+              {exifText && (
+                <>
+                  <span>·</span>
+                  <span>{exifText}</span>
+                </>
+              )}
+              <span>·</span>
+              <span style={{ color: activeStatus.tone }}>{activeStatus.text}</span>
+            </div>
 
-          <div className="strip-external-actions">
-            <button
-              type="button"
-              className={`cull-toggle-btn mono ${!activeFrame.selected_for_print ? "culled" : ""}`}
-              onClick={() => void onToggleSelection(activeFrame)}
-            >
-              {activeFrame.selected_for_print ? "CULL" : "RESTORE"}
-            </button>
-
-            <button
-              type="button"
-              className="btn btn-primary btn-sm mono"
-              onClick={() => onOpenLoupe(activeFrame)}
-            >
-              <ZoomIn size={14} strokeWidth={1.5} />
-              <span>10×</span>
-            </button>
-
-            {activeFrame.print_url && (
+            <div className="strip-external-actions">
               <button
                 type="button"
-                className="btn btn-sm mono"
-                onClick={() => onSaveFrame(activeFrame, "none")}
+                className={`cull-toggle-btn mono ${!activeFrame.selected_for_print ? "culled" : ""}`}
+                onClick={() => {
+                  playMechanicalSound("switch");
+                  void onToggleSelection(activeFrame);
+                }}
               >
-                <Share size={14} strokeWidth={1.5} />
-                <span>SAVE</span>
+                {activeFrame.selected_for_print ? "CULL" : "RESTORE"}
               </button>
-            )}
+
+              <button
+                type="button"
+                className="btn btn-primary btn-sm mono"
+                onClick={() => {
+                  playMechanicalSound("switch");
+                  onOpenLoupe(activeFrame);
+                }}
+              >
+                <ZoomIn size={14} strokeWidth={1.5} />
+                <span>10×</span>
+              </button>
+
+              {activeFrame.print_url && (
+                <button
+                  type="button"
+                  className="btn btn-sm mono"
+                  onClick={() => {
+                    playMechanicalSound("switch");
+                    onSaveFrame(activeFrame, "none");
+                  }}
+                >
+                  <Share size={14} strokeWidth={1.5} />
+                  <span>SAVE</span>
+                </button>
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

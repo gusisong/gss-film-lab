@@ -1,8 +1,10 @@
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { CreateRollInput } from "../api/client";
 import { RollSummary } from "../types/api";
 import { CanisterCard } from "../components/CanisterCard";
+import { getRollYearMonth } from "../utils/dateFormat";
+import { playMechanicalSound } from "../utils/mechanicalAudio";
 
 interface RollsListPageProps {
   rolls: RollSummary[];
@@ -10,9 +12,16 @@ interface RollsListPageProps {
   onCreateRoll: (input: CreateRollInput) => Promise<void>;
 }
 
-const PULL_DAMPING = 0.45;
 const PULL_THRESHOLD = 68;
-const PULL_MAX = 92;
+const PULL_LIMIT = 96;
+const PULL_DAMPING_K = 140;
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
 
 function getShelfColumns(): number {
   if (typeof window === "undefined") return 6;
@@ -59,14 +68,16 @@ export function RollsListPage({
   const [title, setTitle] = useState<string>(() => getTodayRollTitle());
   const [submitting, setSubmitting] = useState(false);
   const [cols, setCols] = useState<number>(() => getShelfColumns());
-
-  const [pullOffset, setPullOffset] = useState(0);
   const [pullReady, setPullReady] = useState(false);
 
-  const touchStartYRef = useRef<number | null>(null);
-  const isPullingRef = useRef(false);
-  const crossedThresholdRef = useRef(false);
+  const rootRef = useRef<HTMLElement | null>(null);
+  const contentWrapRef = useRef<HTMLDivElement | null>(null);
+  const slotRef = useRef<HTMLDivElement | null>(null);
+  const slotInnerRef = useRef<HTMLDivElement | null>(null);
   const monthRefs = useRef<Record<string, HTMLElement | null>>({});
+
+  const modalOpenRef = useRef(false);
+  modalOpenRef.current = showCreate || showJumpOverlay;
 
   useEffect(() => {
     const onResize = () => setCols(getShelfColumns());
@@ -77,7 +88,7 @@ export function RollsListPage({
   const monthGroups = useMemo<MonthGroup[]>(() => {
     const map = new Map<string, RollSummary[]>();
     for (const r of rolls) {
-      const ym = r.year_month || (r.captured_at ?? r.created_at).slice(0, 7);
+      const ym = getRollYearMonth(r.captured_at, r.created_at, r.year_month);
       const list = map.get(ym);
       if (list) list.push(r);
       else map.set(ym, [r]);
@@ -91,71 +102,171 @@ export function RollsListPage({
       }));
   }, [rolls]);
 
-  const openCreateModal = () => {
+  const openCreateModal = useCallback(() => {
     setTitle(getTodayRollTitle());
     setShowCreate(true);
-  };
+  }, []);
 
-  const resetPull = () => {
-    touchStartYRef.current = null;
-    isPullingRef.current = false;
-    crossedThresholdRef.current = false;
-    setPullOffset(0);
-    setPullReady(false);
-  };
+  // 120fps native non-passive Pull-to-Load driver (zero layout reflow, zero per-frame setState)
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
 
-  const startPullAt = (clientY: number) => {
-    if (showCreate || showJumpOverlay) return;
-    if (window.scrollY > 0) return;
-    touchStartYRef.current = clientY;
-    isPullingRef.current = false;
-    crossedThresholdRef.current = false;
-  };
+    let startX = 0;
+    let startY = 0;
+    let lock: "none" | "pull" | "ignore" = "none";
+    let crossed = false;
+    let latestVisualY = 0;
+    let rafId: number | null = null;
+    let settleTimer: number | null = null;
 
-  const movePullTo = (clientY: number) => {
-    if (touchStartYRef.current === null) return;
-    if (window.scrollY > 0 && !isPullingRef.current) {
-      touchStartYRef.current = null;
-      return;
-    }
-    const delta = clientY - touchStartYRef.current;
-    if (delta <= 0) {
-      if (isPullingRef.current) {
-        setPullOffset(0);
-        setPullReady(false);
+    const clearSettleTimer = () => {
+      if (settleTimer !== null) {
+        window.clearTimeout(settleTimer);
+        settleTimer = null;
       }
-      return;
-    }
-    isPullingRef.current = true;
-    const damped = Math.min(PULL_MAX, delta * PULL_DAMPING);
-    const over = damped >= PULL_THRESHOLD;
-    if (over && !crossedThresholdRef.current) {
-      crossedThresholdRef.current = true;
-      if (typeof navigator !== "undefined" && navigator.vibrate) {
-        navigator.vibrate(10);
-      }
-    } else if (!over && crossedThresholdRef.current) {
-      crossedThresholdRef.current = false;
-    }
-    setPullOffset(damped);
-    setPullReady(over);
-  };
+    };
 
-  const endPull = () => {
-    if (!isPullingRef.current) {
-      resetPull();
-      return;
-    }
-    const shouldTrigger = crossedThresholdRef.current;
-    resetPull();
-    if (shouldTrigger) {
-      openCreateModal();
-    }
-  };
+    const applyVisualTransform = () => {
+      rafId = null;
+      const wrap = contentWrapRef.current;
+      const slot = slotRef.current;
+      const inner = slotInnerRef.current;
+      if (wrap) {
+        wrap.style.transform = `translate3d(0, ${latestVisualY.toFixed(2)}px, 0)`;
+      }
+      const progress = Math.min(1, latestVisualY / PULL_THRESHOLD);
+      if (slot) {
+        slot.style.opacity = latestVisualY > 1 ? String(Math.min(1, progress * 1.15)) : "0";
+      }
+      if (inner) {
+        const scale = 0.94 + progress * 0.06;
+        inner.style.transform = `scale(${scale.toFixed(3)})`;
+      }
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (modalOpenRef.current || e.touches.length !== 1) return;
+      if ((window.scrollY || document.documentElement.scrollTop || 0) > 0) {
+        lock = "ignore";
+        return;
+      }
+      clearSettleTimer();
+      startX = e.touches[0].clientX;
+      startY = e.touches[0].clientY;
+      lock = "none";
+      crossed = false;
+      latestVisualY = 0;
+
+      const wrap = contentWrapRef.current;
+      if (wrap) {
+        wrap.style.transition = "none";
+        wrap.style.willChange = "transform";
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (lock === "ignore" || modalOpenRef.current || e.touches.length !== 1) return;
+
+      const dx = e.touches[0].clientX - startX;
+      const dy = e.touches[0].clientY - startY;
+
+      if (lock === "none") {
+        if (Math.hypot(dx, dy) < 6) return;
+        const scrollTop = window.scrollY || document.documentElement.scrollTop || 0;
+        if (scrollTop <= 0 && dy > 0 && Math.abs(dy) > Math.abs(dx) * 1.15) {
+          lock = "pull";
+        } else {
+          lock = "ignore";
+          return;
+        }
+      }
+
+      if (lock === "pull") {
+        if (e.cancelable) e.preventDefault();
+        const clampedTouch = Math.max(0, dy);
+        latestVisualY = PULL_LIMIT * Math.tanh(clampedTouch / PULL_DAMPING_K);
+
+        const isOver = latestVisualY >= PULL_THRESHOLD;
+        if (isOver !== crossed) {
+          crossed = isOver;
+          setPullReady(isOver);
+          if (isOver) {
+            playMechanicalSound("latch");
+            if (typeof navigator !== "undefined" && navigator.vibrate) {
+              navigator.vibrate(10);
+            }
+          }
+        }
+
+        if (rafId === null) {
+          rafId = requestAnimationFrame(applyVisualTransform);
+        }
+      }
+    };
+
+    const finishPull = () => {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      const wasPull = lock === "pull";
+      const shouldTrigger = wasPull && crossed;
+      lock = "none";
+      crossed = false;
+      latestVisualY = 0;
+      setPullReady(false);
+
+      const wrap = contentWrapRef.current;
+      const slot = slotRef.current;
+      const inner = slotInnerRef.current;
+      const reduced = prefersReducedMotion();
+
+      if (wrap) {
+        wrap.style.transition = reduced
+          ? "none"
+          : "transform 360ms cubic-bezier(0.22, 1.04, 0.36, 1)";
+        wrap.style.transform = "translate3d(0, 0, 0)";
+        clearSettleTimer();
+        settleTimer = window.setTimeout(() => {
+          if (contentWrapRef.current) {
+            contentWrapRef.current.style.transform = "";
+            contentWrapRef.current.style.transition = "";
+            contentWrapRef.current.style.willChange = "";
+          }
+        }, reduced ? 20 : 380);
+      }
+      if (slot) {
+        slot.style.opacity = "0";
+      }
+      if (inner) {
+        inner.style.transform = "";
+      }
+
+      if (shouldTrigger) {
+        openCreateModal();
+      }
+    };
+
+    root.addEventListener("touchstart", onTouchStart, { passive: true });
+    root.addEventListener("touchmove", onTouchMove, { passive: false });
+    root.addEventListener("touchend", finishPull, { passive: true });
+    root.addEventListener("touchcancel", finishPull, { passive: true });
+
+    return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      clearSettleTimer();
+      root.removeEventListener("touchstart", onTouchStart);
+      root.removeEventListener("touchmove", onTouchMove);
+      root.removeEventListener("touchend", finishPull);
+      root.removeEventListener("touchcancel", finishPull);
+    };
+  }, [openCreateModal]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (submitting) return;
+    playMechanicalSound("switch");
     setSubmitting(true);
     try {
       await onCreateRoll({
@@ -176,146 +287,133 @@ export function RollsListPage({
     }
   };
 
-  const pullProgress = Math.min(1, pullOffset / PULL_THRESHOLD);
-
   return (
-    <section
-      className="dry-cabinet-root"
-      onTouchStart={(e) => {
-        if (e.touches.length === 1) startPullAt(e.touches[0].clientY);
-      }}
-      onTouchMove={(e) => {
-        if (e.touches.length === 1) movePullTo(e.touches[0].clientY);
-      }}
-      onTouchEnd={endPull}
-      onTouchCancel={resetPull}
-    >
-      {/* Zero-footprint Pull-to-Load recessed slot */}
-      <div
-        className={`pull-to-load-slot ${pullReady ? "is-ready" : ""}`}
-        style={{
-          height: `${pullOffset}px`,
-          opacity: pullOffset > 2 ? Math.min(1, pullProgress * 1.15) : 0,
-        }}
-        aria-hidden="true"
-      >
-        <div className="pull-to-load-inner">
-          <svg
-            className="pull-load-icon"
-            width="20"
-            height="16"
-            viewBox="0 0 20 16"
-            fill="none"
-          >
-            <rect
-              x="1.5"
-              y="2.5"
-              width="7"
-              height="11"
-              rx="1"
-              stroke="currentColor"
-              strokeWidth="1.5"
-            />
-            <path
-              d="M8.5 5H17.5C18.05 5 18.5 5.45 18.5 6V10C18.5 10.55 18.05 11 17.5 11H8.5"
-              stroke="currentColor"
-              strokeWidth="1.5"
-            />
-            <line x1="5" y1="0.75" x2="5" y2="2.5" stroke="currentColor" strokeWidth="1.5" />
-          </svg>
-          <span className="pull-load-text mono">
-            {pullReady ? "RELEASE TO LOAD" : "↓ PULL TO LOAD"}
-          </span>
-        </div>
-      </div>
-
-      {rolls.length === 0 ? (
-        <div className="dry-cabinet-empty-stage">
-          <button
-            type="button"
-            className="empty-load-trigger"
-            onClick={openCreateModal}
-          >
+    <section ref={rootRef} className="dry-cabinet-root">
+      <div ref={contentWrapRef} className="dry-cabinet-pull-wrap">
+        {/* Zero-footprint Pull-to-Load recessed slot (fixed 76px above wrapper, zero reflow) */}
+        <div
+          ref={slotRef}
+          className={`pull-to-load-slot ${pullReady ? "is-ready" : ""}`}
+          aria-hidden="true"
+        >
+          <div ref={slotInnerRef} className="pull-to-load-inner">
             <svg
-              className="empty-ghost-canister"
-              width="66"
-              height="84"
-              viewBox="0 0 66 84"
+              className="pull-load-icon"
+              width="20"
+              height="16"
+              viewBox="0 0 20 16"
               fill="none"
-              aria-hidden="true"
             >
               <rect
-                x="14"
-                y="12"
-                width="38"
-                height="62"
-                rx="4"
+                x="1.5"
+                y="2.5"
+                width="7"
+                height="11"
+                rx="1"
                 stroke="currentColor"
                 strokeWidth="1.5"
-                strokeDasharray="3 3"
               />
               <path
-                d="M14 24H8.5V62H14"
+                d="M8.5 5H17.5C18.05 5 18.5 5.45 18.5 6V10C18.5 10.55 18.05 11 17.5 11H8.5"
                 stroke="currentColor"
                 strokeWidth="1.5"
               />
-              <rect x="27" y="6" width="12" height="6" rx="1" stroke="currentColor" strokeWidth="1.5" />
-              <line x1="33" y1="36" x2="33" y2="50" stroke="currentColor" strokeWidth="1.5" />
-              <line x1="26" y1="43" x2="40" y2="43" stroke="currentColor" strokeWidth="1.5" />
+              <line x1="5" y1="0.75" x2="5" y2="2.5" stroke="currentColor" strokeWidth="1.5" />
             </svg>
-            <span className="empty-load-label mono">LOAD FIRST ROLL</span>
-          </button>
+            <span className="pull-load-text mono">
+              {pullReady ? "RELEASE TO LOAD" : "↓ PULL TO LOAD"}
+            </span>
+          </div>
         </div>
-      ) : (
-        <div className="dry-cabinet-interior">
-          {monthGroups.map((group) => {
-            const tiers: RollSummary[][] = [];
-            for (let i = 0; i < group.rolls.length; i += cols) {
-              tiers.push(group.rolls.slice(i, i + cols));
-            }
-            const rollWord = group.rolls.length === 1 ? "ROLL" : "ROLLS";
-            return (
-              <div
-                key={group.yearMonth}
-                className="cabinet-month-section"
-                ref={(el) => {
-                  monthRefs.current[group.yearMonth] = el;
-                }}
+
+        {rolls.length === 0 ? (
+          <div className="dry-cabinet-empty-stage">
+            <button
+              type="button"
+              className="empty-load-trigger"
+              onClick={openCreateModal}
+            >
+              <svg
+                className="empty-ghost-canister"
+                width="66"
+                height="84"
+                viewBox="0 0 66 84"
+                fill="none"
+                aria-hidden="true"
               >
-                <button
-                  type="button"
-                  className="cabinet-month-sticky mono"
-                  onClick={() => setShowJumpOverlay(true)}
-                  aria-label={`${group.label}, ${group.rolls.length} ${rollWord}. Open timeline jump.`}
+                <rect
+                  x="14"
+                  y="12"
+                  width="38"
+                  height="62"
+                  rx="4"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeDasharray="3 3"
+                />
+                <path
+                  d="M14 24H8.5V62H14"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                />
+                <rect x="27" y="6" width="12" height="6" rx="1" stroke="currentColor" strokeWidth="1.5" />
+                <line x1="33" y1="36" x2="33" y2="50" stroke="currentColor" strokeWidth="1.5" />
+                <line x1="26" y1="43" x2="40" y2="43" stroke="currentColor" strokeWidth="1.5" />
+              </svg>
+              <span className="empty-load-label mono">LOAD FIRST ROLL</span>
+            </button>
+          </div>
+        ) : (
+          <div className="dry-cabinet-interior">
+            {monthGroups.map((group) => {
+              const tiers: RollSummary[][] = [];
+              for (let i = 0; i < group.rolls.length; i += cols) {
+                tiers.push(group.rolls.slice(i, i + cols));
+              }
+              const rollWord = group.rolls.length === 1 ? "ROLL" : "ROLLS";
+              return (
+                <div
+                  key={group.yearMonth}
+                  className="cabinet-month-section"
+                  ref={(el) => {
+                    monthRefs.current[group.yearMonth] = el;
+                  }}
                 >
-                  <span className="month-label">{group.label}</span>
-                  <span className="month-count">
-                    {group.rolls.length} {rollWord}
-                  </span>
-                </button>
+                  <button
+                    type="button"
+                    className="cabinet-month-sticky mono"
+                    onClick={() => setShowJumpOverlay(true)}
+                    aria-label={`${group.label}, ${group.rolls.length} ${rollWord}. Open timeline jump.`}
+                  >
+                    <span className="month-label">{group.label}</span>
+                    <span className="month-count">
+                      {group.rolls.length} {rollWord}
+                    </span>
+                  </button>
 
-                <div className="cabinet-tiers">
-                  {tiers.map((tierRolls, idx) => (
-                    <div key={`${group.yearMonth}-tier-${idx}`} className="dry-cabinet-tier">
-                      <div
-                        className="dry-cabinet-tier-grid"
-                        style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
-                      >
-                        {tierRolls.map((roll) => (
-                          <CanisterCard key={roll.id} roll={roll} onOpenRoll={onOpenRoll} />
-                        ))}
+                  <div className="cabinet-tiers">
+                    {tiers.map((tierRolls, idx) => (
+                      <div key={`${group.yearMonth}-tier-${idx}`} className="dry-cabinet-tier">
+                        <div
+                          className="dry-cabinet-tier-grid"
+                          style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
+                        >
+                          {tierRolls.map((roll) => (
+                            <CanisterCard key={roll.id} roll={roll} onOpenRoll={onOpenRoll} />
+                          ))}
+                        </div>
+                        <div className="dry-cabinet-plank" aria-hidden="true" />
                       </div>
-                      <div className="dry-cabinet-plank" aria-hidden="true" />
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
+              );
+            })}
+          </div>
+        )}
+      </div>
 
-      {/* Minimalist Create Roll Modal (title only, zero stock selection) */}
+      {/* Minimalist Create Roll Modal (outside transform wrapper so fixed overlay stays viewport-pinned) */}
       {showCreate && (
         <div
           className="modal-overlay"

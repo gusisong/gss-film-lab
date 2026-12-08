@@ -36,40 +36,46 @@
 }
 
 :root {
-  /* Charcoal Darkroom Surfaces */
-  --bg-canvas: #0d0d0f;
-  --bg-shelf: #0e0e10;
-  --bg-surface: #141416;
-  --bg-loupe-matte: #161618;
-  --bg-sleeve-d50: #17171a;
-  --bg-elevated: #1c1c20;
-  --bg-hover: #24242a;
-  --bg-glass: rgba(20, 20, 22, 0.84);
-  --bg-scrim: rgba(6, 6, 8, 0.88);
+  /* 1960s West German Catalog Surfaces (Warm Vulcanite Charcoal) */
+  --bg-base: #12110f;
+  --bg-canvas: #12110f;
+  --bg-shelf: #141210;
+  --bg-surface: #1a1816;
+  --bg-loupe: #1c1a17;
+  --bg-loupe-matte: #1c1a17;
+  --bg-sleeve-d50: #1b1916;
+  --bg-elevated: #221f1c;
+  --bg-hover: #2b2723;
+  --bg-glass: rgba(26, 24, 22, 0.88);
+  --bg-scrim: rgba(10, 9, 8, 0.88);
 
-  /* Borders & Hairlines */
-  --border-subtle: rgba(242, 240, 235, 0.08);
-  --border-medium: rgba(242, 240, 235, 0.16);
-  --border-strong: rgba(242, 240, 235, 0.28);
+  /* Warm Champagne Brass Borders & Hairlines */
+  --accent-brass: #c2a679;
+  --hairline-brass: rgba(194, 166, 121, 0.16);
+  --border-subtle: rgba(194, 166, 121, 0.16);
+  --border-medium: rgba(194, 166, 121, 0.28);
+  --border-strong: rgba(194, 166, 121, 0.44);
 
-  /* Ink & Typography Colors */
-  --text-primary: #f2f0eb;
-  --text-secondary: #9e9b93;
-  --text-muted: #65635d;
-  --text-inverse: #0d0d0f;
+  /* Ink & Typography Colors (Archival Ivory & Warm Lead) */
+  --text-primary: #eae3d2;
+  --text-secondary: #8e8679;
+  --text-muted: #5c564d;
+  --text-inverse: #12110f;
 
   /* Darkroom Accents */
+  --accent-amber: #d98a2b;
   --accent-safelight: #d98a2b;
   --accent-safelight-bright: #e89e3f;
   --accent-safelight-glow: rgba(217, 138, 43, 0.24);
-  --accent-china-red: #e03c31;
-  --accent-china-red-soft: rgba(224, 60, 49, 0.16);
+  --accent-red: #c93b2b;
+  --accent-china-red: #c93b2b;
+  --accent-china-red-soft: rgba(201, 59, 43, 0.16);
 
   /* Modal 4-State Mechanical Indicator Colors */
   --state-ready: #39b56a;
   --state-active: #e5a93c;
   --state-degraded: #e07a2f;
-  --state-halted: #e03c31;
+  --state-halted: #c93b2b;
 
   /* 27 Locked Film Stock Canister Badges & Emulsion Spectrum Strip */
   --stock-provia: #008b8b;
@@ -128,13 +134,17 @@
   --shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.72);
   --shadow-safelight: 0 0 20px var(--accent-safelight-glow);
 
-  /* Motion */
-  --ease-mechanical: cubic-bezier(0.22, 1, 0.36, 1);
+  /* Motion (Weighted German Mechanical Damping, zero jelly bounce) */
+  --ease-mechanical: cubic-bezier(0.22, 1.03, 0.36, 1);
+  --ease-hydraulic: cubic-bezier(0.22, 1.04, 0.36, 1);
   --ease-detent: cubic-bezier(0.2, 0, 0, 1);
   --duration-fast: 140ms;
+  --duration-key-release: 160ms;
   --duration-detent: 170ms;
   --duration-crayon: 180ms;
   --duration-base: 240ms;
+  --duration-flip: 360ms;
+  --duration-drawer: 380ms;
   --duration-emerge: 650ms;
 
   /* Safe Areas (iPhone / iPad Standalone PWA) */

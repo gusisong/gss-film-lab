@@ -18,7 +18,7 @@
 
 ### 1.2 分期边界（严禁 P2 功能提前塞入 P0/P1）
 * **P0（架构地基）**：仓库与治理、SQLite WAL + Alembic、`RenderProvider` 抽象 + `ModalRenderProvider`、Proxy Auth + 二进制直传 + `job_id` 幂等、真 DNG 校验与 SHA-256 去重、磁盘 20GB 水位熔断、僵尸任务重置与 24h 分片 GC、Docker 日志轮转、`ExifTool` 回写与 `recipe.json`、统一 `sRGB` ICC、Modal 四态灯与三层余额防线、前后端解耦 + Design Tokens 层、核心暗房三段式界面。
-* **P1（出行实战）**：iOS/iPadOS `standalone` PWA（`Film Lab`）+ 3 套定制桌面 Icon 选型与深色 Splash Screen、全暗房零汉字与 Leica 字体栈（`LeicaSans`/`LG1050` 本地插槽 + `D-DIN`）、零占位 `Pull-to-Load` 下拉装卷与 3 列干燥箱/方案 A 玻璃显影缸、单页零滚动暗盒收藏柜与全局档案统计铭牌、炭黑暗房视觉与 180ms 红蜡笔挑片交互、单卷 `<= 36` 张物理上限与超量自动拆卷（按拍摄时间排序、追加自动顺延、`MAX+1` 不重排帧号）、方案 B「安全灯微弱单色潜影」未显影态（本地抽 DNG 内嵌预览零 Modal 耗时）、PrintFile 35-6B 6×6 虚拟无酸底片袋接触印相（`noahhaasis/negs` `film35` ISO 1007 边条）、本地解耦 `negs/film35` 24MP 默认无齿孔纯净全画幅母版输出（支持对个别照片按需单张切换 35mm 齿孔版，零额外 Modal GPU 费用）、`immich-prints/` 零空间 POSIX 硬链接导出、任意阶段 `ADD DNG`/`DEV +N`、`RE-ROLL` 整卷换卷与滤镜清洗、空盒 `DISCARD` 与 24h/7d GC、iOS Screen Wake Lock + 严格单分片（4MB）串行低内存读取器 + 指纹断点续传、成片双通道交付（`navigator.share` + 整卷终稿 ZIP）、每日 `VACUUM INTO` 热备脚本、5 张 M10 黄金样张回归集、Tailscale Serve 自动 HTTPS + 90 天 Cookie 4 位数字 PIN 鉴权、行前 72h 冻结与 `v1.0.0` Tag 全链路演练。
+* **P1（出行实战）**：iOS/iPadOS `standalone` PWA（`Film Lab`）+ 3 套定制桌面 Icon 选型与深色 Splash Screen、全暗房零汉字与 Leica 字体栈（`LeicaSans`/`LG1050` 本地插槽 + `D-DIN`）、零占位 `Pull-to-Load` 下拉装卷与 3 列干燥箱/方案 A 玻璃显影缸、单页零滚动暗盒收藏柜与全局档案统计铭牌、60s 西德图录复古视觉与 180ms 红蜡笔挑片交互、单卷 `<= 36` 张物理上限与超量自动拆卷（按文件名自然递增排序、追加自动顺延、`MAX+1` 不重排帧号）、方案 B「安全灯微弱单色潜影」未显影态（本地抽 DNG 内嵌预览零 Modal 耗时）、PrintFile 35-6B 6×6 虚拟无酸底片袋接触印相（`noahhaasis/negs` `film35` ISO 1007 边条）、本地解耦 `negs/film35` 24MP 默认无齿孔纯净全画幅母版输出（支持对个别照片按需单张切换 35mm 齿孔版，零额外 Modal GPU 费用）、`immich-prints/` 零空间 POSIX 硬链接导出、任意阶段 `ADD DNG`/`DEV +N`、`RE-ROLL` 整卷换卷与滤镜清洗、空盒 `DISCARD` 与 24h/7d GC、iOS Screen Wake Lock + 严格单分片（4MB）串行低内存读取器 + 指纹断点续传、成片双通道交付（`navigator.share` + 整卷终稿 ZIP）、每日 `VACUUM INTO` 热备脚本、5 张 M10 黄金样张回归集、Tailscale Serve 自动 HTTPS + 90 天 Cookie 4 位数字 PIN 鉴权、行前 72h 冻结与 `v1.0.0` Tag 全链路演练。
 * **P2（长周期演进，首版仅预留数据结构与接口位，不实现业务逻辑）**：灵感驱动的前端微交互精雕、AI 视觉模型“暗房技师”本地抽样预读整卷并推荐胶卷型号（零 Modal 消耗，P1 后期/P2）、10x 放大镜按需「6 卷试条」单解码批处理对比（1200px 优先路由 8 vCPU CPU，24MP 终稿走 T4 GPU）、`archived` 冷热分层归档（清理 `raw/` 保留画廊成片与记录）、Bark/ntfy/Telegram Webhook 主动推送、GitHub Actions 自动单测 CI、按镜头（如 `11879` / `11891`）统计出片率与差异化标定。
 
 ---
@@ -145,27 +145,27 @@ print_dirty ──(点击「重冲此张 24MP」)──────────�
 * **绝对解耦**：仅通过 `/api/v1/*` RESTful JSON 与后端通信；视觉层全部由独立 `frontend/src/tokens/tokens.css`（CSS Custom Properties）驱动，不引入厚重后台管理组件库，便于未来数年随时更换排版、微交互与图标而不动后端。
 
 ### 4.2 Standalone 桌面应用化（`Film Lab`）
-* `manifest.webmanifest`：`name: "GSS Film Lab"`、`short_name: "Film Lab"`、`display: "standalone"`、`orientation: "any"`、`background_color: "#0D0D0F"`、`theme_color: "#0D0D0F"`。
+* `manifest.webmanifest`：`name: "GSS Film Lab"`、`short_name: "Film Lab"`、`display: "standalone"`、`orientation: "any"`、`background_color: "#12110F"`、`theme_color: "#12110F"`。
 * Apple Meta：`apple-mobile-web-app-capable="yes"`、`apple-mobile-web-app-status-bar-style="black-translucent"`、`viewport-fit=cover` + 全局 `env(safe-area-inset-*)` 贴合刘海/灵动岛与底部指示条。
 * **定制图标与无缝暗色启动屏**：
   * 高分辨率直角正方形 PNG（`180×180`、`192×192`、`512×512`，**严禁自带圆角**，由 iOS 自动裁切 Squircle 蒙版，主视觉收敛于中心 **72% 安全区**内），具体规格见 [`docs/PWA_UX_AND_QA_GUIDE.md`](./PWA_UX_AND_QA_GUIDE.md)；
   * 默认目标方案为 **`canister_frame`（暗盒取景框）**：哑光黑铝底（`#0D0D0F`）+ 居中 60s 西德喷绘暗炭黑 35mm 暗盒（含外露暗琥珀片头）+ 4 道安全灯琥珀亮线切角框 + 左上角呼吸点；另保留旧版 `rangefinder` / `canister` / `loupe` 候选方案。
-  * 启动屏背景严格锁定 `#0D0D0F`（中央极简等宽 `FILM LAB` 与弱琥珀呼吸点），杜绝冷启动白屏闪切。
+  * 启动屏背景严格锁定 `#12110F`（中央极简等宽 `FILM LAB` 与弱琥珀呼吸点），杜绝冷启动白屏闪切。
 * **防误触与手势**：全局禁用文本选择与系统长按保存浮层（`user-select: none`、`-webkit-touch-callout: none`）以及整页橡皮筋露白回弹（`overscroll-behavior: none`）；放大镜支持双指捏合与双击缩放。
 
-### 4.3 视觉语言、双端布局与“赛博胶片”精修原则（v3.3 / ADR-015 v4）
+### 4.3 视觉语言、双端布局与 60s 西德图录精修原则（v3.4 / ADR-015 v4）
 * **全暗房「零汉字」与 Leica 字体双层栈**：除「Modal 通道与账本」后台诊断抽屉及用户自定义卷名外，**所有暗房前端界面严禁出现任何汉字 UI 文案与说明性长句**（移除所有教学式人话注释与状态汉字胶带贴纸），以 `1.5px` 金属蚀刻图标与极简英文机械代码呈现（`C-41 · NEG` / `EI` / `PUSH` / `EV` / `BPM` / `WB` / `PROOF` / `HOLD A/B` 等）。`tokens.css` 预置 `LeicaSans` / `LG1050` 本地 `.gitignore` 插槽并默认加载开源 `D-DIN` / `DINish`（`tabular-nums`）。
-* **色彩**：炭黑磨砂基底（`#0D0D0F` / `#141416` / `#161618` / `#1C1C20`）、安全灯琥珀（`#D98A2B`）、中国红蜡笔（`#E03C31`）与 27 款胶卷暗盒点缀色。
+* **色彩与 60s 西德图录体系**：暖硫化橡胶炭黑基底（`#12110F` / `#1A1816` / `#1C1A17` / `#221F1C`）、典藏象牙白（`#EAE3D2`）、暖铅灰（`#8E8679`）、暖香槟黄铜金属细线与选中框（`#C2A679`）、安全灯琥珀（`#D98A2B`）、复古暗红蜡笔（`#C93B2B`）、全局 `2.8%` 静态 SVG 微颗粒底纹，以及「黑铬机身实体机械键 + 左侧凹陷式琥珀指示点」。
 * **首页 48px 单顶栏、零占位 `Pull-to-Load` 与四端响应式干燥箱（Dry Cabinet Shelf）**：
   * 顶栏左侧为 3:2 旁轴微标 + `FILM LAB`（轻点平滑回顶），右侧仅保留双态视图切换图标（`3×3` 收藏柜 ↔ 双层搁板干燥箱）与微缩状态灯 `●`；
-  * 顶部通过 `Pull-to-Load` 下拉装卷（`0→64px` 阻尼 `0.45` `↓ PULL TO LOAD`、`>=68px` 琥珀 `RELEASE TO LOAD`，`0 ROLLS` 时中央虚影暗盒 `LOAD FIRST ROLL` 兜底）；
-  * 28 枚 60s 西德图录喷绘暗盒（约 20° 微俯视、纯圆缎面钢盖暖香槟卷边、左侧 C 形哑黑植绒护边，仅 `unexposed_black` 保留右侧暗琥珀 35mm 片头，经「AI 视觉锚点生图 + `scripts/normalize_canisters.py` 主筒身高度归一化与底边 `0 px` 齐平」及三道门禁输出 `660×840` RGBA）按 iPhone 竖屏 **`3 列`** / 横屏 **`5 列`**、iPad 竖屏 **`4–5 列`** / 横屏 **`6 列`** 齐底站立于 `20px` 俯视拉丝暗铝层板；**彻底移除旧版右上角牛皮胶带状态贴纸**，仅留 **2 行极简铭文**（卷主题 + 日期/张数或琥珀 `UNEXPOSED · N/36`），并按首帧 EXIF `DateTimeOriginal` 归类年/月吸顶与速跳索引；`developing`/`printing` 时外罩方案 A 硼硅玻璃显影缸（SVG 波纹与弯月面）。
-* **单页零滚动「暗盒收藏柜（Collector's Shadowbox）」与「蚀刻档案铭牌」**：$C_{\min}=5$、$R(C)=\operatorname{round}(C/0.78)$ 动态扩格（`30/48/63/80/108/...`、横屏转置），按时间正序加载 `160×204` 缩略 WebP；底部铭牌展示有效卷时间跨度、总卷数与总导入帧数（含红蜡笔、不含 24M）、`6px` 乳剂光谱色带与上拉分卷明细抽屉。
+  * 顶部通过 120fps `rAF` + `translate3d` + `L * tanh(dy / K)` 渐进阻尼实现 `Pull-to-Load` 下拉装卷（`>=68px` 切换琥珀 `RELEASE TO LOAD` 与过片锁止微声，`0 ROLLS` 时中央虚影暗盒 `LOAD FIRST ROLL` 兜底）；
+  * 28 枚 60s 西德图录喷绘暗盒（约 20° 微俯视、纯圆缎面钢盖暖香槟卷边、左侧 C 形哑黑植绒护边，仅 `unexposed_black` 保留右侧暗琥珀 35mm 片头，经「AI 视觉锚点生图 + `scripts/normalize_canisters.py` 主筒身高度归一化与底边 `0 px` 齐平」及三道门禁输出 `660×840` RGBA）按 iPhone 竖屏 **`3 列`** / 横屏 **`5 列`**、iPad 竖屏 **`4–5 列`** / 横屏 **`6 列`** 齐底站立于 `20px` 拉丝暗炭铝与暖香槟折角层板；**彻底移除旧版右上角牛皮胶带状态贴纸**，仅留 **2 行极简铭文**（卷主题 + 本地时区日期/张数或琥珀 `UNEXPOSED · N/36`），并按首帧 EXIF `DateTimeOriginal` 归类年/月吸顶与速跳索引；`developing`/`printing` 时外罩方案 A 硼硅玻璃显影缸（SVG 波纹与弯月面）。
+* **单页零滚动「暗盒收藏柜（Collector's Shadowbox）」与「蚀刻档案铭牌」**：深胡桃炭黑立体外框 + 内凹深绒空格，按 $C_{\min}=5$、$R(C)=\operatorname{round}(C/0.78)$ 动态扩格（`30/48/63/80/108/...`、横屏转置），按时间正序加载 `160×204` 缩略 WebP；底部铭牌展示有效卷时间跨度、总卷数与总导入帧数（含红蜡笔、不含 24M）、`6px` 乳剂光谱色带与上拉分卷明细抽屉（默认仅列出 `roll_count > 0` 的已拍胶卷并标注 `X / 27 EMULSIONS`）。
 * **选卷抽屉、46px 停泊栏与 PrintFile 35-6B 三级检视**：
-  * 选卷抽屉采用三段固定 Flex（吸顶头 + 按 `C-41 · NEG` / `E-6 · SLIDE` / `CINE · MOTION` / `B&W · SILVER` 聚合排序的 `1:1` 机背标墙 `frontend/public/film-tabs/` + 永久吸底可拖拽 `EI`/`PUSH` 滚花拨轮与 `E-6 LOCK` 锁片）；
-  * 卷详情采用 48px 单顶栏（`<` | `6×6` ↔ `24M` 切换拨片 | `···`）+ 46px 灯箱旁微缩暗盒停泊栏（`22×28px` 暗盒 + 3 行铭文，轻点直达 `RE-ROLL`）+ 干燥箱↔底片袋 FLIP 飞入/归位动效；
-  * Level 1 废除绿点改用三阶介质反差（红蜡笔 `0.35`/斜杠 → 小样 `82%` → 24MP `100%` 银色四角裁切准星 + `24M` 冲孔标）；Level 2 采用 `l2-middle-viewport` 垂直切条 + `rAF` 联动右上角 `6×6` 缩图琥珀点；Level 3 锁定 `#161618` 中性灰衬底、只读整卷铭文、右上角 `···`（`REMOVE`）与底部可拖拽 `EV` 标尺 + `BPM`/`WB` 分段 + `PROOF`/`HOLD A/B`。
-* **4 位 PIN 锁屏与交付**：PIN 锁屏锁定 **4 位数字**，输完第 4 位自动提交解锁；Print Box **默认保存 `FULL` 无齿孔 24MP 纯净全画幅母版**，支持对单张照片按需切换 `35MM` 齿孔版；全部动效曲线统一收敛于 `tokens.css` 并尊重 `prefers-reduced-motion`（完整前端规格见 [`docs/PWA_UX_AND_QA_GUIDE.md`](./PWA_UX_AND_QA_GUIDE.md)）。
+  * 选卷抽屉采用三段固定 Flex（吸顶头 + 按 `C-41 · NEG` / `E-6 · SLIDE` / `CINE · MOTION` / `B&W · SILVER` 聚合排序的 4 列纯净 `1:1` 机背标墙 `frontend/public/film-tabs/` + 永久吸底可拖拽 `EI`/`PUSH` 滚花拨轮，`0.90` 油压惯性衰减与 `1.5–2px` 滚珠落槽回吸及 `E-6 LOCK` 锁片）；
+  * 卷详情采用 48px 单顶栏（`<` | `6×6` ↔ `24M` 切换拨片 | `···`）+ 46px 灯箱旁微缩暗盒停泊栏（`22×28px` 暗盒 + 3 行铭文，轻点直达 `RE-ROLL`）+ `360ms` 干燥箱↔底片袋 FLIP 飞入/归位动效；
+  * Level 1 废除绿点改用三阶介质反差（红蜡笔 `0.35`/斜杠 → 小样 `82%` → 24MP `100%` 银色四角裁切准星 + `24M` 冲孔标）；Level 2 采用 `l2-middle-viewport` 垂直切条 + `rAF` 联动右上角 `6×6` 缩图琥珀点 + 洁净 EXIF 铭文与 `1px` 暗房片门裁切细线；Level 3 锁定 `#1C1A17` 中性暖灰衬底、只读整卷铭文、右上角 `···`（`REMOVE`）与底部可拖拽 `EV` 标尺 + `BPM`/`WB` 分段 + `PROOF`/`HOLD A/B`。
+* **4 位 PIN 锁屏、微声反馈与交付**：PIN 锁屏锁定 **4 位数字**，输完第 4 位自动提交解锁；全站嵌入轻量 Web Audio 物理微声脉冲（`detent`/`latch`/`switch`，后台抽屉可切换开关）；Print Box **默认保存 `FULL` 无齿孔 24MP 纯净全画幅母版**，支持对单张照片按需切换 `35MM` 齿孔版；全部动效曲线统一收敛于 `tokens.css` 并尊重 `prefers-reduced-motion`（完整前端规格见 [`docs/PWA_UX_AND_QA_GUIDE.md`](./PWA_UX_AND_QA_GUIDE.md)）。
 
 ### 4.4 iOS Safari 实战上传与交付防坑
 * **Wake Lock**：批量上传期间调用 `navigator.wakeLock.request('screen')`，并在界面保持极简状态反馈与断点续传恢复。

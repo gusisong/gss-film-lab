@@ -6,8 +6,15 @@ import {
   HardDrive,
   ShieldCheck,
   Unlock,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import { ModalStatusResponse, StorageStatusResponse } from "../types/api";
+import {
+  isMechanicalSoundEnabled,
+  playMechanicalSound,
+  setMechanicalSoundEnabled,
+} from "../utils/mechanicalAudio";
 
 interface LabStatusPageProps {
   modalStatus: ModalStatusResponse;
@@ -54,6 +61,14 @@ export function LabStatusPage({
     modalStatus.calibrated_used_usd.toFixed(2)
   );
   const [selectedIcon, setSelectedIcon] = useState("A");
+  const [mechSoundOn, setMechSoundOn] = useState<boolean>(() => isMechanicalSoundEnabled());
+
+  const toggleMechSound = () => {
+    const next = !mechSoundOn;
+    setMechSoundOn(next);
+    setMechanicalSoundEnabled(next);
+    if (next) playMechanicalSound("switch");
+  };
 
   const usedRatio = Math.min(
     1,
@@ -273,33 +288,57 @@ export function LabStatusPage({
         </div>
       </div>
 
-      {/* PWA Desktop Icon Reference */}
-      <div className="panel" style={{ marginTop: "var(--space-5)" }}>
-        <div style={{ marginBottom: "var(--space-3)" }}>
-          <h2 style={{ margin: 0, fontSize: "15px" }}>桌面图标方案预览（Film Lab）</h2>
+      {/* Mechanical Micro-Sound Preference */}
+      <div className="panel status-pref-row" style={{ marginTop: "var(--space-4)" }}>
+        <div className="status-card-head">
+          <div className="status-card-title">
+            {mechSoundOn ? <Volume2 size={15} /> : <VolumeX size={15} />}
+            <span>机械微声反馈</span>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={mechSoundOn}
+            className={`btn btn-sm mono ${mechSoundOn ? "btn-primary" : ""}`}
+            onClick={toggleMechSound}
+          >
+            {mechSoundOn ? "已开启" : "已静音"}
+          </button>
         </div>
-
-        <div className="icon-preview-grid">
-          {ICON_DRAFTS.map((draft) => (
-            <button
-              key={draft.id}
-              type="button"
-              className="icon-draft-card"
-              onClick={() => setSelectedIcon(draft.id)}
-              style={{
-                borderColor:
-                  selectedIcon === draft.id ? "var(--accent-safelight)" : "var(--border-subtle)",
-              }}
-            >
-              <img src={draft.file} alt={draft.title} className="icon-squircle" />
-              <span style={{ fontSize: "13px", color: "var(--accent-safelight-bright)" }}>
-                {draft.title}
-              </span>
-              <span style={{ fontSize: "11px", color: "var(--text-muted)" }}>{draft.note}</span>
-            </button>
-          ))}
-        </div>
+        <p className="status-pref-note">
+          滚珠拨轮跨档、下拉装卷锁止与实体按键击发时输出极轻 Web Audio 机械脉冲（默认开启，遵循静音拨片）。
+        </p>
       </div>
+
+      {/* PWA Desktop Icon Reference (Dev-only) */}
+      {import.meta.env.DEV && (
+        <div className="panel" style={{ marginTop: "var(--space-5)" }}>
+          <div style={{ marginBottom: "var(--space-3)" }}>
+            <h2 style={{ margin: 0, fontSize: "15px" }}>桌面图标方案预览（Film Lab）</h2>
+          </div>
+
+          <div className="icon-preview-grid">
+            {ICON_DRAFTS.map((draft) => (
+              <button
+                key={draft.id}
+                type="button"
+                className="icon-draft-card"
+                onClick={() => setSelectedIcon(draft.id)}
+                style={{
+                  borderColor:
+                    selectedIcon === draft.id ? "var(--accent-safelight)" : "var(--border-subtle)",
+                }}
+              >
+                <img src={draft.file} alt={draft.title} className="icon-squircle" />
+                <span style={{ fontSize: "13px", color: "var(--accent-safelight-bright)" }}>
+                  {draft.title}
+                </span>
+                <span style={{ fontSize: "11px", color: "var(--text-muted)" }}>{draft.note}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </section>
   );
 }

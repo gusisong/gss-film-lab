@@ -34,6 +34,8 @@ import {
 } from "../types/api";
 import { ChinaRedSlash } from "./ChinaRedSlash";
 import { DevelopingOverlay } from "./DevelopingOverlay";
+import { formatExifSummary } from "../utils/dateFormat";
+import { playMechanicalSound } from "../utils/mechanicalAudio";
 
 interface LoupeDarkroomModalProps {
   frames: FrameRecord[];
@@ -95,7 +97,10 @@ function SegmentedDetentControl<T extends string>({
           type="button"
           disabled={disabled}
           className={`seg-btn mono ${value === opt.id ? "active" : ""}`}
-          onClick={() => onChange(opt.id)}
+          onClick={() => {
+            if (opt.id !== value) playMechanicalSound("detent");
+            onChange(opt.id);
+          }}
         >
           {opt.label}
         </button>
@@ -105,6 +110,13 @@ function SegmentedDetentControl<T extends string>({
 }
 
 const EV_TICKS = Array.from({ length: 41 }, (_, idx) => Number((-2.0 + idx * 0.1).toFixed(1)));
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
 
 function VernierEvDial({
   value,
@@ -116,11 +128,84 @@ function VernierEvDial({
   onChange: (ev: number) => void;
 }) {
   const trackRef = useRef<HTMLDivElement | null>(null);
+  const needleRef = useRef<HTMLDivElement | null>(null);
   const lastTapRef = useRef<number>(0);
+  const animRafRef = useRef<number | null>(null);
+  const lastEvRef = useRef<number>(value);
+  lastEvRef.current = value;
+
+  const dragSamplesRef = useRef<Array<{ x: number; t: number }>>([]);
+  const pointerActiveRef = useRef<boolean>(false);
 
   const clampStep = (raw: number) => {
     const clamped = Math.max(-2.0, Math.min(2.0, raw));
     return Number((Math.round(clamped * 10) / 10).toFixed(1));
+  };
+
+  const evToPct = (ev: number) => ((ev + 2.0) / 4.0) * 100;
+
+  const cancelAnim = () => {
+    if (animRafRef.current !== null) {
+      cancelAnimationFrame(animRafRef.current);
+      animRafRef.current = null;
+    }
+  };
+
+  useEffect(() => () => cancelAnim(), []);
+
+  useEffect(() => {
+    if (!pointerActiveRef.current && animRafRef.current === null && needleRef.current) {
+      needleRef.current.style.left = `${evToPct(value)}%`;
+    }
+  }, [value]);
+
+  const emitEv = (next: number) => {
+    if (Math.abs(next - lastEvRef.current) >= 0.05) {
+      lastEvRef.current = next;
+      playMechanicalSound("detent");
+      onChange(next);
+    }
+  };
+
+  const runNeedleSnap = (targetEv: number, dirSign: number) => {
+    cancelAnim();
+    const snapped = clampStep(targetEv);
+    emitEv(snapped);
+    const el = needleRef.current;
+    const track = trackRef.current;
+    const targetPct = evToPct(snapped);
+    if (!el || !track || prefersReducedMotion() || dirSign === 0) {
+      if (el) el.style.left = `${targetPct}%`;
+      return;
+    }
+    const width = Math.max(1, track.getBoundingClientRect().width);
+    const overshootPct = (1.5 / width) * 100 * Math.sign(dirSign);
+    const startPct = parseFloat(el.style.left || String(targetPct));
+    const peakPct = Math.max(0, Math.min(100, targetPct + overshootPct));
+    const t0 = performance.now();
+    const duration = 140;
+
+    const tick = (now: number) => {
+      const p = Math.min(1, (now - t0) / duration);
+      let nextPct: number;
+      if (p < 0.45) {
+        const k = p / 0.45;
+        nextPct = startPct + (peakPct - startPct) * (1 - Math.pow(1 - k, 2));
+      } else {
+        const k = (p - 0.45) / 0.55;
+        nextPct = peakPct + (targetPct - peakPct) * (1 - Math.pow(1 - k, 3));
+      }
+      if (needleRef.current) {
+        needleRef.current.style.left = `${nextPct.toFixed(3)}%`;
+      }
+      if (p < 1) {
+        animRafRef.current = requestAnimationFrame(tick);
+      } else {
+        animRafRef.current = null;
+        if (needleRef.current) needleRef.current.style.left = `${targetPct}%`;
+      }
+    };
+    animRafRef.current = requestAnimationFrame(tick);
   };
 
   const updateFromClientX = (clientX: number) => {
@@ -129,28 +214,79 @@ function VernierEvDial({
     const rect = el.getBoundingClientRect();
     if (rect.width <= 0) return;
     const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-    onChange(clampStep(-2.0 + ratio * 4.0));
+    const rawEv = -2.0 + ratio * 4.0;
+    if (needleRef.current) {
+      needleRef.current.style.left = `${(ratio * 100).toFixed(3)}%`;
+    }
+    emitEv(clampStep(rawEv));
   };
 
   const handlePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (disabled) return;
+    cancelAnim();
     const now = performance.now();
     if (now - lastTapRef.current < 280) {
-      onChange(0);
       lastTapRef.current = 0;
+      runNeedleSnap(0, Math.sign(0 - lastEvRef.current));
       return;
     }
     lastTapRef.current = now;
+    pointerActiveRef.current = true;
+    dragSamplesRef.current = [{ x: e.clientX, t: now }];
     e.currentTarget.setPointerCapture(e.pointerId);
     updateFromClientX(e.clientX);
   };
 
   const handlePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (disabled || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+    const now = performance.now();
+    dragSamplesRef.current.push({ x: e.clientX, t: now });
+    if (dragSamplesRef.current.length > 4) dragSamplesRef.current.shift();
     updateFromClientX(e.clientX);
   };
 
-  const pct = ((value + 2.0) / 4.0) * 100;
+  const handlePointerUp = () => {
+    if (!pointerActiveRef.current) return;
+    pointerActiveRef.current = false;
+    const samples = dragSamplesRef.current;
+    const track = trackRef.current;
+    let vPerFrame = 0;
+    if (samples.length >= 2 && track) {
+      const recent = samples.slice(-3);
+      const dt = recent[recent.length - 1].t - recent[0].t;
+      const sinceLast = performance.now() - recent[recent.length - 1].t;
+      if (dt > 0 && sinceLast < 90) {
+        vPerFrame = ((recent[recent.length - 1].x - recent[0].x) / dt) * 16.67;
+      }
+    }
+
+    if (Math.abs(vPerFrame) > 0.6 && track && !prefersReducedMotion()) {
+      const width = Math.max(1, track.getBoundingClientRect().width);
+      let curEv = lastEvRef.current;
+      let vPx = Math.max(-18, Math.min(18, vPerFrame));
+
+      const glide = () => {
+        vPx *= 0.9;
+        const dEv = (vPx / width) * 4.0;
+        curEv = Math.max(-2.0, Math.min(2.0, curEv + dEv));
+        if (needleRef.current) {
+          needleRef.current.style.left = `${evToPct(curEv).toFixed(3)}%`;
+        }
+        emitEv(clampStep(curEv));
+        if (Math.abs(vPx) > 0.4 && curEv > -2.0 && curEv < 2.0) {
+          animRafRef.current = requestAnimationFrame(glide);
+        } else {
+          animRafRef.current = null;
+          runNeedleSnap(curEv, Math.sign(vPx));
+        }
+      };
+      animRafRef.current = requestAnimationFrame(glide);
+    } else {
+      runNeedleSnap(lastEvRef.current, Math.sign(vPerFrame));
+    }
+  };
+
+  const pct = evToPct(value);
 
   return (
     <div
@@ -164,20 +300,22 @@ function VernierEvDial({
       className={`ev-vernier-dial ${disabled ? "is-disabled" : ""}`}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
       onDoubleClick={() => {
-        if (!disabled) onChange(0);
+        if (!disabled) runNeedleSnap(0, 0);
       }}
       onKeyDown={(e) => {
         if (disabled) return;
         if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
           e.preventDefault();
-          onChange(clampStep(value - 0.1));
+          emitEv(clampStep(value - 0.1));
         } else if (e.key === "ArrowRight" || e.key === "ArrowUp") {
           e.preventDefault();
-          onChange(clampStep(value + 0.1));
+          emitEv(clampStep(value + 0.1));
         } else if (e.key === "0" || e.key === "Home") {
           e.preventDefault();
-          onChange(0);
+          emitEv(0);
         }
       }}
     >
@@ -203,7 +341,7 @@ function VernierEvDial({
         <span>+1</span>
         <span>+2</span>
       </div>
-      <div className="ev-vernier-needle" style={{ left: `${pct}%` }} aria-hidden="true" />
+      <div ref={needleRef} className="ev-vernier-needle" style={{ left: `${pct}%` }} aria-hidden="true" />
     </div>
   );
 }
@@ -295,6 +433,7 @@ export function LoupeDarkroomModal({
 
   const handleReproofClick = async () => {
     if (rawPurged || !hasPendingChanges) return;
+    playMechanicalSound("switch");
     setIsReproofing(true);
     try {
       await onReproof(frame, normalizeDarkroomParams(draft));
@@ -305,6 +444,7 @@ export function LoupeDarkroomModal({
 
   const handlePrintClick = async () => {
     if (rawPurged) return;
+    playMechanicalSound("switch");
     setIsPrinting(true);
     try {
       await onPrintFrame(frame);
@@ -377,6 +517,17 @@ export function LoupeDarkroomModal({
   const prevContactUrl = prevContactMap[frame.id] ?? null;
   const activeUrl = frame.contact_url ?? frame.latent_url ?? "";
   const displayImgUrl = comparingOriginal && prevContactUrl ? prevContactUrl : activeUrl;
+  const topExifText = formatExifSummary([
+    frame.aperture,
+    frame.shutter_speed,
+    frame.iso ? `ISO ${frame.iso}` : null,
+  ]);
+  const footExifText = formatExifSummary([
+    frame.camera_model,
+    frame.lens_model,
+    frame.width && frame.height ? `${frame.width}×${frame.height}` : null,
+    "sRGB",
+  ]);
 
   return (
     <div
@@ -385,16 +536,18 @@ export function LoupeDarkroomModal({
       aria-modal="true"
       aria-label={`LOUPE ${frame.frame_number}`}
     >
-      {/* Left: 10x Loupe Stage (#161618 neutral anti-OLED matte surround) */}
+      {/* Left: 10x Loupe Stage (#1C1A17 neutral anti-OLED warm matte surround) */}
       <div className="loupe-stage">
         {!cleanMode && (
           <div className="loupe-topbar">
             <div className="loupe-frame-meta mono">
               <span className="frame-num">{frame.frame_number}</span>
-              <span>·</span>
-              <span>
-                {frame.aperture} · {frame.shutter_speed} · ISO {frame.iso}
-              </span>
+              {topExifText && (
+                <>
+                  <span>·</span>
+                  <span>{topExifText}</span>
+                </>
+              )}
             </div>
 
             <div className="loupe-top-actions">
@@ -433,7 +586,10 @@ export function LoupeDarkroomModal({
               <button
                 type="button"
                 className={`cull-toggle-btn mono ${!frame.selected_for_print ? "culled" : ""}`}
-                onClick={() => void onToggleSelection(frame)}
+                onClick={() => {
+                  playMechanicalSound("switch");
+                  void onToggleSelection(frame);
+                }}
               >
                 {frame.selected_for_print ? "CULL" : "RESTORE"}
               </button>
@@ -643,7 +799,7 @@ export function LoupeDarkroomModal({
 
             {/* EXIF Readout */}
             <div className="loupe-exif-footnote mono">
-              {frame.camera_model} · {frame.lens_model} · {frame.width}×{frame.height} · sRGB
+              {footExifText}
             </div>
           </div>
 

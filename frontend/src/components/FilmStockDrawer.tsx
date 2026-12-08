@@ -1,4 +1,4 @@
-import { PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from "react";
+import { PointerEvent as ReactPointerEvent, useCallback, useEffect, useRef, useState } from "react";
 import { Lock, X } from "lucide-react";
 import {
   EXPOSURE_RATING_OPTIONS,
@@ -8,6 +8,7 @@ import {
   StockId,
   getStockMeta,
 } from "../types/api";
+import { playMechanicalSound } from "../utils/mechanicalAudio";
 
 interface FilmStockDrawerProps {
   open: boolean;
@@ -81,6 +82,15 @@ interface DialOption<T extends string> {
 }
 
 const DIAL_STEP_PX = 58;
+const BOUNDARY_LIMIT_PX = 28;
+const BOUNDARY_DAMPING_K = 60;
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
 
 function KnurledDrumDial<T extends string>({
   kind,
@@ -99,87 +109,159 @@ function KnurledDrumDial<T extends string>({
     0,
     options.findIndex((o) => o.id === value)
   );
+  const maxIdx = options.length - 1;
+  const minTranslateX = -maxIdx * DIAL_STEP_PX;
 
-  const [dragOffsetPx, setDragOffsetPx] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
+
+  const stripRef = useRef<HTMLDivElement | null>(null);
+  const sheenRef = useRef<HTMLDivElement | null>(null);
+  const currentXRef = useRef<number>(-activeIdx * DIAL_STEP_PX);
+  const animRafRef = useRef<number | null>(null);
+  const valueRef = useRef<T>(value);
+  valueRef.current = value;
 
   const dragRef = useRef<{
     pointerId: number;
     startX: number;
-    lastX: number;
-    lastTime: number;
-    velocity: number;
-    startIdx: number;
+    baseTranslateX: number;
+    samples: Array<{ x: number; t: number }>;
     moved: boolean;
     lastDetentIdx: number;
   } | null>(null);
 
-  const maxIdx = options.length - 1;
-
-  const commitIndex = (rawIdx: number) => {
-    const clamped = Math.max(0, Math.min(maxIdx, Math.round(rawIdx)));
-    const next = options[clamped];
-    if (next && next.id !== value) {
-      onChange(next.id);
-      if (typeof navigator !== "undefined" && navigator.vibrate) {
-        navigator.vibrate(8);
-      }
+  const cancelAnim = useCallback(() => {
+    if (animRafRef.current !== null) {
+      cancelAnimationFrame(animRafRef.current);
+      animRafRef.current = null;
     }
-  };
+  }, []);
+
+  const setStripPosition = useCallback((x: number) => {
+    currentXRef.current = x;
+    if (stripRef.current) {
+      stripRef.current.style.transform = `translate3d(${x.toFixed(2)}px, 0, 0)`;
+    }
+    if (sheenRef.current) {
+      sheenRef.current.style.backgroundPositionX = `${(x * 0.35).toFixed(2)}px`;
+    }
+  }, []);
+
+  // Sync position when external value changes (and not dragging/animating)
+  useEffect(() => {
+    if (dragRef.current || animRafRef.current !== null) return;
+    setStripPosition(-activeIdx * DIAL_STEP_PX);
+  }, [activeIdx, setStripPosition]);
+
+  useEffect(() => () => cancelAnim(), [cancelAnim]);
+
+  const commitIndex = useCallback(
+    (rawIdx: number) => {
+      const clamped = Math.max(0, Math.min(maxIdx, Math.round(rawIdx)));
+      const next = options[clamped];
+      if (next && next.id !== valueRef.current) {
+        onChange(next.id);
+      }
+      return clamped;
+    },
+    [maxIdx, onChange, options]
+  );
+
+  const runBallDetentSnap = useCallback(
+    (targetIdx: number, directionSign: number) => {
+      cancelAnim();
+      const clampedIdx = commitIndex(targetIdx);
+      const targetX = -clampedIdx * DIAL_STEP_PX;
+      const startX = currentXRef.current;
+
+      if (prefersReducedMotion() || Math.abs(targetX - startX) < 0.25) {
+        setStripPosition(targetX);
+        return;
+      }
+
+      const dir = directionSign !== 0 ? Math.sign(directionSign) : Math.sign(targetX - startX) || 1;
+      const overshootX = targetX + dir * 1.8;
+      const durationMs = 150;
+      const t0 = performance.now();
+
+      const tick = (now: number) => {
+        const p = Math.min(1, (now - t0) / durationMs);
+        let nextX: number;
+        if (p < 0.48) {
+          const k = p / 0.48;
+          const eased = 1 - Math.pow(1 - k, 2);
+          nextX = startX + (overshootX - startX) * eased;
+        } else {
+          const k = (p - 0.48) / 0.52;
+          const eased = 1 - Math.pow(1 - k, 3);
+          nextX = overshootX + (targetX - overshootX) * eased;
+        }
+        setStripPosition(nextX);
+        if (p < 1) {
+          animRafRef.current = requestAnimationFrame(tick);
+        } else {
+          animRafRef.current = null;
+          setStripPosition(targetX);
+        }
+      };
+
+      animRafRef.current = requestAnimationFrame(tick);
+    },
+    [cancelAnim, commitIndex, setStripPosition]
+  );
 
   const handlePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (disabled) return;
+    cancelAnim();
     e.currentTarget.setPointerCapture(e.pointerId);
     const now = performance.now();
+    const startDetent = Math.max(
+      0,
+      Math.min(maxIdx, Math.round(-currentXRef.current / DIAL_STEP_PX))
+    );
     dragRef.current = {
       pointerId: e.pointerId,
       startX: e.clientX,
-      lastX: e.clientX,
-      lastTime: now,
-      velocity: 0,
-      startIdx: activeIdx,
+      baseTranslateX: currentXRef.current,
+      samples: [{ x: e.clientX, t: now }],
       moved: false,
-      lastDetentIdx: activeIdx,
+      lastDetentIdx: startDetent,
     };
     setIsDragging(true);
-    setDragOffsetPx(0);
   };
 
   const handlePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
     const state = dragRef.current;
     if (!state || state.pointerId !== e.pointerId || disabled) return;
+
     const now = performance.now();
-    const dt = Math.max(1, now - state.lastTime);
-    const dxStep = e.clientX - state.lastX;
-    state.velocity = dxStep / dt; // px / ms
-    state.lastX = e.clientX;
-    state.lastTime = now;
+    state.samples.push({ x: e.clientX, t: now });
+    if (state.samples.length > 4) state.samples.shift();
 
     const totalDx = e.clientX - state.startX;
     if (Math.abs(totalDx) > 5) {
       state.moved = true;
     }
 
-    // Dragging drum right decreases index (moves left labels under center triangle), left increases index
-    const rawVirtualIdx = state.startIdx - totalDx / DIAL_STEP_PX;
-    let clampedOffsetPx = totalDx;
-    if (rawVirtualIdx < 0) {
-      const overPx = -rawVirtualIdx * DIAL_STEP_PX;
-      clampedOffsetPx = state.startIdx * DIAL_STEP_PX + overPx * 0.28;
-    } else if (rawVirtualIdx > maxIdx) {
-      const overPx = (rawVirtualIdx - maxIdx) * DIAL_STEP_PX;
-      clampedOffsetPx = (state.startIdx - maxIdx) * DIAL_STEP_PX - overPx * 0.28;
+    const rawX = state.baseTranslateX + totalDx;
+    let visualX = rawX;
+    if (rawX > 0) {
+      visualX = BOUNDARY_LIMIT_PX * Math.tanh(rawX / BOUNDARY_DAMPING_K);
+    } else if (rawX < minTranslateX) {
+      const over = minTranslateX - rawX;
+      visualX = minTranslateX - BOUNDARY_LIMIT_PX * Math.tanh(over / BOUNDARY_DAMPING_K);
     }
 
-    const nearestIdx = Math.max(0, Math.min(maxIdx, Math.round(rawVirtualIdx)));
+    const nearestIdx = Math.max(0, Math.min(maxIdx, Math.round(-visualX / DIAL_STEP_PX)));
     if (nearestIdx !== state.lastDetentIdx) {
       state.lastDetentIdx = nearestIdx;
+      playMechanicalSound("detent");
       if (typeof navigator !== "undefined" && navigator.vibrate) {
         navigator.vibrate(6);
       }
     }
 
-    setDragOffsetPx(clampedOffsetPx);
+    setStripPosition(visualX);
   };
 
   const finishDrag = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -189,23 +271,73 @@ function KnurledDrumDial<T extends string>({
     setIsDragging(false);
 
     if (!state.moved) {
-      // Tap left/right of center steps to prev/next detent
       const rect = e.currentTarget.getBoundingClientRect();
       const relX = e.clientX - rect.left - rect.width / 2;
       if (Math.abs(relX) > 18) {
-        commitIndex(state.startIdx + (relX > 0 ? 1 : -1));
+        const nextIdx = Math.max(0, Math.min(maxIdx, activeIdx + (relX > 0 ? 1 : -1)));
+        if (nextIdx !== activeIdx) playMechanicalSound("detent");
+        runBallDetentSnap(nextIdx, relX > 0 ? -1 : 1);
+      } else {
+        runBallDetentSnap(activeIdx, 0);
       }
-      setDragOffsetPx(0);
       return;
     }
 
-    const projectedDx = dragOffsetPx + state.velocity * 110;
-    const targetIdx = state.startIdx - projectedDx / DIAL_STEP_PX;
-    setDragOffsetPx(0);
-    commitIndex(targetIdx);
-  };
+    // Compute instantaneous velocity (px/frame at 60Hz) from last 3 pointer intervals
+    let vPerFrame = 0;
+    const s = state.samples;
+    if (s.length >= 2) {
+      const recent = s.slice(-3);
+      const dt = recent[recent.length - 1].t - recent[0].t;
+      const sinceLast = performance.now() - recent[recent.length - 1].t;
+      if (dt > 0 && sinceLast < 90) {
+        const dx = recent[recent.length - 1].x - recent[0].x;
+        vPerFrame = (dx / dt) * 16.67;
+      }
+    }
 
-  const baseTranslate = -activeIdx * DIAL_STEP_PX + dragOffsetPx;
+    if (Math.abs(vPerFrame) > 0.6 && !prefersReducedMotion()) {
+      let x = currentXRef.current;
+      let v = Math.max(-22, Math.min(22, vPerFrame));
+      let lastDetent = state.lastDetentIdx;
+
+      const stepMomentum = () => {
+        const outOfBounds = x > 0 || x < minTranslateX;
+        v *= outOfBounds ? 0.25 : 0.9;
+        x += v;
+
+        // Clamp soft outer limit
+        if (x > BOUNDARY_LIMIT_PX) x = BOUNDARY_LIMIT_PX;
+        if (x < minTranslateX - BOUNDARY_LIMIT_PX) x = minTranslateX - BOUNDARY_LIMIT_PX;
+
+        const nearest = Math.max(0, Math.min(maxIdx, Math.round(-x / DIAL_STEP_PX)));
+        if (nearest !== lastDetent) {
+          lastDetent = nearest;
+          playMechanicalSound("detent");
+          if (typeof navigator !== "undefined" && navigator.vibrate) {
+            navigator.vibrate(5);
+          }
+        }
+        setStripPosition(x);
+
+        const stopThresh = outOfBounds ? 0.75 : 0.45;
+        if (Math.abs(v) > stopThresh) {
+          animRafRef.current = requestAnimationFrame(stepMomentum);
+        } else {
+          animRafRef.current = null;
+          runBallDetentSnap(nearest, Math.sign(v) || 1);
+        }
+      };
+
+      animRafRef.current = requestAnimationFrame(stepMomentum);
+    } else {
+      const nearest = Math.max(
+        0,
+        Math.min(maxIdx, Math.round(-currentXRef.current / DIAL_STEP_PX))
+      );
+      runBallDetentSnap(nearest, Math.sign(vPerFrame));
+    }
+  };
 
   return (
     <div className={`knurled-dial-row ${disabled ? "is-locked" : ""}`}>
@@ -249,21 +381,24 @@ function KnurledDrumDial<T extends string>({
           if (disabled) return;
           if (e.key === "ArrowLeft") {
             e.preventDefault();
-            commitIndex(activeIdx - 1);
+            const next = Math.max(0, activeIdx - 1);
+            if (next !== activeIdx) playMechanicalSound("detent");
+            runBallDetentSnap(next, 1);
           } else if (e.key === "ArrowRight") {
             e.preventDefault();
-            commitIndex(activeIdx + 1);
+            const next = Math.min(maxIdx, activeIdx + 1);
+            if (next !== activeIdx) playMechanicalSound("detent");
+            runBallDetentSnap(next, -1);
           }
         }}
       >
+        <div ref={sheenRef} className="knurled-specular-sheen" aria-hidden="true" />
         <span className="knurled-red-triangle" aria-hidden="true" />
         <div
+          ref={stripRef}
           className="knurled-drum-strip"
           style={{
-            transform: `translate3d(${baseTranslate}px, 0, 0)`,
-            transition: isDragging
-              ? "none"
-              : "transform var(--duration-detent) var(--ease-detent)",
+            transform: `translate3d(${-activeIdx * DIAL_STEP_PX}px, 0, 0)`,
           }}
         >
           {options.map((opt, idx) => {
@@ -301,6 +436,7 @@ export function FilmStockDrawer({
   const [selectedStock, setSelectedStock] = useState<StockId>(initialStock);
   const [rating, setRating] = useState<ExposureRating>(initialRating);
   const [processMode, setProcessMode] = useState<ProcessMode>(initialProcess);
+  const [failedTabs, setFailedTabs] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     if (!open) return;
@@ -325,6 +461,7 @@ export function FilmStockDrawer({
   const isE6Locked = !meta.supportsOverexposureRating && !meta.supportsPushProcess;
 
   const handleSelectStock = (stockId: StockId) => {
+    playMechanicalSound("detent");
     setSelectedStock(stockId);
     const nextMeta = getStockMeta(stockId);
     if (!nextMeta.supportsOverexposureRating) setRating("box");
@@ -333,6 +470,7 @@ export function FilmStockDrawer({
 
   const handleSubmit = async () => {
     if (busy) return;
+    playMechanicalSound("switch");
     await onSubmit({
       stock: selectedStock,
       exposure_rating: meta.supportsOverexposureRating ? rating : "box",
@@ -370,7 +508,7 @@ export function FilmStockDrawer({
           </button>
         </div>
 
-        {/* 2. Independently Scrollable 1:1 Film-Tab Wall */}
+        {/* 2. Independently Scrollable 1:1 Film-Tab Wall (pure box-end graphics, zero overlaid text) */}
         <div className="film-drawer-wall">
           {PROCESS_GROUPS.map((group) => (
             <div key={group.label} className="film-group-block">
@@ -379,41 +517,41 @@ export function FilmStockDrawer({
                 {group.stocks.map((stockId) => {
                   const s = getStockMeta(stockId);
                   const active = selectedStock === stockId;
+                  const isFailed = Boolean(failedTabs[stockId]);
                   return (
                     <button
                       key={stockId}
                       type="button"
                       className={`film-tab-tile ${active ? "is-selected" : ""}`}
-                      style={
-                        active
-                          ? ({ "--tile-accent": s.badgeVar } as React.CSSProperties)
-                          : undefined
-                      }
                       onClick={() => handleSelectStock(stockId)}
+                      aria-label={s.displayName}
                       aria-pressed={active}
                     >
                       <div className="film-tab-box">
-                        <img
-                          src={`/film-tabs/${stockId}.webp`}
-                          alt={s.shortName}
-                          className="film-tab-img"
-                          loading="lazy"
-                          draggable={false}
-                        />
-                        <span
-                          className="film-tab-accent-bar"
-                          style={{ background: s.badgeVar }}
-                          aria-hidden="true"
-                        />
-                        <div className="film-tab-stamp">
-                          <span className="film-tab-brand mono">
-                            {s.brand.toUpperCase()}
-                            {s.emulsionCode ? ` · ${s.emulsionCode}` : ""}
-                          </span>
-                          <span className="film-tab-name mono">
-                            {s.shortName.toUpperCase()}
-                          </span>
-                        </div>
+                        {isFailed ? (
+                          <div className="film-tab-fallback">
+                            <span className="film-tab-brand mono">
+                              {s.brand.toUpperCase()}
+                              {s.emulsionCode ? ` · ${s.emulsionCode}` : ""}
+                            </span>
+                            <span className="film-tab-name mono">
+                              {s.shortName.toUpperCase()}
+                            </span>
+                          </div>
+                        ) : (
+                          <img
+                            src={`/film-tabs/${stockId}.webp`}
+                            alt={s.shortName}
+                            className="film-tab-img"
+                            loading="lazy"
+                            draggable={false}
+                            onError={() =>
+                              setFailedTabs((prev) =>
+                                prev[stockId] ? prev : { ...prev, [stockId]: true }
+                              )
+                            }
+                          />
+                        )}
                       </div>
                     </button>
                   );
