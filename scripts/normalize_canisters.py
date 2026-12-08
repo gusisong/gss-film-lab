@@ -62,18 +62,36 @@ def _load_font(path: Path, size: int) -> ImageFont.FreeTypeFont | ImageFont.Imag
 def _sample_corner_bg_rgb(rgb_img: Image.Image, fallback_rgb: tuple[int, int, int]) -> tuple[int, int, int]:
     w, h = rgb_img.size
     patch = max(4, min(16, w // 16, h // 16))
+    corner_meds: list[tuple[int, int, int]] = []
     rs: list[int] = []
     gs: list[int] = []
     bs: list[int] = []
     for cx, cy in ((0, 0), (w - patch, 0), (0, h - patch), (w - patch, h - patch)):
         crop = rgb_img.crop((cx, cy, cx + patch, cy + patch))
+        crs: list[int] = []
+        cgs: list[int] = []
+        cbs: list[int] = []
         for r, g, b in crop.get_flattened_data():
+            crs.append(r)
+            cgs.append(g)
+            cbs.append(b)
             rs.append(r)
             gs.append(g)
             bs.append(b)
+        if crs:
+            corner_meds.append(
+                (int(statistics.median(crs)), int(statistics.median(cgs)), int(statistics.median(cbs)))
+            )
     if not rs:
         return fallback_rgb
     med = (int(statistics.median(rs)), int(statistics.median(gs)), int(statistics.median(bs)))
+    if len(corner_meds) == 4:
+        spread = max(
+            max(c[ch] for c in corner_meds) - min(c[ch] for c in corner_meds)
+            for ch in range(3)
+        )
+        if spread <= 16:
+            return med
     if max(abs(med[0] - fallback_rgb[0]), abs(med[1] - fallback_rgb[1]), abs(med[2] - fallback_rgb[2])) <= 28:
         return med
     return fallback_rgb
@@ -157,31 +175,35 @@ def _keep_primary_component(alpha_img: Image.Image) -> Image.Image:
     return ImageChops.darker(alpha_img, mask_dilated)
 
 
-def matte_canister_image(
-    src_img: Image.Image,
-    *,
-    bg_rgb: tuple[int, int, int] = (13, 13, 15),
-    bg_tolerance: float = 18.0,
-) -> Image.Image:
-    """Remove solid dark background via border-seeded flood-fill + anti-aliased fringe decontamination."""
-    rgba = src_img.convert("RGBA")
-    if _has_transparent_corners(rgba):
-        cleaned_a = _keep_primary_component(rgba.getchannel("A"))
-        out = rgba.copy()
-        out.putalpha(cleaned_a)
-        return out
+def _is_fake_checkerboard_bg(rgb_img: Image.Image) -> bool:
+    """Detect AI-painted light-gray/white transparency checkerboards in image corners."""
+    w, h = rgb_img.size
+    patch = max(16, min(48, w // 4, h // 4))
+    if patch < 8:
+        return False
 
-    w, h = rgba.size
-    rgb = rgba.convert("RGB")
-    effective_bg = _sample_corner_bg_rgb(rgb, bg_rgb)
+    corners = ((0, 0), (w - patch, 0), (0, h - patch), (w - patch, h - patch))
+    hits = 0
+    for cx, cy in corners:
+        crop = rgb_img.crop((cx, cy, cx + patch, cy + patch))
+        lumas: list[float] = []
+        chromas: list[int] = []
+        for r, g, b in crop.get_flattened_data():
+            lumas.append((r + g + b) / 3.0)
+            chromas.append(max(r, g, b) - min(r, g, b))
+        lumas.sort()
+        chromas.sort()
+        n = len(lumas)
+        p10_luma = lumas[n // 10]
+        p90_luma = lumas[(n * 9) // 10]
+        med_chroma = chromas[n // 2]
+        if p10_luma >= 130.0 and p90_luma >= 220.0 and (p90_luma - p10_luma) >= 40.0 and med_chroma <= 12:
+            hits += 1
+    return hits >= 3
 
-    diff = ImageChops.difference(rgb, Image.new("RGB", (w, h), effective_bg))
-    r_d, g_d, b_d = diff.split()
-    max_diff = ImageChops.lighter(ImageChops.lighter(r_d, g_d), b_d)
 
-    tol_int = max(4, round(bg_tolerance))
-    raw = bytearray(max_diff.point(lambda v: 1 if v <= tol_int else 0).tobytes())
-
+def _border_flood_fill_mask(raw: bytearray, w: int, h: int) -> Image.Image:
+    """Run border-seeded scanline flood fill on a 0/1 candidate bg mask, returning L alpha."""
     q: deque[tuple[int, int]] = deque()
     for x in range(w):
         if raw[x] == 1:
@@ -229,7 +251,133 @@ def matte_canister_image(
 
     # Hard mask: exterior (2) -> 0, interior (0 or enclosed 1) -> 255
     alpha_hard = Image.frombytes("L", (w, h), bytes(raw)).point(lambda v: 0 if v == 2 else 255)
-    alpha_hard = _keep_primary_component(alpha_hard)
+    return _keep_primary_component(alpha_hard)
+
+
+def _sample_neighbor_rgb(
+    rgb_bytes: bytearray,
+    mask_bytes: bytes,
+    w: int,
+    h: int,
+    x: int,
+    y: int,
+    *,
+    radius: int = 2,
+    want_nonzero: bool = True,
+) -> tuple[float, float, float] | None:
+    """Average RGB of nearby pixels matching the mask condition."""
+    sr = sg = sb = 0.0
+    cnt = 0
+    for ny in range(max(0, y - radius), min(h, y + radius + 1)):
+        row_off = ny * w
+        for nx in range(max(0, x - radius), min(w, x + radius + 1)):
+            val = mask_bytes[row_off + nx]
+            if (val > 0) == want_nonzero:
+                p3 = (row_off + nx) * 3
+                sr += rgb_bytes[p3]
+                sg += rgb_bytes[p3 + 1]
+                sb += rgb_bytes[p3 + 2]
+                cnt += 1
+    if cnt == 0:
+        return None
+    return (sr / cnt, sg / cnt, sb / cnt)
+
+
+def _decontaminate_checkerboard_fringe(
+    rgb: Image.Image,
+    alpha_hard: Image.Image,
+) -> Image.Image:
+    """Smooth outer anti-aliased fringe and strip bright checkerboard bleed on dark canisters."""
+    w, h = rgb.size
+    eroded = alpha_hard.filter(ImageFilter.MinFilter(5))
+    ext_dilated = ImageChops.invert(alpha_hard).filter(ImageFilter.MaxFilter(5))
+
+    rgb_bytes = bytearray(rgb.tobytes())
+    alpha_bytes = bytearray(alpha_hard.tobytes())
+    eroded_bytes = eroded.tobytes()
+    ext_dil_bytes = ext_dilated.tobytes()
+    hard_bytes = alpha_hard.tobytes()
+
+    for y in range(h):
+        row_off = y * w
+        for x in range(w):
+            idx = row_off + x
+            if alpha_bytes[idx] == 0:
+                continue
+            if eroded_bytes[idx] == 0 and ext_dil_bytes[idx] > 0:
+                p3 = idx * 3
+                pr = rgb_bytes[p3]
+                pg = rgb_bytes[p3 + 1]
+                pb = rgb_bytes[p3 + 2]
+                chroma = max(pr, pg, pb) - min(pr, pg, pb)
+                p_luma = (pr + pg + pb) / 3.0
+
+                fg = _sample_neighbor_rgb(rgb_bytes, eroded_bytes, w, h, x, y, radius=2, want_nonzero=True)
+                bg = _sample_neighbor_rgb(rgb_bytes, hard_bytes, w, h, x, y, radius=2, want_nonzero=False)
+                if fg is None or bg is None:
+                    continue
+
+                fg_luma = (fg[0] + fg[1] + fg[2]) / 3.0
+                bg_luma = (bg[0] + bg[1] + bg[2]) / 3.0
+
+                if bg_luma > fg_luma + 35.0 and chroma <= 22 and p_luma > fg_luma + 12.0:
+                    a = (bg_luma - p_luma) / (bg_luma - fg_luma)
+                    a = max(0.0, min(1.0, a))
+                    if a <= 0.08:
+                        alpha_bytes[idx] = 0
+                    else:
+                        alpha_bytes[idx] = round(a * 255)
+                        rgb_bytes[p3] = round(fg[0])
+                        rgb_bytes[p3 + 1] = round(fg[1])
+                        rgb_bytes[p3 + 2] = round(fg[2])
+
+    out_rgb = Image.frombytes("RGB", (w, h), bytes(rgb_bytes))
+    out_alpha = Image.frombytes("L", (w, h), bytes(alpha_bytes))
+    out_rgba = out_rgb.convert("RGBA")
+    out_rgba.putalpha(out_alpha)
+    return out_rgba
+
+
+def matte_canister_image(
+    src_img: Image.Image,
+    *,
+    bg_rgb: tuple[int, int, int] = (13, 13, 15),
+    bg_tolerance: float = 18.0,
+) -> Image.Image:
+    """Remove solid dark or fake-checkerboard background via flood-fill + fringe decontamination."""
+    rgba = src_img.convert("RGBA")
+    if _has_transparent_corners(rgba):
+        cleaned_a = _keep_primary_component(rgba.getchannel("A"))
+        out = rgba.copy()
+        out.putalpha(cleaned_a)
+        return out
+
+    w, h = rgba.size
+    rgb = rgba.convert("RGB")
+    if _is_fake_checkerboard_bg(rgb):
+        src_bytes = rgb.tobytes()
+        raw = bytearray(w * h)
+        for idx in range(w * h):
+            p3 = idx * 3
+            r = src_bytes[p3]
+            g = src_bytes[p3 + 1]
+            b = src_bytes[p3 + 2]
+            mn = min(r, g, b)
+            mx = max(r, g, b)
+            if mn >= 130 and (mx - mn) <= 22:
+                raw[idx] = 1
+        alpha_hard = _border_flood_fill_mask(raw, w, h)
+        return _decontaminate_checkerboard_fringe(rgb, alpha_hard)
+
+    effective_bg = _sample_corner_bg_rgb(rgb, bg_rgb)
+
+    diff = ImageChops.difference(rgb, Image.new("RGB", (w, h), effective_bg))
+    r_d, g_d, b_d = diff.split()
+    max_diff = ImageChops.lighter(ImageChops.lighter(r_d, g_d), b_d)
+
+    tol_int = max(4, round(bg_tolerance))
+    raw = bytearray(max_diff.point(lambda v: 1 if v <= tol_int else 0).tobytes())
+    alpha_hard = _border_flood_fill_mask(raw, w, h)
 
     # Identify exterior-touching 2px fringe band for smooth alpha & RGB decontamination
     eroded = alpha_hard.filter(ImageFilter.MinFilter(5))
@@ -350,6 +498,120 @@ def _apply_tone_scale(rgba_img: Image.Image, factor: float) -> Image.Image:
     return Image.merge("RGBA", (r.point(lut), g.point(lut), b.point(lut), a))
 
 
+def _straighten_canister_sidewalls(rgba_img: Image.Image) -> Image.Image:
+    """Straighten 1-2px checkerboard/JPEG edge jitter along straight vertical cylinder walls."""
+    w, h = rgba_img.size
+    alpha_bytes = bytearray(rgba_img.getchannel("A").tobytes())
+    rgb_bytes = bytearray(rgba_img.convert("RGB").tobytes())
+
+    y_top = -1
+    y_bot = -1
+    x_left: dict[int, int] = {}
+    x_right: dict[int, int] = {}
+    for y in range(h):
+        off = y * w
+        xl = -1
+        xr = -1
+        for x in range(w):
+            if alpha_bytes[off + x] >= 128:
+                if xl < 0:
+                    xl = x
+                xr = x
+        if xl >= 0:
+            if y_top < 0:
+                y_top = y
+            y_bot = y
+            x_left[y] = xl
+            x_right[y] = xr
+
+    if y_top < 0 or (y_bot - y_top) < 100:
+        return rgba_img
+
+    h_obj = y_bot - y_top
+    y_mid0 = y_top + int(h_obj * 0.30)
+    y_mid1 = y_top + int(h_obj * 0.78)
+    l_mid = [x_left[y] for y in range(y_mid0, y_mid1 + 1) if y in x_left]
+    r_mid = [x_right[y] for y in range(y_mid0, y_mid1 + 1) if y in x_right]
+    if not l_mid or not r_mid:
+        return rgba_img
+
+    med_l = round(statistics.median(l_mid))
+
+    # For canisters with a protruding right film leader (unexposed_black), use lower-middle rows
+    if max(r_mid) - min(r_mid) > 12:
+        r_low = [
+            x_right[y]
+            for y in range(y_top + int(h_obj * 0.62), y_top + int(h_obj * 0.80) + 1)
+            if y in x_right
+        ]
+        med_r = round(statistics.median(r_low)) if r_low else round(statistics.median(r_mid))
+        r_seed_y = y_top + int(h_obj * 0.70)
+    else:
+        med_r = round(statistics.median(r_mid))
+        r_seed_y = (y_mid0 + y_mid1) // 2
+
+    def _find_contiguous_run(
+        coords: dict[int, int], seed_y: int, target_x: int, tol: int = 3
+    ) -> tuple[int, int] | None:
+        if seed_y not in coords or abs(coords[seed_y] - target_x) > tol:
+            # Find closest row inside mid band matching target_x
+            best_y = None
+            for yy in range(y_mid0, y_mid1 + 1):
+                if yy in coords and abs(coords[yy] - target_x) <= tol:
+                    best_y = yy
+                    break
+            if best_y is None:
+                return None
+            seed_y = best_y
+        y0 = seed_y
+        while (y0 - 1) in coords and abs(coords[y0 - 1] - target_x) <= tol:
+            y0 -= 1
+        y1 = seed_y
+        while (y1 + 1) in coords and abs(coords[y1 + 1] - target_x) <= tol:
+            y1 += 1
+        # Keep 2px inside the run ends so rounded cap shoulders are never squared off
+        if (y1 - y0) < int(h_obj * 0.35):
+            return None
+        return (y0 + 2, y1 - 2)
+
+    l_run = _find_contiguous_run(x_left, (y_mid0 + y_mid1) // 2, med_l, tol=3)
+    r_run = _find_contiguous_run(x_right, r_seed_y, med_r, tol=3)
+
+    if l_run is not None:
+        ly0, ly1 = l_run
+        for y in range(ly0, ly1 + 1):
+            off = y * w
+            for x in range(max(0, med_l - 4), med_l):
+                alpha_bytes[off + x] = 0
+            src_x = min(w - 1, med_l + 3)
+            src_p3 = (off + src_x) * 3
+            sr, sg, sb = rgb_bytes[src_p3], rgb_bytes[src_p3 + 1], rgb_bytes[src_p3 + 2]
+            for x in range(med_l, min(w, med_l + 3)):
+                if alpha_bytes[off + x] < 255:
+                    alpha_bytes[off + x] = 255
+                    p3 = (off + x) * 3
+                    rgb_bytes[p3], rgb_bytes[p3 + 1], rgb_bytes[p3 + 2] = sr, sg, sb
+
+    if r_run is not None:
+        ry0, ry1 = r_run
+        for y in range(ry0, ry1 + 1):
+            off = y * w
+            for x in range(med_r + 1, min(w, med_r + 5)):
+                alpha_bytes[off + x] = 0
+            src_x = max(0, med_r - 3)
+            src_p3 = (off + src_x) * 3
+            sr, sg, sb = rgb_bytes[src_p3], rgb_bytes[src_p3 + 1], rgb_bytes[src_p3 + 2]
+            for x in range(max(0, med_r - 2), med_r + 1):
+                if alpha_bytes[off + x] < 255:
+                    alpha_bytes[off + x] = 255
+                    p3 = (off + x) * 3
+                    rgb_bytes[p3], rgb_bytes[p3 + 1], rgb_bytes[p3 + 2] = sr, sg, sb
+
+    out = Image.frombytes("RGB", (w, h), bytes(rgb_bytes)).convert("RGBA")
+    out.putalpha(Image.frombytes("L", (w, h), bytes(alpha_bytes)))
+    return out
+
+
 def normalize_canister(
     src_img: Image.Image,
     *,
@@ -388,6 +650,7 @@ def normalize_canister(
 
     canvas = Image.new("RGBA", (WORK_W, WORK_H), (0, 0, 0, 0))
     canvas.alpha_composite(scaled, dest=(paste_x, paste_y))
+    canvas = _straighten_canister_sidewalls(canvas)
 
     if abs(tone_factor - 1.0) >= 1e-3:
         canvas = _apply_tone_scale(canvas, tone_factor)
@@ -518,13 +781,12 @@ def run_batch(
     bg_rgb = _hex_to_rgb(bg_hex)
     loaded: list[tuple[str, Image.Image]] = []
     for sid in ordered_ids:
-        raw_path = raw_dir / f"{sid}.png"
-        if not raw_path.exists():
-            alt = raw_dir / f"{sid}.webp"
-            if alt.exists():
-                raw_path = alt
-            else:
-                continue
+        raw_path = next(
+            (cand for ext in (".png", ".webp", ".jpg", ".jpeg") if (cand := raw_dir / f"{sid}{ext}").exists()),
+            None,
+        )
+        if raw_path is None:
+            continue
         loaded.append((sid, Image.open(raw_path).convert("RGBA")))
 
     if not loaded:
