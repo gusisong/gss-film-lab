@@ -180,9 +180,9 @@
 - [x] 生命周期闭环：`RE-ROLL`（`POST /api/v1/rolls/{id}/apply-stock` 强制 `scope="all"` + 能力位清洗不支持滤镜 + `print_dirty=true` + `render_generation` 递增，`raw_purged=true` 返回 `409`）；任意阶段 `ADD DNG` 与 `DEV +N`；`DELETE /api/v1/frames/{id}` 硬删除单帧（不重排存留帧号、新帧 `MAX+1`、清理衍生文件与硬链接）；`DELETE /api/v1/rolls/{id}` 空盒 `DISCARD`（非空 `409`）及 24h/7d GC。
 - [x] 全局档案统计与零空间硬链接：`GET /api/v1/stats/archive`（有效卷总导入帧数含红蜡笔、不含 24M、EXIF 时间跨度与分卷明细）；`~/film-lab-data/immich-prints/<roll_slug>/` 同盘 POSIX 硬链接（`IMMICH_EXPORT_BORDER=none|35mm`，**默认 `none`**）。
 
-### 阶段 2D-2：暗盒与机背标 `ADR-015 v4` 管线重构（AI 视觉锚点 + Python 归一化，进行中）
+### 阶段 2D-2：暗盒与机背标 `ADR-015 v4` 管线重构（AI 视觉锚点 + Python 归一化，后置至阶段 2C 之后）
 - [x] 清理/归档旧版 Blender 建模与 UV 烘焙脚本，完成 `scripts/specs/canister_palettes.json`、`scripts/validate_canister_palettes.py`、`scripts/normalize_canisters.py` 与 `scripts/generate_film_tabs.py` 工具链建设，并批量生成 27 张 `256×256` `1:1` 机背方块标至 `frontend/public/film-tabs/`。
-- [ ] 收集 27 款实拍图提炼主题配色并完成门禁 1（色卡表确认）→ 门禁 2（28 枚 AI 原稿逐批质检）→ 门禁 3（`normalize_canisters.py` 输出 `660×840` & `160×204` 并通过 `scratch/canisters_28_review.png` 终审），同时更新 `canister_frame` PWA 图标。
+- [ ] **（后置至 `v1.0.0` / 阶段 2C 之后）** 收集剩余 24 款实拍图提炼主题配色并完成门禁 1（色卡表确认）→ 门禁 2（28 枚 AI 原稿逐批质检）→ 门禁 3（`normalize_canisters.py` 输出 `660×840` & `160×204` 并通过 `scratch/canisters_28_review.png` 终审），同时将桌面图标切换为 `canister_frame`（当前缺失暗盒安全兜底至 `unexposed_black`，桌面图标保持 `rangefinder`）。
 
 ### 阶段 2D-3：全局基线、4 位 PIN、3 列干燥箱与单页收藏柜（已完成）
 - [x] 全暗房 UI 零汉字重构；`tokens.css` 预置 `LeicaSans` / `LG1050` 本地 `.gitignore` 插槽并默认加载 `D-DIN`（`tabular-nums`）。
