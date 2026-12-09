@@ -1,14 +1,18 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   RollSummary,
   UNEXPOSED_CANISTER_IMAGE,
   getStockMeta,
 } from "../types/api";
+import { BorosilicateTankOverlay } from "./BorosilicateTankOverlay";
 import { formatRollMonthDay } from "../utils/dateFormat";
+import { playMechanicalSound } from "../utils/mechanicalAudio";
 
 interface CanisterCardProps {
   roll: RollSummary;
   onOpenRoll: (rollId: string) => void;
+  onLongPress?: (roll: RollSummary, anchorEl: HTMLElement) => void;
+  isQuickMenuOpen?: boolean;
 }
 
 export function isRollUndeveloped(roll: RollSummary): boolean {
@@ -38,15 +42,37 @@ function getTankState(roll: RollSummary): {
   return null;
 }
 
-export function CanisterCard({ roll, onOpenRoll }: CanisterCardProps) {
+export function CanisterCard({
+  roll,
+  onOpenRoll,
+  onLongPress,
+  isQuickMenuOpen = false,
+}: CanisterCardProps) {
   const unexposed = isRollUndeveloped(roll);
   const stockMeta = getStockMeta(roll.default_stock);
   const canisterPng = unexposed ? UNEXPOSED_CANISTER_IMAGE : stockMeta.canisterImage;
   const [imgFallback, setImgFallback] = useState(false);
+  const [isPressingLong, setIsPressingLong] = useState(false);
+
+  const btnRef = useRef<HTMLButtonElement | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+  const startCoordRef = useRef<{ x: number; y: number } | null>(null);
+  const suppressNextClickRef = useRef(false);
 
   useEffect(() => {
     setImgFallback(false);
   }, [canisterPng]);
+
+  const cancelLongPress = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    startCoordRef.current = null;
+    setIsPressingLong(false);
+  };
+
+  useEffect(() => () => cancelLongPress(), []);
 
   const resolvedPng = imgFallback ? UNEXPOSED_CANISTER_IMAGE : canisterPng;
   const resolvedWebp = resolvedPng.replace(/\.png$/i, ".webp");
@@ -55,9 +81,55 @@ export function CanisterCard({ roll, onOpenRoll }: CanisterCardProps) {
 
   return (
     <button
+      ref={btnRef}
       type="button"
-      className="canister-card"
-      onClick={() => onOpenRoll(roll.id)}
+      className={`canister-card ${isPressingLong || isQuickMenuOpen ? "is-long-pressed" : ""}`}
+      onContextMenu={(e) => e.preventDefault()}
+      onTouchStart={(e) => {
+        if (!onLongPress || e.touches.length !== 1) {
+          cancelLongPress();
+          return;
+        }
+        const t = e.touches[0];
+        startCoordRef.current = { x: t.clientX, y: t.clientY };
+        suppressNextClickRef.current = false;
+        longPressTimerRef.current = window.setTimeout(() => {
+          longPressTimerRef.current = null;
+          suppressNextClickRef.current = true;
+          setIsPressingLong(true);
+          playMechanicalSound("latch");
+          if (typeof navigator !== "undefined" && navigator.vibrate) {
+            navigator.vibrate(12);
+          }
+          if (btnRef.current) {
+            onLongPress(roll, btnRef.current);
+          }
+        }, 400);
+      }}
+      onTouchMove={(e) => {
+        if (!startCoordRef.current) return;
+        if (e.touches.length !== 1) {
+          cancelLongPress();
+          return;
+        }
+        const t = e.touches[0];
+        if (Math.hypot(t.clientX - startCoordRef.current.x, t.clientY - startCoordRef.current.y) >= 8) {
+          cancelLongPress();
+        }
+      }}
+      onTouchEnd={() => {
+        cancelLongPress();
+      }}
+      onTouchCancel={() => {
+        cancelLongPress();
+      }}
+      onClick={() => {
+        if (suppressNextClickRef.current) {
+          suppressNextClickRef.current = false;
+          return;
+        }
+        onOpenRoll(roll.id);
+      }}
       aria-label={`${roll.title} · ${unexposed ? "UNEXPOSED" : stockMeta.shortName} · ${roll.total_frames}/${roll.max_frames}`}
     >
       <div className="canister-stage">
@@ -77,35 +149,7 @@ export function CanisterCard({ roll, onOpenRoll }: CanisterCardProps) {
           />
         </picture>
 
-        {tank && (
-          <div
-            className={`borosilicate-tank is-${tank.mode}`}
-            aria-hidden="true"
-          >
-            <div
-              className="borosilicate-fluid"
-              style={{ height: `${tank.fillPct}%` }}
-            >
-              <svg
-                className="borosilicate-meniscus"
-                viewBox="0 0 120 14"
-                preserveAspectRatio="none"
-              >
-                <path
-                  d="M0 7 Q 30 2 60 7 T 120 7 L 120 14 L 0 14 Z"
-                  fill="currentColor"
-                />
-                <path
-                  d="M0 7 Q 30 2 60 7 T 120 7"
-                  fill="none"
-                  stroke="rgba(255,255,255,0.45)"
-                  strokeWidth="1.2"
-                />
-              </svg>
-            </div>
-            <span className="borosilicate-specular" />
-          </div>
-        )}
+        {tank && <BorosilicateTankOverlay mode={tank.mode} fillPct={tank.fillPct} />}
       </div>
 
       <div className="canister-caption">

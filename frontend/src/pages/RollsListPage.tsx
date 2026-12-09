@@ -1,26 +1,47 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { X } from "lucide-react";
-import { CreateRollInput } from "../api/client";
-import { RollSummary } from "../types/api";
-import { CanisterCard } from "../components/CanisterCard";
+import { CreateRollInput, DevelopRollOptions } from "../api/client";
+import { CanisterCard, isRollUndeveloped } from "../components/CanisterCard";
+import { FilmStockDrawer } from "../components/FilmStockDrawer";
+import { IconDevTank, IconPencil, IconReRoll, IconTrash } from "../components/icons/EtchedIcons";
+import { useBottomDrawerDrag } from "../hooks/useBottomDrawerDrag";
+import { usePinchHierarchy } from "../hooks/usePinchHierarchy";
+import { ExposureRating, ProcessMode, RollSummary, StockId } from "../types/api";
 import { getRollYearMonth } from "../utils/dateFormat";
+import { blurActiveElement } from "../utils/dom";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
 
 interface RollsListPageProps {
   rolls: RollSummary[];
   onOpenRoll: (rollId: string) => void;
   onCreateRoll: (input: CreateRollInput) => Promise<void>;
+  onSwitchToShadowbox?: () => void;
+  onRenameRollById?: (rollId: string, title: string) => Promise<void>;
+  onDeleteRollById?: (rollId: string) => Promise<void>;
+  onDevelopRollById?: (rollId: string, opts: DevelopRollOptions) => Promise<void>;
+  onApplyRollStockById?: (
+    rollId: string,
+    stock: StockId,
+    scope: "all" | "unprinted",
+    opts?: { exposure_rating?: ExposureRating; process_mode?: ProcessMode }
+  ) => Promise<void>;
 }
 
 const PULL_THRESHOLD = 68;
 const PULL_LIMIT = 96;
 const PULL_DAMPING_K = 140;
+const BOTTOM_FELT_LIMIT = 56;
+const BOTTOM_FELT_K = 120;
+const BACKPLATE_TILE_PX = 280;
 
 function prefersReducedMotion(): boolean {
   return (
     typeof window !== "undefined" &&
     window.matchMedia("(prefers-reduced-motion: reduce)").matches
   );
+}
+
+function clamp(v: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, v));
 }
 
 function getShelfColumns(): number {
@@ -58,10 +79,21 @@ interface MonthGroup {
   rolls: RollSummary[];
 }
 
+interface QuickMenuState {
+  roll: RollSummary;
+  left: number;
+  top: number;
+}
+
 export function RollsListPage({
   rolls,
   onOpenRoll,
   onCreateRoll,
+  onSwitchToShadowbox,
+  onRenameRollById,
+  onDeleteRollById,
+  onDevelopRollById,
+  onApplyRollStockById,
 }: RollsListPageProps) {
   const [showCreate, setShowCreate] = useState(false);
   const [showJumpOverlay, setShowJumpOverlay] = useState(false);
@@ -70,14 +102,50 @@ export function RollsListPage({
   const [cols, setCols] = useState<number>(() => getShelfColumns());
   const [pullReady, setPullReady] = useState(false);
 
+  const [quickMenu, setQuickMenu] = useState<QuickMenuState | null>(null);
+  const [quickStockModal, setQuickStockModal] = useState<{
+    roll: RollSummary;
+    mode: "dev" | "reroll";
+  } | null>(null);
+  const [quickRenameRoll, setQuickRenameRoll] = useState<RollSummary | null>(null);
+  const [quickRenameValue, setQuickRenameValue] = useState("");
+  const [quickDiscardRoll, setQuickDiscardRoll] = useState<RollSummary | null>(null);
+  const [quickBusy, setQuickBusy] = useState(false);
+
   const rootRef = useRef<HTMLElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const backplateRef = useRef<HTMLDivElement | null>(null);
   const contentWrapRef = useRef<HTMLDivElement | null>(null);
   const slotRef = useRef<HTMLDivElement | null>(null);
   const slotInnerRef = useRef<HTMLDivElement | null>(null);
   const monthRefs = useRef<Record<string, HTMLElement | null>>({});
+  const tierRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const jumpSheetRef = useRef<HTMLDivElement | null>(null);
+  const jumpListRef = useRef<HTMLDivElement | null>(null);
+
+  const anyModalOpen =
+    showCreate ||
+    showJumpOverlay ||
+    Boolean(quickMenu) ||
+    Boolean(quickStockModal) ||
+    Boolean(quickRenameRoll) ||
+    Boolean(quickDiscardRoll);
 
   const modalOpenRef = useRef(false);
-  modalOpenRef.current = showCreate || showJumpOverlay;
+  modalOpenRef.current = anyModalOpen;
+
+  useBottomDrawerDrag({
+    open: showJumpOverlay,
+    sheetRef: jumpSheetRef,
+    scrollRef: jumpListRef,
+    onClose: () => setShowJumpOverlay(false),
+  });
+
+  usePinchHierarchy({
+    targetRef: scrollRef,
+    enabled: !anyModalOpen && Boolean(onSwitchToShadowbox),
+    onPinchIn: onSwitchToShadowbox,
+  });
 
   useEffect(() => {
     const onResize = () => setCols(getShelfColumns());
@@ -107,14 +175,99 @@ export function RollsListPage({
     setShowCreate(true);
   }, []);
 
-  // 120fps native non-passive Pull-to-Load driver (zero layout reflow, zero per-frame setState)
+  // 120Hz GPU pure rAF 3D shelf physics engine + 0.78x backplate parallax
   useEffect(() => {
-    const root = rootRef.current;
-    if (!root) return;
+    const scrollEl = scrollRef.current;
+    if (!scrollEl) return;
+
+    let rafId: number | null = null;
+    let prevScrollTop = scrollEl.scrollTop;
+    let velAngle = 0;
+
+    const tick = () => {
+      rafId = null;
+      const scroller = scrollRef.current;
+      if (!scroller) return;
+
+      const scrollTop = scroller.scrollTop;
+      const dyScroll = scrollTop - prevScrollTop;
+      prevScrollTop = scrollTop;
+
+      if (Math.abs(dyScroll) > 0.1) {
+        velAngle = clamp(dyScroll * 0.08, -2.5, 2.5);
+      } else {
+        velAngle *= 0.9;
+        if (Math.abs(velAngle) < 0.015) velAngle = 0;
+      }
+
+      const backplate = backplateRef.current;
+      if (backplate) {
+        const offset = -((scrollTop * 0.78) % BACKPLATE_TILE_PX);
+        backplate.style.transform = `translate3d(0, ${offset.toFixed(2)}px, 0)`;
+      }
+
+      if (!prefersReducedMotion()) {
+        const vpRect = scroller.getBoundingClientRect();
+        const vpHeight = Math.max(1, vpRect.height);
+        const y0 = 0.44 * vpHeight;
+        const halfVp = 0.5 * vpHeight;
+
+        const tiers = tierRefs.current;
+        for (let i = 0; i < tiers.length; i += 1) {
+          const el = tiers[i];
+          if (!el) continue;
+          const rect = el.getBoundingClientRect();
+          const rowH = Math.max(120, rect.height || 160);
+          const relTop = rect.top - vpRect.top;
+          const relBottom = rect.bottom - vpRect.top;
+
+          if (relBottom < -rowH || relTop > vpHeight + rowH) {
+            if (el.style.transform !== "") {
+              el.style.transform = "";
+            }
+            continue;
+          }
+
+          const yCenter = (relTop + relBottom) * 0.5;
+          const d = clamp((yCenter - y0) / halfVp, -1, 1);
+          const thetaPos = d < 0 ? -6 * Math.abs(d) : 8 * Math.abs(d);
+          const thetaX = clamp(thetaPos + velAngle, -8, 9);
+          const z = -22 * d * d;
+          const s = 1 - 0.03 * d * d;
+          el.style.transform = `translate3d(0, 0, ${z.toFixed(2)}px) rotateX(${thetaX.toFixed(3)}deg) scale(${s.toFixed(4)})`;
+        }
+      }
+
+      if (velAngle !== 0 || Math.abs(dyScroll) > 0.1) {
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+
+    const schedule = () => {
+      if (rafId === null) {
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+
+    schedule();
+    scrollEl.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule);
+
+    return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      scrollEl.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+    };
+  }, [monthGroups, cols]);
+
+  // Unified 120fps Pull-to-Load + Bottom Felt Stop (zero layout reflow, zero per-frame setState)
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller) return;
 
     let startX = 0;
     let startY = 0;
-    let lock: "none" | "pull" | "ignore" = "none";
+    let lock: "none" | "pull_top" | "pull_bottom" | "ignore" = "none";
     let crossed = false;
     let latestVisualY = 0;
     let rafId: number | null = null;
@@ -135,19 +288,23 @@ export function RollsListPage({
       if (wrap) {
         wrap.style.transform = `translate3d(0, ${latestVisualY.toFixed(2)}px, 0)`;
       }
-      const progress = Math.min(1, latestVisualY / PULL_THRESHOLD);
-      if (slot) {
-        slot.style.opacity = latestVisualY > 1 ? String(Math.min(1, progress * 1.15)) : "0";
-      }
-      if (inner) {
-        const scale = 0.94 + progress * 0.06;
-        inner.style.transform = `scale(${scale.toFixed(3)})`;
+      if (latestVisualY > 0) {
+        const progress = Math.min(1, latestVisualY / PULL_THRESHOLD);
+        if (slot) {
+          slot.style.opacity = latestVisualY > 1 ? String(Math.min(1, progress * 1.15)) : "0";
+        }
+        if (inner) {
+          const scale = 0.94 + progress * 0.06;
+          inner.style.transform = `scale(${scale.toFixed(3)})`;
+        }
+      } else {
+        if (slot) slot.style.opacity = "0";
+        if (inner) inner.style.transform = "";
       }
     };
 
     const onTouchStart = (e: TouchEvent) => {
-      if (modalOpenRef.current || e.touches.length !== 1) return;
-      if ((window.scrollY || document.documentElement.scrollTop || 0) > 0) {
+      if (modalOpenRef.current || e.touches.length !== 1) {
         lock = "ignore";
         return;
       }
@@ -166,23 +323,32 @@ export function RollsListPage({
     };
 
     const onTouchMove = (e: TouchEvent) => {
-      if (lock === "ignore" || modalOpenRef.current || e.touches.length !== 1) return;
+      if (lock === "ignore" || modalOpenRef.current) return;
+      if (e.touches.length !== 1) {
+        if (lock === "pull_top" || lock === "pull_bottom") finishPull();
+        lock = "ignore";
+        return;
+      }
 
       const dx = e.touches[0].clientX - startX;
       const dy = e.touches[0].clientY - startY;
 
       if (lock === "none") {
         if (Math.hypot(dx, dy) < 6) return;
-        const scrollTop = window.scrollY || document.documentElement.scrollTop || 0;
-        if (scrollTop <= 0 && dy > 0 && Math.abs(dy) > Math.abs(dx) * 1.15) {
-          lock = "pull";
+        const st = scroller.scrollTop;
+        const atTop = st <= 0;
+        const atBottom = st + scroller.clientHeight >= scroller.scrollHeight - 1;
+        if (atTop && dy > 0 && Math.abs(dy) > Math.abs(dx) * 1.15) {
+          lock = "pull_top";
+        } else if (atBottom && dy < 0 && Math.abs(dy) > Math.abs(dx) * 1.15) {
+          lock = "pull_bottom";
         } else {
           lock = "ignore";
           return;
         }
       }
 
-      if (lock === "pull") {
+      if (lock === "pull_top") {
         if (e.cancelable) e.preventDefault();
         const clampedTouch = Math.max(0, dy);
         latestVisualY = PULL_LIMIT * Math.tanh(clampedTouch / PULL_DAMPING_K);
@@ -202,6 +368,13 @@ export function RollsListPage({
         if (rafId === null) {
           rafId = requestAnimationFrame(applyVisualTransform);
         }
+      } else if (lock === "pull_bottom") {
+        if (e.cancelable) e.preventDefault();
+        const clampedPullUp = Math.max(0, -dy);
+        latestVisualY = -BOTTOM_FELT_LIMIT * Math.tanh(clampedPullUp / BOTTOM_FELT_K);
+        if (rafId === null) {
+          rafId = requestAnimationFrame(applyVisualTransform);
+        }
       }
     };
 
@@ -210,8 +383,8 @@ export function RollsListPage({
         cancelAnimationFrame(rafId);
         rafId = null;
       }
-      const wasPull = lock === "pull";
-      const shouldTrigger = wasPull && crossed;
+      const wasTopPull = lock === "pull_top";
+      const shouldTrigger = wasTopPull && crossed;
       lock = "none";
       crossed = false;
       latestVisualY = 0;
@@ -236,30 +409,26 @@ export function RollsListPage({
           }
         }, reduced ? 20 : 380);
       }
-      if (slot) {
-        slot.style.opacity = "0";
-      }
-      if (inner) {
-        inner.style.transform = "";
-      }
+      if (slot) slot.style.opacity = "0";
+      if (inner) inner.style.transform = "";
 
       if (shouldTrigger) {
         openCreateModal();
       }
     };
 
-    root.addEventListener("touchstart", onTouchStart, { passive: true });
-    root.addEventListener("touchmove", onTouchMove, { passive: false });
-    root.addEventListener("touchend", finishPull, { passive: true });
-    root.addEventListener("touchcancel", finishPull, { passive: true });
+    scroller.addEventListener("touchstart", onTouchStart, { passive: true });
+    scroller.addEventListener("touchmove", onTouchMove, { passive: false });
+    scroller.addEventListener("touchend", finishPull, { passive: true });
+    scroller.addEventListener("touchcancel", finishPull, { passive: true });
 
     return () => {
       if (rafId !== null) cancelAnimationFrame(rafId);
       clearSettleTimer();
-      root.removeEventListener("touchstart", onTouchStart);
-      root.removeEventListener("touchmove", onTouchMove);
-      root.removeEventListener("touchend", finishPull);
-      root.removeEventListener("touchcancel", finishPull);
+      scroller.removeEventListener("touchstart", onTouchStart);
+      scroller.removeEventListener("touchmove", onTouchMove);
+      scroller.removeEventListener("touchend", finishPull);
+      scroller.removeEventListener("touchcancel", finishPull);
     };
   }, [openCreateModal]);
 
@@ -273,7 +442,7 @@ export function RollsListPage({
         title: title.trim() || getTodayRollTitle(),
       });
       setShowCreate(false);
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      scrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
     } finally {
       setSubmitting(false);
     }
@@ -287,133 +456,298 @@ export function RollsListPage({
     }
   };
 
+  const handleCardLongPress = useCallback((roll: RollSummary, anchorEl: HTMLElement) => {
+    const rect = anchorEl.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const barW = 196;
+    const left = clamp(rect.left + rect.width / 2 - barW / 2, 12, Math.max(12, vw - barW - 12));
+    const preferTop = rect.top > 130 ? rect.top - 52 : Math.min(vh - 64, rect.bottom + 8);
+    setQuickMenu({ roll, left, top: preferTop });
+  }, []);
+
+  const handleQuickRenameSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!quickRenameRoll || !onRenameRollById || quickBusy) return;
+    const trimmed = quickRenameValue.trim();
+    if (!trimmed) return;
+    setQuickBusy(true);
+    try {
+      await onRenameRollById(quickRenameRoll.id, trimmed);
+      setQuickRenameRoll(null);
+      playMechanicalSound("latch");
+    } finally {
+      setQuickBusy(false);
+    }
+  };
+
+  const handleQuickDiscardConfirm = async () => {
+    if (!quickDiscardRoll || !onDeleteRollById || quickBusy) return;
+    setQuickBusy(true);
+    try {
+      await onDeleteRollById(quickDiscardRoll.id);
+      setQuickDiscardRoll(null);
+      playMechanicalSound("switch");
+    } finally {
+      setQuickBusy(false);
+    }
+  };
+
+  const handleQuickStockSubmit = async (payload: {
+    stock: StockId;
+    exposure_rating: ExposureRating;
+    process_mode: ProcessMode;
+  }) => {
+    if (!quickStockModal || quickBusy) return;
+    setQuickBusy(true);
+    try {
+      if (quickStockModal.mode === "dev" && onDevelopRollById) {
+        await onDevelopRollById(quickStockModal.roll.id, payload);
+      } else if (quickStockModal.mode === "reroll" && onApplyRollStockById) {
+        await onApplyRollStockById(quickStockModal.roll.id, payload.stock, "all", {
+          exposure_rating: payload.exposure_rating,
+          process_mode: payload.process_mode,
+        });
+      }
+      setQuickStockModal(null);
+    } finally {
+      setQuickBusy(false);
+    }
+  };
+
+  let runningTierIdx = 0;
+
   return (
     <section ref={rootRef} className="dry-cabinet-root">
-      <div ref={contentWrapRef} className="dry-cabinet-pull-wrap">
-        {/* Zero-footprint Pull-to-Load recessed slot (fixed 76px above wrapper, zero reflow) */}
-        <div
-          ref={slotRef}
-          className={`pull-to-load-slot ${pullReady ? "is-ready" : ""}`}
-          aria-hidden="true"
-        >
-          <div ref={slotInnerRef} className="pull-to-load-inner">
-            <svg
-              className="pull-load-icon"
-              width="20"
-              height="16"
-              viewBox="0 0 20 16"
-              fill="none"
-            >
-              <rect
-                x="1.5"
-                y="2.5"
-                width="7"
-                height="11"
-                rx="1"
-                stroke="currentColor"
-                strokeWidth="1.5"
-              />
-              <path
-                d="M8.5 5H17.5C18.05 5 18.5 5.45 18.5 6V10C18.5 10.55 18.05 11 17.5 11H8.5"
-                stroke="currentColor"
-                strokeWidth="1.5"
-              />
-              <line x1="5" y1="0.75" x2="5" y2="2.5" stroke="currentColor" strokeWidth="1.5" />
-            </svg>
-            <span className="pull-load-text mono">
-              {pullReady ? "RELEASE TO LOAD" : "↓ PULL TO LOAD"}
-            </span>
-          </div>
-        </div>
+      {/* 0.78x Parallax Grain Backplate */}
+      <div ref={backplateRef} className="dry-cabinet-backplate" aria-hidden="true" />
 
-        {rolls.length === 0 ? (
-          <div className="dry-cabinet-empty-stage">
-            <button
-              type="button"
-              className="empty-load-trigger"
-              onClick={openCreateModal}
-            >
+      <div ref={scrollRef} className="dry-cabinet-scroll">
+        <div ref={contentWrapRef} className="dry-cabinet-pull-wrap">
+          {/* Zero-footprint Pull-to-Load recessed slot (fixed 76px above wrapper, zero reflow) */}
+          <div
+            ref={slotRef}
+            className={`pull-to-load-slot ${pullReady ? "is-ready" : ""}`}
+            aria-hidden="true"
+          >
+            <div ref={slotInnerRef} className="pull-to-load-inner">
               <svg
-                className="empty-ghost-canister"
-                width="66"
-                height="84"
-                viewBox="0 0 66 84"
+                className="pull-load-icon"
+                width="20"
+                height="16"
+                viewBox="0 0 20 16"
                 fill="none"
-                aria-hidden="true"
               >
                 <rect
-                  x="14"
-                  y="12"
-                  width="38"
-                  height="62"
-                  rx="4"
+                  x="1.5"
+                  y="2.5"
+                  width="7"
+                  height="11"
+                  rx="1"
                   stroke="currentColor"
                   strokeWidth="1.5"
-                  strokeDasharray="3 3"
                 />
                 <path
-                  d="M14 24H8.5V62H14"
+                  d="M8.5 5H17.5C18.05 5 18.5 5.45 18.5 6V10C18.5 10.55 18.05 11 17.5 11H8.5"
                   stroke="currentColor"
                   strokeWidth="1.5"
                 />
-                <rect x="27" y="6" width="12" height="6" rx="1" stroke="currentColor" strokeWidth="1.5" />
-                <line x1="33" y1="36" x2="33" y2="50" stroke="currentColor" strokeWidth="1.5" />
-                <line x1="26" y1="43" x2="40" y2="43" stroke="currentColor" strokeWidth="1.5" />
+                <line x1="5" y1="0.75" x2="5" y2="2.5" stroke="currentColor" strokeWidth="1.5" />
               </svg>
-              <span className="empty-load-label mono">LOAD FIRST ROLL</span>
-            </button>
+              <span className="pull-load-text mono">
+                {pullReady ? "RELEASE TO LOAD" : "↓ PULL TO LOAD"}
+              </span>
+            </div>
           </div>
-        ) : (
-          <div className="dry-cabinet-interior">
-            {monthGroups.map((group) => {
-              const tiers: RollSummary[][] = [];
-              for (let i = 0; i < group.rolls.length; i += cols) {
-                tiers.push(group.rolls.slice(i, i + cols));
-              }
-              const rollWord = group.rolls.length === 1 ? "ROLL" : "ROLLS";
-              return (
-                <div
-                  key={group.yearMonth}
-                  className="cabinet-month-section"
-                  ref={(el) => {
-                    monthRefs.current[group.yearMonth] = el;
-                  }}
-                >
-                  <button
-                    type="button"
-                    className="cabinet-month-sticky mono"
-                    onClick={() => setShowJumpOverlay(true)}
-                    aria-label={`${group.label}, ${group.rolls.length} ${rollWord}. Open timeline jump.`}
-                  >
-                    <span className="month-label">{group.label}</span>
-                    <span className="month-count">
-                      {group.rolls.length} {rollWord}
-                    </span>
-                  </button>
 
-                  <div className="cabinet-tiers">
-                    {tiers.map((tierRolls, idx) => (
-                      <div key={`${group.yearMonth}-tier-${idx}`} className="dry-cabinet-tier">
-                        <div
-                          className="dry-cabinet-tier-grid"
-                          style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
-                        >
-                          {tierRolls.map((roll) => (
-                            <CanisterCard key={roll.id} roll={roll} onOpenRoll={onOpenRoll} />
-                          ))}
-                        </div>
-                        <div className="dry-cabinet-plank" aria-hidden="true" />
-                      </div>
-                    ))}
+          {rolls.length === 0 ? (
+            <div className="dry-cabinet-empty-stage">
+              <button
+                type="button"
+                className="empty-load-trigger"
+                onClick={openCreateModal}
+              >
+                <svg
+                  className="empty-ghost-canister"
+                  width="66"
+                  height="84"
+                  viewBox="0 0 66 84"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <rect
+                    x="14"
+                    y="12"
+                    width="38"
+                    height="62"
+                    rx="4"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeDasharray="3 3"
+                  />
+                  <path
+                    d="M14 24H8.5V62H14"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                  />
+                  <rect x="27" y="6" width="12" height="6" rx="1" stroke="currentColor" strokeWidth="1.5" />
+                  <line x1="33" y1="36" x2="33" y2="50" stroke="currentColor" strokeWidth="1.5" />
+                  <line x1="26" y1="43" x2="40" y2="43" stroke="currentColor" strokeWidth="1.5" />
+                </svg>
+                <span className="empty-load-label mono">LOAD FIRST ROLL</span>
+              </button>
+            </div>
+          ) : (
+            <div className="dry-cabinet-interior">
+              {monthGroups.map((group) => {
+                const tiers: RollSummary[][] = [];
+                for (let i = 0; i < group.rolls.length; i += cols) {
+                  tiers.push(group.rolls.slice(i, i + cols));
+                }
+                const rollWord = group.rolls.length === 1 ? "ROLL" : "ROLLS";
+                return (
+                  <div
+                    key={group.yearMonth}
+                    className="cabinet-month-section"
+                    ref={(el) => {
+                      monthRefs.current[group.yearMonth] = el;
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className="cabinet-month-sticky mono"
+                      onClick={() => {
+                        blurActiveElement();
+                        setShowJumpOverlay(true);
+                      }}
+                      aria-label={`${group.label}, ${group.rolls.length} ${rollWord}. Open timeline jump.`}
+                    >
+                      <span className="month-label">{group.label}</span>
+                      <span className="month-count">
+                        {group.rolls.length} {rollWord}
+                      </span>
+                    </button>
+
+                    <div className="cabinet-tiers">
+                      {tiers.map((tierRolls, idx) => {
+                        const myTierIdx = runningTierIdx;
+                        runningTierIdx += 1;
+                        return (
+                          <div
+                            key={`${group.yearMonth}-tier-${idx}`}
+                            ref={(el) => {
+                              tierRefs.current[myTierIdx] = el;
+                            }}
+                            className="dry-cabinet-tier"
+                          >
+                            <div
+                              className="dry-cabinet-tier-grid"
+                              style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
+                            >
+                              {tierRolls.map((roll) => (
+                                <CanisterCard
+                                  key={roll.id}
+                                  roll={roll}
+                                  onOpenRoll={onOpenRoll}
+                                  onLongPress={handleCardLongPress}
+                                  isQuickMenuOpen={quickMenu?.roll.id === roll.id}
+                                />
+                              ))}
+                            </div>
+                            <div className="dry-cabinet-plank" aria-hidden="true" />
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
+                );
+              })}
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* Minimalist Create Roll Modal (outside transform wrapper so fixed overlay stays viewport-pinned) */}
+      {/* Viewport-Locked Overhead Warm-White Light Cone + Side Vignette */}
+      <div className="dry-cabinet-light-cone" aria-hidden="true" />
+
+      {/* Long-Press In-Place Canister Quick Action Bar */}
+      {quickMenu && (
+        <div
+          className="canister-quick-backdrop"
+          onClick={() => setQuickMenu(null)}
+        >
+          <div
+            className="canister-quick-bar mono"
+            role="menu"
+            aria-label={quickMenu.roll.title}
+            style={{ left: `${quickMenu.left}px`, top: `${quickMenu.top}px` }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              className="canister-quick-btn"
+              onClick={() => {
+                const target = quickMenu.roll;
+                setQuickMenu(null);
+                blurActiveElement();
+                setQuickRenameValue(target.title);
+                setQuickRenameRoll(target);
+              }}
+            >
+              <IconPencil size={13} />
+              <span>RENAME</span>
+            </button>
+
+            {quickMenu.roll.total_frames === 0 ? (
+              <button
+                type="button"
+                className="canister-quick-btn is-danger"
+                onClick={() => {
+                  const target = quickMenu.roll;
+                  setQuickMenu(null);
+                  blurActiveElement();
+                  setQuickDiscardRoll(target);
+                }}
+              >
+                <IconTrash size={13} />
+                <span>DISCARD</span>
+              </button>
+            ) : isRollUndeveloped(quickMenu.roll) ? (
+              <button
+                type="button"
+                className="canister-quick-btn is-accent"
+                disabled={quickMenu.roll.raw_purged}
+                onClick={() => {
+                  const target = quickMenu.roll;
+                  setQuickMenu(null);
+                  blurActiveElement();
+                  setQuickStockModal({ roll: target, mode: "dev" });
+                }}
+              >
+                <IconDevTank size={13} />
+                <span>DEV</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="canister-quick-btn is-accent"
+                disabled={quickMenu.roll.raw_purged}
+                onClick={() => {
+                  const target = quickMenu.roll;
+                  setQuickMenu(null);
+                  blurActiveElement();
+                  setQuickStockModal({ roll: target, mode: "reroll" });
+                }}
+              >
+                <IconReRoll size={13} />
+                <span>RE-ROLL</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Minimalist Create Roll Modal */}
       {showCreate && (
         <div
           className="modal-overlay"
@@ -427,15 +761,6 @@ export function RollsListPage({
           <form className="modal-card modal-card-compact" onSubmit={(e) => void handleSubmit(e)}>
             <div className="modal-head-row">
               <span className="modal-code-title mono">LOAD ROLL</span>
-              <button
-                type="button"
-                className="topbar-icon-btn"
-                onClick={() => setShowCreate(false)}
-                disabled={submitting}
-                aria-label="Close"
-              >
-                <X size={16} strokeWidth={1.5} />
-              </button>
             </div>
 
             <div className="control-block">
@@ -470,10 +795,116 @@ export function RollsListPage({
         </div>
       )}
 
-      {/* Year/Month Quick-Jump Overlay */}
-      {showJumpOverlay && (
+      {/* Quick Rename Roll Modal */}
+      {quickRenameRoll && (
         <div
           className="modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="RENAME ROLL"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !quickBusy) setQuickRenameRoll(null);
+          }}
+        >
+          <form
+            className="modal-card modal-card-compact"
+            onSubmit={(e) => void handleQuickRenameSubmit(e)}
+          >
+            <div className="modal-head-row">
+              <span className="modal-code-title mono">RENAME ROLL</span>
+            </div>
+            <input
+              type="text"
+              className="text-input mono"
+              maxLength={120}
+              value={quickRenameValue}
+              onChange={(e) => setQuickRenameValue(e.target.value)}
+              placeholder="ROLL LABEL"
+              autoFocus
+            />
+            <div className="modal-actions-row">
+              <button
+                type="button"
+                className="btn mono"
+                disabled={quickBusy}
+                onClick={() => setQuickRenameRoll(null)}
+              >
+                CANCEL
+              </button>
+              <button
+                type="submit"
+                className="btn btn-primary mono"
+                disabled={quickBusy || !quickRenameValue.trim()}
+              >
+                SAVE
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Quick Discard Empty Roll Confirmation Modal */}
+      {quickDiscardRoll && (
+        <div
+          className="modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="DISCARD ROLL"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !quickBusy) setQuickDiscardRoll(null);
+          }}
+        >
+          <div className="modal-card modal-card-compact">
+            <div className="modal-head-row">
+              <span className="modal-code-title mono" style={{ color: "var(--accent-china-red)" }}>
+                DISCARD EMPTY ROLL
+              </span>
+            </div>
+            <p
+              className="mono"
+              style={{ margin: 0, fontSize: "12px", color: "var(--text-secondary)", lineHeight: 1.6 }}
+            >
+              REMOVE EMPTY CANISTER {quickDiscardRoll.title}
+            </p>
+            <div className="modal-actions-row">
+              <button
+                type="button"
+                className="btn mono"
+                disabled={quickBusy}
+                onClick={() => setQuickDiscardRoll(null)}
+              >
+                CANCEL
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger mono"
+                disabled={quickBusy}
+                onClick={() => void handleQuickDiscardConfirm()}
+              >
+                <IconTrash size={14} />
+                <span>DISCARD</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* In-Place Film Stock Drawer for Long-Press DEV / RE-ROLL */}
+      <FilmStockDrawer
+        open={quickStockModal !== null}
+        mode={quickStockModal?.mode ?? "dev"}
+        initialStock={quickStockModal?.roll.default_stock ?? "kodak_portra_400"}
+        initialRating={quickStockModal?.roll.exposure_rating ?? "box"}
+        initialProcess={quickStockModal?.roll.process_mode ?? "normal"}
+        busy={quickBusy}
+        onClose={() => setQuickStockModal(null)}
+        onSubmit={handleQuickStockSubmit}
+      />
+
+      {/* Year/Month Quick-Jump Bottom Sheet */}
+      {showJumpOverlay && (
+        <div
+          className="breakdown-backdrop"
           role="dialog"
           aria-modal="true"
           aria-label="Timeline Index"
@@ -481,20 +912,13 @@ export function RollsListPage({
             if (e.target === e.currentTarget) setShowJumpOverlay(false);
           }}
         >
-          <div className="modal-card modal-card-compact">
-            <div className="modal-head-row">
+          <div ref={jumpSheetRef} className="breakdown-sheet">
+            <div className="drawer-handle-bar" aria-hidden="true" />
+            <div className="breakdown-header">
               <span className="modal-code-title mono">TIMELINE INDEX</span>
-              <button
-                type="button"
-                className="topbar-icon-btn"
-                onClick={() => setShowJumpOverlay(false)}
-                aria-label="Close"
-              >
-                <X size={16} strokeWidth={1.5} />
-              </button>
             </div>
 
-            <div className="timeline-jump-list">
+            <div ref={jumpListRef} className="timeline-jump-list">
               {monthGroups.map((g) => (
                 <button
                   key={g.yearMonth}

@@ -355,3 +355,39 @@ def test_twenty_seven_stock_catalog_capabilities() -> None:
             assert p.lens_filter.color_temp == "none"
         else:
             assert p.lens_filter.color_temp == "80a"
+
+
+def test_queued_reproof_does_not_poison_immutable_cache(client: TestClient) -> None:
+    from app.models import Frame
+    from app.serializers import serialize_frame
+
+    roll = client.post("/api/v1/rolls", json={"title": "Cache Safety"}).json()
+    f1 = upload_dng_via_api(
+        client,
+        roll["id"],
+        "L1004001.DNG",
+        build_synthetic_m10_dng(captured_at="2026:12:04 11:00:00"),
+    )
+    client.post(f"/api/v1/rolls/{roll['id']}/develop", json={"stock": "kodak_portra_400"})
+    client.app.state.render_queue.wait_idle_sync()  # type: ignore[attr-defined]
+
+    session_factory = client.app.state.render_queue.session_factory  # type: ignore[attr-defined]
+    with session_factory() as db:
+        frame = db.get(Frame, f1["id"])
+        assert frame is not None
+        gen_before = frame.render_generation
+        # Simulate in-flight reproof where render_generation bumped before output overwrites contact
+        frame.render_generation = gen_before + 1
+        frame.status = "contact_queued"
+        db.commit()
+        db.refresh(frame)
+        serialized = serialize_frame(frame)
+        assert serialized.contact_url == f"/api/v1/frames/{frame.id}/contact?v={gen_before}"
+        assert (
+            serialized.contact_thumb_url
+            == f"/api/v1/frames/{frame.id}/contact?size=thumb&v={gen_before}"
+        )
+
+    in_flight_resp = client.get(f"/api/v1/frames/{f1['id']}/contact?v={gen_before + 1}")
+    assert in_flight_resp.status_code == 200
+    assert in_flight_resp.headers["cache-control"] == "private, no-store"

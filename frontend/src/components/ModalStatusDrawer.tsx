@@ -1,7 +1,8 @@
-import { useEffect } from "react";
-import { X } from "lucide-react";
+import { useEffect, useRef } from "react";
+import { useBottomDrawerDrag } from "../hooks/useBottomDrawerDrag";
 import { LabStatusPage } from "../pages/LabStatusPage";
 import { ModalStatusResponse, StorageStatusResponse } from "../types/api";
+import { blurActiveElement } from "../utils/dom";
 
 interface ModalStatusDrawerProps {
   open: boolean;
@@ -26,8 +27,19 @@ export function ModalStatusDrawer({
   onUnlock,
   onSimulateBudget,
 }: ModalStatusDrawerProps) {
+  const sheetRef = useRef<HTMLElement | null>(null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+
+  useBottomDrawerDrag({
+    open,
+    sheetRef,
+    scrollRef: bodyRef,
+    onClose,
+  });
+
   useEffect(() => {
     if (!open) return;
+    blurActiveElement();
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
@@ -47,19 +59,12 @@ export function ModalStatusDrawer({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <aside className="status-drawer-panel">
+      <aside ref={sheetRef} className="status-drawer-panel">
+        <div className="drawer-handle-bar" aria-hidden="true" />
         <div className="status-drawer-head">
           <span className="status-drawer-title mono">MODAL CHANNEL & LEDGER</span>
-          <button
-            type="button"
-            className="topbar-icon-btn"
-            onClick={onClose}
-            aria-label="Close"
-          >
-            <X size={18} strokeWidth={1.5} />
-          </button>
         </div>
-        <div className="status-drawer-body">
+        <div ref={bodyRef} className="status-drawer-body">
           {modalStatus && storageStatus ? (
             <LabStatusPage
               modalStatus={modalStatus}

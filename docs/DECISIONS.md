@@ -156,3 +156,36 @@
   3. **空暗盒回收与分片 GC**：`DELETE /api/v1/rolls/{roll_id}` 支持仅针对空卷的手动 `DISCARD`（非空卷返回 `409 Conflict`）；后台 24h 分片 GC 同步自动回收 24h 失败溢出空卷（`auto_created = true`）与 7 天废弃空暗盒。
   4. **Immich 零空间单向硬链接导出（`immich-prints/`）**：`mac-server` 在 `~/film-lab-data/immich-prints/<roll_slug>/` 通过同盘 POSIX 硬链接（`os.link`）维护 24MP 终稿映射，受 `IMMICH_EXPORT_BORDER=none|35mm` 控制（**默认 `none`**，即同步无齿孔 24MP 纯净全画幅母版；单张需 `35mm` 齿孔版可在应用内按需切换下载）；当重新冲洗覆盖或删除单帧时原子同步更新/清理对应硬链接。该目录仅作文件系统单向输出供 Immich 只读 External Library 扫描，**不违背 `PRD §1.1` 禁止与 Immich 双向同步之红线**。
 * **影响**：彻底打通真实暗房装卷、换卷、补片、剪片、空盒清理与家用长期只读媒体库归档闭环，零额外存储开销且与 Immich 完全解耦。
+
+## ADR-017：Stage 2D-6A「一室一职」顶层减法、三层物理蚀刻图标与底部抽屉统一规范
+* **状态**：Accepted（2026-12-09）
+* **背景**：Stage 2D-5 实机检视中暴露出三类体验摩擦：(1) Level 3 放大镜顶栏与底栏控件过密，挤占画幅且存在跨职责按钮（切帧、缩放、`EXPORT`/`SAVE` 与调参出样混排）；(2) 多处辅助信息字号低于 `12px`（`9.5px–11px`）且 `--text-secondary` 在 `#12110F` 基底上对比度偏低；(3) `RENAME ROLL` 输入框样式失配导致 iOS 获焦出现白底蓝框，且打开底部抽屉时键盘 `^ v ✓` 辅助条残留。
+* **决策**：
+  1. **「一室一职」职责边界收拢**：
+     * **Level 3 专注调参定版**：移除顶栏切帧/`Zoom`/`CULL`/`×`，仅保留 `<` ｜ 单行不截断 EXIF ｜ `···`（收纳 `REMOVE`）；彻底移除 Level 3 的 `EXPORT`/`SAVE`（导出职责统一交由 **Print Box `24M`** 承担）；底栏收拢为「红蜡笔键 + 单颗上下文感知 4 态主机械键」（改参亮琥珀点 `PROOF` → 未印未划 `24M` → 已印只读 `24M ✓` → 划除禁用 `24M`）。
+     * **Level 2 专注条带挑片**：移除顶栏 `STRIP n/m` 胶囊边框与底栏 `SAVE`，保留对称双键（红蜡笔 + `10×`）。
+     * **Level 1 停泊栏只读化与热区收敛**：停泊栏增高至 `60px`（`28×36px` 暗盒），移除卷名旁铅笔及行内重命名热区（`RENAME` 统一收归顶栏 `···`），仅保留第 3 行暖香槟黄铜色（`#C2A679`）工艺热区直达 `RE-ROLL`/`DEV`。
+     * **保护红线维持**：Level 1 / Level 2 竖拍底片继续保持 `is-portrait-ccw` 横向片门内 90° 横躺，不自动旋正。
+  2. **三层物理蚀刻图标体系与 `12px` 字阶基线**：
+     * 统一在 `frontend/src/components/icons/EtchedIcons.tsx` 封装全站暗房 SVG（`strokeWidth="1.5"`、`square`/`miter` + 黑铬双层蚀刻阴影），严格区分纯图标、硬件代号键与红色危险动作（`#C93B2B`）；
+     * `--text-secondary` 提亮至 `#B4AA9A`、`--text-muted` 调整至 `#756E63`；全局功能性 UI 字号基线强制 `≥12px`（仅物理载体微标 `.punch-24m` 豁免）。
+  3. **选卷抽屉与 27 张 `film-tabs` 资产升级**：
+     * `scripts/generate_film_tabs.py` 移除卡面冗余 `C-41`/`E-6`/`ECN-2` 小字并将核心型号字号放大约 30%；选卷抽屉改回 3 列大卡，并在顶栏下方增设 `34px` 吸顶 4 工艺速跳锚点（`C-41` · `E-6` · `CINE` · `B&W` + `IntersectionObserver` 高亮）。
+  4. **底部抽屉统一与 iOS 输入修复**：
+     * 将「Modal 通道与账本」（`ModalStatusDrawer`）由右侧全屏滑出抽屉统一改为 `88dvh` 底部抽屉，与选卷抽屉、档案明细、月份索引共同移除右上角 `×`、刻设顶部居中 `36×3.5px` 暖香槟拉条并支持点击遮罩关闭；
+     * 统一在打开任何底部抽屉/浮层前执行 `blurActiveElement()` 清除 iOS 键盘 `^ v ✓` 辅助条，并将 `RENAME ROLL` 与 `LOAD ROLL` 统一至 `.text-input`（`appearance: none; background: var(--bg-input); font-size: 16px; outline: none;`）。
+* **影响**：显著扩大 Level 3 观片画幅并降低误触风险，全暗房在 iPhone 17 实机上达到一致的 Leica 铭文可读性与德系物理按键秩序，同时为 Stage 2D-6B 手势交互预留静默 `A/B` 位与抽屉拉条结构。
+
+## ADR-018：Stage 2D-6B 全站直觉手势仲裁矩阵、120Hz 3D 干燥箱与真圆柱硼硅玻璃显影缸
+* **状态**：Accepted（2026-12-09）
+* **背景**：在 Stage 2D-6A 完成视觉减法后，iPhone 17（`402×874 pt`）单手暗房操作需要一套零误触、零轴向打架的手势状态机，同时将干燥箱层板与显影缸由平面二维渲染升级为 120Hz GPU 加速的物理空间纵深体验；此外实机测出重复修改参数出样时 `render_generation` 提前自增会污染浏览器不可变缓存并失效 `A/B` 对比。
+* **决策**：
+  1. **三项不可逾越手势红线**：一切云端计费或破坏性动作（`DEV` / `DEV +N` / `RE-ROLL` / `PROOF` / `24M` / `REMOVE` / `DISCARD` / `DELETE ROLL`）严禁直接绑定手势，必须保留实体机械键/确认弹窗；干燥箱 ↔ 收藏柜严禁全屏左右横滑；全程滚动与手势追踪走 `useRef` + 单 `rAF` 直写 GPU `transform`，严禁在 `touchmove` / `scroll` 触发 React `setState`。
+  2. **全站手势仲裁矩阵**：
+     * **底部抽屉下拉关闭**：`useBottomDrawerDrag` 统一接管顶部 `44px` 拉条与内容区 `scrollTop <= 0` 的下拉手势（`> 88px` 或 `vy > 0.55 px/ms` 关闭，否则油压回弹）。
+     * **`6×6` ↔ `24M` 横滑与左缘返回仲裁**：`10px` 轴向死区（`|dx| > 1.4 * |dy|`）；停留在 `24M` 时右滑优先 1:1 拖动顶栏滑块回 `6×6` 绝不退卷；停留在 `6×6` 时，`clientX <= 28px` 右滑触发 Edge Swipe Back 衔接 FLIP 飞回干燥箱，非左缘左滑 1:1 联动顶栏切入 `24M`。
+     * **Level 2 / Level 3 手势与 `1×` 硬阻尼防穿透**：Level 2 支持居中画幅双击直入 Level 3 与双向双指缩放；Level 3 **禁用 28px 左缘返回**（水平轴 100% 专属切帧并跳过空槽不重排），`scale === 1` 时支持左/右切帧、下拉微缩退出、双击 `1× ↔ 2×` 与静止长按 `300ms` 激活本地 Blob/DataURL 原样对比（静默位由 `A/B` 切琥珀 `BEFORE`，松手还原）；`scale > 1` 时单指仅平移；双指捏合先硬停在 `1.0×` 并触发 `detent` 脉冲且锁定本轮会话，松手后再捏合才退回 Level 2。
+     * **收藏柜零滚动掠过查卷与干燥箱长按快捷条**：收藏柜取消中间 `OPEN` 浮条，轻点直入、按住 `>= 180ms` 或滑动 `>= 8px` 实时更新底部铭牌、双指立即中断交还 Pinch；干燥箱长按暗盒 `400ms` 原位浮出按状态分流的快捷条（空卷 `RENAME · DISCARD`，有帧未显影 `RENAME · DEV`，已显影 `RENAME · RE-ROLL`；在干燥箱原位弹选卷台，严禁非空 `DELETE ROLL`）。
+  3. **120Hz 3D 干燥箱与真圆柱硼硅玻璃缸**：干燥箱配置 `perspective: 1000px; perspective-origin: 50% 44%;`、视口裁剪单 `rAF` 3D 倾角/景深/速度惯性（含未畸变 `offsetWidth/offsetHeight` FLIP 基准矩形保真）、视口锁定顶置暖白光锥、`0.78×` 颗粒背板视差及底部毛毡 `tanh` 阻尼；`BorosilicateTankOverlay.tsx` 以纯 SVG（零 `backdrop-filter`）重绘 20° 俯视真圆柱玻璃壁折射与椭圆弯月面。
+  4. **重出样缓存防污染修复**：`serialize_frame` 与 `_preview_urls` 在 `status in ("uploading", "contact_queued" | "print_queued")` 时保持指向前一渲染代次，`GET /contact` 与 `GET /print` 在队列中强制返回 `Cache-Control: private, no-store`，配合 Level 3 本地 Blob 快照确保多次调节滤镜后无缓存串片且 `A/B` 对比稳定可用。
+* **影响**：彻底消除 iPhone 17 左手单持手势冲突与重出样缓存污染，干燥箱与暗房检视在 120Hz 实机下兼具物理器材纵深与确定性触控手感。

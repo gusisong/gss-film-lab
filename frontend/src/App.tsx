@@ -6,6 +6,7 @@ import { ShadowboxView } from "./components/ShadowboxView";
 import { HomeViewMode, TopBar } from "./components/TopBar";
 import { RollWorkspacePage } from "./pages/RollWorkspacePage";
 import { RollsListPage } from "./pages/RollsListPage";
+import { blurActiveElement } from "./utils/dom";
 import {
   ArchiveStatsResponse,
   DarkroomParams,
@@ -48,6 +49,23 @@ interface FlipFlightState {
 
 function toFlipRect(r: DOMRect): FlipRect {
   return { left: r.left, top: r.top, width: r.width, height: r.height };
+}
+
+/**
+ * Compute FLIP rect using visual center from getBoundingClientRect() paired with
+ * layout-space offsetWidth/offsetHeight so 3D rotateX perspective foreshortening
+ * does not distort the canister aspect ratio on frame 1 of FLIP flight.
+ */
+function getUndistortedFlipRect(el: HTMLElement): FlipRect {
+  const rect = el.getBoundingClientRect();
+  const w = el.offsetWidth;
+  const h = el.offsetHeight;
+  if (w > 0 && h > 0) {
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    return { left: cx - w / 2, top: cy - h / 2, width: w, height: h };
+  }
+  return toFlipRect(rect);
 }
 
 function prefersReducedMotion(): boolean {
@@ -127,15 +145,34 @@ export function App() {
 
   const activeRollBusy = useMemo(() => rollHasInFlightTasks(activeRoll), [activeRoll]);
   const activeRollId = activeRoll?.id ?? null;
+  const anyShelfRollBusy = useMemo(
+    () => rolls.some((r) => r.developing_count > 0 || r.printing_count > 0),
+    [rolls]
+  );
 
-  // Conditional 2.5s polling ONLY when current roll has in-flight tasks (zero idle traffic)
+  // Conditional 2.5s polling ONLY when current roll or shelf has in-flight tasks (zero idle traffic)
   useEffect(() => {
-    if (!authenticated || !activeRollId || !activeRollBusy) return;
+    if (!authenticated) return;
+    if (activeRollId) {
+      if (!activeRollBusy) return;
+      const timer = window.setInterval(() => {
+        void refreshActiveRoll(activeRollId);
+      }, 2500);
+      return () => window.clearInterval(timer);
+    }
+    if (!anyShelfRollBusy) return;
     const timer = window.setInterval(() => {
-      void refreshActiveRoll(activeRollId);
+      void refreshGlobals();
     }, 2500);
     return () => window.clearInterval(timer);
-  }, [authenticated, activeRollId, activeRollBusy, refreshActiveRoll]);
+  }, [
+    authenticated,
+    activeRollId,
+    activeRollBusy,
+    anyShelfRollBusy,
+    refreshActiveRoll,
+    refreshGlobals,
+  ]);
 
   // Immediate refresh when returning from iOS screen lock / background
   useEffect(() => {
@@ -192,7 +229,7 @@ export function App() {
       `[data-roll-canister="${CSS.escape(pending.rollId)}"]`
     );
     if (!target) return;
-    const to = toFlipRect(target.getBoundingClientRect());
+    const to = getUndistortedFlipRect(target);
     if (to.width <= 0 || to.height <= 0) return;
 
     clearFlipTimers();
@@ -236,12 +273,12 @@ export function App() {
         `[data-roll-canister="${CSS.escape(rollId)}"]`
       );
       if (img) {
-        const rect = img.getBoundingClientRect();
+        const rect = getUndistortedFlipRect(img);
         if (rect.width > 0 && rect.height > 0) {
           pendingFlipInRef.current = {
             rollId,
             src: img.currentSrc || img.src,
-            from: toFlipRect(rect),
+            from: rect,
           };
         }
       }
@@ -278,10 +315,39 @@ export function App() {
     await refreshGlobals();
   };
 
+  const handleRenameRollById = async (rollId: string, title: string) => {
+    const updated = await filmLabApi.renameRoll(rollId, title);
+    if (activeRoll?.id === rollId) setActiveRoll(updated);
+    await refreshGlobals();
+  };
+
   const handleDeleteRoll = async () => {
     if (!activeRoll) return;
     await filmLabApi.deleteRoll(activeRoll.id);
     setActiveRoll(null);
+    await refreshGlobals();
+  };
+
+  const handleDeleteRollById = async (rollId: string) => {
+    await filmLabApi.deleteRoll(rollId);
+    if (activeRoll?.id === rollId) setActiveRoll(null);
+    await refreshGlobals();
+  };
+
+  const handleDevelopRollById = async (rollId: string, opts: DevelopRollOptions) => {
+    const updated = await filmLabApi.developRoll(rollId, opts);
+    if (activeRoll?.id === rollId) setActiveRoll(updated);
+    await refreshGlobals();
+  };
+
+  const handleApplyRollStockById = async (
+    rollId: string,
+    stock: StockId,
+    scope: "all" | "unprinted",
+    opts?: { exposure_rating?: ExposureRating; process_mode?: ProcessMode }
+  ) => {
+    const updated = await filmLabApi.applyRollStock(rollId, stock, scope, opts);
+    if (activeRoll?.id === rollId) setActiveRoll(updated);
     await refreshGlobals();
   };
 
@@ -386,7 +452,10 @@ export function App() {
           onToggleHomeView={() =>
             setHomeView((prev) => (prev === "shelf" ? "shadowbox" : "shelf"))
           }
-          onOpenStatusDrawer={() => setStatusDrawerOpen(true)}
+          onOpenStatusDrawer={() => {
+            blurActiveElement();
+            setStatusDrawerOpen(true);
+          }}
         />
       )}
 
@@ -402,7 +471,7 @@ export function App() {
             <div className="safelight-orb" />
             <div
               className="mono"
-              style={{ fontSize: "11px", letterSpacing: "0.22em", color: "var(--text-muted)" }}
+              style={{ fontSize: "12px", letterSpacing: "0.22em", color: "var(--text-muted)" }}
             >
               FILM LAB
             </div>
@@ -431,12 +500,18 @@ export function App() {
             rolls={rolls}
             archiveStats={archiveStats}
             onOpenRoll={(id) => void handleOpenRoll(id)}
+            onSwitchToCabinet={() => setHomeView("shelf")}
           />
         ) : (
           <RollsListPage
             rolls={rolls}
             onOpenRoll={(id) => void handleOpenRoll(id)}
             onCreateRoll={handleCreateRoll}
+            onSwitchToShadowbox={() => setHomeView("shadowbox")}
+            onRenameRollById={handleRenameRollById}
+            onDeleteRollById={handleDeleteRollById}
+            onDevelopRollById={handleDevelopRollById}
+            onApplyRollStockById={handleApplyRollStockById}
           />
         )}
       </main>

@@ -116,38 +116,35 @@ def render_film_tab(entry: dict) -> Image.Image:
         center_bg = primary
 
     ink = _contrast_ink(center_bg)
-    f_brand = _load_font(D_DIN_MED, 30)
-    f_code = _load_font(D_DIN_BOLD, 68)
-    f_proc = _load_font(D_DIN_BOLD, 24)
+    f_brand = _load_font(D_DIN_MED, 32)
+    f_code = _load_font(D_DIN_BOLD, 88)
 
     brand = str(entry["brand_text"]).upper()
     badge = _short_model_badge(entry)
-    proc = str(entry["process_label"]).upper()
 
-    # Keep graphic mark centered in upper visual zone [y: 90..310] above the bottom drawer stamp
+    # Keep graphic mark centered in upper visual zone above bottom selection area;
+    # process labels (C-41 / E-6 / ECN-2) are removed from the card face per Stage 2D-6A.
     if layout == "vertical_split_band":
         text_cx = round(s * 0.265)
-        draw.text((text_cx, 138), brand, fill=ink, font=f_brand, anchor="mm")
-        code_size = 64 if len(badge) <= 5 else (46 if len(badge) <= 7 else 35)
+        draw.text((text_cx, 150), brand, fill=ink, font=f_brand, anchor="mm")
+        code_size = 82 if len(badge) <= 5 else (60 if len(badge) <= 7 else 46)
         code_font = _load_font(D_DIN_BOLD, code_size)
-        draw.text((text_cx, 208), badge, fill=ink, font=code_font, anchor="mm")
-        draw.text((round(s * 0.77), 182), proc, fill=_contrast_ink(secondary), font=f_proc, anchor="mm")
+        draw.text((text_cx, 234), badge, fill=ink, font=code_font, anchor="mm")
     else:
         text_cx = round(s * 0.40 if layout == "solid_with_accent_stripe" else s * 0.50)
         if layout == "three_band_horizontal":
-            brand_y, code_y, proc_y = 166, 228, 284
+            brand_y, code_y = 176, 254
         elif layout == "cine_sprocket_band":
-            brand_y, code_y, proc_y = 148, 222, 282
+            brand_y, code_y = 160, 244
         else:
-            brand_y, code_y, proc_y = 132, 206, 268
+            brand_y, code_y = 148, 232
         draw.text((text_cx, brand_y), brand, fill=ink, font=f_brand, anchor="mm")
         code_font = (
             f_code
             if len(badge) <= 7
-            else _load_font(D_DIN_BOLD, 50 if len(badge) <= 10 else 40)
+            else _load_font(D_DIN_BOLD, 64 if len(badge) <= 10 else 52)
         )
         draw.text((text_cx, code_y), badge, fill=ink, font=code_font, anchor="mm")
-        draw.text((text_cx, proc_y), proc, fill=ink, font=f_proc, anchor="mm")
 
     textured = _apply_litho_grain(img, hash(entry["stock_id"]) & 0xFFFF)
     return textured.resize((OUT_SIZE, OUT_SIZE), Image.Resampling.LANCZOS)

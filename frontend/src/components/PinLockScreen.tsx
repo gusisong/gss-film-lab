@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Delete } from "lucide-react";
+import { IconBackspace } from "./icons/EtchedIcons";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
 
 interface PinLockScreenProps {
@@ -174,7 +174,7 @@ export function PinLockScreen({ onVerifyPin }: PinLockScreenProps) {
                   disabled={submitting || digits.length === 0}
                   aria-label="Backspace"
                 >
-                  <Delete size={18} strokeWidth={1.5} />
+                  <IconBackspace size={18} />
                 </button>
               );
             }

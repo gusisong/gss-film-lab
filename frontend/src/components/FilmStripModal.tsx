@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Share, ZoomIn } from "lucide-react";
-import { BorderMode, FrameRecord, getBorder35mmImage, getStockMeta } from "../types/api";
+import { FrameRecord, getBorder35mmImage, getStockMeta } from "../types/api";
 import { ChinaRedSlash } from "./ChinaRedSlash";
 import { DevelopingOverlay } from "./DevelopingOverlay";
+import { IconCrayonSlash, IconLoupe10x } from "./icons/EtchedIcons";
 import { formatExifSummary } from "../utils/dateFormat";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
 
@@ -22,7 +22,6 @@ interface FilmStripModalProps {
   onSelectStrip: (idx: number) => void;
   onOpenLoupe: (frame: FrameRecord) => void;
   onToggleSelection: (frame: FrameRecord) => Promise<void>;
-  onSaveFrame: (frame: FrameRecord, border: BorderMode) => void;
   onClose: () => void;
 }
 
@@ -59,7 +58,6 @@ export function FilmStripModal({
   onSelectStrip,
   onOpenLoupe,
   onToggleSelection,
-  onSaveFrame,
   onClose,
 }: FilmStripModalProps) {
   const totalStrips = strips.length;
@@ -68,14 +66,17 @@ export function FilmStripModal({
   const firstMeta = firstFrameInActive ? getStockMeta(firstFrameInActive.params.stock) : null;
 
   const [activeOffset, setActiveOffset] = useState(0);
-  const [verticalDragY, setVerticalDragY] = useState(0);
   const [minimapProgress, setMinimapProgress] = useState(0);
 
+  const verticalTrackRef = useRef<HTMLDivElement | null>(null);
   const stageRefs = useRef<Array<HTMLDivElement | null>>([]);
   const bayRefs = useRef<Record<number, HTMLDivElement | null>>({});
   const rafRef = useRef<number | null>(null);
+  const vertRafRef = useRef<number | null>(null);
+  const vertDragYRef = useRef<number>(0);
   const desiredColRef = useRef<number>(0);
   const appliedInitialRef = useRef<string | null>(null);
+  const lastFocusedTapRef = useRef<{ frameId: string; t: number } | null>(null);
 
   const touchStateRef = useRef<{
     mode: "none" | "vertical" | "horizontal" | "pinch";
@@ -171,7 +172,11 @@ export function FilmStripModal({
   );
 
   useLayoutEffect(() => {
-    setVerticalDragY(0);
+    vertDragYRef.current = 0;
+    if (verticalTrackRef.current) {
+      verticalTrackRef.current.style.transition = "transform 360ms var(--ease-mechanical)";
+      verticalTrackRef.current.style.transform = `translate3d(0, ${-stripIndex * 100}%, 0)`;
+    }
     const rowSlots = strips[stripIndex] ?? [];
     if (rowSlots.length === 0) return;
 
@@ -216,6 +221,7 @@ export function FilmStripModal({
   useEffect(() => {
     return () => {
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      if (vertRafRef.current !== null) cancelAnimationFrame(vertRafRef.current);
     };
   }, []);
 
@@ -263,6 +269,19 @@ export function FilmStripModal({
     });
   };
 
+  const activeSlot =
+    activeStripSlots[Math.min(activeOffset, Math.max(0, activeStripSlots.length - 1))] ?? null;
+  const activeFrame = activeSlot?.frame ?? null;
+  const activeStatus = activeFrame ? frameStatusBadge(activeFrame) : null;
+
+  const applyVerticalTrackDrag = () => {
+    vertRafRef.current = null;
+    if (verticalTrackRef.current) {
+      verticalTrackRef.current.style.transition = "none";
+      verticalTrackRef.current.style.transform = `translate3d(0, calc(${-stripIndex * 100}% + ${vertDragYRef.current.toFixed(2)}px), 0)`;
+    }
+  };
+
   const handleViewportTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     if (e.touches.length === 2) {
       const dx = e.touches[0].clientX - e.touches[1].clientX;
@@ -297,9 +316,17 @@ export function FilmStripModal({
       const dx = e.touches[0].clientX - e.touches[1].clientX;
       const dy = e.touches[0].clientY - e.touches[1].clientY;
       const dist = Math.hypot(dx, dy);
-      if (!state.pinchTriggered && state.startPinchDist - dist > 40) {
-        state.pinchTriggered = true;
-        onClose();
+      if (!state.pinchTriggered && state.startPinchDist > 10) {
+        const ratio = dist / state.startPinchDist;
+        if (ratio < 0.78) {
+          state.pinchTriggered = true;
+          playMechanicalSound("detent");
+          onClose();
+        } else if (ratio > 1.28 && activeFrame) {
+          state.pinchTriggered = true;
+          playMechanicalSound("detent");
+          onOpenLoupe(activeFrame);
+        }
       }
       return;
     }
@@ -321,32 +348,42 @@ export function FilmStripModal({
       if ((stripIndex === 0 && dy > 0) || (stripIndex === totalStrips - 1 && dy < 0)) {
         damped = Math.sign(dy) * 72 * Math.tanh(Math.abs(dy) / 140);
       }
-      setVerticalDragY(damped);
+      vertDragYRef.current = damped;
+      if (vertRafRef.current === null) {
+        vertRafRef.current = requestAnimationFrame(applyVerticalTrackDrag);
+      }
     }
   };
 
   const handleViewportTouchEnd = () => {
+    if (vertRafRef.current !== null) {
+      cancelAnimationFrame(vertRafRef.current);
+      vertRafRef.current = null;
+    }
     const state = touchStateRef.current;
     touchStateRef.current = null;
+    vertDragYRef.current = 0;
+
     if (!state || state.mode !== "vertical") {
-      setVerticalDragY(0);
+      if (verticalTrackRef.current) {
+        verticalTrackRef.current.style.transition = "transform 360ms var(--ease-mechanical)";
+        verticalTrackRef.current.style.transform = `translate3d(0, ${-stripIndex * 100}%, 0)`;
+      }
       return;
     }
+
     const dy = state.lastY - state.startY;
-    setVerticalDragY(0);
     if (dy < -54 && stripIndex < totalStrips - 1) {
       playMechanicalSound("detent");
       onSelectStrip(stripIndex + 1);
     } else if (dy > 54 && stripIndex > 0) {
       playMechanicalSound("detent");
       onSelectStrip(stripIndex - 1);
+    } else if (verticalTrackRef.current) {
+      verticalTrackRef.current.style.transition = "transform 360ms var(--ease-mechanical)";
+      verticalTrackRef.current.style.transform = `translate3d(0, ${-stripIndex * 100}%, 0)`;
     }
   };
-
-  const activeSlot =
-    activeStripSlots[Math.min(activeOffset, Math.max(0, activeStripSlots.length - 1))] ?? null;
-  const activeFrame = activeSlot?.frame ?? null;
-  const activeStatus = activeFrame ? frameStatusBadge(activeFrame) : null;
 
   // Position amber dot along the active strip row in the 6x6 minimap
   const firstCol = activeStripSlots[0] ? (activeStripSlots[0].slotNumber - 1) % 6 : 0;
@@ -372,7 +409,7 @@ export function FilmStripModal({
       {/* Top Bar (Strictly Outside the Celluloid Strip) */}
       <div className="strip-modal-topbar">
         <div className="strip-top-meta">
-          <span className="mono strip-counter-pill">
+          <span className="mono strip-counter-engraving">
             STRIP {stripIndex + 1}/{totalStrips}
           </span>
           {firstMeta && (
@@ -426,13 +463,11 @@ export function FilmStripModal({
         }}
       >
         <div
+          ref={verticalTrackRef}
           className="l2-vertical-track"
           style={{
-            transform: `translate3d(0, calc(${-stripIndex * 100}% + ${verticalDragY}px), 0)`,
-            transition:
-              verticalDragY === 0
-                ? "transform 360ms var(--ease-mechanical)"
-                : "none",
+            transform: `translate3d(0, ${-stripIndex * 100}%, 0)`,
+            transition: "transform 360ms var(--ease-mechanical)",
           }}
         >
           {strips.map((stripSlots, sIdx) => {
@@ -524,8 +559,17 @@ export function FilmStripModal({
                             className={`celluloid-picture-window ${isCulled ? "culled" : ""}`}
                             onClick={() => {
                               if (sIdx === stripIndex && offset === activeOffset) {
-                                onOpenLoupe(frame);
+                                const now = performance.now();
+                                const prev = lastFocusedTapRef.current;
+                                if (prev && prev.frameId === frame.id && now - prev.t < 280) {
+                                  lastFocusedTapRef.current = null;
+                                  playMechanicalSound("switch");
+                                  onOpenLoupe(frame);
+                                } else {
+                                  lastFocusedTapRef.current = { frameId: frame.id, t: now };
+                                }
                               } else {
+                                lastFocusedTapRef.current = null;
                                 onSelectStrip(sIdx);
                                 setActiveOffset(offset);
                                 desiredColRef.current = (slot.slotNumber - 1) % 6;
@@ -600,40 +644,29 @@ export function FilmStripModal({
                 <div className="strip-external-actions">
                   <button
                     type="button"
-                    className={`cull-toggle-btn mono ${!activeFrame.selected_for_print ? "culled" : ""}`}
+                    className={`btn strip-crayon-btn ${!activeFrame.selected_for_print ? "is-culled" : ""}`}
+                    aria-label={activeFrame.selected_for_print ? "Cull Frame" : "Restore Frame"}
+                    aria-pressed={!activeFrame.selected_for_print}
                     onClick={() => {
                       playMechanicalSound("switch");
                       void onToggleSelection(activeFrame);
                     }}
                   >
-                    {activeFrame.selected_for_print ? "CULL" : "RESTORE"}
+                    <IconCrayonSlash size={18} />
                   </button>
 
                   <button
                     type="button"
-                    className="btn btn-primary btn-sm mono"
+                    className="btn btn-primary strip-loupe-btn mono"
+                    aria-label="Open 10x Loupe"
                     onClick={() => {
                       playMechanicalSound("switch");
                       onOpenLoupe(activeFrame);
                     }}
                   >
-                    <ZoomIn size={14} strokeWidth={1.5} />
+                    <IconLoupe10x size={17} />
                     <span>10×</span>
                   </button>
-
-                  {activeFrame.print_url && (
-                    <button
-                      type="button"
-                      className="btn btn-sm mono"
-                      onClick={() => {
-                        playMechanicalSound("switch");
-                        onSaveFrame(activeFrame, "none");
-                      }}
-                    >
-                      <Share size={14} strokeWidth={1.5} />
-                      <span>SAVE</span>
-                    </button>
-                  )}
                 </div>
               </>
             );

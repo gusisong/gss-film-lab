@@ -1,17 +1,20 @@
 import { ChangeEvent, FormEvent, RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { usePinchHierarchy } from "../hooks/usePinchHierarchy";
 import {
-  ChevronLeft,
-  Download,
-  Flame,
-  MoreHorizontal,
-  Pencil,
-  Plus,
-  ShieldAlert,
-  Sparkles,
-  Trash2,
-  Upload,
-  X,
-} from "lucide-react";
+  IconBack,
+  IconDevTank,
+  IconDismiss,
+  IconEnlarger,
+  IconExportTray,
+  IconMore,
+  IconPencil,
+  IconPlus,
+  IconPrintFrame24M,
+  IconShieldAlert,
+  IconSleeve6x6,
+  IconTrash,
+  IconUpload,
+} from "../components/icons/EtchedIcons";
 import { DevelopRollOptions } from "../api/client";
 import {
   BorderMode,
@@ -30,6 +33,7 @@ import { FilmStockDrawer } from "../components/FilmStockDrawer";
 import { FilmStripModal, StripSlot } from "../components/FilmStripModal";
 import { LoupeDarkroomModal } from "../components/LoupeDarkroomModal";
 import { formatRollDateFull } from "../utils/dateFormat";
+import { blurActiveElement } from "../utils/dom";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
 
 interface RollWorkspacePageProps {
@@ -108,6 +112,266 @@ export function RollWorkspacePage({
     slotNumber: null,
   });
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const workspaceRef = useRef<HTMLElement | null>(null);
+  const sliderRef = useRef<HTMLSpanElement | null>(null);
+  const lightboxPlateRef = useRef<HTMLDivElement | null>(null);
+  const printBoxPanelRef = useRef<HTMLDivElement | null>(null);
+
+  const anyOverlayOpen =
+    stripIndex !== null ||
+    loupeIndex !== null ||
+    stockDrawerMode !== null ||
+    showRenameModal ||
+    showPurgeConfirm ||
+    showDiscardConfirm;
+
+  const activeTabRef = useRef<WorkspaceTab>(activeTab);
+  activeTabRef.current = activeTab;
+  const overlayOpenRef = useRef(anyOverlayOpen);
+  overlayOpenRef.current = anyOverlayOpen;
+  const onBackRef = useRef(onBack);
+  onBackRef.current = onBack;
+
+  usePinchHierarchy({
+    targetRef: lightboxPlateRef,
+    enabled: activeTab === "contact" && !anyOverlayOpen,
+    onPinchIn: () => onBackRef.current(),
+    onPinchOut: () => {
+      if (populatedStrips.length === 0) return;
+      const targetStrip = Math.min(lastStripPosRef.current.stripIdx, populatedStrips.length - 1);
+      setStripFocusFrameId(lastStripPosRef.current.frameId);
+      setStripFocusSlotNumber(lastStripPosRef.current.slotNumber);
+      setStripIndex(targetStrip);
+    },
+  });
+
+  // 10px deadzone horizontal swipe arbitration:
+  // - On 24M (right): swipe right (even from <=28px left edge) drives topbar slider 1:1 back to 6x6 (never exits roll).
+  // - On 6x6 (left): startX <= 28px & swipe right -> Edge Swipe Back (FLIP to Dry Cabinet);
+  //                 startX > 28px & swipe left -> drives topbar slider 1:1 to 24M.
+  useEffect(() => {
+    const ws = workspaceRef.current;
+    if (!ws) return;
+
+    let startX = 0;
+    let startY = 0;
+    let mode: "none" | "edge_back" | "tab_to_prints" | "tab_to_contact" | "ignore" = "none";
+    let latestDx = 0;
+    let rafId: number | null = null;
+    let settleTimer: number | null = null;
+    let samples: Array<{ x: number; t: number }> = [];
+
+    const clearSettle = () => {
+      if (settleTimer !== null) {
+        window.clearTimeout(settleTimer);
+        settleTimer = null;
+      }
+    };
+
+    const applyVisual = () => {
+      rafId = null;
+      const wsEl = workspaceRef.current;
+      const sliderEl = sliderRef.current;
+      const plateEl = lightboxPlateRef.current;
+      const printEl = printBoxPanelRef.current;
+
+      if (mode === "edge_back" && wsEl) {
+        wsEl.style.transform = `translate3d(${Math.max(0, latestDx).toFixed(2)}px, 0, 0)`;
+      } else if (mode === "tab_to_prints") {
+        const progress = Math.max(0, Math.min(1, -latestDx / 180));
+        if (sliderEl) sliderEl.style.transform = `translate3d(${(progress * 100).toFixed(2)}%, 0, 0)`;
+        if (plateEl) {
+          plateEl.style.transform = `translate3d(${(-Math.min(72, -latestDx * 0.35)).toFixed(2)}px, 0, 0)`;
+        }
+      } else if (mode === "tab_to_contact") {
+        const progress = Math.max(0, Math.min(1, 1 - latestDx / 180));
+        if (sliderEl) sliderEl.style.transform = `translate3d(${(progress * 100).toFixed(2)}%, 0, 0)`;
+        if (printEl) {
+          printEl.style.transform = `translate3d(${Math.min(72, latestDx * 0.35).toFixed(2)}px, 0, 0)`;
+        }
+      }
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (overlayOpenRef.current || e.touches.length !== 1) {
+        mode = "ignore";
+        return;
+      }
+      clearSettle();
+      const t = e.touches[0];
+      startX = t.clientX;
+      startY = t.clientY;
+      latestDx = 0;
+      mode = "none";
+      samples = [{ x: t.clientX, t: performance.now() }];
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (mode === "ignore" || overlayOpenRef.current) return;
+      if (e.touches.length !== 1) {
+        if (mode !== "none") finishSwipe();
+        mode = "ignore";
+        return;
+      }
+
+      const t = e.touches[0];
+      const dx = t.clientX - startX;
+      const dy = t.clientY - startY;
+
+      if (mode === "none") {
+        if (Math.hypot(dx, dy) < 10) return;
+        if (Math.abs(dx) <= 1.4 * Math.abs(dy)) {
+          mode = "ignore";
+          return;
+        }
+        const tab = activeTabRef.current;
+        if (tab === "prints" && dx > 0) {
+          mode = "tab_to_contact";
+        } else if (tab === "contact" && startX <= 28 && dx > 0) {
+          mode = "edge_back";
+        } else if (tab === "contact" && startX > 28 && dx < 0) {
+          mode = "tab_to_prints";
+        } else {
+          mode = "ignore";
+          return;
+        }
+
+        if (sliderRef.current) sliderRef.current.style.transition = "none";
+        if (mode === "edge_back" && workspaceRef.current) {
+          workspaceRef.current.style.transition = "none";
+          workspaceRef.current.style.willChange = "transform";
+        }
+        if (mode === "tab_to_prints" && lightboxPlateRef.current) {
+          lightboxPlateRef.current.style.transition = "none";
+        }
+        if (mode === "tab_to_contact" && printBoxPanelRef.current) {
+          printBoxPanelRef.current.style.transition = "none";
+        }
+      }
+
+      if (e.cancelable) e.preventDefault();
+      latestDx = dx;
+      samples.push({ x: t.clientX, t: performance.now() });
+      if (samples.length > 5) samples.shift();
+
+      if (rafId === null) {
+        rafId = requestAnimationFrame(applyVisual);
+      }
+    };
+
+    const finishSwipe = () => {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      const curMode = mode;
+      mode = "none";
+      if (curMode === "none" || curMode === "ignore") return;
+
+      let vx = 0;
+      if (samples.length >= 2) {
+        const recent = samples.slice(-3);
+        const dt = recent[recent.length - 1].t - recent[0].t;
+        const sinceLast = performance.now() - recent[recent.length - 1].t;
+        if (dt > 0 && sinceLast < 90) {
+          vx = (recent[recent.length - 1].x - recent[0].x) / dt;
+        }
+      }
+
+      const sliderEl = sliderRef.current;
+      const wsEl = workspaceRef.current;
+      const plateEl = lightboxPlateRef.current;
+      const printEl = printBoxPanelRef.current;
+
+      if (sliderEl) sliderEl.style.transition = "";
+
+      if (curMode === "edge_back") {
+        const shouldExit = latestDx > 84 || vx > 0.5;
+        if (shouldExit) {
+          if (wsEl) {
+            wsEl.style.transform = "";
+            wsEl.style.transition = "";
+            wsEl.style.willChange = "";
+          }
+          playMechanicalSound("detent");
+          onBackRef.current();
+          return;
+        }
+        if (wsEl) {
+          wsEl.style.transition = "transform 280ms cubic-bezier(0.22, 1.04, 0.36, 1)";
+          wsEl.style.transform = "translate3d(0, 0, 0)";
+          clearSettle();
+          settleTimer = window.setTimeout(() => {
+            if (workspaceRef.current) {
+              workspaceRef.current.style.transform = "";
+              workspaceRef.current.style.transition = "";
+              workspaceRef.current.style.willChange = "";
+            }
+          }, 300);
+        }
+        return;
+      }
+
+      if (curMode === "tab_to_prints") {
+        const shouldSwitch = -latestDx > 56 || -vx > 0.45;
+        if (plateEl) {
+          plateEl.style.transition = "transform 220ms cubic-bezier(0.2, 0, 0, 1)";
+          plateEl.style.transform = "translate3d(0, 0, 0)";
+        }
+        if (shouldSwitch) {
+          playMechanicalSound("detent");
+          if (sliderEl) sliderEl.style.transform = "translate3d(100%, 0, 0)";
+          setActiveTab("prints");
+        } else if (sliderEl) {
+          sliderEl.style.transform = "translate3d(0%, 0, 0)";
+        }
+        clearSettle();
+        settleTimer = window.setTimeout(() => {
+          if (lightboxPlateRef.current) {
+            lightboxPlateRef.current.style.transform = "";
+            lightboxPlateRef.current.style.transition = "";
+          }
+        }, 240);
+        return;
+      }
+
+      if (curMode === "tab_to_contact") {
+        const shouldSwitch = latestDx > 56 || vx > 0.45;
+        if (printEl) {
+          printEl.style.transition = "transform 220ms cubic-bezier(0.2, 0, 0, 1)";
+          printEl.style.transform = "translate3d(0, 0, 0)";
+        }
+        if (shouldSwitch) {
+          playMechanicalSound("detent");
+          if (sliderEl) sliderEl.style.transform = "translate3d(0%, 0, 0)";
+          setActiveTab("contact");
+        } else if (sliderEl) {
+          sliderEl.style.transform = "translate3d(100%, 0, 0)";
+        }
+        clearSettle();
+        settleTimer = window.setTimeout(() => {
+          if (printBoxPanelRef.current) {
+            printBoxPanelRef.current.style.transform = "";
+            printBoxPanelRef.current.style.transition = "";
+          }
+        }, 240);
+      }
+    };
+
+    ws.addEventListener("touchstart", onTouchStart, { passive: true });
+    ws.addEventListener("touchmove", onTouchMove, { passive: false });
+    ws.addEventListener("touchend", finishSwipe, { passive: true });
+    ws.addEventListener("touchcancel", finishSwipe, { passive: true });
+
+    return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      clearSettle();
+      ws.removeEventListener("touchstart", onTouchStart);
+      ws.removeEventListener("touchmove", onTouchMove);
+      ws.removeEventListener("touchend", finishSwipe);
+      ws.removeEventListener("touchcancel", finishSwipe);
+    };
+  }, []);
 
   useEffect(() => {
     setRenameValue(roll.title);
@@ -442,7 +706,7 @@ export function RollWorkspacePage({
   const rollDateStr = formatRollDateFull(roll.captured_at, roll.created_at);
 
   return (
-    <section className="roll-workspace">
+    <section ref={workspaceRef} className="roll-workspace">
       <input
         ref={fileInputRef}
         type="file"
@@ -452,7 +716,7 @@ export function RollWorkspacePage({
         onChange={(e) => void handleFileChange(e)}
       />
 
-      {/* Sticky 48px TopBar + 46px Docked Canister Bar */}
+      {/* Sticky 48px TopBar + 60px Docked Canister Bar */}
       <div className="ws-sticky-header">
         <header className="ws-topbar">
           <div className="ws-topbar-inner">
@@ -462,38 +726,42 @@ export function RollWorkspacePage({
               onClick={onBack}
               aria-label="Back to Dry Cabinet"
             >
-              <ChevronLeft size={20} strokeWidth={1.5} />
+              <IconBack size={20} />
             </button>
 
             <div className="ws-mode-switch" role="tablist" aria-label="Workspace View">
+              <span
+                ref={sliderRef}
+                className="ws-mode-slider"
+                style={{
+                  transform:
+                    activeTab === "prints"
+                      ? "translate3d(100%, 0, 0)"
+                      : "translate3d(0%, 0, 0)",
+                }}
+                aria-hidden="true"
+              />
               <button
                 type="button"
                 role="tab"
                 aria-selected={activeTab === "contact"}
+                aria-label="6×6 Contact Sheet"
                 className={`ws-mode-btn ${activeTab === "contact" ? "is-active" : ""}`}
                 onClick={() => setActiveTab("contact")}
-                title="6x6 CONTACT SHEET"
+                title="6×6 CONTACT SHEET"
               >
-                <svg width="18" height="14" viewBox="0 0 18 14" fill="none" aria-hidden="true">
-                  <line x1="2" y1="2.5" x2="16" y2="2.5" stroke="currentColor" strokeWidth="1.5" />
-                  <line x1="2" y1="7" x2="16" y2="7" stroke="currentColor" strokeWidth="1.5" />
-                  <line x1="2" y1="11.5" x2="16" y2="11.5" stroke="currentColor" strokeWidth="1.5" />
-                </svg>
-                <span className="mono">6×6</span>
+                <IconSleeve6x6 size={18} />
               </button>
               <button
                 type="button"
                 role="tab"
                 aria-selected={activeTab === "prints"}
+                aria-label="24M Print Box"
                 className={`ws-mode-btn ${activeTab === "prints" ? "is-active" : ""}`}
                 onClick={() => setActiveTab("prints")}
                 title="24M PRINT BOX"
               >
-                <svg width="16" height="14" viewBox="0 0 16 14" fill="none" aria-hidden="true">
-                  <rect x="1.5" y="1.5" width="13" height="11" stroke="currentColor" strokeWidth="1.5" />
-                  <rect x="4" y="4" width="8" height="6" stroke="currentColor" strokeWidth="1.2" />
-                </svg>
-                <span className="mono">24M</span>
+                <IconPrintFrame24M size={18} />
               </button>
             </div>
 
@@ -505,7 +773,7 @@ export function RollWorkspacePage({
                 aria-expanded={showOverflow}
                 onClick={() => setShowOverflow((v) => !v)}
               >
-                <MoreHorizontal size={18} strokeWidth={1.5} />
+                <IconMore size={18} />
               </button>
 
               {showOverflow && (
@@ -515,7 +783,7 @@ export function RollWorkspacePage({
                     className="overflow-item"
                     onClick={handleOpenRenameModal}
                   >
-                    <Pencil size={13} strokeWidth={1.5} />
+                    <IconPencil size={14} />
                     <span>RENAME</span>
                   </button>
                   {!roll.raw_purged && !roll.is_full && (
@@ -527,7 +795,7 @@ export function RollWorkspacePage({
                         fileInputRef.current?.click();
                       }}
                     >
-                      <Upload size={13} strokeWidth={1.5} />
+                      <IconUpload size={14} />
                       <span>ADD DNG</span>
                     </button>
                   )}
@@ -540,7 +808,7 @@ export function RollWorkspacePage({
                         setShowPurgeConfirm(true);
                       }}
                     >
-                      <Trash2 size={13} strokeWidth={1.5} />
+                      <IconTrash size={14} />
                       <span>PURGE RAW</span>
                     </button>
                   )}
@@ -553,7 +821,7 @@ export function RollWorkspacePage({
                         setShowDiscardConfirm(true);
                       }}
                     >
-                      <Trash2 size={13} strokeWidth={1.5} />
+                      <IconTrash size={14} />
                       <span>DISCARD</span>
                     </button>
                   )}
@@ -563,7 +831,7 @@ export function RollWorkspacePage({
           </div>
         </header>
 
-        {/* 46px Docked Canister Bar */}
+        {/* 60px Docked Canister Bar */}
         <div className="docked-canister-bar">
           <div className="docked-canister-slot">
             <picture className={`docked-canister-pic ${hideDockCanister ? "is-hidden" : ""}`}>
@@ -582,16 +850,9 @@ export function RollWorkspacePage({
           </div>
 
           <div className="docked-canister-lines">
-            <button
-              type="button"
-              className="docked-line-title docked-title-btn"
-              onClick={handleOpenRenameModal}
-              title="RENAME ROLL"
-              aria-label="Rename Roll"
-            >
-              <span className="docked-title-text">{roll.title}</span>
-              <Pencil size={11} strokeWidth={1.5} className="docked-title-edit-icon" />
-            </button>
+            <div className="docked-line-title" title={roll.title}>
+              {roll.title}
+            </div>
             <div className="docked-line-progress mono">
               {rollDateStr} · {roll.total_frames}/{roll.max_frames}
             </div>
@@ -605,7 +866,10 @@ export function RollWorkspacePage({
                 type="button"
                 className={`docked-line-stock mono ${isUnexposed ? "is-unexposed" : ""}`}
                 disabled={roll.raw_purged}
-                onClick={() => setStockDrawerMode(isUnexposed ? "dev" : "reroll")}
+                onClick={() => {
+                  blurActiveElement();
+                  setStockDrawerMode(isUnexposed ? "dev" : "reroll");
+                }}
               >
                 {isUnexposed
                   ? "UNEXPOSED ▾"
@@ -618,8 +882,8 @@ export function RollWorkspacePage({
 
       {roll.raw_purged && (
         <div className="alert-banner warn mono" role="status" style={{ marginBottom: 0 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "11px" }}>
-            <ShieldAlert size={14} strokeWidth={1.5} />
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12px" }}>
+            <IconShieldAlert size={15} />
             <span>RAW PURGED · ARCHIVE READ-ONLY</span>
           </div>
         </div>
@@ -628,7 +892,7 @@ export function RollWorkspacePage({
       {notice && (
         <div
           className={`alert-banner mono ${notice.kind === "warn" ? "halted" : "warn"}`}
-          style={{ marginBottom: 0, fontSize: "11px" }}
+          style={{ marginBottom: 0, fontSize: "12px" }}
         >
           <span>{notice.text}</span>
           <button
@@ -637,7 +901,7 @@ export function RollWorkspacePage({
             onClick={() => setNotice(null)}
             aria-label="Dismiss"
           >
-            <X size={13} strokeWidth={1.5} />
+            <IconDismiss size={14} />
           </button>
         </div>
       )}
@@ -646,6 +910,7 @@ export function RollWorkspacePage({
         <>
           {/* Level 1: PrintFile 35-6B Acid-Free Sleeve */}
           <div
+            ref={lightboxPlateRef}
             className={`lightbox-plate ${
               !isUnexposed && defaultMeta.category === "positive" ? "is-reversal" : "is-negative"
             } ${roll.frames.length === 0 ? "is-blank-sleeve" : ""}`}
@@ -658,7 +923,7 @@ export function RollWorkspacePage({
                 aria-label="LOAD DNG"
               >
                 <span className="sleeve-load-ring">
-                  <Plus size={22} strokeWidth={1.4} />
+                  <IconPlus size={22} />
                 </span>
                 <span className="mono sleeve-load-text">LOAD</span>
               </button>
@@ -848,11 +1113,12 @@ export function RollWorkspacePage({
                     disabled={!!busyLabel}
                     onClick={() => {
                       playMechanicalSound("switch");
+                      blurActiveElement();
                       setStockDrawerMode("dev");
                     }}
                   >
-                    <Sparkles size={14} strokeWidth={1.5} />
-                    <span>DEV ({roll.latent_count})</span>
+                    <IconDevTank size={16} />
+                    <span>DEV</span>
                   </button>
                 )}
 
@@ -863,8 +1129,8 @@ export function RollWorkspacePage({
                     disabled={!!busyLabel}
                     onClick={() => void handleDevPlusN()}
                   >
-                    <Sparkles size={14} strokeWidth={1.5} />
-                    <span>DEV +{roll.latent_count}</span>
+                    <IconDevTank size={16} />
+                    <span>+{roll.latent_count}</span>
                   </button>
                 )}
 
@@ -875,8 +1141,8 @@ export function RollWorkspacePage({
                     disabled={!!busyLabel}
                     onClick={() => void handlePrintRoll()}
                   >
-                    <Flame size={14} strokeWidth={1.5} />
-                    <span>PRINT ({selectedPendingPrintCount})</span>
+                    <IconEnlarger size={16} />
+                    <span>24M · {selectedPendingPrintCount}</span>
                   </button>
                 )}
               </div>
@@ -884,7 +1150,7 @@ export function RollWorkspacePage({
         </>
       ) : (
         /* Print Box (24M): Default FULL (border="none"), optional per-frame 35MM */
-        <div className="print-box-panel">
+        <div ref={printBoxPanelRef} className="print-box-panel">
           {printFrames.length === 0 ? (
             <div className="print-box-empty mono">NO 24M PRINTS</div>
           ) : (
@@ -897,10 +1163,11 @@ export function RollWorkspacePage({
                   type="button"
                   className="btn btn-primary btn-sm mono"
                   disabled={!!busyLabel}
+                  aria-label={`Save All ${printFrames.length} Prints`}
                   onClick={() => void handleSaveAllPrints()}
                 >
-                  <Download size={13} strokeWidth={1.5} />
-                  <span>SAVE ALL ({printFrames.length})</span>
+                  <IconExportTray size={15} />
+                  <span>{printFrames.length}</span>
                 </button>
               </div>
 
@@ -948,11 +1215,12 @@ export function RollWorkspacePage({
                           </button>
                           <button
                             type="button"
-                            className="btn btn-sm mono"
+                            className="btn btn-sm print-export-btn"
                             disabled={!!busyLabel}
+                            aria-label={`Save ${frame.frame_number} to Photos`}
                             onClick={() => void handleSaveSinglePrint(frame, border)}
                           >
-                            SAVE
+                            <IconExportTray size={15} />
                           </button>
                         </div>
                       </div>
@@ -995,7 +1263,6 @@ export function RollWorkspacePage({
           }}
           onOpenLoupe={openLoupeByFrame}
           onToggleSelection={onToggleSelection}
-          onSaveFrame={(frame, border) => void handleSaveSinglePrint(frame, border)}
           onClose={() => setStripIndex(null)}
         />
       )}
@@ -1037,18 +1304,10 @@ export function RollWorkspacePage({
           <form className="modal-card modal-card-compact" onSubmit={(e) => void handleRenameSubmit(e)}>
             <div className="modal-head-row">
               <span className="modal-code-title mono">RENAME ROLL</span>
-              <button
-                type="button"
-                className="topbar-icon-btn"
-                onClick={() => setShowRenameModal(false)}
-                aria-label="Close"
-              >
-                <X size={16} strokeWidth={1.5} />
-              </button>
             </div>
             <input
               type="text"
-              className="dark-input"
+              className="text-input mono"
               maxLength={120}
               value={renameValue}
               onChange={(e) => setRenameValue(e.target.value)}
@@ -1087,16 +1346,8 @@ export function RollWorkspacePage({
               <span className="modal-code-title mono" style={{ color: "var(--accent-china-red)" }}>
                 PURGE RAW DNG
               </span>
-              <button
-                type="button"
-                className="topbar-icon-btn"
-                onClick={() => setShowPurgeConfirm(false)}
-                aria-label="Close"
-              >
-                <X size={16} strokeWidth={1.5} />
-              </button>
             </div>
-            <p className="mono" style={{ margin: 0, fontSize: "11px", color: "var(--text-secondary)", lineHeight: 1.6 }}>
+            <p className="mono" style={{ margin: 0, fontSize: "12px", color: "var(--text-secondary)", lineHeight: 1.6 }}>
               DELETE raw/*.DNG · KEEP 1200PX CONTACT, 24M PRINTS & RECIPE.JSON (READ-ONLY)
             </p>
             <div className="modal-actions-row">
@@ -1108,7 +1359,8 @@ export function RollWorkspacePage({
                 className="btn btn-danger mono"
                 onClick={() => void handleConfirmPurgeRaw()}
               >
-                PURGE
+                <IconTrash size={14} />
+                <span>PURGE RAW</span>
               </button>
             </div>
           </div>
@@ -1131,16 +1383,8 @@ export function RollWorkspacePage({
               <span className="modal-code-title mono" style={{ color: "var(--accent-china-red)" }}>
                 DISCARD EMPTY ROLL
               </span>
-              <button
-                type="button"
-                className="topbar-icon-btn"
-                onClick={() => setShowDiscardConfirm(false)}
-                aria-label="Close"
-              >
-                <X size={16} strokeWidth={1.5} />
-              </button>
             </div>
-            <p className="mono" style={{ margin: 0, fontSize: "11px", color: "var(--text-secondary)", lineHeight: 1.6 }}>
+            <p className="mono" style={{ margin: 0, fontSize: "12px", color: "var(--text-secondary)", lineHeight: 1.6 }}>
               REMOVE EMPTY CANISTER {roll.title}
             </p>
             <div className="modal-actions-row">
@@ -1152,7 +1396,8 @@ export function RollWorkspacePage({
                 className="btn btn-danger mono"
                 onClick={() => void handleConfirmDiscardRoll()}
               >
-                DISCARD
+                <IconTrash size={14} />
+                <span>DISCARD</span>
               </button>
             </div>
           </div>

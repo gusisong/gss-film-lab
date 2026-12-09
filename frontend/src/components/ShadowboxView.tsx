@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronUp, X } from "lucide-react";
+import { useBottomDrawerDrag } from "../hooks/useBottomDrawerDrag";
+import { usePinchHierarchy } from "../hooks/usePinchHierarchy";
 import {
   ArchiveStatsResponse,
   RollSummary,
@@ -8,12 +9,15 @@ import {
   getStockMeta,
 } from "../types/api";
 import { formatRollDateFull } from "../utils/dateFormat";
+import { blurActiveElement } from "../utils/dom";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
+import { IconChevronUp } from "./icons/EtchedIcons";
 
 interface ShadowboxViewProps {
   rolls: RollSummary[];
   archiveStats: ArchiveStatsResponse | null;
   onOpenRoll: (rollId: string) => void;
+  onSwitchToCabinet?: () => void;
 }
 
 function computeShadowboxGrid(
@@ -43,13 +47,33 @@ export function ShadowboxView({
   rolls,
   archiveStats,
   onOpenRoll,
+  onSwitchToCabinet,
 }: ShadowboxViewProps) {
   const [isLandscape, setIsLandscape] = useState<boolean>(() =>
     typeof window !== "undefined" ? window.innerWidth > window.innerHeight : false
   );
-  const [selectedRoll, setSelectedRoll] = useState<RollSummary | null>(null);
+  const [scrubRoll, setScrubRoll] = useState<RollSummary | null>(null);
   const [showBreakdown, setShowBreakdown] = useState(false);
+
+  const rootRef = useRef<HTMLElement | null>(null);
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  const breakdownSheetRef = useRef<HTMLDivElement | null>(null);
+  const breakdownListRef = useRef<HTMLDivElement | null>(null);
   const plaqueTouchYRef = useRef<number | null>(null);
+  const suppressNextClickRef = useRef(false);
+
+  useBottomDrawerDrag({
+    open: showBreakdown,
+    sheetRef: breakdownSheetRef,
+    scrollRef: breakdownListRef,
+    onClose: () => setShowBreakdown(false),
+  });
+
+  usePinchHierarchy({
+    targetRef: rootRef,
+    enabled: !showBreakdown && Boolean(onSwitchToCabinet),
+    onPinchOut: onSwitchToCabinet,
+  });
 
   useEffect(() => {
     const onResize = () => {
@@ -70,6 +94,17 @@ export function ShadowboxView({
       });
   }, [rolls]);
 
+  const rollById = useMemo(() => {
+    const map = new Map<string, RollSummary>();
+    for (const r of validRolls) map.set(r.id, r);
+    return map;
+  }, [validRolls]);
+
+  const rollByIdRef = useRef(rollById);
+  rollByIdRef.current = rollById;
+  const onOpenRollRef = useRef(onOpenRoll);
+  onOpenRollRef.current = onOpenRoll;
+
   const { cols, rows, totalSlots } = useMemo(
     () => computeShadowboxGrid(validRolls.length, isLandscape),
     [isLandscape, validRolls.length]
@@ -82,6 +117,147 @@ export function ShadowboxView({
     }
     return arr;
   }, [totalSlots, validRolls]);
+
+  // Zero-Scroll Scrubbing: tap (<180ms & <8px) opens roll directly; hold >=180ms or drag >=8px scrubs
+  // and previews roll metadata in the bottom archive plaque; >=2 fingers immediately aborts for pinch.
+  useEffect(() => {
+    const grid = gridRef.current;
+    if (!grid) return;
+
+    let active = false;
+    let scrubbing = false;
+    let startX = 0;
+    let startY = 0;
+    let startRollId: string | null = null;
+    let currentScrubId: string | null = null;
+    let holdTimer: number | null = null;
+
+    const clearHoldTimer = () => {
+      if (holdTimer !== null) {
+        window.clearTimeout(holdTimer);
+        holdTimer = null;
+      }
+    };
+
+    const hitTestRoll = (clientX: number, clientY: number): RollSummary | null => {
+      const hitEl = document.elementFromPoint(clientX, clientY) as HTMLElement | null;
+      const cell = hitEl?.closest<HTMLElement>("[data-shadowbox-roll-id]");
+      const id = cell?.dataset.shadowboxRollId;
+      return id ? rollByIdRef.current.get(id) ?? null : null;
+    };
+
+    const enterScrubAt = (clientX: number, clientY: number) => {
+      scrubbing = true;
+      suppressNextClickRef.current = true;
+      const hit = hitTestRoll(clientX, clientY);
+      const nextId = hit?.id ?? null;
+      if (nextId !== currentScrubId) {
+        currentScrubId = nextId;
+        setScrubRoll(hit);
+        if (hit) playMechanicalSound("detent");
+      }
+    };
+
+    const resetScrub = () => {
+      clearHoldTimer();
+      active = false;
+      scrubbing = false;
+      startRollId = null;
+      if (currentScrubId !== null) {
+        currentScrubId = null;
+        setScrubRoll(null);
+      }
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length >= 2) {
+        suppressNextClickRef.current = true;
+        resetScrub();
+        return;
+      }
+      if (e.touches.length !== 1) return;
+
+      const touch = e.touches[0];
+      const cell = (touch.target as HTMLElement | null)?.closest<HTMLElement>(
+        "[data-shadowbox-roll-id]"
+      );
+      active = true;
+      scrubbing = false;
+      startX = touch.clientX;
+      startY = touch.clientY;
+      startRollId = cell?.dataset.shadowboxRollId ?? null;
+      currentScrubId = null;
+      suppressNextClickRef.current = false;
+
+      clearHoldTimer();
+      holdTimer = window.setTimeout(() => {
+        holdTimer = null;
+        if (!active) return;
+        enterScrubAt(startX, startY);
+      }, 180);
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length >= 2) {
+        suppressNextClickRef.current = true;
+        resetScrub();
+        return;
+      }
+      if (!active || e.touches.length !== 1) return;
+
+      const touch = e.touches[0];
+      if (!scrubbing) {
+        if (Math.hypot(touch.clientX - startX, touch.clientY - startY) >= 8) {
+          clearHoldTimer();
+          enterScrubAt(touch.clientX, touch.clientY);
+        }
+        return;
+      }
+
+      const hit = hitTestRoll(touch.clientX, touch.clientY);
+      const nextId = hit?.id ?? null;
+      if (nextId !== currentScrubId) {
+        currentScrubId = nextId;
+        setScrubRoll(hit);
+        if (hit) playMechanicalSound("detent");
+      }
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length > 0) {
+        if (e.touches.length >= 2) resetScrub();
+        return;
+      }
+      clearHoldTimer();
+      const wasActive = active;
+      const wasScrubbing = scrubbing;
+      const tapRollId = startRollId;
+      resetScrub();
+
+      if (wasActive && !wasScrubbing && tapRollId) {
+        suppressNextClickRef.current = true;
+        playMechanicalSound("switch");
+        onOpenRollRef.current(tapRollId);
+      }
+    };
+
+    const onTouchCancel = () => {
+      resetScrub();
+    };
+
+    grid.addEventListener("touchstart", onTouchStart, { passive: true });
+    grid.addEventListener("touchmove", onTouchMove, { passive: true });
+    grid.addEventListener("touchend", onTouchEnd, { passive: true });
+    grid.addEventListener("touchcancel", onTouchCancel, { passive: true });
+
+    return () => {
+      clearHoldTimer();
+      grid.removeEventListener("touchstart", onTouchStart);
+      grid.removeEventListener("touchmove", onTouchMove);
+      grid.removeEventListener("touchend", onTouchEnd);
+      grid.removeEventListener("touchcancel", onTouchCancel);
+    };
+  }, []);
 
   // Archive stats fallback if backend stats are still loading
   const stats = useMemo<ArchiveStatsResponse>(() => {
@@ -133,9 +309,10 @@ export function ShadowboxView({
   const frameCountLabel = `${stats.total_frame_count.toLocaleString()} ${stats.total_frame_count === 1 ? "FRAME" : "FRAMES"}`;
 
   return (
-    <section className="shadowbox-root" aria-label="Collector Shadowbox">
+    <section ref={rootRef} className="shadowbox-root" aria-label="Collector Shadowbox">
       <div className="shadowbox-frame-outer">
         <div
+          ref={gridRef}
           className="shadowbox-grid"
           style={{
             gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
@@ -153,13 +330,22 @@ export function ShadowboxView({
               );
             }
             const meta = getStockMeta(roll.default_stock);
-            const isSelected = selectedRoll?.id === roll.id;
+            const isScrubActive = scrubRoll?.id === roll.id;
             return (
               <button
                 key={roll.id}
                 type="button"
-                className={`shadowbox-cell is-filled ${isSelected ? "is-selected" : ""}`}
-                onClick={() => setSelectedRoll(roll)}
+                data-shadowbox-roll-id={roll.id}
+                className={`shadowbox-cell is-filled ${isScrubActive ? "is-scrub-active" : ""}`}
+                onContextMenu={(e) => e.preventDefault()}
+                onClick={() => {
+                  if (suppressNextClickRef.current) {
+                    suppressNextClickRef.current = false;
+                    return;
+                  }
+                  playMechanicalSound("switch");
+                  onOpenRoll(roll.id);
+                }}
                 aria-label={`${roll.title} · ${meta.shortName} · ${roll.total_frames}/${roll.max_frames}`}
               >
                 <img
@@ -179,72 +365,52 @@ export function ShadowboxView({
             );
           })}
         </div>
-
-        {/* Minimal floating canister inspection popover */}
-        {selectedRoll && (
-          <div
-            className="shadowbox-popover"
-            role="dialog"
-            aria-label={selectedRoll.title}
-          >
-            <div className="shadowbox-popover-main">
-              <div className="shadowbox-popover-title">{selectedRoll.title}</div>
-              <div className="shadowbox-popover-meta mono">
-                {getStockMeta(selectedRoll.default_stock).shortName.toUpperCase()} ·{" "}
-                {formatRollDateFull(selectedRoll.captured_at, selectedRoll.created_at)} ·{" "}
-                {selectedRoll.total_frames}/{selectedRoll.max_frames}
-              </div>
-            </div>
-            <div className="shadowbox-popover-actions">
-              <button
-                type="button"
-                className="btn btn-primary btn-sm mono"
-                onClick={() => {
-                  playMechanicalSound("switch");
-                  onOpenRoll(selectedRoll.id);
-                }}
-              >
-                OPEN
-              </button>
-              <button
-                type="button"
-                className="topbar-icon-btn"
-                onClick={() => setSelectedRoll(null)}
-                aria-label="Dismiss"
-              >
-                <X size={14} strokeWidth={1.5} />
-              </button>
-            </div>
-          </div>
-        )}
       </div>
 
-      {/* Etched Archive Plaque + 6px Emulsion Spectrum Strip */}
+      {/* Etched Archive Plaque + 6px Emulsion Spectrum Strip (live-switches on Scrub) */}
       <button
         type="button"
-        className="archive-plaque"
-        onClick={() => setShowBreakdown(true)}
+        className={`archive-plaque ${scrubRoll ? "is-scrubbing" : ""}`}
+        onClick={() => {
+          if (scrubRoll) return;
+          blurActiveElement();
+          setShowBreakdown(true);
+        }}
         onTouchStart={(e) => {
           if (e.touches.length === 1) plaqueTouchYRef.current = e.touches[0].clientY;
         }}
         onTouchEnd={(e) => {
           if (plaqueTouchYRef.current !== null && e.changedTouches.length === 1) {
             const dy = plaqueTouchYRef.current - e.changedTouches[0].clientY;
-            if (dy > 24) setShowBreakdown(true);
+            if (dy > 24) {
+              blurActiveElement();
+              setShowBreakdown(true);
+            }
           }
           plaqueTouchYRef.current = null;
         }}
         aria-label="Archive Plaque — Open Emulsion Breakdown"
       >
-        <div className="archive-plaque-row mono">
-          <span className="archive-plaque-span">{dateSpan}</span>
-          <span className="archive-plaque-totals">
-            <span>
-              {rollCountLabel} · {frameCountLabel}
+        {scrubRoll ? (
+          <div className="archive-plaque-row archive-plaque-scrub mono">
+            <span className="archive-scrub-title">{scrubRoll.title}</span>
+            <span className="archive-scrub-meta">
+              {formatRollDateFull(scrubRoll.captured_at, scrubRoll.created_at)} ·{" "}
+              {getStockMeta(scrubRoll.default_stock).shortName.toUpperCase()} ·{" "}
+              {scrubRoll.total_frames}/{scrubRoll.max_frames}
             </span>
-            <ChevronUp size={13} strokeWidth={1.5} className="archive-plaque-caret" />
-          </span>
-        </div>
+          </div>
+        ) : (
+          <div className="archive-plaque-row mono">
+            <span className="archive-plaque-span">{dateSpan}</span>
+            <span className="archive-plaque-totals">
+              <span>
+                {rollCountLabel} · {frameCountLabel}
+              </span>
+              <IconChevronUp size={13} className="archive-plaque-caret" />
+            </span>
+          </div>
+        )}
 
         <div className="emulsion-spectrum-strip" aria-hidden="true">
           {stats.total_frame_count > 0 && activeStocks.length > 0 ? (
@@ -279,8 +445,8 @@ export function ShadowboxView({
             if (e.target === e.currentTarget) setShowBreakdown(false);
           }}
         >
-          <div className="breakdown-sheet">
-            <div className="breakdown-handle" aria-hidden="true" />
+          <div ref={breakdownSheetRef} className="breakdown-sheet">
+            <div className="drawer-handle-bar" aria-hidden="true" />
             <div className="breakdown-header">
               <div className="breakdown-header-meta mono">
                 <span className="breakdown-title">ARCHIVE · EMULSIONS</span>
@@ -288,17 +454,9 @@ export function ShadowboxView({
                   {dateSpan} · {rollCountLabel} · {frameCountLabel}
                 </span>
               </div>
-              <button
-                type="button"
-                className="topbar-icon-btn"
-                onClick={() => setShowBreakdown(false)}
-                aria-label="Close"
-              >
-                <X size={16} strokeWidth={1.5} />
-              </button>
             </div>
 
-            <div className="breakdown-list">
+            <div ref={breakdownListRef} className="breakdown-list">
               {activeStocks.length === 0 ? (
                 <div className="breakdown-empty mono">NO DEVELOPED ROLLS</div>
               ) : (

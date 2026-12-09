@@ -1,4 +1,5 @@
 import { ModalStatusResponse, StorageStatusResponse } from "../types/api";
+import { IconCabinetShelf, IconShadowboxGrid } from "./icons/EtchedIcons";
 
 export type HomeViewMode = "shelf" | "shadowbox";
 
@@ -37,6 +38,10 @@ export function TopBar({
           : "ready";
 
   const handleScrollTop = () => {
+    const cabinetScroll = document.querySelector<HTMLElement>(".dry-cabinet-scroll");
+    if (cabinetScroll) {
+      cabinetScroll.scrollTo({ top: 0, behavior: "smooth" });
+    }
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -89,26 +94,9 @@ export function TopBar({
             title={homeView === "shelf" ? "SHADOWBOX" : "DRY CABINET"}
           >
             {homeView === "shelf" ? (
-              <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
-                <rect x="2" y="2" width="3.5" height="3.5" stroke="currentColor" strokeWidth="1.5" />
-                <rect x="7.25" y="2" width="3.5" height="3.5" stroke="currentColor" strokeWidth="1.5" />
-                <rect x="12.5" y="2" width="3.5" height="3.5" stroke="currentColor" strokeWidth="1.5" />
-                <rect x="2" y="7.25" width="3.5" height="3.5" stroke="currentColor" strokeWidth="1.5" />
-                <rect x="7.25" y="7.25" width="3.5" height="3.5" stroke="currentColor" strokeWidth="1.5" />
-                <rect x="12.5" y="7.25" width="3.5" height="3.5" stroke="currentColor" strokeWidth="1.5" />
-                <rect x="2" y="12.5" width="3.5" height="3.5" stroke="currentColor" strokeWidth="1.5" />
-                <rect x="7.25" y="12.5" width="3.5" height="3.5" stroke="currentColor" strokeWidth="1.5" />
-                <rect x="12.5" y="12.5" width="3.5" height="3.5" stroke="currentColor" strokeWidth="1.5" />
-              </svg>
+              <IconShadowboxGrid size={18} />
             ) : (
-              <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
-                <line x1="2" y1="6.5" x2="16" y2="6.5" stroke="currentColor" strokeWidth="1.5" />
-                <line x1="2" y1="14.5" x2="16" y2="14.5" stroke="currentColor" strokeWidth="1.5" />
-                <rect x="3.5" y="2.5" width="3" height="4" stroke="currentColor" strokeWidth="1.35" />
-                <rect x="8.5" y="2.5" width="3" height="4" stroke="currentColor" strokeWidth="1.35" />
-                <rect x="6" y="10.5" width="3" height="4" stroke="currentColor" strokeWidth="1.35" />
-                <rect x="11.5" y="10.5" width="3" height="4" stroke="currentColor" strokeWidth="1.35" />
-              </svg>
+              <IconCabinetShelf size={18} />
             )}
           </button>
 

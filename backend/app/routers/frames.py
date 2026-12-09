@@ -168,10 +168,15 @@ async def get_latent_jpeg(
     if not path.exists():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Latent file missing.")
     data = await asyncio.to_thread(path.read_bytes)
+    cache_control = (
+        "private, no-store"
+        if frame.status in ("uploading", "contact_queued")
+        else _cache_control_for_version(v)
+    )
     return Response(
         content=data,
         media_type="image/jpeg",
-        headers={"Cache-Control": _cache_control_for_version(v)},
+        headers={"Cache-Control": cache_control},
     )
 
 
@@ -197,10 +202,15 @@ async def get_contact_jpeg(
     if not path.exists():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Contact file missing.")
     data = await asyncio.to_thread(path.read_bytes)
+    cache_control = (
+        "private, no-store"
+        if frame.status in ("uploading", "contact_queued")
+        else _cache_control_for_version(v)
+    )
     return Response(
         content=data,
         media_type="image/jpeg",
-        headers={"Cache-Control": _cache_control_for_version(v)},
+        headers={"Cache-Control": cache_control},
     )
 
 
@@ -226,11 +236,16 @@ async def get_print_jpeg(
     jpg_bytes = await asyncio.to_thread(serving_path.read_bytes)
     suffix = "_35mm" if border == "35mm" and serving_path == bordered_path else ""
     download_name = f"{master_path.stem}{suffix}.jpg"
+    cache_control = (
+        "private, no-store"
+        if frame.status in ("uploading", "print_queued")
+        else _cache_control_for_version(v)
+    )
     return Response(
         content=jpg_bytes,
         media_type="image/jpeg",
         headers={
-            "Cache-Control": _cache_control_for_version(v),
+            "Cache-Control": cache_control,
             "Content-Disposition": f'inline; filename="{download_name}"',
             "X-Border-Applied": border_status,
         },

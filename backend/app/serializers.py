@@ -74,15 +74,23 @@ def serialize_frame(frame: Frame) -> FrameRecord:
     raw_params = json.loads(frame.params_json) if frame.params_json else {}
     params = DarkroomParams.model_validate(raw_params).normalized()
     v = frame.render_generation
+    # While a re-render is queued/uploading, keep image URLs on the previous generation so the
+    # browser does not fetch & immutably cache the stale file under the upcoming ?v=next_gen.
+    contact_v = max(0, v - 1) if frame.status in ("uploading", "contact_queued") else v
+    print_v = max(0, v - 1) if frame.status in ("uploading", "print_queued") else v
     latent_url = f"/api/v1/frames/{frame.id}/latent?v={v}" if frame.latent_relpath else None
     latent_thumb_url = (
         f"/api/v1/frames/{frame.id}/latent?size=thumb&v={v}" if frame.latent_relpath else None
     )
-    contact_url = f"/api/v1/frames/{frame.id}/contact?v={v}" if frame.contact_relpath else None
-    contact_thumb_url = (
-        f"/api/v1/frames/{frame.id}/contact?size=thumb&v={v}" if frame.contact_relpath else None
+    contact_url = (
+        f"/api/v1/frames/{frame.id}/contact?v={contact_v}" if frame.contact_relpath else None
     )
-    print_url = f"/api/v1/frames/{frame.id}/print?v={v}" if frame.print_relpath else None
+    contact_thumb_url = (
+        f"/api/v1/frames/{frame.id}/contact?size=thumb&v={contact_v}"
+        if frame.contact_relpath
+        else None
+    )
+    print_url = f"/api/v1/frames/{frame.id}/print?v={print_v}" if frame.print_relpath else None
     return FrameRecord(
         id=frame.id,
         roll_id=frame.roll_id,
@@ -119,7 +127,8 @@ def _preview_urls(frames: list[Frame]) -> list[str]:
     for f in frames:
         v = f.render_generation
         if f.contact_relpath:
-            urls.append(f"/api/v1/frames/{f.id}/contact?size=thumb&v={v}")
+            contact_v = max(0, v - 1) if f.status in ("uploading", "contact_queued") else v
+            urls.append(f"/api/v1/frames/{f.id}/contact?size=thumb&v={contact_v}")
         elif f.latent_relpath:
             urls.append(f"/api/v1/frames/{f.id}/latent?size=thumb&v={v}")
         if len(urls) >= 4:

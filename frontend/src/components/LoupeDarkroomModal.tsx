@@ -7,20 +7,15 @@ import {
   useState,
 } from "react";
 import {
-  ChevronLeft,
-  ChevronRight,
-  Flame,
-  MoreHorizontal,
-  RotateCcw,
-  Share,
-  Sparkles,
-  Trash2,
-  X,
-  ZoomIn,
-  ZoomOut,
-} from "lucide-react";
+  IconBack,
+  IconCrayonSlash,
+  IconEnlarger,
+  IconLightSource,
+  IconMore,
+  IconReset,
+  IconTrash,
+} from "./icons/EtchedIcons";
 import {
-  BorderMode,
   COLOR_TEMP_FILTER_OPTIONS,
   ColorTempFilterId,
   DIFFUSION_FILTER_OPTIONS,
@@ -41,7 +36,7 @@ interface LoupeDarkroomModalProps {
   frames: FrameRecord[];
   activeIndex: number;
   rawPurged: boolean;
-  isDemoMode: boolean;
+  isDemoMode?: boolean;
   onSelectIndex: (idx: number) => void;
   onClose: () => void;
   onToggleSelection: (frame: FrameRecord) => Promise<void>;
@@ -350,7 +345,6 @@ export function LoupeDarkroomModal({
   frames,
   activeIndex,
   rawPurged,
-  isDemoMode,
   onSelectIndex,
   onClose,
   onToggleSelection,
@@ -360,45 +354,97 @@ export function LoupeDarkroomModal({
 }: LoupeDarkroomModalProps) {
   const frame = frames[activeIndex];
   const [draft, setDraft] = useState<DarkroomParams>(() => normalizeDarkroomParams(frame.params));
-  const [borderMode, setBorderMode] = useState<BorderMode>("none");
   const [isReproofing, setIsReproofing] = useState(false);
   const [isPrinting, setIsPrinting] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
   const [isRemoving, setIsRemoving] = useState(false);
   const [showOverflow, setShowOverflow] = useState(false);
   const [showRemoveConfirm, setShowRemoveConfirm] = useState(false);
   const [cleanMode, setCleanMode] = useState(false);
   const [zoom, setZoom] = useState<number>(1);
-  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const [comparingOriginal, setComparingOriginal] = useState(false);
   const [prevContactMap, setPrevContactMap] = useState<Record<string, string>>({});
+  const [isComparingAB, setIsComparingAB] = useState(false);
 
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  const scaleRef = useRef<number>(1);
+  const panXRef = useRef<number>(0);
+  const panYRef = useRef<number>(0);
   const lastSeenContactRef = useRef<Record<string, string>>({});
+  const pendingBaselineRef = useRef<Record<string, { url: string; isBlob: boolean }>>({});
+  const blobUrlsRef = useRef<Set<string>>(new Set());
   const dragRef = useRef<{ x: number; y: number; startX: number; startY: number; moved: boolean } | null>(null);
   const tapTimerRef = useRef<number | null>(null);
 
+  const activeIndexRef = useRef(activeIndex);
+  activeIndexRef.current = activeIndex;
+  const framesLengthRef = useRef(frames.length);
+  framesLengthRef.current = frames.length;
+  const onSelectIndexRef = useRef(onSelectIndex);
+  onSelectIndexRef.current = onSelectIndex;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const prevContactUrlRef = useRef<string | null>(null);
+  const busyRef = useRef(false);
+  busyRef.current = isReproofing || isPrinting;
+
+  const clampPan = (px: number, py: number, s: number): { x: number; y: number } => {
+    if (s <= 1.001) return { x: 0, y: 0 };
+    const img = imgRef.current;
+    const baseW = img?.offsetWidth || 320;
+    const baseH = img?.offsetHeight || 220;
+    const maxX = Math.max(0, ((s - 1) * baseW) / 2);
+    const maxY = Math.max(0, ((s - 1) * baseH) / 2);
+    return {
+      x: Math.max(-maxX, Math.min(maxX, px)),
+      y: Math.max(-maxY, Math.min(maxY, py)),
+    };
+  };
+
+  const writeImgTransform = (x: number, y: number, s: number, animate = false) => {
+    const img = imgRef.current;
+    if (!img) return;
+    img.style.transition = animate ? "transform 220ms cubic-bezier(0.2, 0, 0, 1)" : "none";
+    img.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0) scale(${s.toFixed(4)})`;
+  };
+
   useEffect(() => {
     setDraft(normalizeDarkroomParams(frame.params));
+    scaleRef.current = 1;
+    panXRef.current = 0;
+    panYRef.current = 0;
     setZoom(1);
-    setPan({ x: 0, y: 0 });
-    setComparingOriginal(false);
+    setIsComparingAB(false);
     setShowOverflow(false);
     setShowRemoveConfirm(false);
+    writeImgTransform(0, 0, 1, false);
   }, [frame.id, frame.params]);
 
   useEffect(() => {
     const cur = frame.contact_url;
     if (!cur) return;
     const prevSeen = lastSeenContactRef.current[frame.id];
-    if (prevSeen && prevSeen !== cur) {
-      setPrevContactMap((m) => ({ ...m, [frame.id]: prevSeen }));
+    const pending = pendingBaselineRef.current[frame.id];
+    if (frame.status !== "contact_queued" && prevSeen && prevSeen !== cur) {
+      if (pending) {
+        delete pendingBaselineRef.current[frame.id];
+        setPrevContactMap((m) => ({ ...m, [frame.id]: pending.url }));
+      } else {
+        setPrevContactMap((m) => ({ ...m, [frame.id]: prevSeen }));
+      }
     }
-    lastSeenContactRef.current[frame.id] = cur;
-  }, [frame.id, frame.contact_url]);
+    if (frame.status !== "contact_queued") {
+      lastSeenContactRef.current[frame.id] = cur;
+    }
+  }, [frame.id, frame.contact_url, frame.status]);
 
   useEffect(() => {
+    const createdBlobs = blobUrlsRef.current;
     return () => {
       if (tapTimerRef.current !== null) window.clearTimeout(tapTimerRef.current);
+      for (const u of createdBlobs) {
+        URL.revokeObjectURL(u);
+      }
+      createdBlobs.clear();
     };
   }, []);
 
@@ -436,6 +482,24 @@ export function LoupeDarkroomModal({
     playMechanicalSound("switch");
     setIsReproofing(true);
     try {
+      const currentContact = frame.contact_url;
+      if (currentContact && frame.status !== "contact_queued") {
+        if (currentContact.startsWith("data:") || currentContact.startsWith("blob:")) {
+          pendingBaselineRef.current[frame.id] = { url: currentContact, isBlob: false };
+        } else {
+          try {
+            const resp = await fetch(currentContact, { credentials: "include" });
+            if (resp.ok) {
+              const blob = await resp.blob();
+              const objUrl = URL.createObjectURL(blob);
+              blobUrlsRef.current.add(objUrl);
+              pendingBaselineRef.current[frame.id] = { url: objUrl, isBlob: true };
+            }
+          } catch {
+            // Fallback to URL-based prevSeen tracking if local fetch fails
+          }
+        }
+      }
       await onReproof(frame, normalizeDarkroomParams(draft));
     } finally {
       setIsReproofing(false);
@@ -464,59 +528,399 @@ export function LoupeDarkroomModal({
     }
   };
 
-  const handleSaveToPhotos = async () => {
-    setIsSaving(true);
-    try {
-      const baseUrl = frame.print_url ?? frame.contact_url ?? frame.latent_url ?? "";
-      if (!baseUrl) return;
-      const targetUrl =
-        !isDemoMode && frame.print_url
-          ? `/api/v1/frames/${encodeURIComponent(frame.id)}/print?border=${borderMode}&v=${frame.render_generation}`
-          : baseUrl;
-      const stem = frame.original_filename.replace(/\.dng$/i, "");
-      const filename = `${stem}_${frame.params.stock}${borderMode === "35mm" ? "_35mm" : ""}.jpg`;
-
-      if (typeof navigator.share === "function") {
-        const resp = await fetch(targetUrl, { credentials: "include" });
-        if (resp.ok) {
-          const blob = await resp.blob();
-          const file = new File([blob], filename, { type: "image/jpeg" });
-          const nav = navigator as Navigator & {
-            canShare?: (data: ShareData) => boolean;
-          };
-          if (!nav.canShare || nav.canShare({ files: [file] })) {
-            await navigator.share({ files: [file], title: filename });
-            return;
-          }
-        }
-      }
-
-      const link = document.createElement("a");
-      link.href = targetUrl;
-      link.download = filename;
-      link.click();
-    } finally {
-      setIsSaving(false);
+  const toggleDoubleTapZoom = (clientX?: number, clientY?: number) => {
+    if (scaleRef.current > 1.001) {
+      scaleRef.current = 1;
+      panXRef.current = 0;
+      panYRef.current = 0;
+      setZoom(1);
+      writeImgTransform(0, 0, 1, true);
+      return;
     }
+    const nextScale = 2;
+    let targetX = 0;
+    let targetY = 0;
+    const vp = viewportRef.current;
+    if (vp && clientX !== undefined && clientY !== undefined) {
+      const rect = vp.getBoundingClientRect();
+      const dxFromCenter = clientX - (rect.left + rect.width / 2);
+      const dyFromCenter = clientY - (rect.top + rect.height / 2);
+      const clamped = clampPan(-dxFromCenter, -dyFromCenter, nextScale);
+      targetX = clamped.x;
+      targetY = clamped.y;
+    }
+    scaleRef.current = nextScale;
+    panXRef.current = targetX;
+    panYRef.current = targetY;
+    setZoom(nextScale);
+    writeImgTransform(targetX, targetY, nextScale, true);
   };
 
-  const handleViewportTap = () => {
+  const handleMouseTap = (clientX: number, clientY: number) => {
     if (tapTimerRef.current !== null) {
       window.clearTimeout(tapTimerRef.current);
       tapTimerRef.current = null;
-      setZoom((z) => (z > 1 ? 1 : 2));
-      setPan({ x: 0, y: 0 });
+      toggleDoubleTapZoom(clientX, clientY);
       return;
     }
     tapTimerRef.current = window.setTimeout(() => {
       tapTimerRef.current = null;
       setCleanMode((c) => !c);
-    }, 220);
+    }, 240);
   };
 
   const prevContactUrl = prevContactMap[frame.id] ?? null;
-  const activeUrl = frame.contact_url ?? frame.latent_url ?? "";
-  const displayImgUrl = comparingOriginal && prevContactUrl ? prevContactUrl : activeUrl;
+  prevContactUrlRef.current = prevContactUrl;
+
+  // Pure useRef + rAF touch state machine on .loupe-viewport:
+  // - 28px left-edge back strictly disabled (horizontal axis 100% for frame switching)
+  // - 2-finger pinch enforces 1x hard-detent two-stage stop before exiting to Level 2
+  // - scale===1: swipe left/right switches frame, pull down exits to Level 2, 300ms hold shows A/B BEFORE
+  // - scale>1: single-finger drag pans within clamped bounds only
+  useEffect(() => {
+    const vp = viewportRef.current;
+    if (!vp) return;
+
+    let mode:
+      | "none"
+      | "swipe_frame"
+      | "pull_exit"
+      | "pan_zoomed"
+      | "pinch"
+      | "ab_hold"
+      | "ignore" = "none";
+    let startX = 0;
+    let startY = 0;
+    let startPanX = 0;
+    let startPanY = 0;
+    let latestDx = 0;
+    let latestDy = 0;
+    let samples: Array<{ x: number; y: number; t: number }> = [];
+    let holdTimer: number | null = null;
+    let singleTapTimer: number | null = null;
+    let lastTapInfo: { x: number; y: number; t: number } | null = null;
+    let rafId: number | null = null;
+
+    // Pinch session state
+    let pinchStartDist = 0;
+    let pinchStartScale = 1;
+    let pinchStartPanX = 0;
+    let pinchStartPanY = 0;
+    let lockedAtOneX = false;
+    let detentFired = false;
+    let exitFired = false;
+
+    const clearHold = () => {
+      if (holdTimer !== null) {
+        window.clearTimeout(holdTimer);
+        holdTimer = null;
+      }
+    };
+
+    const clearSingleTap = () => {
+      if (singleTapTimer !== null) {
+        window.clearTimeout(singleTapTimer);
+        singleTapTimer = null;
+      }
+    };
+
+    const getTouchDist = (e: TouchEvent) =>
+      Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+
+    const scheduleRender = (fn: () => void) => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        fn();
+      });
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      clearHold();
+      setIsComparingAB(false);
+
+      if (e.touches.length === 2) {
+        clearSingleTap();
+        mode = "pinch";
+        pinchStartDist = getTouchDist(e);
+        pinchStartScale = scaleRef.current;
+        pinchStartPanX = panXRef.current;
+        pinchStartPanY = panYRef.current;
+        lockedAtOneX = false;
+        detentFired = false;
+        exitFired = false;
+        return;
+      }
+
+      if (e.touches.length !== 1) {
+        mode = "ignore";
+        return;
+      }
+
+      const t = e.touches[0];
+      startX = t.clientX;
+      startY = t.clientY;
+      startPanX = panXRef.current;
+      startPanY = panYRef.current;
+      latestDx = 0;
+      latestDy = 0;
+      samples = [{ x: t.clientX, y: t.clientY, t: performance.now() }];
+
+      if (scaleRef.current > 1.001) {
+        mode = "pan_zoomed";
+      } else {
+        mode = "none";
+        if (prevContactUrlRef.current && !busyRef.current) {
+          holdTimer = window.setTimeout(() => {
+            holdTimer = null;
+            if (mode !== "none") return;
+            mode = "ab_hold";
+            clearSingleTap();
+            lastTapInfo = null;
+            playMechanicalSound("detent");
+            setIsComparingAB(true);
+          }, 300);
+        }
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length === 2 && mode === "pinch") {
+        if (e.cancelable) e.preventDefault();
+        if (pinchStartDist <= 10) return;
+        const dist = getTouchDist(e);
+        const ratio = dist / pinchStartDist;
+
+        if (pinchStartScale > 1.001) {
+          if (lockedAtOneX) {
+            scaleRef.current = 1;
+            panXRef.current = 0;
+            panYRef.current = 0;
+            scheduleRender(() => writeImgTransform(0, 0, 1, false));
+            return;
+          }
+          const nextScale = Math.max(1.0, Math.min(3.5, pinchStartScale * ratio));
+          if (nextScale <= 1.001) {
+            scaleRef.current = 1;
+            panXRef.current = 0;
+            panYRef.current = 0;
+            lockedAtOneX = true;
+            if (!detentFired) {
+              detentFired = true;
+              playMechanicalSound("detent");
+              if (typeof navigator !== "undefined" && navigator.vibrate) {
+                navigator.vibrate(10);
+              }
+            }
+            scheduleRender(() => writeImgTransform(0, 0, 1, false));
+          } else {
+            const k = (nextScale - 1) / Math.max(0.001, pinchStartScale - 1);
+            const clamped = clampPan(pinchStartPanX * k, pinchStartPanY * k, nextScale);
+            scaleRef.current = nextScale;
+            panXRef.current = clamped.x;
+            panYRef.current = clamped.y;
+            scheduleRender(() => writeImgTransform(clamped.x, clamped.y, nextScale, false));
+          }
+          return;
+        }
+
+        // Started at scale === 1.0
+        if (ratio > 1.02) {
+          const nextScale = Math.max(1.0, Math.min(3.5, ratio));
+          scaleRef.current = nextScale;
+          const clamped = clampPan(panXRef.current, panYRef.current, nextScale);
+          panXRef.current = clamped.x;
+          panYRef.current = clamped.y;
+          scheduleRender(() => writeImgTransform(clamped.x, clamped.y, nextScale, false));
+        } else if (ratio < 0.78 && !exitFired && !lockedAtOneX) {
+          exitFired = true;
+          playMechanicalSound("detent");
+          onCloseRef.current();
+        }
+        return;
+      }
+
+      if (e.touches.length !== 1) return;
+      const t = e.touches[0];
+      const dx = t.clientX - startX;
+      const dy = t.clientY - startY;
+
+      if (mode === "ab_hold" || mode === "ignore") return;
+
+      if (mode === "pan_zoomed") {
+        if (e.cancelable) e.preventDefault();
+        latestDx = dx;
+        latestDy = dy;
+        const clamped = clampPan(startPanX + dx, startPanY + dy, scaleRef.current);
+        panXRef.current = clamped.x;
+        panYRef.current = clamped.y;
+        scheduleRender(() => writeImgTransform(clamped.x, clamped.y, scaleRef.current, false));
+        return;
+      }
+
+      if (mode === "none") {
+        const dist = Math.hypot(dx, dy);
+        if (dist >= 8) clearHold();
+        if (dist < 10) return;
+
+        if (Math.abs(dx) > 1.4 * Math.abs(dy)) {
+          mode = "swipe_frame";
+        } else if (dy > 0 && Math.abs(dy) > 1.4 * Math.abs(dx)) {
+          mode = "pull_exit";
+        } else {
+          mode = "ignore";
+          return;
+        }
+      }
+
+      if (e.cancelable) e.preventDefault();
+      latestDx = dx;
+      latestDy = dy;
+      samples.push({ x: t.clientX, y: t.clientY, t: performance.now() });
+      if (samples.length > 5) samples.shift();
+
+      if (mode === "swipe_frame") {
+        const idx = activeIndexRef.current;
+        const total = framesLengthRef.current;
+        const atEdge = (dx > 0 && idx <= 0) || (dx < 0 && idx >= total - 1);
+        const visualDx = atEdge ? dx * 0.35 : dx;
+        scheduleRender(() => writeImgTransform(visualDx, 0, 1, false));
+      } else if (mode === "pull_exit") {
+        const clampedDy = Math.max(0, dy);
+        const s = Math.max(0.86, 1 - clampedDy / 900);
+        scheduleRender(() => writeImgTransform(0, clampedDy, s, false));
+      }
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      clearHold();
+      if (mode === "ab_hold") {
+        setIsComparingAB(false);
+        mode = "none";
+        return;
+      }
+
+      if (mode === "pinch") {
+        if (e.touches.length === 0) {
+          const finalZoom = scaleRef.current > 1.001 ? scaleRef.current : 1;
+          scaleRef.current = finalZoom;
+          setZoom(finalZoom);
+          mode = "none";
+        }
+        return;
+      }
+
+      if (e.touches.length > 0) return;
+
+      const curMode = mode;
+      mode = "none";
+
+      if (curMode === "pan_zoomed") {
+        if (Math.hypot(latestDx, latestDy) < 8) {
+          const now = performance.now();
+          if (lastTapInfo && now - lastTapInfo.t < 260) {
+            lastTapInfo = null;
+            clearSingleTap();
+            toggleDoubleTapZoom(startX, startY);
+          } else {
+            lastTapInfo = { x: startX, y: startY, t: now };
+            clearSingleTap();
+            singleTapTimer = window.setTimeout(() => {
+              singleTapTimer = null;
+              lastTapInfo = null;
+              setCleanMode((c) => !c);
+            }, 240);
+          }
+        }
+        return;
+      }
+
+      let vx = 0;
+      let vy = 0;
+      if (samples.length >= 2) {
+        const recent = samples.slice(-3);
+        const dt = recent[recent.length - 1].t - recent[0].t;
+        const sinceLast = performance.now() - recent[recent.length - 1].t;
+        if (dt > 0 && sinceLast < 90) {
+          vx = (recent[recent.length - 1].x - recent[0].x) / dt;
+          vy = (recent[recent.length - 1].y - recent[0].y) / dt;
+        }
+      }
+
+      if (curMode === "swipe_frame") {
+        const idx = activeIndexRef.current;
+        const total = framesLengthRef.current;
+        if ((latestDx > 48 || vx > 0.45) && idx > 0) {
+          playMechanicalSound("detent");
+          onSelectIndexRef.current(idx - 1);
+          return;
+        }
+        if ((latestDx < -48 || vx < -0.45) && idx < total - 1) {
+          playMechanicalSound("detent");
+          onSelectIndexRef.current(idx + 1);
+          return;
+        }
+        writeImgTransform(0, 0, 1, true);
+        return;
+      }
+
+      if (curMode === "pull_exit") {
+        if (latestDy > 80 || vy > 0.5) {
+          playMechanicalSound("detent");
+          onCloseRef.current();
+        } else {
+          writeImgTransform(0, 0, 1, true);
+        }
+        return;
+      }
+
+      if (curMode === "none") {
+        const now = performance.now();
+        if (
+          lastTapInfo &&
+          now - lastTapInfo.t < 260 &&
+          Math.hypot(startX - lastTapInfo.x, startY - lastTapInfo.y) < 28
+        ) {
+          lastTapInfo = null;
+          clearSingleTap();
+          toggleDoubleTapZoom(startX, startY);
+        } else {
+          lastTapInfo = { x: startX, y: startY, t: now };
+          clearSingleTap();
+          singleTapTimer = window.setTimeout(() => {
+            singleTapTimer = null;
+            lastTapInfo = null;
+            setCleanMode((c) => !c);
+          }, 240);
+        }
+      }
+    };
+
+    vp.addEventListener("touchstart", onTouchStart, { passive: true });
+    vp.addEventListener("touchmove", onTouchMove, { passive: false });
+    vp.addEventListener("touchend", onTouchEnd, { passive: true });
+    vp.addEventListener("touchcancel", onTouchEnd, { passive: true });
+
+    return () => {
+      clearHold();
+      clearSingleTap();
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      vp.removeEventListener("touchstart", onTouchStart);
+      vp.removeEventListener("touchmove", onTouchMove);
+      vp.removeEventListener("touchend", onTouchEnd);
+      vp.removeEventListener("touchcancel", onTouchEnd);
+    };
+  }, []);
+
+  const displayImgUrl =
+    isComparingAB && prevContactUrl
+      ? prevContactUrl
+      : frame.contact_url ?? frame.latent_url ?? "";
+  const hasPrint = Boolean(frame.print_url) && !frame.print_dirty && frame.status === "print_ready";
+  const isCulled = !frame.selected_for_print;
   const topExifText = formatExifSummary([
     frame.aperture,
     frame.shutter_speed,
@@ -540,6 +944,15 @@ export function LoupeDarkroomModal({
       <div className="loupe-stage">
         {!cleanMode && (
           <div className="loupe-topbar">
+            <button
+              type="button"
+              className="topbar-icon-btn"
+              onClick={onClose}
+              aria-label="Back to Film Strip"
+            >
+              <IconBack size={18} />
+            </button>
+
             <div className="loupe-frame-meta mono">
               <span className="frame-num">{frame.frame_number}</span>
               {topExifText && (
@@ -550,122 +963,81 @@ export function LoupeDarkroomModal({
               )}
             </div>
 
-            <div className="loupe-top-actions">
+            <div className="overflow-menu-wrap">
               <button
                 type="button"
-                className="btn btn-sm"
-                disabled={activeIndex <= 0}
-                onClick={() => onSelectIndex(activeIndex - 1)}
-                aria-label="Previous Frame"
+                className="topbar-icon-btn"
+                aria-label="Frame Menu"
+                aria-expanded={showOverflow}
+                onClick={() => setShowOverflow((v) => !v)}
               >
-                <ChevronLeft size={14} strokeWidth={1.5} />
+                <IconMore size={18} />
               </button>
-              <span className="mono" style={{ fontSize: "11px", color: "var(--text-secondary)" }}>
-                {activeIndex + 1}/{frames.length}
-              </span>
-              <button
-                type="button"
-                className="btn btn-sm"
-                disabled={activeIndex >= frames.length - 1}
-                onClick={() => onSelectIndex(activeIndex + 1)}
-                aria-label="Next Frame"
-              >
-                <ChevronRight size={14} strokeWidth={1.5} />
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => {
-                  setZoom((z) => (z > 1 ? 1 : 2));
-                  setPan({ x: 0, y: 0 });
-                }}
-                aria-label="Toggle 2x Zoom"
-              >
-                {zoom > 1 ? <ZoomOut size={14} strokeWidth={1.5} /> : <ZoomIn size={14} strokeWidth={1.5} />}
-              </button>
-              <button
-                type="button"
-                className={`cull-toggle-btn mono ${!frame.selected_for_print ? "culled" : ""}`}
-                onClick={() => {
-                  playMechanicalSound("switch");
-                  void onToggleSelection(frame);
-                }}
-              >
-                {frame.selected_for_print ? "CULL" : "RESTORE"}
-              </button>
-
-              <div className="overflow-menu-wrap">
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  aria-label="Frame Menu"
-                  aria-expanded={showOverflow}
-                  onClick={() => setShowOverflow((v) => !v)}
-                >
-                  <MoreHorizontal size={14} strokeWidth={1.5} />
-                </button>
-                {showOverflow && (
-                  <div className="overflow-menu mono" role="menu">
-                    <button
-                      type="button"
-                      className="overflow-item danger"
-                      onClick={() => {
-                        setShowOverflow(false);
-                        setShowRemoveConfirm(true);
-                      }}
-                    >
-                      <Trash2 size={13} strokeWidth={1.5} />
-                      <span>REMOVE</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              <button type="button" className="btn btn-sm" onClick={onClose} aria-label="Close">
-                <X size={14} strokeWidth={1.5} />
-              </button>
+              {showOverflow && (
+                <div className="overflow-menu mono" role="menu">
+                  <button
+                    type="button"
+                    className="overflow-item danger"
+                    onClick={() => {
+                      setShowOverflow(false);
+                      setShowRemoveConfirm(true);
+                    }}
+                  >
+                    <IconTrash size={14} />
+                    <span>REMOVE</span>
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         )}
 
         <div
+          ref={viewportRef}
           className="loupe-viewport"
           onPointerDown={(e) => {
+            if (e.pointerType === "touch") return;
             dragRef.current = {
               x: e.clientX,
               y: e.clientY,
-              startX: pan.x,
-              startY: pan.y,
+              startX: panXRef.current,
+              startY: panYRef.current,
               moved: false,
             };
           }}
           onPointerMove={(e) => {
-            if (!dragRef.current) return;
+            if (e.pointerType === "touch" || !dragRef.current) return;
             const dx = e.clientX - dragRef.current.x;
             const dy = e.clientY - dragRef.current.y;
             if (Math.hypot(dx, dy) > 5) dragRef.current.moved = true;
-            if (zoom <= 1) return;
-            setPan({
-              x: dragRef.current.startX + dx,
-              y: dragRef.current.startY + dy,
-            });
+            if (scaleRef.current <= 1.001) return;
+            const clamped = clampPan(
+              dragRef.current.startX + dx,
+              dragRef.current.startY + dy,
+              scaleRef.current
+            );
+            panXRef.current = clamped.x;
+            panYRef.current = clamped.y;
+            writeImgTransform(clamped.x, clamped.y, scaleRef.current, false);
           }}
-          onPointerUp={() => {
+          onPointerUp={(e) => {
+            if (e.pointerType === "touch") return;
             const wasMoved = dragRef.current?.moved ?? false;
             dragRef.current = null;
-            if (!wasMoved) handleViewportTap();
+            if (!wasMoved) handleMouseTap(e.clientX, e.clientY);
           }}
-          onPointerCancel={() => {
+          onPointerCancel={(e) => {
+            if (e.pointerType === "touch") return;
             dragRef.current = null;
           }}
         >
           {displayImgUrl && (
             <img
+              ref={imgRef}
               src={displayImgUrl}
               alt={frame.original_filename}
               className="loupe-img"
               style={{
-                transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
                 cursor: zoom > 1 ? "grab" : "zoom-in",
                 opacity: frame.selected_for_print ? 1 : 0.35,
                 filter: frame.selected_for_print ? undefined : "saturate(0.2)",
@@ -674,24 +1046,6 @@ export function LoupeDarkroomModal({
             />
           )}
           {!frame.selected_for_print && <ChinaRedSlash />}
-          {prevContactUrl && (
-            <button
-              type="button"
-              className={`compare-original-pill mono ${comparingOriginal ? "is-holding" : ""}`}
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                setComparingOriginal(true);
-              }}
-              onPointerUp={(e) => {
-                e.stopPropagation();
-                setComparingOriginal(false);
-              }}
-              onPointerLeave={() => setComparingOriginal(false)}
-              onPointerCancel={() => setComparingOriginal(false)}
-            >
-              HOLD A/B
-            </button>
-          )}
           {(isReproofing || isPrinting) && (
             <DevelopingOverlay
               message={isPrinting ? `PRINT · 24M` : `PROOF · ${rollStockMeta.shortName.toUpperCase()}`}
@@ -707,23 +1061,39 @@ export function LoupeDarkroomModal({
             {/* Read-only Roll Engraving */}
             <div className="roll-engraving-bar">
               <div>
-                <div className="mono" style={{ fontSize: "12px", color: "var(--text-primary)" }}>
+                <div className="mono" style={{ fontSize: "13px", color: "var(--text-primary)" }}>
                   {rollStockMeta.shortName.toUpperCase()} · {rollStockMeta.processLabel}
                 </div>
-                <div className="mono" style={{ fontSize: "10.5px", color: "var(--text-muted)" }}>
+                <div className="mono" style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
                   EI {ratingLabel} · PUSH {processLabel} · 36.0MM
                 </div>
               </div>
-              {hasPendingChanges && !rawPurged && (
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  onClick={() => setDraft(normalizeDarkroomParams(frame.params))}
-                  aria-label="Reset Draft"
+              <div className="roll-engraving-actions">
+                <span
+                  className={`ab-status-slot mono ${prevContactUrl ? "is-available" : ""} ${
+                    isComparingAB && prevContactUrl ? "is-comparing" : ""
+                  }`}
+                  aria-label={
+                    isComparingAB && prevContactUrl
+                      ? "Showing previous proof"
+                      : prevContactUrl
+                        ? "A/B baseline ready"
+                        : "A/B baseline empty"
+                  }
                 >
-                  <RotateCcw size={12} strokeWidth={1.5} />
-                </button>
-              )}
+                  {isComparingAB && prevContactUrl ? "BEFORE" : "A/B"}
+                </span>
+                {hasPendingChanges && !rawPurged && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => setDraft(normalizeDarkroomParams(frame.params))}
+                    aria-label="Reset Draft"
+                  >
+                    <IconReset size={14} />
+                  </button>
+                )}
+              </div>
             </div>
 
             {/* 1. Enlarger EV Vernier Ruler */}
@@ -780,67 +1150,67 @@ export function LoupeDarkroomModal({
               </div>
             )}
 
-            {/* Print Save Border Format (Defaults to FULL / none) */}
-            {frame.print_url && (
-              <div className="control-block">
-                <div className="control-label mono">
-                  <span>EXPORT</span>
-                </div>
-                <SegmentedDetentControl<BorderMode>
-                  options={[
-                    { id: "none", label: "FULL" },
-                    { id: "35mm", label: "35MM" },
-                  ]}
-                  value={borderMode}
-                  onChange={setBorderMode}
-                />
-              </div>
-            )}
-
             {/* EXIF Readout */}
             <div className="loupe-exif-footnote mono">
               {footExifText}
             </div>
           </div>
 
-          {/* Drawer Footer */}
+          {/* Drawer Footer: Single Row Dual-Key (Crayon Cull + Context-Aware PROOF / 24M) */}
           <div className="loupe-drawer-footer">
-            {!rawPurged && (
+            <div className="loupe-footer-row">
               <button
                 type="button"
-                className={`btn mono ${hasPendingChanges ? "btn-primary" : ""}`}
-                disabled={!hasPendingChanges || isReproofing || isPrinting}
-                onClick={() => void handleReproofClick()}
+                className={`btn loupe-crayon-btn ${isCulled ? "is-culled" : ""}`}
+                aria-label={isCulled ? "Restore Frame" : "Cull Frame"}
+                aria-pressed={isCulled}
+                onClick={() => {
+                  playMechanicalSound("switch");
+                  void onToggleSelection(frame);
+                }}
               >
-                <Sparkles size={14} strokeWidth={1.5} />
-                <span>{isReproofing ? "PROOF..." : "PROOF"}</span>
+                <IconCrayonSlash size={18} />
               </button>
-            )}
 
-            <div style={{ display: "flex", gap: "8px" }}>
-              {!rawPurged && (
+              {hasPendingChanges ? (
                 <button
                   type="button"
-                  className={`btn mono ${!hasPendingChanges && !frame.print_url ? "btn-primary" : ""}`}
-                  style={{ flex: 1 }}
-                  disabled={isReproofing || isPrinting}
+                  className="btn btn-primary loupe-primary-key mono"
+                  disabled={rawPurged || isReproofing || isPrinting}
+                  onClick={() => void handleReproofClick()}
+                >
+                  <IconLightSource size={16} />
+                  <span>{isReproofing ? "PROOF..." : "PROOF"}</span>
+                </button>
+              ) : hasPrint ? (
+                <button
+                  type="button"
+                  className="btn loupe-primary-key is-printed mono"
+                  disabled
+                  aria-disabled="true"
+                >
+                  <IconEnlarger size={16} />
+                  <span>24M ✓</span>
+                </button>
+              ) : isCulled ? (
+                <button
+                  type="button"
+                  className="btn loupe-primary-key is-culled-disabled mono"
+                  disabled
+                  aria-disabled="true"
+                >
+                  <IconEnlarger size={16} />
+                  <span>24M</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-primary loupe-primary-key mono"
+                  disabled={rawPurged || isReproofing || isPrinting}
                   onClick={() => void handlePrintClick()}
                 >
-                  <Flame size={14} strokeWidth={1.5} />
-                  <span>{frame.print_dirty || frame.status === "print_ready" ? "RE-DEV 24M" : "PRINT 24M"}</span>
-                </button>
-              )}
-
-              {frame.print_url && (
-                <button
-                  type="button"
-                  className="btn btn-primary mono"
-                  style={{ flex: 1 }}
-                  disabled={isSaving || !displayImgUrl}
-                  onClick={() => void handleSaveToPhotos()}
-                >
-                  <Share size={14} strokeWidth={1.5} />
-                  <span>{isSaving ? "SAVE..." : "SAVE"}</span>
+                  <IconEnlarger size={16} />
+                  <span>{isPrinting ? "24M..." : "24M"}</span>
                 </button>
               )}
             </div>
@@ -864,17 +1234,8 @@ export function LoupeDarkroomModal({
               <span className="modal-code-title mono" style={{ color: "var(--accent-china-red)" }}>
                 REMOVE {frame.frame_number}
               </span>
-              <button
-                type="button"
-                className="topbar-icon-btn"
-                disabled={isRemoving}
-                onClick={() => setShowRemoveConfirm(false)}
-                aria-label="Close"
-              >
-                <X size={16} strokeWidth={1.5} />
-              </button>
             </div>
-            <p className="mono" style={{ margin: 0, fontSize: "11px", color: "var(--text-secondary)", lineHeight: 1.6 }}>
+            <p className="mono" style={{ margin: 0, fontSize: "12px", color: "var(--text-secondary)", lineHeight: 1.6 }}>
               PERMANENTLY DELETE {frame.original_filename} · SURVIVING FRAME NUMBERS STAY FROZEN
             </p>
             <div className="modal-actions-row">
@@ -892,7 +1253,8 @@ export function LoupeDarkroomModal({
                 disabled={isRemoving}
                 onClick={() => void handleConfirmRemove()}
               >
-                {isRemoving ? "REMOVING..." : "REMOVE"}
+                <IconTrash size={14} />
+                <span>{isRemoving ? "REMOVING..." : "REMOVE"}</span>
               </button>
             </div>
           </div>

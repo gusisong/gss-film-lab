@@ -59,7 +59,8 @@
   1. 第 1 行：卷主题（`12px` 暖白）；
   2. 第 2 行：本地时区日期与张数（`10.5px` 等宽暖铅灰，如 `12.04 · 14/36`，后端 UTC `created_at` 明确带 `Z` 后缀并转设备本地时间，EXIF `DateTimeOriginal` 保持机身本地原值；凡 `!roll.stock_locked` 或空卷未封存一律以琥珀字显示 `UNEXPOSED · N/36`）。
 * **EXIF 年/月吸顶时间轴**：后端严格按卷内第一张底片的 EXIF `DateTimeOriginal` 归类年/月倒序排列（仅 `0/36` 空卷临时回退本地 `created_at`）；空月份自动隐藏。吸顶条高 `28–30 pt`，半透明磨砂炭黑，左 **`2026 · 12`**、右 **`4 ROLLS`**，轻点滑出「年/月速跳索引浮层」。
-* **俯视层板与「方案 A」硼硅玻璃显影缸**：每排暗盒齐底踩在 `20px` 深俯视拉丝暗炭铝与暖香槟折角层板台面上（纵向渐变 + `1px` 香槟前缘倒角 + `14px` 下垂黑影 + 双层椭圆贴地闭塞影）。后台执行 `developing` / `printing` 时，暗盒外罩微透硼硅玻璃圆筒，随真实进度自底向上注满琥珀显影液 / 银白定影液并附带 SVG 液面波纹与弯月面反光。
+* **俯视层板与「方案 A」真圆柱硼硅玻璃显影缸**：干燥箱采用 `perspective: 1000px; perspective-origin: 50% 44%` 与单 `rAF` 视口裁剪 3D 空间物理引擎（随视平线俯仰 `-6°..+8°` + 速度惯性微倾、景深退让、`0.78×` 颗粒背板视差、视口锁定顶置暖白光锥及底部毛毡 `tanh` 阻尼）；每排暗盒齐底踩在 `20px` 深俯视拉丝暗炭铝与暖香槟折角层板台面上。后台执行 `developing` / `printing` 时，`BorosilicateTankOverlay.tsx` 以零 `backdrop-filter` 纯 SVG 绘制约 20° 微俯视真圆柱硼硅玻璃缸（双层口沿、`#EAE3D2` `22%` 外沿高光、左右对称玻璃壁厚折射光柱与椭圆弯月面液位）。
+* **长按暗盒快捷操作条（`400ms`）**：静止按住干燥箱暗盒 `400ms` 下沉 `scale(0.96)` 并原位浮出极简操作条（空卷 `RENAME · DISCARD`；有帧未显影 `RENAME · DEV`；已显影 `RENAME · RE-ROLL`；严禁非空 `DELETE ROLL`），点击 `DEV` / `RE-ROLL` 原位弹出选卷台以便直接观察显影缸注液。
 
 ### 2.4 35mm 暗盒「AI 视觉锚点生图 + Python 像素归一化」管线（`ADR-015 v4`）与三道门禁
 正式废弃旧版 Blender 建模 / UV 烘焙 / Pillow 3D 渲染方案，执行 **`ADR-015 v4`** 管线，同步产出 28 枚（27 款胶卷 + `unexposed_black`）`660×840` 主图（`.png` + `.webp`）与 `160×204` 收藏柜超轻缩略 WebP，以及 27 张 `256×256` `1:1` 机背方块标：
@@ -80,7 +81,7 @@
   * 设有效卷总数为 $N$，竖屏目标列行比系数 $k = 0.78$，最小起步列数 $C_{\min} = 5$；
   * 从 $C = 5$ 开始递增，对应行数 $R(C) = \operatorname{round}(C / 0.78)$，取满足 $C \cdot R(C) \ge N$ 的最小整数 $C$：$N \le 30 \Rightarrow 5 \times 6 = 30$；$31 \le N \le 48 \Rightarrow 6 \times 8 = 48$；$49 \le N \le 63 \Rightarrow 7 \times 9 = 63$；$64 \le N \le 80 \Rightarrow 8 \times 10 = 80$；$81 \le N \le 108 \Rightarrow 9 \times 12 = 108$；$N > 108$ 按同一公式继续扩展（如 $10 \times 13 = 130$）；
   * **横屏自适应**：当视口宽大于高（$W > H$）时，保持同容量档位并将行列互换为 $R \times C$。
-* **排序与性能铁律**：严格按拍摄时间**正序（最早 → 最新）**从左上角第 1 格逐行往右下角填满，轻点任意已填暗盒可弹出极简卷标或直达该卷底片袋；强制加载 `160×204` 超轻缩略 WebP（共 28 个文件复用于全部格位），保证 108 格满载在 iPhone 上保持 120fps 零卡顿。
+* **排序、指尖掠过查卷（Zero-Scroll Scrub）与性能铁律**：严格按拍摄时间**正序（最早 → 最新）**从左上角第 1 格逐行往右下角填满，强制加载 `160×204` 超轻缩略 WebP（共 28 个文件复用于全部格位），保证 108 格满载在 iPhone 上保持 120fps 零卡顿。格栅容器锁定 `touch-action: none; user-select: none;` 并取消旧中间 `OPEN` 浮条：轻点（`< 180ms` & `< 8px`）直接进入该卷；按住 `>= 180ms` 或移动 `>= 8px` 进入 Scrub 模式，命中木格亮暖香槟边框、底部铭牌实时切为单卷详情并触发轻 `detent` 脉冲，松手恢复全局档案统计（不跳转）；检测到双指（`touches.length >= 2`）立即中止 Scrub 交由 Pinch 处理器张开切回干燥箱。
 * **底部「蚀刻档案铭牌（Archive Plaque）」与全局统计（`GET /api/v1/stats/archive`）**：
   * **严格数据口径**：仅统计**有效卷**（`frame_count > 0` 且已完成显影锁定胶卷型号，排除空盒与未定卷纯黑潜影）；底片数量统计**总导入帧数（含红蜡笔划除帧）**，**不显示 24MP 精冲数**；时间跨度取全部有效卷内最早与最晚 EXIF `DateTimeOriginal`。
   * **常态铭牌**：嵌于收藏柜黑框正下方，单行左显时间跨度（如 `2026.01 — 2027.01`）、右显总卷数与总帧数（如 `42 ROLLS · 1,428 FRAMES`），紧贴其下为一条 **`6px` 高的乳剂光谱比例色带（Emulsion Spectrum Strip）**（按各卷底片占比切分品牌色段）。
@@ -200,6 +201,19 @@
 - [x] 实机 5 项缺陷修复：4 列纯净 `film-tabs/` 选卷墙、Level 2 EXIF 空分隔点修复 + 竖拍 `1px` 暗房片门细线、未定卷 `UNEXPOSED` 状态口径统一、UTC `Z` 后端序列化与本地时区对齐、收藏柜/空底片袋内凹深绒阴影、档案抽屉过滤零卷与收起生产环境图标预览。
 - [x] 60s 西德图录复古视觉迁移（`#12110F` / `#1A1816` / `#1C1A17` / `#EAE3D2` / `#C2A679` / `#C93B2B`、`2.8%` 静态 SVG 微颗粒层、黑铬机身实体机械键、拉丝暗炭铝层板与深胡桃炭黑画框）。
 - [x] 德系机械物理反馈体系（`EI`/`PUSH`/`EV` 0.90 油压惯性滑行 + 滚珠落槽回吸 + 动态香槟高光、`340–420ms` 带质量阻尼曲线、`1.5px` 键程按压与 Web Audio 物理微声开关）。
+
+### 阶段 2D-6A：顶层按钮减法、三层物理蚀刻图标、暗房字阶与选卷台重构（已完成）
+- [x] 全局暗房字阶提亮（`--text-secondary: #B4AA9A`、`--text-muted: #756E63`、`--bg-input: #12110F`）与全站功能性 UI `≥12px` 最小字号红线（仅 `.punch-24m` 等物理载体微标豁免）；同步保持 Level 1 / Level 2 竖拍底片 `is-portrait-ccw` 90° 横躺物理规制不变。
+- [x] `frontend/src/components/icons/EtchedIcons.tsx` 三层物理蚀刻图标组件库（`strokeWidth="1.5"`、`strokeLinecap="square"`、`strokeLinejoin="miter"` + 黑铬键双层蚀刻投影）：第一层纯图标、第二层硬件代号键、第三层红色危险动作（`#C93B2B`）。
+- [x] Level 3「一室一职」裁减：顶栏严格 3 段（左 `<` ｜ 中单行不截断 EXIF ｜ 右 `···` 收纳 `REMOVE`）；彻底移除 Level 3 `EXPORT`/`SAVE`（统一交由 Print Box `24M` 负责导出）；`BPM` 改用 `1/8`、`1/4`（`13px`），`EV` 刻度标签升至 `12px`，移动端画幅扩至 `58dvh`；移除左下角悬浮 `HOLD A/B` 胶囊（在配方行右侧预留静默 `A/B` 状态位待 2D-6B 接线）；底栏合并为红蜡笔键 + 4 态上下文感知黑铬主机械键（改参亮琥珀点 `PROOF` → 未印未划 `24M` → 已印只读 `24M ✓` (`opacity: 0.38`) → 划除禁用 `24M` (`opacity: 0.28`)）。
+- [x] Level 2 去胶囊铭文（`STRIP n/m` 纯蚀刻文本 `12px`）+ 底栏对称双键（红蜡笔蚀刻键 + `10×` 放大镜蚀刻键，移除 `SAVE`）；Level 1 顶栏 `6×6`/`24M` 切换键纯图标化，微缩暗盒停泊栏高度由 `46px` 升至 `60px`（`28×36px` 暗盒、只读 `15px` 卷名、`12px` `#B4AA9A` 日期帧数、`12px` `#C2A679` 工艺热区直达 `RE-ROLL`/`DEV`，`RENAME` 统一归入 `···` 菜单），Print Box 单帧导出按钮纯图标化。
+- [x] 选卷抽屉改回 3 列大卡，顶栏下方增设 `34px` 吸顶工艺速跳锚点条（`C-41` · `E-6` · `CINE` · `B&W` + `IntersectionObserver` 滚动高亮），`EI`/`PUSH` 表头改为纯蚀刻图标；修改 `scripts/generate_film_tabs.py` 移除卡内冗余工艺小字、将型号主字号放大约 30% 并重新生成全部 27 张 `frontend/public/film-tabs/*.webp`。
+- [x] 弹窗减法与 iOS 实机修复：`RENAME ROLL` 统一复用 `.text-input`（`appearance: none; background: var(--bg-input); font-size: 16px; outline: none;`）消除获焦白底蓝框；新增 `blurActiveElement()` 在打开任何底部抽屉/浮层前清除 iOS 键盘 `^ v ✓` 辅助条；移除弹窗与底部抽屉右上角 `×`，将「Modal 通道与账本」改为 `88dvh` 底部抽屉，并在所有底部抽屉顶部居中刻设 `36×3.5px` 暖香槟微凹拉条（保留点击遮罩关闭）。
+
+### 阶段 2D-6B：全站直觉手势仲裁矩阵、3D 干燥箱物理引擎与真圆柱硼硅玻璃显影缸（已完成）
+- [x] 全站手势仲裁落地（严格遵守计费/破坏键不绑手势、干燥箱↔收藏柜禁横滑、全 `useRef` + 单 `rAF` 零帧间 `setState` 红线）：4 处底部抽屉顶部 `44px` 拉条 & `scrollTop <= 0` 下拉关闭；卷详情 `10px` 死区 `6×6` ↔ `24M` 双态横滑/左缘返回仲裁（`24M` 右滑先回 `6×6`、`6×6` 左缘 `<=28px` 右滑 FLIP 回干燥箱）与 Level 1 双指缩放；Level 2 居中画幅双击直入 Level 3 与双向双指缩放；Level 3 禁用 28px 左缘返回（水平轴 100% 切帧）、`scale===1` 下拉退回/双击 `1×↔2×`/静止长按 `300ms` 本地 Blob 原样 `A/B` 对比（琥珀 `BEFORE`）、`scale>1` 仅平移及 `1.0×` 硬阻尼二段止点防穿透；收藏柜 Zero-Scroll Scrub 掠过查卷（取消 `OPEN` 浮条、双指立即中断切回干燥箱）；干燥箱长按暗盒 `400ms` 原位快捷条（`RENAME` / `DISCARD` / `DEV` / `RE-ROLL`，原位弹选卷台）。
+- [x] 干燥箱 120Hz GPU `rAF` 3D 物理引擎：`perspective: 1000px; perspective-origin: 50% 44%;` 视口裁剪 3D 俯仰倾角（`-8°..+9°` 限幅 + `0.90` 油压惯性衰减）与景深退让、未畸变 `offsetWidth/offsetHeight` FLIP 起飞矩形保真、视口锁定顶置暖白光锥、`0.78×` 颗粒背板视差及底部毛毡 `tanh` 阻尼止点。
+- [x] `BorosilicateTankOverlay.tsx` 20° 微俯视真圆柱硼硅玻璃显影缸（零 `backdrop-filter` 纯 SVG、双层口沿、对称壁厚折射柱、平滑液柱与椭圆弯月面），同步修复后端 `serialize_frame` / `frames.py` 在 `contact_queued` / `print_queued` 期间提前暴露 `?v=next_gen` 导致浏览器不可变缓存污染及 `A/B` 失效的问题。
 
 ### 阶段 2C：最终真机 QA Gate 与 `v1.0.0` 发布
 - [ ] 完成 `mac-server` 重新部署、黄金样张回归与 `mac-server-telemetry.jsonl` 遥测记录。

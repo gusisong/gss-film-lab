@@ -1,0 +1,305 @@
+import { SVGProps } from "react";
+
+interface EtchedIconProps extends SVGProps<SVGSVGElement> {
+  size?: number;
+}
+
+function baseProps(size: number, className?: string, rest?: SVGProps<SVGSVGElement>): SVGProps<SVGSVGElement> {
+  return {
+    width: size,
+    height: size,
+    viewBox: "0 0 18 18",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.5,
+    strokeLinecap: "square",
+    strokeLinejoin: "miter",
+    "aria-hidden": true,
+    className: className ? `etched-icon ${className}` : "etched-icon",
+    ...rest,
+  };
+}
+
+/** Tier 1: Back chevron (<) */
+export function IconBack({ size = 18, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <polyline points="11.5 3.5 6 9 11.5 14.5" />
+    </svg>
+  );
+}
+
+/** Tier 1: Overflow menu (···) */
+export function IconMore({ size = 18, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <rect x="3" y="8.25" width="1.5" height="1.5" fill="currentColor" stroke="none" />
+      <rect x="8.25" y="8.25" width="1.5" height="1.5" fill="currentColor" stroke="none" />
+      <rect x="13.5" y="8.25" width="1.5" height="1.5" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+/** Tier 1: Collector Shadowbox 3x3 grid */
+export function IconShadowboxGrid({ size = 18, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <rect x="2" y="2" width="3.5" height="3.5" />
+      <rect x="7.25" y="2" width="3.5" height="3.5" />
+      <rect x="12.5" y="2" width="3.5" height="3.5" />
+      <rect x="2" y="7.25" width="3.5" height="3.5" />
+      <rect x="7.25" y="7.25" width="3.5" height="3.5" />
+      <rect x="12.5" y="7.25" width="3.5" height="3.5" />
+      <rect x="2" y="12.5" width="3.5" height="3.5" />
+      <rect x="7.25" y="12.5" width="3.5" height="3.5" />
+      <rect x="12.5" y="12.5" width="3.5" height="3.5" />
+    </svg>
+  );
+}
+
+/** Tier 1: Dry Cabinet 2-tier shelf */
+export function IconCabinetShelf({ size = 18, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <line x1="2" y1="7" x2="16" y2="7" />
+      <line x1="2" y1="15" x2="16" y2="15" />
+      <rect x="3.5" y="2.5" width="3" height="4.5" />
+      <rect x="8.5" y="2.5" width="3" height="4.5" />
+      <rect x="6" y="10.5" width="3" height="4.5" />
+      <rect x="11.5" y="10.5" width="3" height="4.5" />
+    </svg>
+  );
+}
+
+/** Tier 1: 6x6 PrintFile negative sleeve */
+export function IconSleeve6x6({ size = 18, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <rect x="2" y="2.5" width="14" height="13" />
+      <line x1="2" y1="6.75" x2="16" y2="6.75" />
+      <line x1="2" y1="11.25" x2="16" y2="11.25" />
+      <line x1="6.75" y1="2.5" x2="6.75" y2="15.5" />
+      <line x1="11.25" y1="2.5" x2="11.25" y2="15.5" />
+    </svg>
+  );
+}
+
+/** Tier 1: 24M mounted print box frame */
+export function IconPrintFrame24M({ size = 18, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <rect x="2" y="3" width="14" height="12" />
+      <rect x="4.75" y="5.75" width="8.5" height="6.5" />
+    </svg>
+  );
+}
+
+/** Tier 1: 10x Optical Loupe */
+export function IconLoupe10x({ size = 18, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <circle cx="8" cy="8" r="5" />
+      <line x1="8" y1="5.75" x2="8" y2="10.25" />
+      <line x1="5.75" y1="8" x2="10.25" y2="8" />
+      <line x1="12" y1="12" x2="15.75" y2="15.75" />
+    </svg>
+  );
+}
+
+/** Tier 1: China-Red wax crayon & diagonal slash mark */
+export function IconCrayonSlash({ size = 18, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <line x1="3" y1="15" x2="15" y2="3" />
+      <polygon points="10.5 3.5 14.5 7.5 7.25 14.75 3.25 14.75 3.25 10.75" />
+    </svg>
+  );
+}
+
+/** Tier 1: Export tray with upward arrow (Save to Photos) */
+export function IconExportTray({ size = 18, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <polyline points="5.5 6.5 9 3 12.5 6.5" />
+      <line x1="9" y1="3.5" x2="9" y2="11.5" />
+      <polyline points="3 11.5 3 15 15 15 15 11.5" />
+    </svg>
+  );
+}
+
+/** Tier 1: Exposure rating (± boxed emblem) for EI */
+export function IconExposureRating({ size = 16, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <rect x="2.25" y="2.25" width="13.5" height="13.5" />
+      <line x1="6.25" y1="6.75" x2="11.75" y2="6.75" />
+      <line x1="9" y1="4.25" x2="9" y2="9.25" />
+      <line x1="6.25" y1="12.25" x2="11.75" y2="12.25" />
+    </svg>
+  );
+}
+
+/** Tier 1: Developing Erlenmeyer flask for PUSH */
+export function IconPushFlask({ size = 16, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <line x1="6.25" y1="2.5" x2="11.75" y2="2.5" />
+      <polygon points="7.25 2.5 10.75 2.5 10.75 6.75 14.5 14.5 3.5 14.5 7.25 6.75" />
+      <line x1="5.75" y1="11" x2="12.25" y2="11" />
+    </svg>
+  );
+}
+
+/** Tier 1: Reset draft dial */
+export function IconReset({ size = 15, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <polyline points="4 4.5 4 8 7.5 8" />
+      <path d="M4.4 7.75A5.25 5.25 0 1 1 5.25 12.75" />
+    </svg>
+  );
+}
+
+/** Tier 1: Rename pencil */
+export function IconPencil({ size = 15, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <polygon points="12.5 2.75 15.25 5.5 6.25 14.5 3.5 14.5 3.5 11.75" />
+      <line x1="10.5" y1="4.75" x2="13.25" y2="7.5" />
+    </svg>
+  );
+}
+
+/** Tier 1: Upload DNG */
+export function IconUpload({ size = 15, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <polyline points="5.5 7 9 3.5 12.5 7" />
+      <line x1="9" y1="4" x2="9" y2="12" />
+      <line x1="3.5" y1="15" x2="14.5" y2="15" />
+    </svg>
+  );
+}
+
+/** Tier 1: E-6 Lock plate */
+export function IconLock({ size = 15, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <rect x="4" y="8" width="10" height="7" />
+      <path d="M6.25 8V5.5A2.75 2.75 0 0 1 11.75 5.5V8" />
+    </svg>
+  );
+}
+
+/** Tier 1: Caret Up */
+export function IconChevronUp({ size = 14, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <polyline points="4 11.5 9 6.5 14 11.5" />
+    </svg>
+  );
+}
+
+/** Tier 1: Plus */
+export function IconPlus({ size = 20, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <line x1="9" y1="3.5" x2="9" y2="14.5" />
+      <line x1="3.5" y1="9" x2="14.5" y2="9" />
+    </svg>
+  );
+}
+
+/** Tier 1: PIN Backspace */
+export function IconBackspace({ size = 18, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <polygon points="6.5 4 15.5 4 15.5 14 6.5 14 2.25 9" />
+      <line x1="8.75" y1="7" x2="12.75" y2="11" />
+      <line x1="12.75" y1="7" x2="8.75" y2="11" />
+    </svg>
+  );
+}
+
+/** Tier 1: Shield alert for read-only archive */
+export function IconShieldAlert({ size = 15, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <polygon points="9 2.25 15 4.75 15 9.75 9 15.5 3 9.75 3 4.75" />
+      <line x1="9" y1="6.25" x2="9" y2="10" />
+      <rect x="8.25" y="11.75" width="1.5" height="1.5" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+/** Tier 1: Dismiss (only for inline alert banner) */
+export function IconDismiss({ size = 14, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <line x1="4.5" y1="4.5" x2="13.5" y2="13.5" />
+      <line x1="13.5" y1="4.5" x2="4.5" y2="13.5" />
+    </svg>
+  );
+}
+
+/** Tier 2: Paterson developing tank (DEV / DEV +N) */
+export function IconDevTank({ size = 16, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <rect x="4" y="5.5" width="10" height="10" />
+      <rect x="3" y="3" width="12" height="2.5" />
+      <line x1="7" y1="1.75" x2="11" y2="1.75" />
+      <line x1="6.5" y1="10.5" x2="11.5" y2="10.5" />
+    </svg>
+  );
+}
+
+/** Tier 2: Opposing double arrows (RE-ROLL) */
+export function IconReRoll({ size = 16, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <polyline points="11.5 3.5 14.5 6.5 11.5 9.5" />
+      <line x1="3.5" y1="6.5" x2="14" y2="6.5" />
+      <polyline points="6.5 8.5 3.5 11.5 6.5 14.5" />
+      <line x1="14.5" y1="11.5" x2="4" y2="11.5" />
+    </svg>
+  );
+}
+
+/** Tier 2: Darkroom optical enlarger (24M print) */
+export function IconEnlarger({ size = 16, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <line x1="4" y1="2.5" x2="4" y2="15.5" />
+      <line x1="2.5" y1="15.5" x2="15.5" y2="15.5" />
+      <rect x="7" y="3" width="6.5" height="4.5" />
+      <polygon points="8 7.5 12.5 7.5 13.75 10.5 6.75 10.5" />
+      <line x1="4" y1="5.25" x2="7" y2="5.25" />
+    </svg>
+  );
+}
+
+/** Tier 2: Enlarger light source / condenser lamp (PROOF) */
+export function IconLightSource({ size = 16, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <polygon points="5.5 3.5 12.5 3.5 14 7.5 4 7.5" />
+      <line x1="9" y1="10.5" x2="9" y2="15" />
+      <line x1="5.25" y1="10.25" x2="3.5" y2="14" />
+      <line x1="12.75" y1="10.25" x2="14.5" y2="14" />
+    </svg>
+  );
+}
+
+/** Tier 3: Destructive danger action (REMOVE / DISCARD / DELETE ROLL / PURGE RAW) */
+export function IconTrash({ size = 15, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <line x1="3" y1="4.75" x2="15" y2="4.75" />
+      <rect x="6.75" y="2.25" width="4.5" height="2.5" />
+      <polygon points="4.5 4.75 13.5 4.75 12.75 15.5 5.25 15.5" />
+      <line x1="7.5" y1="7.75" x2="7.5" y2="12.5" />
+      <line x1="10.5" y1="7.75" x2="10.5" y2="12.5" />
+    </svg>
+  );
+}

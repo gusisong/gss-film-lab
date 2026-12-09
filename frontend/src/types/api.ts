@@ -618,8 +618,8 @@ export const DIFFUSION_FILTER_OPTIONS: readonly {
   note: string;
 }[] = [
   { id: "none", label: "OFF", note: "BPM OFF" },
-  { id: "bpm_1_8", label: "⅛", note: "BPM 1/8" },
-  { id: "bpm_1_4", label: "¼", note: "BPM 1/4" },
+  { id: "bpm_1_8", label: "1/8", note: "BPM 1/8" },
+  { id: "bpm_1_4", label: "1/4", note: "BPM 1/4" },
 ];
 
 export const COLOR_TEMP_FILTER_OPTIONS: readonly {

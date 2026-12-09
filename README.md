@@ -14,7 +14,7 @@
 
 * [`docs/PRD.md`](./docs/PRD.md) — 产品需求规格、严格裁剪边界、API 契约与验收标准
 * [`agent.md`](./agent.md) — AI Agent 与工程开发唯一操作手册与不可逾越红线
-* [`docs/DECISIONS.md`](./docs/DECISIONS.md) — 关键架构决策记录（ADR-001 至 ADR-016）
+* [`docs/DECISIONS.md`](./docs/DECISIONS.md) — 关键架构决策记录（ADR-001 至 ADR-018）
 * [`docs/PWA_UX_AND_QA_GUIDE.md`](./docs/PWA_UX_AND_QA_GUIDE.md) — PWA 零汉字光学器材美学、v3.3 精修交互规格与真机/`mac-server` 验收剧本
 * [`docs/REAL_DEVICE_TEST_MANUAL.md`](./docs/REAL_DEVICE_TEST_MANUAL.md) — 摄影师视角 iPhone / iPad 实机暗房验收手册
 
@@ -25,7 +25,7 @@
 | **阶段 -1** | 仓库初始化、安全 `.gitignore` 与前置三份治理文档定稿 | **已完成** |
 | **阶段 0** | Modal 无状态渲染镜像部署（`noahhaasis/negs`）、12 卷与 `as_shot` 白平衡定标封板 | **已完成** |
 | **阶段 1** | P0 核心控制面（`backend/`）、`ModalRenderProvider`、账本熔断与暗房 PWA 联调 | **已完成**（离线单测、真实 Modal Volume v2 + M10 DNG 三段式全链路联调与多阶段 Docker 镜像构建全部通过） |
-| **阶段 2** | P1 宿主机部署、PWA 器材感精雕（`2A`/`2B`/`2D` v3.4 + `ADR-015 v4` 27+1 胶卷库与暗盒管线）、热备、黄金样张、`2C` 真机 QA Gate 与 `v1.0.0` 发布 | **`2D-1`/`2D-3`/`2D-4`/`2D-5` 已完成，`2D-2`（`ADR-015 v4`）推进中**：阶段 2A/2B 初版、`mac-server` 部署、Tailscale Serve HTTPS、5/5 黄金样张回归、每日 `VACUUM INTO` 热备、**`2D-1`（后端闭环 + UTC/EXIF 时区校准）**、**`2D-3`（零汉字基线、D-DIN/LeicaSans 字体栈、4 位自动解锁 PIN、48px 单顶栏 + 120fps Pull-to-Load + 3 列干燥箱/玻璃显影缸、单页收藏柜 + 档案铭牌）**、**`2D-4`（三段固定选卷台 + 4 列纯净机背标墙 + `EI`/`PUSH` 滚花拨轮 + `E-6 LOCK`、46px 停泊栏、三阶介质反差 + 默认 `FULL` Print Box、Level 2 `l2-middle-viewport` + `rAF` 缩图联动、Level 3 `#1C1A17` + `REMOVE` + `EV` 标尺 + `HOLD A/B`、FLIP 动效）**与 **`2D-5`（60s 西德图录复古视觉、黑铬实体机械键、油压惯性/滚珠落槽物理反馈、Web Audio 微声及实机瑕疵清零）**均已就绪；**`2D-2`（`ADR-015 v4`）**已完成 27 + 1 款全栈胶卷接线、27 张 `film-tabs/` 机背标自动生成及 `normalize_canisters.py` 归一化工具链，待完成实拍提炼配色与 28 枚 AI 暗盒三道门禁（并切换 `canister_frame` 图标）后进入 **`2C` 真机 QA Gate** 并发布不可变 `v1.0.0` Tag |
+| **阶段 2** | P1 宿主机部署、PWA 器材感精雕（`2A`/`2B`/`2D` v3.4 + `ADR-015 v4` 27+1 胶卷库与暗盒管线）、热备、黄金样张、`2C` 真机 QA Gate 与 `v1.0.0` 发布 | **`2D-1`/`2D-3`/`2D-4`/`2D-5`/`2D-6A`/`2D-6B` 已完成，`2D-2`（`ADR-015 v4`）推进中**：阶段 2A/2B 初版、`mac-server` 部署、Tailscale Serve HTTPS、5/5 黄金样张回归、每日 `VACUUM INTO` 热备、**`2D-1`（后端闭环 + UTC/EXIF 时区校准）**、**`2D-3`（零汉字基线、D-DIN/LeicaSans 字体栈、4 位自动解锁 PIN、48px 单顶栏 + 120fps Pull-to-Load + 3 列干燥箱/玻璃显影缸、单页收藏柜 + 档案铭牌）**、**`2D-4`（三段固定选卷台 + 4 列纯净机背标墙 + `EI`/`PUSH` 滚花拨轮 + `E-6 LOCK`、46px 停泊栏、三阶介质反差 + 默认 `FULL` Print Box、Level 2 `l2-middle-viewport` + `rAF` 缩图联动、Level 3 `#1C1A17` + `REMOVE` + `EV` 标尺 + `HOLD A/B`、FLIP 动效）**、**`2D-5`（60s 西德图录复古视觉、黑铬实体机械键、油压惯性/滚珠落槽物理反馈、Web Audio 微声及实机瑕疵清零）**、**`2D-6A`（顶层按钮减法、三层物理蚀刻图标库 `EtchedIcons`、`12px` 暗房字阶与 `#B4AA9A`/`#756E63` 提亮、Level 3 裁减与四态主机械键、60px 停泊栏、3 列大卡选卷台与 4 工艺吸顶锚点速跳、27 张 `film-tabs/` 重绘及 iOS 输入/`88dvh` 底部抽屉统一修复）**与 **`2D-6B`（全站直觉手势仲裁矩阵、抽屉 `44px` 下拉关闭、`6×6`↔`24M` 横滑与左缘返回双态仲裁、Level 2 双击直入与双向捏合、Level 3 切帧/下拉/`1×` 硬阻尼二段止点/静止长按本地 Blob `A/B` 对比、收藏柜 Zero-Scroll Scrub 掠过查卷、干燥箱 `400ms` 长按快捷条与 120Hz GPU `rAF` 3D 物理引擎、20° 真圆柱纯 SVG 硼硅玻璃显影缸 `BorosilicateTankOverlay` 及重出样缓存防污染修复）**均已就绪；**`2D-2`（`ADR-015 v4`）**已完成 27 + 1 款全栈胶卷接线、27 张 `film-tabs/` 机背标自动生成及 `normalize_canisters.py` 归一化工具链，待完成实拍提炼配色与 28 枚 AI 暗盒三道门禁（并切换 `canister_frame` 图标）后进入 **`2C` 真机 QA Gate** 并发布不可变 `v1.0.0` Tag |
 | **阶段 3** | P2 长周期演进（UI 渐进打磨、`archived` 冷热归档、推送通知、CI、多镜头统计标定） | 规划预留 |
 
 ## 部署与运维（阶段 2）

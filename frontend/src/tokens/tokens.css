@@ -48,6 +48,7 @@
   --bg-hover: #2b2723;
   --bg-glass: rgba(26, 24, 22, 0.88);
   --bg-scrim: rgba(10, 9, 8, 0.88);
+  --bg-input: #12110f;
 
   /* Warm Champagne Brass Borders & Hairlines */
   --accent-brass: #c2a679;
@@ -58,8 +59,8 @@
 
   /* Ink & Typography Colors (Archival Ivory & Warm Lead) */
   --text-primary: #eae3d2;
-  --text-secondary: #8e8679;
-  --text-muted: #5c564d;
+  --text-secondary: #b4aa9a;
+  --text-muted: #756e63;
   --text-inverse: #12110f;
 
   /* Darkroom Accents */

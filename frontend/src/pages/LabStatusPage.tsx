@@ -333,7 +333,7 @@ export function LabStatusPage({
                 <span style={{ fontSize: "13px", color: "var(--accent-safelight-bright)" }}>
                   {draft.title}
                 </span>
-                <span style={{ fontSize: "11px", color: "var(--text-muted)" }}>{draft.note}</span>
+                <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>{draft.note}</span>
               </button>
             ))}
           </div>

@@ -1,5 +1,5 @@
 import { PointerEvent as ReactPointerEvent, useCallback, useEffect, useRef, useState } from "react";
-import { Lock, X } from "lucide-react";
+import { useBottomDrawerDrag } from "../hooks/useBottomDrawerDrag";
 import {
   EXPOSURE_RATING_OPTIONS,
   ExposureRating,
@@ -8,6 +8,14 @@ import {
   StockId,
   getStockMeta,
 } from "../types/api";
+import {
+  IconDevTank,
+  IconExposureRating,
+  IconLock,
+  IconPushFlask,
+  IconReRoll,
+} from "./icons/EtchedIcons";
+import { blurActiveElement } from "../utils/dom";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
 
 interface FilmStockDrawerProps {
@@ -25,13 +33,17 @@ interface FilmStockDrawerProps {
   }) => Promise<void>;
 }
 
+type ProcessAnchorKey = "C-41" | "E-6" | "CINE" | "B&W";
+
 interface StockGroup {
+  key: ProcessAnchorKey;
   label: string;
   stocks: readonly StockId[];
 }
 
 const PROCESS_GROUPS: readonly StockGroup[] = [
   {
+    key: "C-41",
     label: "C-41 · NEG",
     stocks: [
       "kodak_portra_160",
@@ -48,10 +60,12 @@ const PROCESS_GROUPS: readonly StockGroup[] = [
     ],
   },
   {
+    key: "E-6",
     label: "E-6 · SLIDE",
     stocks: ["fuji_provia_100f", "fuji_velvia_50", "kodak_ektachrome_e100"],
   },
   {
+    key: "CINE",
     label: "CINE · MOTION",
     stocks: [
       "kodak_vision3_50d",
@@ -63,6 +77,7 @@ const PROCESS_GROUPS: readonly StockGroup[] = [
     ],
   },
   {
+    key: "B&W",
     label: "B&W · SILVER",
     stocks: [
       "ilford_fp4_plus",
@@ -341,27 +356,8 @@ function KnurledDrumDial<T extends string>({
 
   return (
     <div className={`knurled-dial-row ${disabled ? "is-locked" : ""}`}>
-      <div className="knurled-dial-label mono" aria-hidden="true">
-        {kind === "EI" ? (
-          <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-            <path
-              d="M4 4.5H8M6 2.5V6.5M4 10H8"
-              stroke="currentColor"
-              strokeWidth="1.4"
-              strokeLinecap="square"
-            />
-          </svg>
-        ) : (
-          <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
-            <path
-              d="M5 2H9M5.7 2V5.3L3.1 10.6C2.8 11.2 3.2 12 3.9 12H10.1C10.8 12 11.2 11.2 10.9 10.6L8.3 5.3V2"
-              stroke="currentColor"
-              strokeWidth="1.35"
-              strokeLinejoin="round"
-            />
-          </svg>
-        )}
-        <span>{kind}</span>
+      <div className="knurled-dial-label" aria-hidden="true" title={kind}>
+        {kind === "EI" ? <IconExposureRating size={16} /> : <IconPushFlask size={16} />}
       </div>
 
       <div
@@ -372,6 +368,7 @@ function KnurledDrumDial<T extends string>({
         aria-valuemax={maxIdx}
         aria-valuenow={activeIdx}
         aria-valuetext={options[activeIdx]?.label}
+        data-no-drawer-drag="true"
         className={`knurled-dial-window ${isDragging ? "is-dragging" : ""}`}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
@@ -437,13 +434,28 @@ export function FilmStockDrawer({
   const [rating, setRating] = useState<ExposureRating>(initialRating);
   const [processMode, setProcessMode] = useState<ProcessMode>(initialProcess);
   const [failedTabs, setFailedTabs] = useState<Record<string, boolean>>({});
+  const [activeAnchor, setActiveAnchor] = useState<ProcessAnchorKey>("C-41");
+
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  const wallRef = useRef<HTMLDivElement | null>(null);
+  const groupRefs = useRef<Partial<Record<ProcessAnchorKey, HTMLDivElement | null>>>({});
+
+  useBottomDrawerDrag({
+    open,
+    sheetRef,
+    scrollRef: wallRef,
+    disabled: busy,
+    onClose,
+  });
 
   useEffect(() => {
     if (!open) return;
+    blurActiveElement();
     setSelectedStock(initialStock);
     const meta = getStockMeta(initialStock);
     setRating(meta.supportsOverexposureRating ? initialRating : "box");
     setProcessMode(meta.supportsPushProcess ? initialProcess : "normal");
+    setActiveAnchor("C-41");
   }, [initialProcess, initialRating, initialStock, open]);
 
   useEffect(() => {
@@ -454,6 +466,46 @@ export function FilmStockDrawer({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [busy, onClose, open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const rootEl = wallRef.current;
+    if (!rootEl || typeof IntersectionObserver === "undefined") return;
+
+    const visibleRatios = new Map<ProcessAnchorKey, number>();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const key = entry.target.getAttribute("data-process-key") as ProcessAnchorKey | null;
+          if (!key) continue;
+          if (entry.isIntersecting) {
+            visibleRatios.set(key, entry.intersectionRatio);
+          } else {
+            visibleRatios.delete(key);
+          }
+        }
+        // Pick topmost visible group by natural order
+        for (const grp of PROCESS_GROUPS) {
+          if (visibleRatios.has(grp.key)) {
+            setActiveAnchor(grp.key);
+            break;
+          }
+        }
+      },
+      {
+        root: rootEl,
+        rootMargin: "-8% 0px -65% 0px",
+        threshold: [0, 0.1, 0.25],
+      }
+    );
+
+    for (const grp of PROCESS_GROUPS) {
+      const el = groupRefs.current[grp.key];
+      if (el) observer.observe(el);
+    }
+
+    return () => observer.disconnect();
+  }, [open]);
 
   if (!open) return null;
 
@@ -466,6 +518,15 @@ export function FilmStockDrawer({
     const nextMeta = getStockMeta(stockId);
     if (!nextMeta.supportsOverexposureRating) setRating("box");
     if (!nextMeta.supportsPushProcess) setProcessMode("normal");
+  };
+
+  const handleAnchorJump = (key: ProcessAnchorKey) => {
+    playMechanicalSound("detent");
+    setActiveAnchor(key);
+    const target = groupRefs.current[key];
+    if (target) {
+      target.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
   };
 
   const handleSubmit = async () => {
@@ -488,7 +549,9 @@ export function FilmStockDrawer({
         if (e.target === e.currentTarget && !busy) onClose();
       }}
     >
-      <div className="film-drawer-sheet">
+      <div ref={sheetRef} className="film-drawer-sheet">
+        <div className="drawer-handle-bar" aria-hidden="true" />
+
         {/* 1. Sticky Header */}
         <div className="film-drawer-header">
           <div className="film-drawer-head-left mono">
@@ -497,21 +560,37 @@ export function FilmStockDrawer({
               {meta.shortName.toUpperCase()} · {meta.processLabel}
             </span>
           </div>
-          <button
-            type="button"
-            className="topbar-icon-btn"
-            disabled={busy}
-            onClick={onClose}
-            aria-label="Close"
-          >
-            <X size={18} strokeWidth={1.5} />
-          </button>
         </div>
 
-        {/* 2. Independently Scrollable 1:1 Film-Tab Wall (pure box-end graphics, zero overlaid text) */}
-        <div className="film-drawer-wall">
+        {/* Sticky 34px Process Quick-Jump Anchor Bar */}
+        <nav className="film-process-anchors" aria-label="Film Process Jump">
+          {PROCESS_GROUPS.map((grp) => {
+            const isActive = activeAnchor === grp.key;
+            return (
+              <button
+                key={grp.key}
+                type="button"
+                className={`film-anchor-btn mono ${isActive ? "is-active" : ""}`}
+                onClick={() => handleAnchorJump(grp.key)}
+                aria-current={isActive ? "true" : undefined}
+              >
+                {grp.key}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* 2. Independently Scrollable 1:1 Film-Tab Wall (3 large columns, zero overlaid text) */}
+        <div ref={wallRef} className="film-drawer-wall">
           {PROCESS_GROUPS.map((group) => (
-            <div key={group.label} className="film-group-block">
+            <div
+              key={group.key}
+              ref={(el) => {
+                groupRefs.current[group.key] = el;
+              }}
+              data-process-key={group.key}
+              className="film-group-block"
+            >
               <div className="film-group-heading mono">{group.label}</div>
               <div className="film-tab-grid">
                 {group.stocks.map((stockId) => {
@@ -581,7 +660,7 @@ export function FilmStockDrawer({
 
             {/* Brushed Metal E-6 LOCK Plate */}
             <div className={`e6-lock-plate ${isE6Locked ? "is-engaged" : ""}`} aria-hidden={!isE6Locked}>
-              <Lock size={14} strokeWidth={1.6} />
+              <IconLock size={15} />
               <span className="mono">E-6 LOCK</span>
             </div>
           </div>
@@ -592,7 +671,10 @@ export function FilmStockDrawer({
             disabled={busy}
             onClick={() => void handleSubmit()}
           >
-            {busy ? (mode === "dev" ? "DEV..." : "RE-ROLL...") : mode === "dev" ? "DEV" : "RE-ROLL"}
+            {mode === "dev" ? <IconDevTank size={16} /> : <IconReRoll size={16} />}
+            <span>
+              {busy ? (mode === "dev" ? "DEV..." : "RE-ROLL...") : mode === "dev" ? "DEV" : "RE-ROLL"}
+            </span>
           </button>
         </div>
       </div>
