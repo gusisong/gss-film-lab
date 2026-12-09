@@ -59,7 +59,7 @@
   1. 第 1 行：卷主题（`12px` 暖白）；
   2. 第 2 行：本地时区日期与张数（`10.5px` 等宽暖铅灰，如 `12.04 · 14/36`，后端 UTC `created_at` 明确带 `Z` 后缀并转设备本地时间，EXIF `DateTimeOriginal` 保持机身本地原值；凡 `!roll.stock_locked` 或空卷未封存一律以琥珀字显示 `UNEXPOSED · N/36`）。
 * **EXIF 年/月吸顶时间轴**：后端严格按卷内第一张底片的 EXIF `DateTimeOriginal` 归类年/月倒序排列（仅 `0/36` 空卷临时回退本地 `created_at`）；空月份自动隐藏。吸顶条高 `28–30 pt`，半透明磨砂炭黑，左 **`2026 · 12`**、右 **`4 ROLLS`**，轻点滑出「年/月速跳索引浮层」。
-* **俯视层板与「方案 A」真圆柱硼硅玻璃显影缸**：干燥箱采用 `perspective: 1000px; perspective-origin: 50% 44%` 与单 `rAF` 视口裁剪 3D 空间物理引擎（随视平线俯仰 `-6°..+8°` + 速度惯性微倾、景深退让、`0.78×` 颗粒背板视差、视口锁定顶置暖白光锥及底部毛毡 `tanh` 阻尼）；每排暗盒齐底踩在 `20px` 深俯视拉丝暗炭铝与暖香槟折角层板台面上。后台执行 `developing` / `printing` 时，`BorosilicateTankOverlay.tsx` 以零 `backdrop-filter` 纯 SVG 绘制约 20° 微俯视真圆柱硼硅玻璃缸（双层口沿、`#EAE3D2` `22%` 外沿高光、左右对称玻璃壁厚折射光柱与椭圆弯月面液位）。
+* **2.5D 立体陈列龛与「方案 A」真圆柱硼硅玻璃显影缸**：干燥箱采用 `.app-shell.is-viewport-locked` 视口锁死 Flex 滚动容器（`overflow-x: hidden; touch-action: pan-y`），以单 `rAF` 视口裁剪 4 平面 2.5D 空间视差驱动：**平面 0** 为 `0.65×` 慢速颗粒背板；**平面 1** 为严格匹配暗盒 20° 俯视透视的 `48px` 拉丝暗炭铝纵深台面 + `10px` 暖香槟倒角前缘（`perspective(460px) rotateX(56°–69°)` 与 `scaleY(0.84–1.16)` 随滚动轻微呼吸，下方配永久柜顶投影）；**平面 2** 为保持正立锐利、无梯形歪斜的放大暗盒（`96% × 98%` + `±3.5px` 微纵深视差 + 轮廓 `drop-shadow`），落于台面中段并配 3 层接触 AO / 投射影 / 暖金属反光，行间叠加无接缝 `mask-image` 光照衰减；**平面 3** 为视口锁定顶置暖白光锥、左右柜壁暗角及极克制玻璃门斜向微弱反光（配合底部毛毡 `tanh` 阻尼止点）。单页收藏柜同步将暗盒单元格内边距收窄至 `1px` 并对缩略图叠加 `scale(1.06)` 放大。后台执行 `developing` / `printing` 时，`BorosilicateTankOverlay.tsx` 以零 `backdrop-filter` 纯 SVG 绘制约 20° 微俯视真圆柱硼硅玻璃缸（双层口沿、`#EAE3D2` `22%` 外沿高光、左右对称玻璃壁厚折射光柱与椭圆弯月面液位）。
 * **长按暗盒快捷操作条（`400ms`）**：静止按住干燥箱暗盒 `400ms` 下沉 `scale(0.96)` 并原位浮出极简操作条（空卷 `RENAME · DISCARD`；有帧未显影 `RENAME · DEV`；已显影 `RENAME · RE-ROLL`；严禁非空 `DELETE ROLL`），点击 `DEV` / `RE-ROLL` 原位弹出选卷台以便直接观察显影缸注液。
 
 ### 2.4 35mm 暗盒「AI 视觉锚点生图 + Python 像素归一化」管线（`ADR-015 v4`）与三道门禁
@@ -71,7 +71,7 @@
 2. **确定性自动化工具链**：
    * `scripts/specs/canister_palettes.json` + `scripts/validate_canister_palettes.py`：由实拍图提炼核心主题色与构图模板，固化 28 枚配色表并生成标准化 AI Prompt 与 **门禁 1** 色卡拼图；
    * **门禁 2（原稿质检）**：人工核查 `scratch/ai_canisters_raw/<stock_id>.png` 的品牌/型号拼写、20° 俯角与无多余片头；
-   * `scripts/normalize_canisters.py`：自动高精度 `#0D0D0F` 边界连通域抠底与边缘色彩去污、忽略右伸片头的主筒身中心轴与 `72%` 高度归一化、底部 `0 px` 齐平校准，导出 `660×840`（`.png`/`.webp`）与 `160×204`（`thumbs/*.webp`），并生成 **门禁 3** 验收拼图 `scratch/canisters_28_review.png`；
+   * `scripts/normalize_canisters.py`：自动高精度 `#0D0D0F` / 中灰棚拍背景边界连通域抠底与边缘色彩去污、对中灰棚拍外缘 `2–3px` 自动执行暖暗室环境色收边（`_apply_darkroom_edge_wrap`）、忽略右伸片头的主筒身中心轴与 `85%`（`--body-height-ratio 0.85`）高度归一化、底部 `0 px` 齐平校准，导出 `660×840`（`.png`/`.webp`）与 `160×204`（`thumbs/*.webp`），并生成 **门禁 3** 验收拼图 `scratch/canisters_28_review.png`；
    * `scripts/generate_film_tabs.py`：基于 `canister_palettes.json` 自动矢量绘制 27 张 `256×256` `1:1` 机背方块标至 `frontend/public/film-tabs/<stock_id>.webp`。
 
 ### 2.5 单页「暗盒收藏柜（Collector's Shadowbox）」与全局档案统计铭牌
@@ -151,7 +151,7 @@
 部署至 `mac-server` 并通过 Tailscale Serve HTTPS 安装到 iPhone 与 iPad 桌面后，必须逐项通过以下 5 组实测：
 
 ### 1. 暗室低光视觉体检与零汉字红线（关灯、屏幕 50% 亮度）
-- [ ] **暗盒边缘洁净度**：28 枚 60s 西德图录喷绘暗盒（统一约 20° 微俯视、暖香槟卷边、左侧 C 形黑绒，仅 `unexposed_black` 带片头，且底边严格 `0 px` 齐平）在 `#12110F` 深底上无白边、锯齿或透明通道杂色，接触阴影自然落地于 20px 拉丝暗炭铝层板。
+- [ ] **暗盒边缘洁净度**：第一批 14 款商业复古暗盒及 `unexposed_black` 兜底暗盒（统一约 20° 微俯视、暖香槟卷边、左侧 C 形黑绒，仅 `unexposed_black` 带片头，且底边严格 `0 px` 齐平、`--body-height-ratio 0.85` 放大输出并经暗室收边）在 `#12110F` 深底上无灰白抠图边、锯齿或透明通道杂色，3 层接触阴影自然落地于 2.5D 拉丝暗炭铝纵深台面中段。
 - [ ] **全暗房零汉字**：核查 PIN 锁屏、3 列干燥箱、收藏柜、档案铭牌、选卷台、Contact Sheet、Level 2、Level 3 与 Print Box 全程零汉字 UI 文案（除用户卷名与后台「Modal 通道与账本」抽屉）。
 - [ ] **6×6 总览与三阶反差**：红蜡笔 `0.35`/斜杠、小样 `82%`、24MP `100%` 银色四角准星 + `24M` 冲孔与 `print_dirty` 琥珀虚线扫一眼可辨。
 
@@ -182,9 +182,10 @@
 - [x] 生命周期闭环：`RE-ROLL`（`POST /api/v1/rolls/{id}/apply-stock` 强制 `scope="all"` + 清空旧 24MP/35mm/recipe/`immich-prints/` 并重置 `print_dirty=false` + 能力位清洗不支持滤镜 + `render_generation` 递增，`raw_purged=true` 返回 `409`）；任意阶段 `ADD DNG` 与 `DEV +N`；`DELETE /api/v1/frames/{id}` 硬删除单帧（不重排存留帧号、新帧 `MAX+1`、清理衍生文件与硬链接）；`DELETE /api/v1/rolls/{id}` 支持空盒 `DISCARD` 与非空卷精确 `confirm_title` 安全删除及 24h/7d GC。
 - [x] 全局档案统计与零空间硬链接：`GET /api/v1/stats/archive`（有效卷总导入帧数含红蜡笔、不含 24M、EXIF 时间跨度与分卷明细）；`~/film-lab-data/immich-prints/<roll_slug>/` 同盘 POSIX 硬链接（`IMMICH_EXPORT_BORDER=none|35mm`，**默认 `none`**）。
 
-### 阶段 2D-2：暗盒与机背标 `ADR-015 v4` 管线重构（AI 视觉锚点 + Python 归一化，后置至阶段 2C 之后）
+### 阶段 2D-2：暗盒与机背标 `ADR-015 v4` 管线重构（AI 视觉锚点 + Python 归一化，第一批 14 款已实装，余 13 款后置至阶段 2C 之后）
 - [x] 清理/归档旧版 Blender 建模与 UV 烘焙脚本，完成 `scripts/specs/canister_palettes.json`、`scripts/validate_canister_palettes.py`、`scripts/normalize_canisters.py` 与 `scripts/generate_film_tabs.py` 工具链建设，并批量生成 27 张 `256×256` `1:1` 机背方块标至 `frontend/public/film-tabs/`。
-- [ ] **（后置至 `v1.0.0` / 阶段 2C 之后）** 收集剩余 24 款实拍图提炼主题配色并完成门禁 1（色卡表确认）→ 门禁 2（28 枚 AI 原稿逐批质检）→ 门禁 3（`normalize_canisters.py` 输出 `660×840` & `160×204` 并通过 `scratch/canisters_28_review.png` 终审），同时将桌面图标切换为 `canister_frame`（当前缺失暗盒安全兜底至 `unexposed_black`，桌面图标保持 `rangefinder`）。
+- [x] 第一批 14 款复古定稿暗盒（`cinestill_800t`、`kodak_ektar_100`、`kodak_gold_200`、`ilford_hp5_plus`、`kodak_ektachrome_e100`、`harman_phoenix_200`、`kodak_portra_160`、`kodak_portra_400`、`fuji_pro_400h`、`fuji_provia_100f`、`kodak_trix_400`、`kodak_ultramax_400`、`fuji_velvia_50`、`fuji_superia_xtra_400`）经 `--body-height-ratio 0.85 --tone-normalize` 与 `_apply_darkroom_edge_wrap` 正式实装至 `frontend/public/canisters/`（同步移除旧版 Vision3 过渡占位图，未出图胶卷安全兜底至 `unexposed_black`），并配套可逆干燥箱验证脚本 `scripts/seed_mock_cabinet.py`。
+- [ ] **（后置至 `v1.0.0` / 阶段 2C 之后）** 完成剩余 13 款暗盒 AI 定稿图归一化终审（`scratch/canisters_28_review.png`），同时将桌面图标切换为 `canister_frame`（当前桌面图标保持 `rangefinder`）。
 
 ### 阶段 2D-3：全局基线、4 位 PIN、3 列干燥箱与单页收藏柜（已完成）
 - [x] 全暗房 UI 零汉字重构；`tokens.css` 预置 `LeicaSans` / `LG1050` 本地 `.gitignore` 插槽并默认加载 `D-DIN`（`tabular-nums`）。
@@ -213,7 +214,7 @@
 
 ### 阶段 2D-6B：全站直觉手势仲裁矩阵、3D 干燥箱物理引擎与真圆柱硼硅玻璃显影缸（已完成）
 - [x] 全站手势仲裁落地（严格遵守计费/破坏键不绑手势、干燥箱↔收藏柜禁横滑、全 `useRef` + 单 `rAF` 零帧间 `setState` 红线）：4 处底部抽屉顶部 `44px` 拉条 & `scrollTop <= 0` 下拉关闭；卷详情 `10px` 死区 `6×6` ↔ `24M` 双态横滑/左缘返回仲裁（`24M` 右滑先回 `6×6`、`6×6` 左缘 `<=28px` 右滑 FLIP 回干燥箱）与 Level 1 双指缩放；Level 2 居中画幅双击直入 Level 3 与双向双指缩放；Level 3 禁用 28px 左缘返回（水平轴 100% 切帧）、`scale===1` 下拉退回/双击 `1×↔2×`/静止长按 `300ms` 本地 Blob 原样 `A/B` 对比（琥珀 `BEFORE`）、`scale>1` 仅平移及 `1.0×` 硬阻尼二段止点防穿透；收藏柜 Zero-Scroll Scrub 掠过查卷（取消 `OPEN` 浮条、双指立即中断切回干燥箱）；干燥箱长按暗盒 `400ms` 原位快捷条（`RENAME` / `DISCARD` / `DEV` / `RE-ROLL`，原位弹选卷台）。
-- [x] 干燥箱 120Hz GPU `rAF` 3D 物理引擎：`perspective: 1000px; perspective-origin: 50% 44%;` 视口裁剪 3D 俯仰倾角（`-8°..+9°` 限幅 + `0.90` 油压惯性衰减）与景深退让、未畸变 `offsetWidth/offsetHeight` FLIP 起飞矩形保真、视口锁定顶置暖白光锥、`0.78×` 颗粒背板视差及底部毛毡 `tanh` 阻尼止点。
+- [x] 干燥箱 120Hz GPU `rAF` 2.5D 立体陈列龛物理引擎：视口锁定 Flex 容器（`.app-shell.is-viewport-locked`）+ 4 平面视差（`0.65×` 颗粒背板、20° 匹配 `48px` 拉丝暗炭铝纵深台面 `perspective(460px) rotateX(56°–69°)` + `10px` 倒角前缘、正立无梯形畸变 `96% × 98%` 放大暗盒 + `±3.5px` 纵深视差 + 3 层接地影与 `drop-shadow`、顶部暖白光锥与玻璃门斜向微弱反光）、`mask-image` 无接缝行间光影衰减、未畸变 `offsetWidth/offsetHeight` FLIP 起飞矩形保真及底部毛毡 `tanh` 阻尼止点。
 - [x] `BorosilicateTankOverlay.tsx` 20° 微俯视真圆柱硼硅玻璃显影缸（零 `backdrop-filter` 纯 SVG、双层口沿、对称壁厚折射柱、平滑液柱与椭圆弯月面），同步修复后端 `serialize_frame` / `frames.py` 在 `contact_queued` / `print_queued` 期间提前暴露 `?v=next_gen` 导致浏览器不可变缓存污染及 `A/B` 失效的问题。
 
 ### 阶段 2D-6C：Level 2 ISO 1007 真实 35mm 底片带、非空整卷安全删除与发版收口对齐（已完成）

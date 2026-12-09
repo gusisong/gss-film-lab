@@ -175,14 +175,23 @@ export function RollsListPage({
     setShowCreate(true);
   }, []);
 
-  // 120Hz GPU pure rAF 3D shelf physics engine + 0.78x backplate parallax
+  // 120Hz GPU pure rAF 2.5D diorama shelf parallax (0.65x backplate + subtle 20-deg deck breathing)
   useEffect(() => {
     const scrollEl = scrollRef.current;
     if (!scrollEl) return;
 
     let rafId: number | null = null;
     let prevScrollTop = scrollEl.scrollTop;
-    let velAngle = 0;
+    let vel = 0;
+
+    const clearTierVars = (el: HTMLDivElement) => {
+      if (el.style.transform !== "") el.style.transform = "";
+      if (el.style.opacity !== "") el.style.opacity = "";
+      el.style.removeProperty("--shelf-deck-tilt");
+      el.style.removeProperty("--shelf-deck-scale");
+      el.style.removeProperty("--canister-parallax-y");
+      el.style.removeProperty("--tier-shade");
+    };
 
     const tick = () => {
       rafId = null;
@@ -193,52 +202,62 @@ export function RollsListPage({
       const dyScroll = scrollTop - prevScrollTop;
       prevScrollTop = scrollTop;
 
-      if (Math.abs(dyScroll) > 0.1) {
-        velAngle = clamp(dyScroll * 0.08, -2.5, 2.5);
+      const reduced = prefersReducedMotion();
+      if (reduced) {
+        vel = 0;
+      } else if (Math.abs(dyScroll) > 0.1) {
+        vel = clamp(dyScroll * 0.22, -6, 6);
       } else {
-        velAngle *= 0.9;
-        if (Math.abs(velAngle) < 0.015) velAngle = 0;
+        vel *= 0.85;
+        if (Math.abs(vel) < 0.015) vel = 0;
       }
 
       const backplate = backplateRef.current;
       if (backplate) {
-        const offset = -((scrollTop * 0.78) % BACKPLATE_TILE_PX);
+        const offset = -((scrollTop * 0.65) % BACKPLATE_TILE_PX);
         backplate.style.transform = `translate3d(0, ${offset.toFixed(2)}px, 0)`;
       }
 
-      if (!prefersReducedMotion()) {
-        const vpRect = scroller.getBoundingClientRect();
-        const vpHeight = Math.max(1, vpRect.height);
-        const y0 = 0.44 * vpHeight;
-        const halfVp = 0.5 * vpHeight;
+      const tiers = tierRefs.current;
+      const vpEl = rootRef.current ?? scroller;
+      const vpRect = vpEl.getBoundingClientRect();
+      const winH = typeof window !== "undefined" ? window.innerHeight : vpRect.height;
+      const vpHeight = Math.max(1, Math.min(vpRect.height, winH || vpRect.height));
+      const y0 = 0.34 * vpHeight;
+      const halfVp = 0.5 * vpHeight;
 
-        const tiers = tierRefs.current;
-        for (let i = 0; i < tiers.length; i += 1) {
-          const el = tiers[i];
-          if (!el) continue;
-          const rect = el.getBoundingClientRect();
-          const rowH = Math.max(120, rect.height || 160);
-          const relTop = rect.top - vpRect.top;
-          const relBottom = rect.bottom - vpRect.top;
+      for (let i = 0; i < tiers.length; i += 1) {
+        const el = tiers[i];
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        const rowH = Math.max(120, rect.height || 160);
+        const relTop = rect.top - vpRect.top;
+        const relBottom = rect.bottom - vpRect.top;
 
-          if (relBottom < -rowH || relTop > vpHeight + rowH) {
-            if (el.style.transform !== "") {
-              el.style.transform = "";
-            }
-            continue;
-          }
-
-          const yCenter = (relTop + relBottom) * 0.5;
-          const d = clamp((yCenter - y0) / halfVp, -1, 1);
-          const thetaPos = d < 0 ? -6 * Math.abs(d) : 8 * Math.abs(d);
-          const thetaX = clamp(thetaPos + velAngle, -8, 9);
-          const z = -22 * d * d;
-          const s = 1 - 0.03 * d * d;
-          el.style.transform = `translate3d(0, 0, ${z.toFixed(2)}px) rotateX(${thetaX.toFixed(3)}deg) scale(${s.toFixed(4)})`;
+        if (relBottom < -rowH || relTop > vpHeight + rowH) {
+          clearTierVars(el);
+          continue;
         }
+
+        // Keep canisters & text upright (no rotateX/scale on .dry-cabinet-tier)
+        if (el.style.transform !== "") el.style.transform = "";
+        if (el.style.opacity !== "") el.style.opacity = "";
+
+        const yCenter = (relTop + relBottom) * 0.5;
+        const d = clamp((yCenter - y0) / halfVp, -1, 1);
+
+        const deckTilt = clamp(63 - d * 5 - vel * 0.25, 56, 69);
+        const deckScale = clamp(1.0 + d * 0.14 + vel * 0.008, 0.84, 1.16);
+        const canisterParallaxY = clamp(d * -2.2 + vel * 0.18, -3.5, 3.5);
+        const tierShade = clamp(Math.max(0, d) * 0.24 + Math.max(0, -d) * 0.12, 0, 0.3);
+
+        el.style.setProperty("--shelf-deck-tilt", `${deckTilt.toFixed(2)}deg`);
+        el.style.setProperty("--shelf-deck-scale", deckScale.toFixed(3));
+        el.style.setProperty("--canister-parallax-y", `${canisterParallaxY.toFixed(2)}px`);
+        el.style.setProperty("--tier-shade", tierShade.toFixed(3));
       }
 
-      if (velAngle !== 0 || Math.abs(dyScroll) > 0.1) {
+      if (vel !== 0 || Math.abs(dyScroll) > 0.1) {
         rafId = requestAnimationFrame(tick);
       }
     };
@@ -336,8 +355,9 @@ export function RollsListPage({
       if (lock === "none") {
         if (Math.hypot(dx, dy) < 6) return;
         const st = scroller.scrollTop;
-        const atTop = st <= 0;
-        const atBottom = st + scroller.clientHeight >= scroller.scrollHeight - 1;
+        const maxScroll = scroller.scrollHeight - scroller.clientHeight;
+        const atTop = st <= 1;
+        const atBottom = maxScroll > 2 && st >= maxScroll - 2;
         if (atTop && dy > 0 && Math.abs(dy) > Math.abs(dx) * 1.15) {
           lock = "pull_top";
         } else if (atBottom && dy < 0 && Math.abs(dy) > Math.abs(dx) * 1.15) {
@@ -662,6 +682,10 @@ export function RollsListPage({
                   </div>
                 );
               })}
+              {(() => {
+                tierRefs.current.length = runningTierIdx;
+                return null;
+              })()}
             </div>
           )}
         </div>

@@ -612,6 +612,50 @@ def _straighten_canister_sidewalls(rgba_img: Image.Image) -> Image.Image:
     return out
 
 
+def _apply_darkroom_edge_wrap(
+    master: Image.Image,
+    ambient_rgb: tuple[int, int, int] = (18, 16, 14),
+) -> Image.Image:
+    """Melt bright/mid-gray studio cutout fringes into warm darkroom ambient along a 2-3px rim."""
+    w, h = master.size
+    alpha = master.getchannel("A")
+    # Erode inward ~3px and blur to build smooth 0..1 rim weight (1 at silhouette edge, 0 inside)
+    inner = alpha.filter(ImageFilter.MinFilter(7)).filter(ImageFilter.GaussianBlur(radius=2.2))
+
+    rgb_bytes = bytearray(master.convert("RGB").tobytes())
+    a_bytes = alpha.tobytes()
+    inner_bytes = inner.tobytes()
+    ar, ag, ab = ambient_rgb
+
+    for idx in range(w * h):
+        a = a_bytes[idx]
+        if a == 0:
+            continue
+        edge_weight = (255 - inner_bytes[idx]) / 255.0
+        if edge_weight <= 0.02:
+            continue
+        p3 = idx * 3
+        pr = rgb_bytes[p3]
+        pg = rgb_bytes[p3 + 1]
+        pb = rgb_bytes[p3 + 2]
+        luma = (pr + pg + pb) / 3.0
+        chroma = max(pr, pg, pb) - min(pr, pg, pb)
+
+        if luma > 95.0 and chroma < 28:
+            blend = min(0.68, 0.56 * edge_weight)
+        else:
+            blend = min(0.55, 0.44 * edge_weight)
+
+        inv = 1.0 - blend
+        rgb_bytes[p3] = round(pr * inv + ar * blend)
+        rgb_bytes[p3 + 1] = round(pg * inv + ag * blend)
+        rgb_bytes[p3 + 2] = round(pb * inv + ab * blend)
+
+    out = Image.frombytes("RGB", (w, h), bytes(rgb_bytes)).convert("RGBA")
+    out.putalpha(alpha)
+    return out
+
+
 def normalize_canister(
     src_img: Image.Image,
     *,
@@ -623,6 +667,13 @@ def normalize_canister(
     tone_factor: float = 1.0,
 ) -> tuple[Image.Image, Image.Image, Image.Image, dict[str, float]]:
     """Matte, height-normalize, and 0px bottom-align a canister image, returning work/master/thumb RGBA."""
+    src_rgba = src_img.convert("RGBA")
+    eff_bg = _sample_corner_bg_rgb(src_rgba.convert("RGB"), bg_rgb)
+    is_bright_studio_bg = (
+        not _has_transparent_corners(src_rgba)
+        and (eff_bg[0] + eff_bg[1] + eff_bg[2]) / 3.0 >= 70.0
+    )
+
     matted = matte_canister_image(src_img, bg_rgb=bg_rgb, bg_tolerance=bg_tolerance)
     _y_top, _y_bot, body_h, _body_cx, full_bbox = measure_canister_geometry(matted)
 
@@ -656,7 +707,9 @@ def normalize_canister(
         canvas = _apply_tone_scale(canvas, tone_factor)
 
     master = canvas.resize((OUT_W, OUT_H), Image.Resampling.LANCZOS)
-    thumb = canvas.resize((THUMB_W, THUMB_H), Image.Resampling.LANCZOS)
+    if is_bright_studio_bg:
+        master = _apply_darkroom_edge_wrap(master)
+    thumb = master.resize((THUMB_W, THUMB_H), Image.Resampling.LANCZOS)
 
     _, m_y_bot, m_body_h, m_body_cx, _ = measure_canister_geometry(master)
     metrics = {

@@ -92,6 +92,13 @@ body::-webkit-scrollbar {
   padding-bottom: var(--safe-bottom);
 }
 
+.app-shell.is-viewport-locked {
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+  padding-bottom: 0;
+}
+
 .main-container {
   width: 100%;
   max-width: 1440px;
@@ -103,18 +110,22 @@ body::-webkit-scrollbar {
 }
 
 .main-container.is-cabinet {
+  flex: 1 1 0%;
+  min-height: 0;
   max-width: none;
-  padding: 0 var(--safe-right) var(--safe-bottom) var(--safe-left);
-  height: calc(100dvh - 48px - var(--safe-top));
+  padding: 0 var(--safe-right) 0 var(--safe-left);
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
 }
 
 .main-container.is-shadowbox {
+  flex: 1 1 0%;
+  min-height: 0;
   max-width: none;
   padding: 0 var(--safe-right) var(--safe-bottom) var(--safe-left);
   display: flex;
   flex-direction: column;
-  height: calc(100dvh - 48px - var(--safe-top));
   overflow: hidden;
 }
 
@@ -1300,7 +1311,11 @@ body::-webkit-scrollbar {
  * ========================================================================== */
 .dry-cabinet-root {
   position: relative;
-  height: 100%;
+  flex: 1 1 0%;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
   background: linear-gradient(180deg, #161412 0%, #12110f 100%);
   overflow: hidden;
 }
@@ -1310,7 +1325,7 @@ body::-webkit-scrollbar {
   inset: -280px 0;
   pointer-events: none;
   z-index: 0;
-  opacity: 0.028;
+  opacity: 0.055;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
   background-repeat: repeat;
   background-size: 140px 140px;
@@ -1320,13 +1335,14 @@ body::-webkit-scrollbar {
 .dry-cabinet-scroll {
   position: relative;
   z-index: 1;
-  height: 100%;
+  flex: 1 1 0%;
+  min-height: 0;
+  width: 100%;
   overflow-y: auto;
-  overflow-x: clip;
+  overflow-x: hidden;
   overscroll-behavior-y: none;
   -webkit-overflow-scrolling: touch;
-  perspective: 1000px;
-  perspective-origin: 50% 44%;
+  touch-action: pan-y;
 }
 
 .dry-cabinet-light-cone {
@@ -1335,25 +1351,32 @@ body::-webkit-scrollbar {
   pointer-events: none;
   z-index: 30;
   background:
+    linear-gradient(
+      118deg,
+      transparent 35%,
+      rgba(234, 227, 210, 0.028) 43%,
+      rgba(234, 227, 210, 0.008) 49%,
+      transparent 56%
+    ),
     radial-gradient(
       ellipse 88% 42% at 50% -4%,
-      rgba(234, 227, 210, 0.075) 0%,
-      rgba(194, 166, 121, 0.024) 48%,
+      rgba(234, 227, 210, 0.13) 0%,
+      rgba(194, 166, 121, 0.048) 48%,
       transparent 78%
     ),
     linear-gradient(
       90deg,
-      rgba(7, 6, 5, 0.56) 0%,
-      transparent 13%,
-      transparent 87%,
-      rgba(7, 6, 5, 0.56) 100%
+      rgba(4, 3, 3, 0.78) 0%,
+      transparent 16%,
+      transparent 84%,
+      rgba(4, 3, 3, 0.78) 100%
     );
 }
 
 .dry-cabinet-pull-wrap {
   position: relative;
   min-height: 100%;
-  padding-bottom: calc(var(--space-8) + var(--safe-bottom));
+  padding-bottom: calc(64px + var(--safe-bottom));
 }
 
 .pull-to-load-slot {
@@ -1456,51 +1479,109 @@ body::-webkit-scrollbar {
   padding: 16px 12px 12px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 24px;
 }
 
 .dry-cabinet-tier {
   position: relative;
-  transform-origin: 50% 50%;
-  will-change: transform;
+}
+
+.dry-cabinet-tier::after {
+  content: "";
+  position: absolute;
+  inset: -8px -12px 0;
+  pointer-events: none;
+  z-index: 4;
+  background: linear-gradient(
+    180deg,
+    rgba(8, 7, 6, var(--tier-shade, 0)) 0%,
+    rgba(8, 7, 6, calc(var(--tier-shade, 0) * 0.72)) 100%
+  );
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 18%, #000 88%, transparent 100%);
+  mask-image: linear-gradient(180deg, transparent 0%, #000 18%, #000 88%, transparent 100%);
 }
 
 .dry-cabinet-tier-grid {
   display: grid;
-  gap: 10px;
+  gap: 8px;
   align-items: end;
   position: relative;
   z-index: 2;
 }
 
-/* 20px 1960s West German Catalog Brushed Dark Charcoal Aluminum Plank */
+/* 2.5D Diorama Shelf Bay: 20-deg brushed charcoal-aluminum deck + beveled front rail */
 .dry-cabinet-plank {
   position: absolute;
-  left: -12px;
-  right: -12px;
-  bottom: 42px;
-  height: 20px;
+  left: -14px;
+  right: -14px;
+  bottom: 34px;
+  height: 10px;
   background:
     repeating-linear-gradient(
       90deg,
-      rgba(234, 227, 210, 0.018) 0px,
-      rgba(234, 227, 210, 0.018) 1px,
+      rgba(234, 227, 210, 0.028) 0px,
+      rgba(234, 227, 210, 0.028) 1px,
       transparent 1px,
       transparent 4px
     ),
     linear-gradient(
       180deg,
-      rgba(41, 37, 32, 0.96) 0%,
-      rgba(27, 24, 21, 0.99) 76%,
-      rgba(62, 54, 44, 0.95) 89%,
-      rgba(13, 12, 10, 1) 100%
+      rgba(86, 76, 63, 0.96) 0%,
+      rgba(36, 31, 27, 0.99) 38%,
+      rgba(14, 12, 10, 1) 100%
     );
-  border-top: 1px solid rgba(194, 166, 121, 0.2);
+  border-top: 1px solid rgba(194, 166, 121, 0.36);
   box-shadow:
-    inset 0 -2px 0 rgba(194, 166, 121, 0.14),
-    0 14px 22px rgba(0, 0, 0, 0.82);
+    inset 0 -1px 0 rgba(0, 0, 0, 0.88),
+    0 14px 24px rgba(0, 0, 0, 0.9);
   pointer-events: none;
   z-index: 1;
+}
+
+.dry-cabinet-plank::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 9px;
+  height: 48px;
+  transform-origin: 50% 100%;
+  transform: perspective(460px) rotateX(var(--shelf-deck-tilt, 63deg)) scaleY(var(--shelf-deck-scale, 1));
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(234, 227, 210, 0.016) 0px,
+      rgba(234, 227, 210, 0.016) 1px,
+      transparent 1px,
+      transparent 5px
+    ),
+    linear-gradient(
+      180deg,
+      rgba(10, 9, 8, 0.99) 0%,
+      rgba(30, 27, 23, 0.97) 52%,
+      rgba(64, 56, 46, 0.96) 94%,
+      rgba(82, 72, 60, 0.96) 100%
+    );
+  border-top: 1px solid rgba(194, 166, 121, 0.14);
+  box-shadow:
+    inset 0 16px 22px rgba(0, 0, 0, 0.84),
+    inset 0 -1px 0 rgba(234, 227, 210, 0.06);
+}
+
+.dry-cabinet-plank::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 10px;
+  height: 22px;
+  background: linear-gradient(
+    180deg,
+    rgba(6, 5, 4, 0.92) 0%,
+    rgba(16, 14, 12, 0.56) 45%,
+    transparent 100%
+  );
+  border-top: 1px solid rgba(194, 166, 121, 0.08);
 }
 
 .canister-card {
@@ -1586,18 +1667,20 @@ body::-webkit-scrollbar {
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  padding-bottom: 5px;
+  padding-bottom: 14px;
   overflow: visible;
 }
 
 .canister-picture {
-  width: 82%;
-  height: 94%;
+  width: 96%;
+  height: 98%;
   display: flex;
   align-items: flex-end;
   justify-content: center;
   position: relative;
   z-index: 2;
+  transform: translate3d(0, var(--canister-parallax-y, 0px), 0);
+  will-change: transform;
 }
 
 .canister-asset {
@@ -1605,6 +1688,7 @@ body::-webkit-scrollbar {
   height: 100%;
   object-fit: contain;
   object-position: bottom center;
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.72));
   transition: transform var(--duration-base) var(--ease-mechanical);
 }
 
@@ -1612,17 +1696,18 @@ body::-webkit-scrollbar {
   transform: scale(1.02);
 }
 
-/* Dual-layer elliptical contact occlusion shadow */
+/* 3-layer grounded occlusion, rearward cast shadow & faint metallic deck reflection */
 .canister-contact-shadow {
   position: absolute;
-  bottom: 2px;
+  bottom: 10px;
   left: 50%;
-  width: 72%;
-  height: 11px;
+  width: 78%;
+  height: 18px;
   transform: translateX(-50%);
   background:
-    radial-gradient(ellipse at center, rgba(0, 0, 0, 0.92) 0%, rgba(0, 0, 0, 0) 58%),
-    radial-gradient(ellipse at center, rgba(0, 0, 0, 0.55) 0%, rgba(0, 0, 0, 0) 78%);
+    radial-gradient(ellipse 58% 36% at 50% 62%, rgba(0, 0, 0, 0.98) 0%, rgba(0, 0, 0, 0) 68%),
+    radial-gradient(ellipse 96% 74% at 50% 42%, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0) 84%),
+    radial-gradient(ellipse 52% 24% at 50% 90%, rgba(194, 166, 121, 0.07) 0%, rgba(194, 166, 121, 0) 80%);
   pointer-events: none;
   z-index: 1;
 }
@@ -3510,7 +3595,7 @@ body::-webkit-scrollbar {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 3px;
+  padding: 1px;
   position: relative;
   overflow: hidden;
   box-shadow:
@@ -3536,6 +3621,7 @@ body::-webkit-scrollbar {
   width: 100%;
   height: 100%;
   object-fit: contain;
+  transform: scale(1.06);
   display: block;
 }
 

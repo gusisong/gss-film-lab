@@ -47,7 +47,7 @@ Powered by [`noahhaasis/negs`](https://github.com/noahhaasis/negs) (`spektrafilm
 - **Level 3 — 10× Optical Loupe (`#1C1A17`)**: Distraction-free proofing with inertial `EV` vernier ruler, `BPM` (`1/8` / `1/4`) & `WB` Mired filters, explicit `PROOF` trigger, local Blob `300ms` stationary press `A/B` comparison (`BEFORE` indicator), `2×` focus zoom with `1.0×` hard-stop pinch damping, and four-state context-aware black-chrome shutter button.
 
 ### 120Hz Tactile Ergonomics & Borosilicate Developing Tank
-- **120Hz GPU-Accelerated Dry Cabinet & Zero-Scroll Archive**: `Pull-to-Load` with `tanh` progressive damping, `perspective: 1000px` shelf tilt & depth parallax, `360ms` FLIP canister flight from shelf to the `60px` docked workspace bar, `400ms` long-press shelf shortcuts, and zero-scroll fingertip scrubbing in the Archive Cabinet with an etched global telemetry plaque.
+- **120Hz GPU-Accelerated 2.5D Diorama Dry Cabinet & Zero-Scroll Archive**: `Pull-to-Load` with `tanh` progressive damping, 4-plane 2.5D parallax (`0.65×` grain backplate, 20°-matched `48px` receding brushed-aluminum shelf decks with `perspective(460px)` breathing, upright canisters with 3-layer grounded shadows & `drop-shadow`, plus viewport-locked overhead lamp cone and subtle glass-door reflection), `360ms` FLIP canister flight from shelf to the `60px` docked workspace bar, `400ms` long-press shelf shortcuts, and zero-scroll fingertip scrubbing in the Archive Cabinet with an etched global telemetry plaque.
 - **20° Cylindrical Borosilicate Tank (`BorosilicateTankOverlay`)**: Pure SVG double-rim glass walls, refractive light pillars, and elliptical meniscus liquid level rising during development.
 - **Knurled `EI` / `PUSH` Drum Dials**: Pointer-captured `0.90` hydraulic inertia, ball-detent snap, champagne specular parallax, and mechanical `E-6 LOCK` shutter plate for reversal films.
 
@@ -130,6 +130,6 @@ PYTHONPATH=. .venv/bin/pytest modal_worker/tests/ -q
 | :--- | :--- | :--- |
 | **Stage -1 – 1** | Repo governance, `noahhaasis/negs` calibration, control plane, Modal Volume v2 & ledger circuit breakers | **Completed** |
 | **Stage 2D (`2D-1`–`2D-6C`)** | Full lifecycle (`ADD DNG`/`DEV +N`/`RE-ROLL`/`REMOVE`/`DELETE ROLL`), 27+1 stocks, 1960s West German UI, 120Hz gesture matrix, borosilicate tank, ISO 1007 SVG strip & 5-family brand rebates | **Completed** |
-| **Stage 2D-2 (Remaining)** | Custom AI-rendered 28-canister set (deferred post-`v1.0.0`; `unexposed_black` fallback active) | **Deferred after `v1.0.0`** |
+| **Stage 2D-2 (Canisters)** | Custom AI-rendered 28-canister set (**14/27 retro canisters live** with `--body-height-ratio 0.85` & darkroom edge-wrap; remaining stocks fall back to `unexposed_black` post-`v1.0.0`) | **14/27 Live · Remainder Deferred** |
 | **Stage 2C** | Final `mac-server` deployment, golden suite & real-device iPhone/iPad QA Gate → **`v1.0.0` Tag** | **Ready** |
 | **Stage 3** | Long-term cold archiving, push notifications, CI & multi-lens calibration | Planned |

@@ -82,7 +82,7 @@ npm run build
 
 # 校验 27+1 配色表、生成色卡与 AI 生图 Prompt；对 scratch/ai_canisters_raw/ 执行归一化并导出 660x840 / 160x204 暗盒与 256x256 机背标（依赖 .venv Pillow / Pydantic 与系统 /usr/bin/magick）
 .venv/bin/python scripts/validate_canister_palettes.py --swatch-sheet scratch/palette_swatches_review.png
-.venv/bin/python scripts/normalize_canisters.py --review-out scratch/canisters_28_review.png
+.venv/bin/python scripts/normalize_canisters.py --body-height-ratio 0.85 --tone-normalize --review-out scratch/canisters_28_review.png
 .venv/bin/python scripts/generate_film_tabs.py --review-out scratch/film_tabs_27_review.png
 .venv/bin/python scripts/generate_pwa_icons.py
 ```

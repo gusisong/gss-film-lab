@@ -441,7 +441,7 @@ export function App() {
   }
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${!activeRoll ? "is-viewport-locked" : ""}`}>
       <div className="app-grain-overlay" aria-hidden="true" />
       {!activeRoll && (
         <TopBar
