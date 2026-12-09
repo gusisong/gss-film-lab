@@ -330,6 +330,11 @@ class DeleteRawRequest(BaseModel):
     confirm: bool = False
 
 
+class DeleteRollRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    confirm_title: str = Field(..., max_length=256)
+
+
 class SelectionPatchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     selected_for_print: bool

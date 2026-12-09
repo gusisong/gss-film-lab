@@ -45,7 +45,7 @@ interface RollWorkspacePageProps {
   onRenameRoll: (title: string) => Promise<void>;
   onToggleSelection: (frame: FrameRecord) => Promise<void>;
   onDeleteFrame: (frame: FrameRecord) => Promise<void>;
-  onDeleteRoll: () => Promise<void>;
+  onDeleteRoll: (confirmTitle?: string) => Promise<void>;
   onDevelopRoll: (opts: DevelopRollOptions) => Promise<void>;
   onReproofFrame: (frame: FrameRecord, params: DarkroomParams) => Promise<void>;
   onPrintFrame: (frame: FrameRecord) => Promise<void>;
@@ -100,6 +100,10 @@ export function RollWorkspacePage({
   const [renameValue, setRenameValue] = useState(roll.title);
   const [showPurgeConfirm, setShowPurgeConfirm] = useState(false);
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
+  const [showDeleteRollModal, setShowDeleteRollModal] = useState(false);
+  const [deleteConfirmInput, setDeleteConfirmInput] = useState("");
+  const [deleteRollError, setDeleteRollError] = useState<string | null>(null);
+  const [deleteSubmitting, setDeleteSubmitting] = useState(false);
   const [printBorders, setPrintBorders] = useState<Record<string, BorderMode>>({});
 
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
@@ -123,7 +127,8 @@ export function RollWorkspacePage({
     stockDrawerMode !== null ||
     showRenameModal ||
     showPurgeConfirm ||
-    showDiscardConfirm;
+    showDiscardConfirm ||
+    showDeleteRollModal;
 
   const activeTabRef = useRef<WorkspaceTab>(activeTab);
   activeTabRef.current = activeTab;
@@ -669,6 +674,35 @@ export function RollWorkspacePage({
     }
   };
 
+  const handleOpenDeleteRollModal = () => {
+    setShowOverflow(false);
+    setDeleteConfirmInput("");
+    setDeleteRollError(null);
+    setShowDeleteRollModal(true);
+  };
+
+  const handleConfirmDeleteRoll = async (e: FormEvent) => {
+    e.preventDefault();
+    if (deleteConfirmInput !== roll.title || deleteSubmitting) return;
+    setDeleteSubmitting(true);
+    setDeleteRollError(null);
+    try {
+      await onDeleteRoll(deleteConfirmInput);
+      setShowDeleteRollModal(false);
+    } catch (err) {
+      const rawMsg = err instanceof Error ? err.message : String(err);
+      if (rawMsg.includes("ACTIVE_JOBS_RUNNING")) {
+        setDeleteRollError("ACTIVE JOBS RUNNING · WAIT FOR DEV/PRINT TO FINISH");
+      } else if (rawMsg.includes("CONFIRM_TITLE_MISMATCH")) {
+        setDeleteRollError("TITLE MISMATCH · TYPE EXACT ROLL NAME");
+      } else {
+        setDeleteRollError(rawMsg);
+      }
+    } finally {
+      setDeleteSubmitting(false);
+    }
+  };
+
   const openLoupeByFrame = (frame: FrameRecord) => {
     const idx = roll.frames.findIndex((f) => f.id === frame.id);
     if (idx >= 0) setLoupeIndex(idx);
@@ -812,7 +846,7 @@ export function RollWorkspacePage({
                       <span>PURGE RAW</span>
                     </button>
                   )}
-                  {roll.total_frames === 0 && (
+                  {roll.total_frames === 0 ? (
                     <button
                       type="button"
                       className="overflow-item danger"
@@ -823,6 +857,15 @@ export function RollWorkspacePage({
                     >
                       <IconTrash size={14} />
                       <span>DISCARD</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="overflow-item danger"
+                      onClick={handleOpenDeleteRollModal}
+                    >
+                      <IconTrash size={14} />
+                      <span>DELETE ROLL</span>
                     </button>
                   )}
                 </div>
@@ -1387,20 +1430,101 @@ export function RollWorkspacePage({
             <p className="mono" style={{ margin: 0, fontSize: "12px", color: "var(--text-secondary)", lineHeight: 1.6 }}>
               REMOVE EMPTY CANISTER {roll.title}
             </p>
+              <div className="modal-actions-row">
+                <button type="button" className="btn mono" onClick={() => setShowDiscardConfirm(false)}>
+                  CANCEL
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger mono"
+                  onClick={() => void handleConfirmDiscardRoll()}
+                >
+                  <IconTrash size={14} />
+                  <span>DISCARD</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+      {/* Non-Empty Roll GitHub-Style Exact Verification Modal */}
+      {showDeleteRollModal && (
+        <div
+          className="modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="DELETE ROLL"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !deleteSubmitting) {
+              setShowDeleteRollModal(false);
+            }
+          }}
+        >
+          <form
+            className="modal-card modal-card-compact delete-roll-modal"
+            onSubmit={(e) => void handleConfirmDeleteRoll(e)}
+          >
+            <div className="modal-head-row">
+              <span className="modal-code-title mono" style={{ color: "var(--accent-china-red)" }}>
+                DELETE ROLL
+              </span>
+            </div>
+
+            <p className="delete-roll-summary mono">
+              PERMANENTLY DELETE {roll.total_frames}{" "}
+              {roll.total_frames === 1 ? "FRAME" : "FRAMES"} ·{" "}
+              {roll.raw_purged ? "CONTACT / 24M" : "RAW / CONTACT / 24M"}
+            </p>
+
+            <label className="delete-roll-prompt mono" htmlFor="delete-roll-confirm-input">
+              TYPE &ldquo;{roll.title}&rdquo; TO CONFIRM
+            </label>
+
+            <input
+              id="delete-roll-confirm-input"
+              type="text"
+              className="text-input delete-roll-input mono"
+              maxLength={120}
+              value={deleteConfirmInput}
+              onChange={(e) => {
+                setDeleteConfirmInput(e.target.value);
+                if (deleteRollError) setDeleteRollError(null);
+              }}
+              placeholder={roll.title}
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              autoFocus
+            />
+
+            {deleteRollError && (
+              <p className="delete-roll-error mono" role="alert">
+                {deleteRollError}
+              </p>
+            )}
+
             <div className="modal-actions-row">
-              <button type="button" className="btn mono" onClick={() => setShowDiscardConfirm(false)}>
+              <button
+                type="button"
+                className="btn mono"
+                disabled={deleteSubmitting}
+                onClick={() => setShowDeleteRollModal(false)}
+              >
                 CANCEL
               </button>
               <button
-                type="button"
-                className="btn btn-danger mono"
-                onClick={() => void handleConfirmDiscardRoll()}
+                type="submit"
+                className={`btn btn-danger delete-roll-submit mono ${
+                  deleteConfirmInput !== roll.title || deleteSubmitting ? "is-locked" : ""
+                }`}
+                disabled={deleteConfirmInput !== roll.title || deleteSubmitting}
               >
                 <IconTrash size={14} />
-                <span>DISCARD</span>
+                <span>{deleteSubmitting ? "DELETING..." : "DELETE ROLL"}</span>
               </button>
             </div>
-          </div>
+          </form>
         </div>
       )}
     </section>

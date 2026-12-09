@@ -321,9 +321,9 @@ export function App() {
     await refreshGlobals();
   };
 
-  const handleDeleteRoll = async () => {
+  const handleDeleteRoll = async (confirmTitle?: string) => {
     if (!activeRoll) return;
-    await filmLabApi.deleteRoll(activeRoll.id);
+    await filmLabApi.deleteRoll(activeRoll.id, confirmTitle);
     setActiveRoll(null);
     await refreshGlobals();
   };

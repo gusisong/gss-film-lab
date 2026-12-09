@@ -153,7 +153,7 @@
 * **决策**：
   1. **整卷换卷（`RE-ROLL`）**：`POST /api/v1/rolls/{roll_id}/apply-stock` 强制 `scope = "all"`；清空并删除原有 24MP 终稿、35mm 齿孔版、recipe sidecar 与 `immich-prints/` 硬链接（`print_dirty = false`、`border_35mm_status = "none"`），使全卷彻底回退到新配方重洗流程；按 27 款卷能力位矩阵自动清洗不支持的滤镜（如切黑白时清 `color_temp`，保留 `diffusion` 与 `exposure_ev`）；全卷递增 `render_generation`；若 `raw_purged = true` 返回 `409 Conflict`。
   2. **任意阶段单帧追加与硬删除**：任意活跃阶段（`raw_purged = false`）允许 `ADD DNG` 追加新帧落入本地 `latent_ready`（自动继承当前整卷配方），由前端底部显式触发 `DEV +N` 补冲，绝不自动消耗云端算力；`DELETE /api/v1/frames/{frame_id}`（`REMOVE`）同步清理磁盘衍生文件与硬链接，**存留帧号永久不变**，后续新帧按 `MAX + 1` 分配；删空最后一帧不自动销毁卷。
-  3. **空暗盒回收与分片 GC**：`DELETE /api/v1/rolls/{roll_id}` 支持仅针对空卷的手动 `DISCARD`（非空卷返回 `409 Conflict`）；后台 24h 分片 GC 同步自动回收 24h 失败溢出空卷（`auto_created = true`）与 7 天废弃空暗盒。
+  3. **空盒 `DISCARD`、非空卷精确核验 `DELETE ROLL` 与分片 GC**：`DELETE /api/v1/rolls/{roll_id}` 兼容空卷无体 `DISCARD`；非空卷（含红蜡笔划除帧）拦截活跃任务（`409 ACTIVE_JOBS_RUNNING`）并要求请求体 `confirm_title == roll.title`（严格全等，不匹配返回 `409 CONFIRM_TITLE_MISMATCH`），原子事务删库（**绝不触碰 `modal_usage_ledger`**）后将 `rolls/<slug>` 与 `immich-prints/<slug>` 原子重命名为 `.deleting_<uuid>` 再 `rmtree`；后台 24h 分片 GC 同步自动回收 24h 失败溢出空卷（`auto_created = true`）与 7 天废弃空暗盒。
   4. **Immich 零空间单向硬链接导出（`immich-prints/`）**：`mac-server` 在 `~/film-lab-data/immich-prints/<roll_slug>/` 通过同盘 POSIX 硬链接（`os.link`）维护 24MP 终稿映射，受 `IMMICH_EXPORT_BORDER=none|35mm` 控制（**默认 `none`**，即同步无齿孔 24MP 纯净全画幅母版；单张需 `35mm` 齿孔版可在应用内按需切换下载）；当重新冲洗覆盖或删除单帧时原子同步更新/清理对应硬链接。该目录仅作文件系统单向输出供 Immich 只读 External Library 扫描，**不违背 `PRD §1.1` 禁止与 Immich 双向同步之红线**。
 * **影响**：彻底打通真实暗房装卷、换卷、补片、剪片、空盒清理与家用长期只读媒体库归档闭环，零额外存储开销且与 Immich 完全解耦。
 
@@ -189,3 +189,12 @@
   3. **120Hz 3D 干燥箱与真圆柱硼硅玻璃缸**：干燥箱配置 `perspective: 1000px; perspective-origin: 50% 44%;`、视口裁剪单 `rAF` 3D 倾角/景深/速度惯性（含未畸变 `offsetWidth/offsetHeight` FLIP 基准矩形保真）、视口锁定顶置暖白光锥、`0.78×` 颗粒背板视差及底部毛毡 `tanh` 阻尼；`BorosilicateTankOverlay.tsx` 以纯 SVG（零 `backdrop-filter`）重绘 20° 俯视真圆柱玻璃壁折射与椭圆弯月面。
   4. **重出样缓存防污染修复**：`serialize_frame` 与 `_preview_urls` 在 `status in ("uploading", "contact_queued" | "print_queued")` 时保持指向前一渲染代次，`GET /contact` 与 `GET /print` 在队列中强制返回 `Cache-Control: private, no-store`，配合 Level 3 本地 Blob 快照确保多次调节滤镜后无缓存串片且 `A/B` 对比稳定可用。
 * **影响**：彻底消除 iPhone 17 左手单持手势冲突与重出样缓存污染，干燥箱与暗房检视在 120Hz 实机下兼具物理器材纵深与确定性触控手感。
+
+## ADR-019：Stage 2D-6C Level 2 ISO 1007 连续 SVG 齿孔轨、分品牌边字库与非空整卷安全删除
+* **状态**：Accepted（2026-12-09）
+* **背景**：前序版本 Level 2 将齿孔边框切在单帧内部且存在静态写死帧号（`12A`）与全库复用假条码问题，跨帧黑缝处受 Flexbox 亚像素舍入影响易出现齿孔间距不均；同时长期实拍整理需要安全删除含废片的非空测试卷，并严格保障 `modal_usage_ledger` 计费账本不可销毁、活跃任务不可误删。
+* **决策**：
+  1. **整条连续 ISO 1007 SVG `<mask>` 齿孔轨（`FilmStripModal.tsx`）**：将上下 KS 齿孔由单帧叠加图抽离为整条 `.iso-film-strip` 级别单张 SVG `<mask>` 镂空底带，严格锁定 `38:35` 槽宽比、`36:2 = 18:1` 画幅比与每槽 `8` 枚（满 6 格共 `48` 枚）等步距齿孔（`P = 4.75mm`、孔宽 `1.98mm`），帧间黑缝零额外边距，延续竖拍 90° 横躺保护红线。
+  2. **27+1 分品牌真实边字库（`frontend/src/config/rebateStyles.ts`）**：动态绑定不可变 `frame.frame_number`，按 Fujifilm（金琥珀 + `▷` + 半格号）、Kodak 彩负/反转（暖橙金 + `▶` + 极细稀疏局部 DX）、Kodak 电影（冷暗金灰 Keykode）、黑白银盐（浅银灰 `#B8B4A8`，严禁亮橙色）与 CineStill / Harman 五大家族独立排版，统一施加柔和光学潜影光晕（`rgba(var(--rebate-rgb), 0.38)`），严格落于齿孔外侧极窄片基边缘。
+  3. **GitHub 式非空整卷安全删除（`DELETE ROLL`）**：仅在卷详情右上角 `···` 菜单最底部暴露复古暗红 `DELETE ROLL`（严禁进入干燥箱长按菜单），前端以 `autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false}` 规避 iOS 自动大写干扰，后端强制校验无活跃任务且 `confirm_title === roll.title` 后原子删库（保持 `modal_usage_ledger` 完整）再 `.deleting_<uuid>` 重命名清理磁盘目录。
+* **影响**：Level 2 达到真实 35mm 物理几何与胶卷乳剂特征精度，非空整卷删除兼具防误操作安全性与账本审计完整性，全线具备进入 `Stage 2C` 真机 QA Gate 与 `v1.0.0` 发版条件。

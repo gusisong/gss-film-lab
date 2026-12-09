@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { FrameRecord, getBorder35mmImage, getStockMeta } from "../types/api";
+import { getRebateStyle, parseFrameNumberParts } from "../config/rebateStyles";
+import { FrameRecord, getStockMeta } from "../types/api";
 import { ChinaRedSlash } from "./ChinaRedSlash";
 import { DevelopingOverlay } from "./DevelopingOverlay";
 import { IconCrayonSlash, IconLoupe10x } from "./icons/EtchedIcons";
@@ -25,6 +26,16 @@ interface FilmStripModalProps {
   onClose: () => void;
 }
 
+const ISO_SLOT_WIDTH_MM = 38;
+const ISO_STRIP_HEIGHT_MM = 35;
+const ISO_PERFS_PER_SLOT = 8;
+const ISO_PERF_PITCH_MM = ISO_SLOT_WIDTH_MM / ISO_PERFS_PER_SLOT; // 4.75mm
+const ISO_PERF_WIDTH_MM = 1.98; // ~0.417 * P
+const ISO_PERF_HEIGHT_MM = 2.75;
+const ISO_PERF_TOP_Y_MM = 2.05;
+const ISO_PERF_BOTTOM_Y_MM = 30.2;
+const ISO_PERF_RADIUS_MM = 0.42;
+
 function frameStatusBadge(frame: FrameRecord): { text: string; tone: string } {
   if (frame.status === "latent_ready") {
     return { text: "LATENT", tone: "var(--accent-safelight-bright)" };
@@ -46,6 +57,29 @@ function frameStatusBadge(frame: FrameRecord): { text: string; tone: string } {
 
 function formatSlotNumber(slotNumber: number): string {
   return `${String(slotNumber).padStart(2, "0")}A`;
+}
+
+function getOffsetLeftInContainer(el: HTMLElement, container: HTMLElement): number {
+  let left = 0;
+  let cur: HTMLElement | null = el;
+  while (cur && cur !== container) {
+    left += cur.offsetLeft;
+    cur = cur.offsetParent as HTMLElement | null;
+  }
+  return left;
+}
+
+function SparseDxTicks() {
+  return (
+    <svg className="iso-dx-ticks" viewBox="0 0 28 6" aria-hidden="true">
+      <rect x="0" y="1" width="1.2" height="4" />
+      <rect x="3.5" y="1" width="2.2" height="4" />
+      <rect x="8.2" y="1" width="1.2" height="4" />
+      <rect x="12" y="1" width="1.2" height="4" />
+      <rect x="16.5" y="1" width="2.4" height="4" />
+      <rect x="22" y="1" width="1.2" height="4" />
+    </svg>
+  );
 }
 
 export function FilmStripModal({
@@ -111,7 +145,8 @@ export function FilmStripModal({
       if (!container || !targetSlot) return;
       const bayEl = bayRefs.current[targetSlot.slotNumber];
       if (!bayEl) return;
-      const targetLeft = bayEl.offsetLeft + bayEl.offsetWidth / 2 - container.clientWidth / 2;
+      const bayLeft = getOffsetLeftInContainer(bayEl, container);
+      const targetLeft = bayLeft + bayEl.offsetWidth / 2 - container.clientWidth / 2;
       const maxScroll = Math.max(0, container.scrollWidth - container.clientWidth);
       const clampedLeft = Math.max(0, Math.min(maxScroll, targetLeft));
       container.scrollTo({ left: clampedLeft, behavior });
@@ -154,7 +189,7 @@ export function FilmStripModal({
       rowSlots.forEach((s, idx) => {
         const bayEl = bayRefs.current[s.slotNumber];
         if (!bayEl) return;
-        const elCenter = bayEl.offsetLeft + bayEl.offsetWidth / 2;
+        const elCenter = getOffsetLeftInContainer(bayEl, container) + bayEl.offsetWidth / 2;
         const dist = Math.abs(centerX - elCenter);
         if (dist < bestDist) {
           bestDist = dist;
@@ -451,7 +486,7 @@ export function FilmStripModal({
         </button>
       </div>
 
-      {/* l2-middle-viewport: D50 Light Table + Vertical Track + Horizontal Celluloid Strip */}
+      {/* l2-middle-viewport: D50 Light Table + Vertical Track + Continuous ISO 1007 Film Strip */}
       <div
         className={`l2-middle-viewport ${isActiveSlide ? "is-slide" : "is-negative"}`}
         onTouchStart={handleViewportTouchStart}
@@ -474,6 +509,12 @@ export function FilmStripModal({
             const rowFirstFrame = stripSlots.find((s) => s.frame !== null)?.frame ?? null;
             const meta = rowFirstFrame ? getStockMeta(rowFirstFrame.params.stock) : null;
             const isSlide = meta?.category === "positive";
+            const stripStyle = getRebateStyle(rowFirstFrame?.params.stock ?? null);
+            const slotCount = Math.max(1, stripSlots.length);
+            const stripWidthMm = slotCount * ISO_SLOT_WIDTH_MM;
+            const totalPerfs = slotCount * ISO_PERFS_PER_SLOT;
+            const maskId = `iso-ks-mask-${sIdx}`;
+
             return (
               <div
                 key={`l2-strip-${sIdx}`}
@@ -493,123 +534,298 @@ export function FilmStripModal({
                   }}
                 >
                   <div className="strip-edge-spacer" aria-hidden="true" />
-                  <div className={`celluloid-strip ${isSlide ? "is-slide" : "is-negative"}`}>
-                    {stripSlots.map((slot, offset) => {
-                      const frame = slot.frame;
-                      const isFocused = sIdx === stripIndex && offset === activeOffset;
 
-                      if (!frame) {
-                        const slotLabel = formatSlotNumber(slot.slotNumber);
+                  <div
+                    className={`iso-film-strip ${isSlide ? "is-slide" : "is-negative"}`}
+                    style={
+                      {
+                        "--slot-count": slotCount,
+                        "--rebate-color": stripStyle.color,
+                        "--rebate-rgb": stripStyle.rgb,
+                      } as React.CSSProperties
+                    }
+                  >
+                    {/* Strip-level continuous ISO 1007 celluloid base & 8-per-slot KS perforations */}
+                    <svg
+                      className="iso-strip-base-svg"
+                      viewBox={`0 0 ${stripWidthMm} ${ISO_STRIP_HEIGHT_MM}`}
+                      preserveAspectRatio="none"
+                      aria-hidden="true"
+                    >
+                      <defs>
+                        <mask id={maskId}>
+                          <rect
+                            x={0}
+                            y={0}
+                            width={stripWidthMm}
+                            height={ISO_STRIP_HEIGHT_MM}
+                            fill="#ffffff"
+                          />
+                          {Array.from({ length: totalPerfs }, (_, hIdx) => {
+                            const hx =
+                              hIdx * ISO_PERF_PITCH_MM +
+                              (ISO_PERF_PITCH_MM - ISO_PERF_WIDTH_MM) / 2;
+                            return (
+                              <g key={hIdx}>
+                                <rect
+                                  x={hx}
+                                  y={ISO_PERF_TOP_Y_MM}
+                                  width={ISO_PERF_WIDTH_MM}
+                                  height={ISO_PERF_HEIGHT_MM}
+                                  rx={ISO_PERF_RADIUS_MM}
+                                  fill="#000000"
+                                />
+                                <rect
+                                  x={hx}
+                                  y={ISO_PERF_BOTTOM_Y_MM}
+                                  width={ISO_PERF_WIDTH_MM}
+                                  height={ISO_PERF_HEIGHT_MM}
+                                  rx={ISO_PERF_RADIUS_MM}
+                                  fill="#000000"
+                                />
+                              </g>
+                            );
+                          })}
+                        </mask>
+                      </defs>
+
+                      <rect
+                        x={0}
+                        y={0}
+                        width={stripWidthMm}
+                        height={ISO_STRIP_HEIGHT_MM}
+                        rx={0.28}
+                        fill={isSlide ? "#3a3730" : "#221e1a"}
+                        mask={`url(#${maskId})`}
+                      />
+
+                      {Array.from({ length: totalPerfs }, (_, hIdx) => {
+                        const hx =
+                          hIdx * ISO_PERF_PITCH_MM +
+                          (ISO_PERF_PITCH_MM - ISO_PERF_WIDTH_MM) / 2;
+                        return (
+                          <g
+                            key={`bevel-${hIdx}`}
+                            fill="none"
+                            stroke="rgba(0, 0, 0, 0.48)"
+                            strokeWidth={0.16}
+                          >
+                            <rect
+                              x={hx}
+                              y={ISO_PERF_TOP_Y_MM}
+                              width={ISO_PERF_WIDTH_MM}
+                              height={ISO_PERF_HEIGHT_MM}
+                              rx={ISO_PERF_RADIUS_MM}
+                            />
+                            <rect
+                              x={hx}
+                              y={ISO_PERF_BOTTOM_Y_MM}
+                              width={ISO_PERF_WIDTH_MM}
+                              height={ISO_PERF_HEIGHT_MM}
+                              rx={ISO_PERF_RADIUS_MM}
+                            />
+                          </g>
+                        );
+                      })}
+                    </svg>
+
+                    {/* Slots track aligned 1:1 over the continuous SVG base (0 extra gap between bays) */}
+                    <div className="iso-slots-track">
+                      {stripSlots.map((slot, offset) => {
+                        const frame = slot.frame;
+                        const isFocused = sIdx === stripIndex && offset === activeOffset;
+                        const slotRebate = getRebateStyle(
+                          frame?.params.stock ?? rowFirstFrame?.params.stock ?? null
+                        );
+                        const numParts = parseFrameNumberParts(
+                          frame?.frame_number,
+                          slot.slotNumber
+                        );
+
+                        if (!frame) {
+                          const slotLabel = formatSlotNumber(slot.slotNumber);
+                          return (
+                            <div
+                              key={`cut-${slot.slotNumber}`}
+                              ref={(el) => {
+                                bayRefs.current[slot.slotNumber] = el;
+                              }}
+                              className={`iso-frame-bay is-cutout-bay ${
+                                isFocused ? "is-focused" : ""
+                              }`}
+                            >
+                              <div
+                                className={`iso-rebate-top is-muted ${slotRebate.fontStyle}`}
+                                aria-hidden="true"
+                              >
+                                <span className="iso-rebate-emulsion">{slotRebate.topLabel}</span>
+                              </div>
+
+                              <button
+                                type="button"
+                                className="celluloid-cutout-window iso-cutout-aperture"
+                                onClick={() => {
+                                  if (sIdx === stripIndex && offset === activeOffset) {
+                                    playMechanicalSound("detent");
+                                  } else {
+                                    onSelectStrip(sIdx);
+                                    setActiveOffset(offset);
+                                    desiredColRef.current = (slot.slotNumber - 1) % 6;
+                                    scrollToSlotOffset(sIdx, offset, "smooth");
+                                  }
+                                }}
+                                aria-label={`EMPTY CUT SLOT ${slotLabel}`}
+                              >
+                                <span className="cutout-slot-code mono">{slotLabel}</span>
+                                <span className="cutout-slot-sub mono">CUT</span>
+                              </button>
+
+                              <div
+                                className={`iso-rebate-bottom is-muted ${slotRebate.fontStyle}`}
+                                aria-hidden="true"
+                              >
+                                <span className="iso-rebate-frame">{slotLabel}</span>
+                              </div>
+                            </div>
+                          );
+                        }
+
+                        const isCulled = !frame.selected_for_print;
+                        const isReDeveloping =
+                          frame.status === "uploading" ||
+                          frame.status === "latent_ready" ||
+                          frame.status === "contact_queued";
+                        const imgUrl = isReDeveloping
+                          ? frame.latent_url ?? frame.contact_url ?? ""
+                          : frame.contact_url ?? frame.latent_url ?? "";
+                        const isQueued =
+                          frame.status === "contact_queued" || frame.status === "print_queued";
+                        const isPortrait = frame.height > frame.width;
+                        const keykodeFootage = `${slotRebate.keykodePrefix ?? "KJ 27"}  ${String(
+                          1000 + numParts.numeric * 15
+                        ).padStart(4, "0")}+00`;
+
                         return (
                           <div
-                            key={`cut-${slot.slotNumber}`}
+                            key={frame.id}
                             ref={(el) => {
                               bayRefs.current[slot.slotNumber] = el;
                             }}
-                            className={`celluloid-frame-bay is-cutout-bay ${
-                              isFocused ? "is-focused" : ""
-                            }`}
+                            className={`iso-frame-bay ${
+                              isSlide ? "is-slide" : "is-negative"
+                            } ${isFocused ? "is-focused" : ""}`}
+                            style={
+                              {
+                                "--rebate-color": slotRebate.color,
+                                "--rebate-rgb": slotRebate.rgb,
+                              } as React.CSSProperties
+                            }
                           >
+                            {/* Top rebate margin (strictly outside top KS sprocket track) */}
+                            <div
+                              className={`iso-rebate-top ${slotRebate.fontStyle}`}
+                              aria-hidden="true"
+                            >
+                              <span className="iso-rebate-emulsion">{slotRebate.topLabel}</span>
+                              {slotRebate.family === "kodak_still" && (
+                                <span className="iso-rebate-sub">{numParts.main}</span>
+                              )}
+                              {slotRebate.showKeykode && (
+                                <span className="iso-rebate-sub">{keykodeFootage}</span>
+                              )}
+                            </div>
+
+                            {/* 36:24mm picture gate (94.7368% x 68.5714%) — portrait stays 90° horizontal */}
                             <button
                               type="button"
-                              className="celluloid-cutout-window"
+                              className={`celluloid-picture-window ${isCulled ? "culled" : ""}`}
                               onClick={() => {
                                 if (sIdx === stripIndex && offset === activeOffset) {
-                                  playMechanicalSound("detent");
+                                  const now = performance.now();
+                                  const prev = lastFocusedTapRef.current;
+                                  if (prev && prev.frameId === frame.id && now - prev.t < 280) {
+                                    lastFocusedTapRef.current = null;
+                                    playMechanicalSound("switch");
+                                    onOpenLoupe(frame);
+                                  } else {
+                                    lastFocusedTapRef.current = { frameId: frame.id, t: now };
+                                  }
                                 } else {
+                                  lastFocusedTapRef.current = null;
                                   onSelectStrip(sIdx);
                                   setActiveOffset(offset);
                                   desiredColRef.current = (slot.slotNumber - 1) % 6;
                                   scrollToSlotOffset(sIdx, offset, "smooth");
                                 }
                               }}
-                              aria-label={`EMPTY CUT SLOT ${slotLabel}`}
+                              aria-label={`FRAME ${frame.frame_number}`}
                             >
-                              <span className="cutout-slot-code mono">{slotLabel}</span>
-                              <span className="cutout-slot-sub mono">CUT</span>
+                              {imgUrl ? (
+                                <img
+                                  src={imgUrl}
+                                  alt={frame.original_filename}
+                                  className={`celluloid-photo ${isPortrait ? "is-portrait-ccw" : ""}`}
+                                  draggable={false}
+                                />
+                              ) : null}
+                              {isCulled && <ChinaRedSlash />}
+                              {isQueued && (
+                                <DevelopingOverlay
+                                  message={`${getStockMeta(frame.params.stock).processLabel} · DEV`}
+                                />
+                              )}
                             </button>
+
+                            {/* Bottom rebate margin (strictly outside bottom KS sprocket track) */}
+                            <div
+                              className={`iso-rebate-bottom ${slotRebate.fontStyle}`}
+                              aria-hidden="true"
+                            >
+                              {slotRebate.family === "fuji" && (
+                                <>
+                                  <span className="iso-rebate-frame">
+                                    {slotRebate.arrowSymbol}
+                                    {numParts.main}
+                                  </span>
+                                  {slotRebate.showHalfFrame && (
+                                    <span className="iso-rebate-half">{numParts.half}</span>
+                                  )}
+                                </>
+                              )}
+
+                              {slotRebate.family === "kodak_still" && (
+                                <>
+                                  <span className="iso-rebate-frame">
+                                    {slotRebate.arrowSymbol}
+                                    {numParts.main}
+                                  </span>
+                                  {slotRebate.showSparseDx && <SparseDxTicks />}
+                                </>
+                              )}
+
+                              {slotRebate.family === "kodak_cine" && (
+                                <>
+                                  <span className="iso-rebate-frame">{numParts.main}</span>
+                                  <span className="iso-cine-sync" />
+                                </>
+                              )}
+
+                              {(slotRebate.family === "bw" ||
+                                slotRebate.family === "cinestill" ||
+                                slotRebate.family === "harman" ||
+                                slotRebate.family === "unexposed") && (
+                                <span className="iso-rebate-frame">
+                                  {slotRebate.arrowSymbol}
+                                  {numParts.main}
+                                </span>
+                              )}
+                            </div>
                           </div>
                         );
-                      }
-
-                      const isCulled = !frame.selected_for_print;
-                      const isReDeveloping =
-                        frame.status === "uploading" ||
-                        frame.status === "latent_ready" ||
-                        frame.status === "contact_queued";
-                      const imgUrl = isReDeveloping
-                        ? frame.latent_url ?? frame.contact_url ?? ""
-                        : frame.contact_url ?? frame.latent_url ?? "";
-                      const isQueued =
-                        frame.status === "contact_queued" || frame.status === "print_queued";
-                      const isPortrait = frame.height > frame.width;
-
-                      return (
-                        <div
-                          key={frame.id}
-                          ref={(el) => {
-                            bayRefs.current[slot.slotNumber] = el;
-                          }}
-                          className={`celluloid-frame-bay ${
-                            isSlide ? "is-slide" : "is-negative"
-                          } ${isFocused ? "is-focused" : ""}`}
-                        >
-                          <button
-                            type="button"
-                            className={`celluloid-picture-window ${isCulled ? "culled" : ""}`}
-                            onClick={() => {
-                              if (sIdx === stripIndex && offset === activeOffset) {
-                                const now = performance.now();
-                                const prev = lastFocusedTapRef.current;
-                                if (prev && prev.frameId === frame.id && now - prev.t < 280) {
-                                  lastFocusedTapRef.current = null;
-                                  playMechanicalSound("switch");
-                                  onOpenLoupe(frame);
-                                } else {
-                                  lastFocusedTapRef.current = { frameId: frame.id, t: now };
-                                }
-                              } else {
-                                lastFocusedTapRef.current = null;
-                                onSelectStrip(sIdx);
-                                setActiveOffset(offset);
-                                desiredColRef.current = (slot.slotNumber - 1) % 6;
-                                scrollToSlotOffset(sIdx, offset, "smooth");
-                              }
-                            }}
-                            aria-label={`FRAME ${frame.frame_number}`}
-                          >
-                            {imgUrl ? (
-                              <img
-                                src={imgUrl}
-                                alt={frame.original_filename}
-                                className={`celluloid-photo ${isPortrait ? "is-portrait-ccw" : ""}`}
-                                draggable={false}
-                              />
-                            ) : null}
-                            {isCulled && <ChinaRedSlash />}
-                            {isQueued && (
-                              <DevelopingOverlay
-                                message={`${getStockMeta(frame.params.stock).processLabel} · DEV`}
-                              />
-                            )}
-                          </button>
-
-                          <img
-                            src={getBorder35mmImage(frame.params.stock)}
-                            alt=""
-                            aria-hidden="true"
-                            className="celluloid-border-overlay"
-                            draggable={false}
-                            onError={(e) => {
-                              if (!e.currentTarget.src.endsWith("/generic.webp")) {
-                                e.currentTarget.src = "/borders/35mm/generic.webp";
-                              }
-                            }}
-                          />
-                        </div>
-                      );
-                    })}
+                      })}
+                    </div>
                   </div>
+
                   <div className="strip-edge-spacer" aria-hidden="true" />
                 </div>
               </div>

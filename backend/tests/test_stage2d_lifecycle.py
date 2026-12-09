@@ -16,7 +16,7 @@ from app.auth import hash_pin
 from app.config import Settings
 from app.db import create_session_factory, create_sqlite_engine
 from app.main import create_app
-from app.models import Frame, Roll
+from app.models import Frame, ModalUsageLedger, RenderJob, Roll, UploadSession
 from app.services.render_provider import MockRenderProvider
 from app.services.storage import cleanup_empty_rolls
 from tests.conftest import BACKEND_DIR, build_synthetic_m10_dng, upload_dng_via_api
@@ -565,3 +565,188 @@ def test_rename_roll_updates_title_and_rejects_blank(client: TestClient) -> None
 
     bad = client.patch(f"/api/v1/rolls/{created['id']}", json={"title": "   "})
     assert bad.status_code == 422
+
+
+def test_delete_non_empty_roll_exact_confirm_active_guard_and_ledger_preserved(
+    client: TestClient, test_settings: Settings
+) -> None:
+    mixed_title = "京都秋色 · Kyoto 2026"
+    roll = client.post("/api/v1/rolls", json={"title": mixed_title}).json()
+    slug = roll["slug"]
+
+    f1 = upload_dng_via_api(
+        client,
+        roll["id"],
+        "L1013001.DNG",
+        build_synthetic_m10_dng(captured_at="2026:12:08 10:00:00"),
+    )
+    f2 = upload_dng_via_api(
+        client,
+        roll["id"],
+        "L1013002.DNG",
+        build_synthetic_m10_dng(captured_at="2026:12:08 10:01:00"),
+    )
+
+    # Develop + print f1 so we generate ModalUsageLedger, RenderJob, and immich-prints hardlink
+    assert (
+        client.post(
+            f"/api/v1/rolls/{roll['id']}/develop",
+            json={"stock": "kodak_portra_400"},
+        ).status_code
+        == 200
+    )
+    client.app.state.render_queue.wait_idle_sync()  # type: ignore[attr-defined]
+    assert client.post(f"/api/v1/frames/{f1['id']}/print").status_code == 200
+    client.app.state.render_queue.wait_idle_sync()  # type: ignore[attr-defined]
+
+    # Cull f2 so culled frames are verified as counted in frame_count
+    assert (
+        client.patch(
+            f"/api/v1/frames/{f2['id']}/selection",
+            json={"selected_for_print": False},
+        ).status_code
+        == 200
+    )
+
+    assert (test_settings.rolls_dir / slug).exists()
+    assert (test_settings.immich_prints_dir / slug).exists()
+
+    with client.app.state.session_factory() as db:  # type: ignore[attr-defined]
+        ledger_before = db.scalars(
+            sa.select(ModalUsageLedger).where(
+                ModalUsageLedger.frame_id.in_([f1["id"], f2["id"]])
+            )
+        ).all()
+        assert len(ledger_before) >= 3  # 2 contact + 1 print
+
+    # 1. No body on non-empty roll -> 409 CONFIRM_TITLE_MISMATCH
+    no_body = client.delete(f"/api/v1/rolls/{roll['id']}")
+    assert no_body.status_code == 409
+    assert no_body.json()["detail"] == "CONFIRM_TITLE_MISMATCH"
+
+    # 2. Wrong / fuzzy title -> 409 CONFIRM_TITLE_MISMATCH
+    wrong_title = client.request(
+        "DELETE",
+        f"/api/v1/rolls/{roll['id']}",
+        json={"confirm_title": "京都秋色 · kyoto 2026"},
+    )
+    assert wrong_title.status_code == 409
+    assert wrong_title.json()["detail"] == "CONFIRM_TITLE_MISMATCH"
+
+    # 3. Active job guard -> 409 ACTIVE_JOBS_RUNNING even with exact title
+    with client.app.state.session_factory() as db:  # type: ignore[attr-defined]
+        db_f2 = db.get(Frame, f2["id"])
+        assert db_f2 is not None
+        db_f2.status = "contact_queued"
+        db.commit()
+
+    active_resp = client.request(
+        "DELETE",
+        f"/api/v1/rolls/{roll['id']}",
+        json={"confirm_title": mixed_title},
+    )
+    assert active_resp.status_code == 409
+    assert active_resp.json()["detail"] == "ACTIVE_JOBS_RUNNING"
+
+    # Also verify active UploadSession blocks deletion
+    with client.app.state.session_factory() as db:  # type: ignore[attr-defined]
+        db_f2 = db.get(Frame, f2["id"])
+        assert db_f2 is not None
+        db_f2.status = "contact_ready"
+        db.add(
+            UploadSession(
+                roll_id=roll["id"],
+                target_roll_id=roll["id"],
+                filename="L1013003.DNG",
+                total_size=1024,
+                chunk_size=1024,
+                total_chunks=1,
+                status="uploading",
+            )
+        )
+        db.commit()
+
+    active_upload_resp = client.request(
+        "DELETE",
+        f"/api/v1/rolls/{roll['id']}",
+        json={"confirm_title": mixed_title},
+    )
+    assert active_upload_resp.status_code == 409
+    assert active_upload_resp.json()["detail"] == "ACTIVE_JOBS_RUNNING"
+
+    # Mark upload session completed, then execute exact-title DELETE ROLL
+    with client.app.state.session_factory() as db:  # type: ignore[attr-defined]
+        for sess in db.scalars(
+            sa.select(UploadSession).where(UploadSession.target_roll_id == roll["id"])
+        ).all():
+            sess.status = "completed"
+        db.commit()
+
+    ok_resp = client.request(
+        "DELETE",
+        f"/api/v1/rolls/{roll['id']}",
+        json={"confirm_title": mixed_title},
+    )
+    assert ok_resp.status_code == 200
+    ok_body = ok_resp.json()
+    assert ok_body["discarded"] is True
+    assert ok_body["deleted_frames"] == 2
+
+    # Roll, frames, upload_sessions, render_jobs and disk directories are all wiped; ledger intact
+    assert client.get(f"/api/v1/rolls/{roll['id']}").status_code == 404
+    assert not (test_settings.rolls_dir / slug).exists()
+    assert not (test_settings.immich_prints_dir / slug).exists()
+    assert not any(p.name.startswith(".deleting_") for p in test_settings.rolls_dir.iterdir())
+    assert not any(
+        p.name.startswith(".deleting_") for p in test_settings.immich_prints_dir.iterdir()
+    )
+
+    with client.app.state.session_factory() as db:  # type: ignore[attr-defined]
+        assert db.get(Roll, roll["id"]) is None
+        assert db.scalars(sa.select(Frame).where(Frame.roll_id == roll["id"])).all() == []
+        assert (
+            db.scalars(
+                sa.select(RenderJob).where(RenderJob.frame_id.in_([f1["id"], f2["id"]]))
+            ).all()
+            == []
+        )
+        assert (
+            db.scalars(
+                sa.select(UploadSession).where(
+                    (UploadSession.roll_id == roll["id"])
+                    | (UploadSession.target_roll_id == roll["id"])
+                )
+            ).all()
+            == []
+        )
+        ledger_after = db.scalars(
+            sa.select(ModalUsageLedger).where(
+                ModalUsageLedger.frame_id.in_([f1["id"], f2["id"]])
+            )
+        ).all()
+        assert len(ledger_after) == len(ledger_before)
+
+
+def test_delete_culled_only_roll_requires_exact_title(client: TestClient) -> None:
+    roll = client.post("/api/v1/rolls", json={"title": "Culled Only"}).json()
+    f1 = upload_dng_via_api(
+        client,
+        roll["id"],
+        "L1014001.DNG",
+        build_synthetic_m10_dng(captured_at="2026:12:08 11:00:00"),
+    )
+    assert (
+        client.patch(
+            f"/api/v1/frames/{f1['id']}/selection",
+            json={"selected_for_print": False},
+        ).status_code
+        == 200
+    )
+    assert client.delete(f"/api/v1/rolls/{roll['id']}").status_code == 409
+    ok = client.request(
+        "DELETE",
+        f"/api/v1/rolls/{roll['id']}",
+        json={"confirm_title": "Culled Only"},
+    )
+    assert ok.status_code == 200
+    assert ok.json()["deleted_frames"] == 1

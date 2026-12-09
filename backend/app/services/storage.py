@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import logging
 import os
 import re
 import shutil
@@ -11,6 +12,7 @@ import zipfile
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from uuid import uuid4
 
 from fastapi import HTTPException, status
 from sqlalchemy import delete, select
@@ -19,6 +21,8 @@ from sqlalchemy.orm import Session, selectinload
 from app.config import Settings
 from app.models import Frame, Roll, UploadSession
 from app.schemas import StorageStatusResponse
+
+logger = logging.getLogger(__name__)
 
 _SLUG_CLEAN_RE = re.compile(r"[^A-Za-z0-9_-]+")
 
@@ -142,9 +146,20 @@ def remove_immich_print_hardlink(
 
 
 def delete_roll_directories(settings: Settings, slug: str) -> None:
-    """Remove on-disk roll and immich-prints directories for a discarded roll."""
-    shutil.rmtree(settings.rolls_dir / slug, ignore_errors=True)
-    shutil.rmtree(settings.immich_prints_dir / slug, ignore_errors=True)
+    """Atomically rename roll & immich-prints directories to .deleting_<uuid> then rmtree."""
+    for target in (settings.rolls_dir / slug, settings.immich_prints_dir / slug):
+        if not target.exists():
+            continue
+        staging = target.parent / f".deleting_{uuid4().hex}"
+        try:
+            os.rename(target, staging)
+        except Exception as exc:
+            logger.error("Failed to stage directory %s for deletion: %s", target, exc)
+            staging = target
+        try:
+            shutil.rmtree(staging)
+        except Exception as exc:
+            logger.error("Failed to remove roll directory %s: %s", staging, exc)
 
 
 def cleanup_orphan_uploads(db: Session, settings: Settings) -> int:

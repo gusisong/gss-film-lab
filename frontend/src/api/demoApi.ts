@@ -510,11 +510,23 @@ export class DemoFilmLabApi implements FilmLabApi {
     return this.toDetail(roll);
   }
 
-  async deleteRoll(rollId: string): Promise<void> {
+  async deleteRoll(rollId: string, confirmTitle?: string): Promise<void> {
     const idx = this.rolls.findIndex((r) => r.id === rollId);
     if (idx < 0) throw new Error("Roll not found");
-    if (this.rolls[idx].frames.length > 0) {
-      throw new Error("HTTP 409 Conflict: Cannot discard non-empty roll.");
+    const roll = this.rolls[idx];
+    if (roll.frames.length > 0) {
+      const hasActive = roll.frames.some(
+        (f) =>
+          f.status === "uploading" ||
+          f.status === "contact_queued" ||
+          f.status === "print_queued"
+      );
+      if (hasActive) {
+        throw new Error(JSON.stringify({ detail: "ACTIVE_JOBS_RUNNING" }));
+      }
+      if (confirmTitle !== roll.title) {
+        throw new Error(JSON.stringify({ detail: "CONFIRM_TITLE_MISMATCH" }));
+      }
     }
     this.rolls.splice(idx, 1);
   }

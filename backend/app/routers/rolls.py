@@ -10,7 +10,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Body, Cookie, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, selectinload
@@ -18,13 +18,14 @@ from sqlalchemy.orm import Session, selectinload
 from app.auth import SESSION_COOKIE_NAME, get_settings, require_auth, verify_session_token
 from app.config import Settings
 from app.db import get_db
-from app.models import Roll, UploadSession
+from app.models import RenderJob, Roll, UploadSession
 from app.schemas import (
     ApplyStockRequest,
     BorderMode,
     CreateRollRequest,
     DarkroomParams,
     DeleteRawRequest,
+    DeleteRollRequest,
     DevelopRollRequest,
     PrintsZipTicketResponse,
     RollDetail,
@@ -137,19 +138,59 @@ def update_roll(
 
 
 @router.delete("/{roll_id}", dependencies=[Depends(require_auth)])
-def discard_empty_roll(
+def delete_roll(
     roll_id: str,
+    payload: DeleteRollRequest | None = Body(default=None),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, object]:
-    """Manually discard an empty roll (DISCARD); returns 409 if the roll still has frames."""
+    """Delete an empty roll (DISCARD) or a non-empty roll after exact title confirmation."""
     roll = _load_roll_or_404(db, roll_id)
-    if roll.frames:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Cannot discard a non-empty roll; remove all frames first.",
+    frame_ids = [f.id for f in roll.frames]
+    frame_count = len(frame_ids)
+
+    if frame_count > 0:
+        has_active_frame = any(
+            f.status in ("uploading", "contact_queued", "print_queued")
+            for f in roll.frames
         )
+        has_active_render_job = (
+            db.scalar(
+                select(RenderJob.id)
+                .where(
+                    RenderJob.frame_id.in_(frame_ids),
+                    RenderJob.status.in_(("queued", "running")),
+                )
+                .limit(1)
+            )
+            is not None
+        )
+        has_active_upload = (
+            db.scalar(
+                select(UploadSession.id)
+                .where(
+                    (UploadSession.roll_id == roll.id)
+                    | (UploadSession.target_roll_id == roll.id),
+                    UploadSession.status == "uploading",
+                )
+                .limit(1)
+            )
+            is not None
+        )
+        if has_active_frame or has_active_render_job or has_active_upload:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="ACTIVE_JOBS_RUNNING",
+            )
+        if payload is None or payload.confirm_title != roll.title:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="CONFIRM_TITLE_MISMATCH",
+            )
+
     slug = roll.slug
+    if frame_ids:
+        db.execute(delete(RenderJob).where(RenderJob.frame_id.in_(frame_ids)))
     db.execute(
         delete(UploadSession).where(
             (UploadSession.roll_id == roll.id) | (UploadSession.target_roll_id == roll.id)
@@ -158,7 +199,7 @@ def discard_empty_roll(
     db.delete(roll)
     db.commit()
     delete_roll_directories(settings, slug)
-    return {"roll_id": roll_id, "discarded": True}
+    return {"roll_id": roll_id, "discarded": True, "deleted_frames": frame_count}
 
 
 @router.post("/{roll_id}/develop", response_model=RollDetail, dependencies=[Depends(require_auth)])

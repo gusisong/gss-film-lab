@@ -40,7 +40,7 @@ export interface FilmLabApi {
   createRoll(input: CreateRollInput): Promise<RollDetail>;
   renameRoll(rollId: string, title: string): Promise<RollDetail>;
   getRoll(rollId: string): Promise<RollDetail>;
-  deleteRoll(rollId: string): Promise<void>;
+  deleteRoll(rollId: string, confirmTitle?: string): Promise<void>;
   developRoll(rollId: string, opts?: StockId | DevelopRollOptions): Promise<RollDetail>;
   applyRollStock(
     rollId: string,
@@ -142,10 +142,18 @@ export class HttpFilmLabApi implements FilmLabApi {
     return jsonFetch<RollDetail>(`/api/v1/rolls/${encodeURIComponent(rollId)}`);
   }
 
-  async deleteRoll(rollId: string): Promise<void> {
-    await jsonFetch<unknown>(`/api/v1/rolls/${encodeURIComponent(rollId)}`, {
-      method: "DELETE",
-    });
+  async deleteRoll(rollId: string, confirmTitle?: string): Promise<void> {
+    await jsonFetch<unknown>(
+      `/api/v1/rolls/${encodeURIComponent(rollId)}`,
+      confirmTitle !== undefined
+        ? {
+            method: "DELETE",
+            body: JSON.stringify({ confirm_title: confirmTitle }),
+          }
+        : {
+            method: "DELETE",
+          }
+    );
   }
 
   developRoll(rollId: string, opts?: StockId | DevelopRollOptions): Promise<RollDetail> {
