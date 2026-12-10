@@ -2319,11 +2319,15 @@ body::-webkit-scrollbar {
 /* PrintFile 35-6B D50 Sleeve & 3-Tier Contrast */
 .lightbox-plate {
   position: relative;
-  width: calc(100% - 12px);
-  max-width: 1120px;
-  flex: 1 1 0%;
+  width: min(
+    calc(100% - 16px),
+    520px,
+    calc((100dvh - 188px - var(--safe-top) - var(--safe-bottom)) * 925 / 1094)
+  );
+  aspect-ratio: 925 / 1094;
+  flex: 0 0 auto;
   min-height: 0;
-  margin: 6px auto calc(6px + var(--safe-bottom));
+  margin: 10px auto 0;
   border-radius: 2px;
   padding: 0;
   display: flex;
@@ -2806,6 +2810,10 @@ body::-webkit-scrollbar {
   justify-content: center;
   gap: 10px;
   flex-wrap: wrap;
+}
+
+.roll-workspace.is-contact-locked .ws-bottom-dock {
+  margin: auto auto calc(22px + var(--safe-bottom));
 }
 
 /* Print Box (24M) Gallery */
@@ -3450,10 +3458,15 @@ body::-webkit-scrollbar {
   height: 100%;
   display: flex;
   align-items: center;
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  -webkit-overflow-scrolling: touch;
+  overflow: hidden;
+  touch-action: none;
   padding: var(--space-2) 0;
+}
+
+.strip-scroll-stage .iso-film-strip {
+  position: absolute;
+  left: 0;
+  will-change: transform;
 }
 
 /* Synchronized 1.28x Optical Magnification Layer inside circular lens aperture */
@@ -3464,8 +3477,6 @@ body::-webkit-scrollbar {
   z-index: 4;
   pointer-events: none;
   overflow: hidden;
-  display: flex;
-  align-items: center;
   background:
     radial-gradient(
       ellipse 78% 42% at 50% 50%,
@@ -3488,7 +3499,13 @@ body::-webkit-scrollbar {
     );
 }
 
-.l2-mag-strip-stage {
+.l2-mag-vertical-track {
+  height: 100%;
+  width: 100%;
+  will-change: transform;
+}
+
+.l2-mag-strip-page {
   --bay-w: var(--l2-bay-w);
   position: relative;
   width: 100%;
@@ -3498,7 +3515,7 @@ body::-webkit-scrollbar {
   overflow: hidden;
 }
 
-.l2-mag-strip-stage .iso-film-strip {
+.l2-mag-strip-page .iso-film-strip {
   position: absolute;
   left: 0;
   will-change: transform;
@@ -3559,14 +3576,6 @@ body::-webkit-scrollbar {
   width: calc(var(--l2-loupe-d) * 400 / 382);
   height: calc(var(--l2-loupe-d) * 400 / 382);
   flex-shrink: 0;
-  pointer-events: none;
-}
-
-.strip-edge-spacer {
-  flex: 0 0 auto;
-  width: calc(50% - var(--bay-w) / 2);
-  min-width: calc(50% - var(--bay-w) / 2);
-  height: 1px;
   pointer-events: none;
 }
 

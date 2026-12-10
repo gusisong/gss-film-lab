@@ -40,8 +40,9 @@ function prefersReducedMotion(): boolean {
 function computeSlotFlip(
   slotEl: HTMLElement,
   stripEl: HTMLElement,
-  destRect: DOMRect
-): { origin: string; transform: string } | null {
+  destRect: DOMRect,
+  baseTx: number
+): { origin: string; fromTransform: string; toTransform: string } | null {
   const targetRect = slotEl.getBoundingClientRect();
   const stripRect = stripEl.getBoundingClientRect();
   if (
@@ -60,7 +61,8 @@ function computeSlotFlip(
   const sy = destRect.height / targetRect.height;
   return {
     origin: `${ox.toFixed(2)}px ${oy.toFixed(2)}px`,
-    transform: `translate3d(${dx.toFixed(2)}px, ${dy.toFixed(2)}px, 0) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`,
+    fromTransform: `translate3d(${(baseTx + dx).toFixed(2)}px, ${dy.toFixed(2)}px, 0) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`,
+    toTransform: `translate3d(${baseTx.toFixed(2)}px, 0, 0) scale(1, 1)`,
   };
 }
 
@@ -95,16 +97,6 @@ function frameStatusBadge(frame: FrameRecord): { text: string; tone: string } {
 
 function formatSlotNumber(slotNumber: number): string {
   return `${String(slotNumber).padStart(2, "0")}A`;
-}
-
-function getOffsetLeftInContainer(el: HTMLElement, container: HTMLElement): number {
-  let left = 0;
-  let cur: HTMLElement | null = el;
-  while (cur && cur !== container) {
-    left += cur.offsetLeft;
-    cur = cur.offsetParent as HTMLElement | null;
-  }
-  return left;
 }
 
 function SparseDxTicks() {
@@ -145,39 +137,48 @@ export function FilmStripModal({
   activeOffsetRef.current = activeOffset;
 
   const verticalTrackRef = useRef<HTMLDivElement | null>(null);
+  const magVerticalTrackRef = useRef<HTMLDivElement | null>(null);
   const loupeOverlayRef = useRef<HTMLDivElement | null>(null);
   const magClipRef = useRef<HTMLDivElement | null>(null);
-  const magStageRef = useRef<HTMLDivElement | null>(null);
-  const magStripRef = useRef<HTMLDivElement | null>(null);
   const minimapDotRef = useRef<HTMLSpanElement | null>(null);
   const stageRefs = useRef<Array<HTMLDivElement | null>>([]);
   const stripRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const magStripRefs = useRef<Array<HTMLDivElement | null>>([]);
   const bayRefs = useRef<Record<number, HTMLDivElement | null>>({});
   const hasPlayedEnterFlipRef = useRef(false);
   const isClosingRef = useRef(false);
   const closeFallbackTimerRef = useRef<number | null>(null);
-  const rafRef = useRef<number | null>(null);
+  const horizRafRef = useRef<number | null>(null);
   const vertRafRef = useRef<number | null>(null);
   const vertDragYRef = useRef<number>(0);
   const desiredColRef = useRef<number>(0);
   const appliedInitialRef = useRef<string | null>(null);
   const lastFocusedTapRef = useRef<{ frameId: string; t: number } | null>(null);
-  const layoutCacheRef = useRef<{
-    sIdx: number;
-    clientW: number;
-    maxScroll: number;
-    outerOffsetLeft: number;
-    outerW: number;
-    magW: number;
-    vpCenter: number;
-    bayCenters: number[];
-  } | null>(null);
+  const stripPosRef = useRef<Record<number, number>>({});
+  const stripTxRef = useRef<Record<number, number>>({});
+  const stripMetricsRef = useRef<
+    Record<
+      number,
+      {
+        stageW: number;
+        outerBayW: number;
+        magBayW: number;
+        slotCount: number;
+      }
+    >
+  >({});
+  const wheelAccumRef = useRef<{ dx: number; timer: number | null }>({ dx: 0, timer: null });
 
   const touchStateRef = useRef<{
     mode: "none" | "vertical" | "horizontal" | "pinch";
     startX: number;
     startY: number;
+    lastX: number;
     lastY: number;
+    lastT: number;
+    vx: number;
+    startU: number;
+    dragU: number;
     startPinchDist: number;
     pinchTriggered: boolean;
   } | null>(null);
@@ -213,91 +214,66 @@ export function FilmStripModal({
     []
   );
 
-  const refreshLayoutCache = useCallback(
-    (sIdx: number) => {
-      const container = stageRefs.current[sIdx];
+  const getStripMetrics = useCallback(
+    (sIdx: number, forceRefresh = false) => {
+      if (!forceRefresh && stripMetricsRef.current[sIdx]) {
+        return stripMetricsRef.current[sIdx];
+      }
+      const stageEl = stageRefs.current[sIdx];
       const outerStrip = stripRefs.current[sIdx];
-      const magStage = magStageRef.current;
-      const magStrip = magStripRef.current;
+      const magStrip = magStripRefs.current[sIdx];
       const rowSlots = strips[sIdx] ?? [];
-      if (!container || !outerStrip || !magStage || !magStrip || rowSlots.length === 0) {
+      if (!stageEl || !outerStrip || !magStrip || rowSlots.length === 0) {
         return null;
       }
-      const bayCenters = rowSlots.map((s) => {
-        const bayEl = bayRefs.current[s.slotNumber];
-        if (!bayEl) return 0;
-        return getOffsetLeftInContainer(bayEl, container) + bayEl.offsetWidth / 2;
-      });
-      const cache = {
-        sIdx,
-        clientW: container.clientWidth,
-        maxScroll: Math.max(0, container.scrollWidth - container.clientWidth),
-        outerOffsetLeft: outerStrip.offsetLeft,
-        outerW: outerStrip.offsetWidth,
-        magW: magStrip.offsetWidth,
-        vpCenter: magStage.clientWidth / 2,
-        bayCenters,
-      };
-      layoutCacheRef.current = cache;
-      return cache;
+      const slotCount = Math.max(1, rowSlots.length);
+      const stageW = stageEl.clientWidth;
+      const outerBayW = outerStrip.offsetWidth / slotCount;
+      const magBayW = magStrip.offsetWidth / slotCount;
+      if (stageW <= 0 || outerBayW <= 0 || magBayW <= 0) {
+        return null;
+      }
+      const metrics = { stageW, outerBayW, magBayW, slotCount };
+      stripMetricsRef.current[sIdx] = metrics;
+      return metrics;
     },
     [strips]
   );
 
-  const syncMagnifierLayer = useCallback(
-    (sIdx: number, scrollLeftOverride?: number) => {
-      if (sIdx !== stripIndex) return;
-      const scrollEl = stageRefs.current[sIdx];
-      const magStrip = magStripRef.current;
-      if (!scrollEl || !magStrip) return;
-
-      const cache =
-        layoutCacheRef.current && layoutCacheRef.current.sIdx === sIdx
-          ? layoutCacheRef.current
-          : refreshLayoutCache(sIdx);
-      if (!cache || cache.outerW <= 0 || cache.magW <= 0) return;
-
-      const scrollLeft = scrollLeftOverride ?? scrollEl.scrollLeft;
-      const centerOnTable = scrollLeft + cache.clientW / 2 - cache.outerOffsetLeft;
-      const u = centerOnTable / cache.outerW;
-      const tx = cache.vpCenter - u * cache.magW;
-      magStrip.style.transform = `translate3d(${tx.toFixed(2)}px, 0, 0)`;
-    },
-    [refreshLayoutCache, stripIndex]
-  );
-
-  const scrollToSlotOffset = useCallback(
-    (sIdx: number, offset: number, behavior: ScrollBehavior = "auto") => {
-      const container = stageRefs.current[sIdx];
+  const applyStripPosition = useCallback(
+    (sIdx: number, u: number, animateMs = 0, forceRefresh = false) => {
+      const metrics = getStripMetrics(sIdx, forceRefresh);
+      const outerStrip = stripRefs.current[sIdx];
+      const magStrip = magStripRefs.current[sIdx];
       const rowSlots = strips[sIdx] ?? [];
-      const targetSlot = rowSlots[offset];
-      if (!container || !targetSlot) return;
-      const cache = refreshLayoutCache(sIdx);
-      const bayCenter = cache?.bayCenters[offset];
-      let targetLeft: number;
-      let maxScroll: number;
-      if (cache && bayCenter !== undefined) {
-        targetLeft = bayCenter - cache.clientW / 2;
-        maxScroll = cache.maxScroll;
-      } else {
-        const bayEl = bayRefs.current[targetSlot.slotNumber];
-        if (!bayEl) return;
-        const bayLeft = getOffsetLeftInContainer(bayEl, container);
-        targetLeft = bayLeft + bayEl.offsetWidth / 2 - container.clientWidth / 2;
-        maxScroll = Math.max(0, container.scrollWidth - container.clientWidth);
+      if (!metrics || !outerStrip || !magStrip || rowSlots.length === 0) {
+        return;
       }
-      const clampedLeft = Math.max(0, Math.min(maxScroll, targetLeft));
-      container.scrollTo({ left: clampedLeft, behavior });
-      if (behavior === "auto") {
-        syncMagnifierLayer(sIdx, clampedLeft);
-      } else {
-        syncMagnifierLayer(sIdx);
+
+      const txOuter = metrics.stageW / 2 - (u + 0.5) * metrics.outerBayW;
+      const txMag = metrics.stageW / 2 - (u + 0.5) * metrics.magBayW;
+      const transitionCss =
+        animateMs > 0 ? `transform ${animateMs}ms var(--ease-mechanical)` : "none";
+
+      outerStrip.style.transition = transitionCss;
+      outerStrip.style.transform = `translate3d(${txOuter.toFixed(2)}px, 0, 0)`;
+
+      magStrip.style.transition = transitionCss;
+      magStrip.style.transform = `translate3d(${txMag.toFixed(2)}px, 0, 0)`;
+
+      stripPosRef.current[sIdx] = u;
+      stripTxRef.current[sIdx] = txOuter;
+
+      if (sIdx === stripIndex) {
+        const physRow = rowSlots[0] ? Math.floor((rowSlots[0].slotNumber - 1) / 6) : sIdx;
+        const progress =
+          metrics.slotCount > 1
+            ? Math.max(0, Math.min(1, u / (metrics.slotCount - 1)))
+            : 0;
+        updateMinimapDotDom(rowSlots, physRow, progress);
       }
-      const physRow = rowSlots[0] ? Math.floor((rowSlots[0].slotNumber - 1) / 6) : sIdx;
-      const ratio = maxScroll > 0 ? Math.max(0, Math.min(1, clampedLeft / maxScroll)) : 0;
-      updateMinimapDotDom(rowSlots, physRow, ratio);
     },
-    [refreshLayoutCache, strips, syncMagnifierLayer, updateMinimapDotDom]
+    [getStripMetrics, stripIndex, strips, updateMinimapDotDom]
   );
 
   const findOffsetForDesiredCol = useCallback(
@@ -318,54 +294,40 @@ export function FilmStripModal({
     []
   );
 
-  const syncScrollAndMinimap = useCallback(
-    (sIdx: number) => {
-      const container = stageRefs.current[sIdx];
+  const snapToSlotOffset = useCallback(
+    (sIdx: number, targetOffset: number, animate = true, forceRefresh = false) => {
       const rowSlots = strips[sIdx] ?? [];
-      if (!container || rowSlots.length === 0) return;
+      if (rowSlots.length === 0) return;
+      const clamped = Math.max(0, Math.min(rowSlots.length - 1, Math.round(targetOffset)));
+      applyStripPosition(sIdx, clamped, animate ? 300 : 0, forceRefresh);
 
-      const cache =
-        layoutCacheRef.current && layoutCacheRef.current.sIdx === sIdx
-          ? layoutCacheRef.current
-          : refreshLayoutCache(sIdx);
-      if (!cache) return;
-
-      const scrollLeft = container.scrollLeft;
-      syncMagnifierLayer(sIdx, scrollLeft);
-
-      const ratio = cache.maxScroll > 0 ? Math.max(0, Math.min(1, scrollLeft / cache.maxScroll)) : 0;
-      const physRow = rowSlots[0] ? Math.floor((rowSlots[0].slotNumber - 1) / 6) : sIdx;
-      updateMinimapDotDom(rowSlots, physRow, ratio);
-
-      const centerX = scrollLeft + cache.clientW / 2;
-      let bestIdx = 0;
-      let bestDist = Number.POSITIVE_INFINITY;
-      for (let idx = 0; idx < cache.bayCenters.length; idx += 1) {
-        const dist = Math.abs(centerX - cache.bayCenters[idx]);
-        if (dist < bestDist) {
-          bestDist = dist;
-          bestIdx = idx;
+      if (sIdx === stripIndex) {
+        if (clamped !== activeOffsetRef.current) {
+          activeOffsetRef.current = clamped;
+          setActiveOffset(clamped);
+        }
+        const slot = rowSlots[clamped];
+        if (slot) {
+          desiredColRef.current = (slot.slotNumber - 1) % 6;
+          onFocusChange?.(sIdx, slot.frame?.id ?? null, slot.slotNumber);
         }
       }
-      if (bestIdx !== activeOffsetRef.current) {
-        activeOffsetRef.current = bestIdx;
-        setActiveOffset(bestIdx);
-      }
-      const bestSlot = rowSlots[bestIdx];
-      if (bestSlot) {
-        desiredColRef.current = (bestSlot.slotNumber - 1) % 6;
-        onFocusChange?.(sIdx, bestSlot.frame?.id ?? null, bestSlot.slotNumber);
-      }
     },
-    [onFocusChange, refreshLayoutCache, strips, syncMagnifierLayer, updateMinimapDotDom]
+    [applyStripPosition, onFocusChange, stripIndex, strips]
   );
 
   useLayoutEffect(() => {
     vertDragYRef.current = 0;
+    const vertTransform = `translate3d(0, ${-stripIndex * 100}%, 0)`;
     if (verticalTrackRef.current) {
       verticalTrackRef.current.style.transition = "transform 360ms var(--ease-mechanical)";
-      verticalTrackRef.current.style.transform = `translate3d(0, ${-stripIndex * 100}%, 0)`;
+      verticalTrackRef.current.style.transform = vertTransform;
     }
+    if (magVerticalTrackRef.current) {
+      magVerticalTrackRef.current.style.transition = "transform 360ms var(--ease-mechanical)";
+      magVerticalTrackRef.current.style.transform = vertTransform;
+    }
+
     const rowSlots = strips[stripIndex] ?? [];
     if (rowSlots.length === 0) return;
 
@@ -391,16 +353,19 @@ export function FilmStripModal({
       targetOffset = findOffsetForDesiredCol(rowSlots, desiredColRef.current);
     }
 
+    // Position all strips synchronously so both vertical settle and horizontal loupe alignment never desync
+    strips.forEach((slots, sIdx) => {
+      if (slots.length === 0) return;
+      const offsetForStrip =
+        sIdx === stripIndex ? targetOffset : findOffsetForDesiredCol(slots, desiredColRef.current);
+      applyStripPosition(sIdx, offsetForStrip, 0, true);
+    });
+
+    activeOffsetRef.current = targetOffset;
     setActiveOffset(targetOffset);
-    scrollToSlotOffset(stripIndex, targetOffset, "auto");
     const targetSlot = rowSlots[targetOffset];
     if (targetSlot) {
       onFocusChange?.(stripIndex, targetSlot.frame?.id ?? null, targetSlot.slotNumber);
-    }
-
-    if (magStageRef.current) {
-      magStageRef.current.style.transition = "transform 280ms var(--ease-mechanical)";
-      magStageRef.current.style.transform = "translate3d(0, 0, 0)";
     }
 
     if (!hasPlayedEnterFlipRef.current) {
@@ -449,13 +414,14 @@ export function FilmStripModal({
           slotEl &&
           typeof stripEl.animate === "function"
         ) {
-          const flip = computeSlotFlip(slotEl, stripEl, originRect);
+          const baseTx = stripTxRef.current[stripIndex] ?? 0;
+          const flip = computeSlotFlip(slotEl, stripEl, originRect, baseTx);
           if (flip) {
             stripEl.style.transformOrigin = flip.origin;
             const anim = stripEl.animate(
               [
-                { transform: flip.transform, opacity: 0.72 },
-                { transform: "translate3d(0, 0, 0) scale(1, 1)", opacity: 1 },
+                { transform: flip.fromTransform, opacity: 0.72 },
+                { transform: flip.toTransform, opacity: 1 },
               ],
               {
                 duration: 320,
@@ -472,31 +438,41 @@ export function FilmStripModal({
       }
     }
   }, [
+    applyStripPosition,
     findOffsetForDesiredCol,
     initialFrameId,
     initialSlotNumber,
     onFocusChange,
     originRect,
-    scrollToSlotOffset,
     stripIndex,
     strips,
   ]);
 
   useEffect(() => {
     const onResize = () => {
-      refreshLayoutCache(stripIndex);
-      syncMagnifierLayer(stripIndex);
+      stripMetricsRef.current = {};
+      strips.forEach((slots, sIdx) => {
+        if (slots.length === 0) return;
+        const pos =
+          sIdx === stripIndex
+            ? activeOffsetRef.current
+            : findOffsetForDesiredCol(slots, desiredColRef.current);
+        applyStripPosition(sIdx, pos, 0, true);
+      });
     };
     window.addEventListener("resize", onResize);
     return () => {
       window.removeEventListener("resize", onResize);
-      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      if (horizRafRef.current !== null) cancelAnimationFrame(horizRafRef.current);
       if (vertRafRef.current !== null) cancelAnimationFrame(vertRafRef.current);
+      if (wheelAccumRef.current.timer !== null) {
+        window.clearTimeout(wheelAccumRef.current.timer);
+      }
       if (closeFallbackTimerRef.current !== null) {
         window.clearTimeout(closeFallbackTimerRef.current);
       }
     };
-  }, [refreshLayoutCache, stripIndex, syncMagnifierLayer]);
+  }, [applyStripPosition, findOffsetForDesiredCol, stripIndex, strips]);
 
   const handleAnimatedClose = useCallback(() => {
     if (isClosingRef.current) return;
@@ -554,13 +530,14 @@ export function FilmStripModal({
         ".celluloid-picture-window, .iso-cutout-aperture"
       ) ?? null;
 
-    const flip = slotEl && destRect ? computeSlotFlip(slotEl, stripEl, destRect) : null;
+    const baseTx = stripTxRef.current[stripIndex] ?? 0;
+    const flip = slotEl && destRect ? computeSlotFlip(slotEl, stripEl, destRect, baseTx) : null;
     if (flip) {
       stripEl.style.transformOrigin = flip.origin;
       const anim = stripEl.animate(
         [
-          { transform: "translate3d(0, 0, 0) scale(1, 1)", opacity: 1 },
-          { transform: flip.transform, opacity: 0.2 },
+          { transform: flip.toTransform, opacity: 1 },
+          { transform: flip.fromTransform, opacity: 0.2 },
         ],
         {
           duration: 280,
@@ -576,8 +553,8 @@ export function FilmStripModal({
 
     const fadeAnim = stripEl.animate(
       [
-        { transform: "scale(1)", opacity: 1 },
-        { transform: "scale(0.92)", opacity: 0 },
+        { transform: `translate3d(${baseTx.toFixed(2)}px, 0, 0) scale(1)`, opacity: 1 },
+        { transform: `translate3d(${baseTx.toFixed(2)}px, 0, 0) scale(0.92)`, opacity: 0 },
       ],
       {
         duration: 220,
@@ -596,43 +573,23 @@ export function FilmStripModal({
       if (e.key === "ArrowUp" && stripIndex > 0) onSelectStrip(stripIndex - 1);
       if (e.key === "ArrowDown" && stripIndex < totalStrips - 1) onSelectStrip(stripIndex + 1);
       if (e.key === "ArrowLeft" && activeOffset > 0) {
-        const next = activeOffset - 1;
-        setActiveOffset(next);
-        const slot = activeStripSlots[next];
-        if (slot) {
-          desiredColRef.current = (slot.slotNumber - 1) % 6;
-          scrollToSlotOffset(stripIndex, next, "smooth");
-        }
+        snapToSlotOffset(stripIndex, activeOffset - 1, true);
       }
       if (e.key === "ArrowRight" && activeOffset < activeStripSlots.length - 1) {
-        const next = activeOffset + 1;
-        setActiveOffset(next);
-        const slot = activeStripSlots[next];
-        if (slot) {
-          desiredColRef.current = (slot.slotNumber - 1) % 6;
-          scrollToSlotOffset(stripIndex, next, "smooth");
-        }
+        snapToSlotOffset(stripIndex, activeOffset + 1, true);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
     activeOffset,
-    activeStripSlots,
+    activeStripSlots.length,
     handleAnimatedClose,
     onSelectStrip,
-    scrollToSlotOffset,
+    snapToSlotOffset,
     stripIndex,
     totalStrips,
   ]);
-
-  const handleStageScroll = (sIdx: number) => {
-    if (sIdx !== stripIndex) return;
-    if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-    rafRef.current = requestAnimationFrame(() => {
-      syncScrollAndMinimap(sIdx);
-    });
-  };
 
   const activeSlot =
     activeStripSlots[Math.min(activeOffset, Math.max(0, activeStripSlots.length - 1))] ?? null;
@@ -641,14 +598,22 @@ export function FilmStripModal({
 
   const applyVerticalTrackDrag = () => {
     vertRafRef.current = null;
+    const vertTransform = `translate3d(0, calc(${-stripIndex * 100}% + ${vertDragYRef.current.toFixed(2)}px), 0)`;
     if (verticalTrackRef.current) {
       verticalTrackRef.current.style.transition = "none";
-      verticalTrackRef.current.style.transform = `translate3d(0, calc(${-stripIndex * 100}% + ${vertDragYRef.current.toFixed(2)}px), 0)`;
+      verticalTrackRef.current.style.transform = vertTransform;
     }
-    if (magStageRef.current) {
-      magStageRef.current.style.transition = "none";
-      magStageRef.current.style.transform = `translate3d(0, ${vertDragYRef.current.toFixed(2)}px, 0)`;
+    if (magVerticalTrackRef.current) {
+      magVerticalTrackRef.current.style.transition = "none";
+      magVerticalTrackRef.current.style.transform = vertTransform;
     }
+  };
+
+  const applyHorizontalDrag = () => {
+    horizRafRef.current = null;
+    const state = touchStateRef.current;
+    if (!state || state.mode !== "horizontal") return;
+    applyStripPosition(stripIndex, state.dragU, 0);
   };
 
   const handleViewportTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
@@ -659,18 +624,29 @@ export function FilmStripModal({
         mode: "pinch",
         startX: 0,
         startY: 0,
+        lastX: 0,
         lastY: 0,
+        lastT: performance.now(),
+        vx: 0,
+        startU: stripPosRef.current[stripIndex] ?? activeOffsetRef.current,
+        dragU: stripPosRef.current[stripIndex] ?? activeOffsetRef.current,
         startPinchDist: Math.hypot(dx, dy),
         pinchTriggered: false,
       };
       return;
     }
     if (e.touches.length === 1) {
+      const curU = stripPosRef.current[stripIndex] ?? activeOffsetRef.current;
       touchStateRef.current = {
         mode: "none",
         startX: e.touches[0].clientX,
         startY: e.touches[0].clientY,
+        lastX: e.touches[0].clientX,
         lastY: e.touches[0].clientY,
+        lastT: performance.now(),
+        vx: 0,
+        startU: curU,
+        dragU: curU,
         startPinchDist: 0,
         pinchTriggered: false,
       };
@@ -709,6 +685,23 @@ export function FilmStripModal({
     if (state.mode === "none") {
       if (Math.hypot(dx, dy) < 9) return;
       state.mode = Math.abs(dy) > Math.abs(dx) * 1.25 ? "vertical" : "horizontal";
+      if (state.mode === "vertical") {
+        // Ensure immediately adjacent strips match current column before peeking
+        [stripIndex - 1, stripIndex + 1].forEach((adj) => {
+          const adjSlots = strips[adj];
+          if (adjSlots && adjSlots.length > 0) {
+            applyStripPosition(adj, findOffsetForDesiredCol(adjSlots, desiredColRef.current), 0);
+          }
+        });
+      } else {
+        const curU = stripPosRef.current[stripIndex] ?? activeOffsetRef.current;
+        state.startX = cx;
+        state.lastX = cx;
+        state.lastT = performance.now();
+        state.vx = 0;
+        state.startU = curU;
+        state.dragU = curU;
+      }
     }
 
     if (state.mode === "vertical") {
@@ -721,6 +714,32 @@ export function FilmStripModal({
       if (vertRafRef.current === null) {
         vertRafRef.current = requestAnimationFrame(applyVerticalTrackDrag);
       }
+      return;
+    }
+
+    if (state.mode === "horizontal") {
+      const metrics = getStripMetrics(stripIndex);
+      if (!metrics) return;
+      const now = performance.now();
+      const dt = Math.max(1, now - state.lastT);
+      const instVx = (cx - state.lastX) / dt;
+      state.vx = state.vx * 0.55 + instVx * 0.45;
+      state.lastX = cx;
+      state.lastT = now;
+
+      const rawU = state.startU + (state.startX - cx) / metrics.magBayW;
+      const maxU = Math.max(0, metrics.slotCount - 1);
+      let dragU = rawU;
+      if (rawU < 0) {
+        dragU = -0.35 * Math.tanh(Math.abs(rawU) / 0.8);
+      } else if (rawU > maxU) {
+        dragU = maxU + 0.35 * Math.tanh((rawU - maxU) / 0.8);
+      }
+      state.dragU = dragU;
+
+      if (horizRafRef.current === null) {
+        horizRafRef.current = requestAnimationFrame(applyHorizontalDrag);
+      }
     }
   };
 
@@ -729,19 +748,35 @@ export function FilmStripModal({
       cancelAnimationFrame(vertRafRef.current);
       vertRafRef.current = null;
     }
+    if (horizRafRef.current !== null) {
+      cancelAnimationFrame(horizRafRef.current);
+      horizRafRef.current = null;
+    }
     const state = touchStateRef.current;
     touchStateRef.current = null;
     vertDragYRef.current = 0;
 
-    if (!state || state.mode !== "vertical") {
-      if (verticalTrackRef.current) {
-        verticalTrackRef.current.style.transition = "transform 360ms var(--ease-mechanical)";
-        verticalTrackRef.current.style.transform = `translate3d(0, ${-stripIndex * 100}%, 0)`;
+    if (!state) return;
+
+    if (state.mode === "horizontal") {
+      const maxIdx = Math.max(0, activeStripSlots.length - 1);
+      let nextOffset = Math.round(state.dragU);
+      if (
+        nextOffset === Math.round(state.startU) &&
+        Math.abs(state.vx) > 0.3 &&
+        performance.now() - state.lastT < 90
+      ) {
+        nextOffset += state.vx < 0 ? 1 : -1;
       }
-      if (magStageRef.current) {
-        magStageRef.current.style.transition = "transform 360ms var(--ease-mechanical)";
-        magStageRef.current.style.transform = "translate3d(0, 0, 0)";
+      nextOffset = Math.max(0, Math.min(maxIdx, nextOffset));
+      if (nextOffset !== activeOffsetRef.current) {
+        playMechanicalSound("detent");
       }
+      snapToSlotOffset(stripIndex, nextOffset, true);
+      return;
+    }
+
+    if (state.mode !== "vertical") {
       return;
     }
 
@@ -753,13 +788,45 @@ export function FilmStripModal({
       playMechanicalSound("detent");
       onSelectStrip(stripIndex - 1);
     } else {
+      const vertTransform = `translate3d(0, ${-stripIndex * 100}%, 0)`;
       if (verticalTrackRef.current) {
         verticalTrackRef.current.style.transition = "transform 360ms var(--ease-mechanical)";
-        verticalTrackRef.current.style.transform = `translate3d(0, ${-stripIndex * 100}%, 0)`;
+        verticalTrackRef.current.style.transform = vertTransform;
       }
-      if (magStageRef.current) {
-        magStageRef.current.style.transition = "transform 360ms var(--ease-mechanical)";
-        magStageRef.current.style.transform = "translate3d(0, 0, 0)";
+      if (magVerticalTrackRef.current) {
+        magVerticalTrackRef.current.style.transition = "transform 360ms var(--ease-mechanical)";
+        magVerticalTrackRef.current.style.transform = vertTransform;
+      }
+    }
+  };
+
+  const handleViewportWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    const delta =
+      Math.abs(e.deltaX) >= Math.abs(e.deltaY)
+        ? e.deltaX
+        : e.shiftKey
+          ? e.deltaY
+          : 0;
+    if (Math.abs(delta) < 1) return;
+    wheelAccumRef.current.dx += delta;
+    if (wheelAccumRef.current.timer !== null) {
+      window.clearTimeout(wheelAccumRef.current.timer);
+    }
+    wheelAccumRef.current.timer = window.setTimeout(() => {
+      wheelAccumRef.current.dx = 0;
+      wheelAccumRef.current.timer = null;
+    }, 150);
+
+    if (Math.abs(wheelAccumRef.current.dx) >= 42) {
+      const step = wheelAccumRef.current.dx > 0 ? 1 : -1;
+      wheelAccumRef.current.dx = 0;
+      const next = Math.max(
+        0,
+        Math.min(activeStripSlots.length - 1, activeOffsetRef.current + step)
+      );
+      if (next !== activeOffsetRef.current) {
+        playMechanicalSound("detent");
+        snapToSlotOffset(stripIndex, next, true);
       }
     }
   };
@@ -785,14 +852,15 @@ export function FilmStripModal({
     );
     const slotCount = Math.max(1, stripSlots.length);
     const stripWidthMm = slotCount * ISO_SLOT_WIDTH_MM;
-    const totalPerfs = slotCount * ISO_PERFS_PER_SLOT;
+    const perfX = (ISO_PERF_PITCH_MM - ISO_PERF_WIDTH_MM) / 2;
+    const perfPatId = `iso-ks-pat-${variant}-${sIdx}`;
     const maskId = `iso-ks-mask-${variant}-${sIdx}`;
 
     return (
       <div
         ref={(el) => {
           if (isMag) {
-            magStripRef.current = el;
+            magStripRefs.current[sIdx] = el;
           } else {
             stripRefs.current[sIdx] = el;
           }
@@ -814,37 +882,44 @@ export function FilmStripModal({
           aria-hidden="true"
         >
           <defs>
+            <pattern
+              id={perfPatId}
+              width={ISO_PERF_PITCH_MM}
+              height={ISO_STRIP_HEIGHT_MM}
+              patternUnits="userSpaceOnUse"
+            >
+              <rect
+                x={0}
+                y={0}
+                width={ISO_PERF_PITCH_MM}
+                height={ISO_STRIP_HEIGHT_MM}
+                fill="#ffffff"
+              />
+              <rect
+                x={perfX}
+                y={ISO_PERF_TOP_Y_MM}
+                width={ISO_PERF_WIDTH_MM}
+                height={ISO_PERF_HEIGHT_MM}
+                rx={ISO_PERF_RADIUS_MM}
+                fill="#000000"
+              />
+              <rect
+                x={perfX}
+                y={ISO_PERF_BOTTOM_Y_MM}
+                width={ISO_PERF_WIDTH_MM}
+                height={ISO_PERF_HEIGHT_MM}
+                rx={ISO_PERF_RADIUS_MM}
+                fill="#000000"
+              />
+            </pattern>
             <mask id={maskId}>
               <rect
                 x={0}
                 y={0}
                 width={stripWidthMm}
                 height={ISO_STRIP_HEIGHT_MM}
-                fill="#ffffff"
+                fill={`url(#${perfPatId})`}
               />
-              {Array.from({ length: totalPerfs }, (_, hIdx) => {
-                const hx = (hIdx + 0.5) * ISO_PERF_PITCH_MM - ISO_PERF_WIDTH_MM / 2;
-                return (
-                  <g key={hIdx}>
-                    <rect
-                      x={hx}
-                      y={ISO_PERF_TOP_Y_MM}
-                      width={ISO_PERF_WIDTH_MM}
-                      height={ISO_PERF_HEIGHT_MM}
-                      rx={ISO_PERF_RADIUS_MM}
-                      fill="#000000"
-                    />
-                    <rect
-                      x={hx}
-                      y={ISO_PERF_BOTTOM_Y_MM}
-                      width={ISO_PERF_WIDTH_MM}
-                      height={ISO_PERF_HEIGHT_MM}
-                      rx={ISO_PERF_RADIUS_MM}
-                      fill="#000000"
-                    />
-                  </g>
-                );
-              })}
             </mask>
           </defs>
 
@@ -899,10 +974,9 @@ export function FilmStripModal({
                             if (sIdx === stripIndex && offset === activeOffset) {
                               playMechanicalSound("detent");
                             } else {
-                              onSelectStrip(sIdx);
-                              setActiveOffset(offset);
+                              if (sIdx !== stripIndex) onSelectStrip(sIdx);
                               desiredColRef.current = (slot.slotNumber - 1) % 6;
-                              scrollToSlotOffset(sIdx, offset, "smooth");
+                              snapToSlotOffset(sIdx, offset, true);
                             }
                           }
                     }
@@ -990,10 +1064,9 @@ export function FilmStripModal({
                             }
                           } else {
                             lastFocusedTapRef.current = null;
-                            onSelectStrip(sIdx);
-                            setActiveOffset(offset);
+                            if (sIdx !== stripIndex) onSelectStrip(sIdx);
                             desiredColRef.current = (slot.slotNumber - 1) % 6;
-                            scrollToSlotOffset(sIdx, offset, "smooth");
+                            snapToSlotOffset(sIdx, offset, true);
                           }
                         }
                   }
@@ -1132,6 +1205,7 @@ export function FilmStripModal({
         onTouchMove={handleViewportTouchMove}
         onTouchEnd={handleViewportTouchEnd}
         onTouchCancel={handleViewportTouchEnd}
+        onWheel={handleViewportWheel}
         onClick={(e) => {
           if (e.target === e.currentTarget) handleAnimatedClose();
         }}
@@ -1157,23 +1231,31 @@ export function FilmStripModal({
                 ref={(el) => {
                   stageRefs.current[sIdx] = el;
                 }}
-                onScroll={() => handleStageScroll(sIdx)}
                 onClick={(e) => {
                   if (e.target === e.currentTarget) handleAnimatedClose();
                 }}
               >
-                <div className="strip-edge-spacer" aria-hidden="true" />
                 {renderIsoStrip(stripSlots, sIdx, "table")}
-                <div className="strip-edge-spacer" aria-hidden="true" />
               </div>
             </div>
           ))}
         </div>
 
-        {/* Synchronized 1.28x Magnified Inner Aperture Layer (120Hz rAF GPU-driven) */}
+        {/* Synchronized 1.28x Magnified Inner Aperture Layer (120Hz rAF GPU-driven, locked vertical & horizontal tracks) */}
         <div ref={magClipRef} className="l2-loupe-magnifier-clip" aria-hidden="true">
-          <div ref={magStageRef} className="l2-mag-strip-stage">
-            {renderIsoStrip(activeStripSlots, stripIndex, "mag")}
+          <div
+            ref={magVerticalTrackRef}
+            className="l2-mag-vertical-track"
+            style={{
+              transform: `translate3d(0, ${-stripIndex * 100}%, 0)`,
+              transition: "transform 360ms var(--ease-mechanical)",
+            }}
+          >
+            {strips.map((stripSlots, sIdx) => (
+              <div key={`l2-mag-strip-${sIdx}`} className="l2-mag-strip-page">
+                {renderIsoStrip(stripSlots, sIdx, "mag")}
+              </div>
+            ))}
           </div>
         </div>
 
