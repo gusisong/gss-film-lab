@@ -1,4 +1,4 @@
-import { StockId } from "../types/api";
+import { StockId, StockMeta } from "../types/api";
 
 export type RebateFamily =
   | "fuji"
@@ -154,14 +154,21 @@ export function getRebateStyle(stockId?: StockId | null): RebateStyle {
   return REBATE_STYLES[stockId] ?? REBATE_STYLES.unexposed_black;
 }
 
+export function getFilmBaseColor(meta: StockMeta | null): string {
+  if (!meta) return "#161412";
+  if (meta.category === "positive") return "#0D0C0B";
+  if (meta.isBw) return "#1B1C1E";
+  return "#1E150F";
+}
+
 /**
- * Parse immutable physical `frame.frame_number` (e.g. "05A", "5", "12") into
- * canonical main frame label ("05A") and half-frame label ("05").
+ * Parse immutable physical `frame.frame_number` (e.g. "03A", "3", "12") into
+ * canonical plain frame label ("03"), half-frame label ("03A"), and full label.
  */
 export function parseFrameNumberParts(
   frameNumber: string | null | undefined,
   fallbackIndex: number
-): { main: string; half: string; numeric: number } {
+): { plain: string; half: string; main: string; numeric: number } {
   const raw = (frameNumber ?? "").trim().toUpperCase();
   const match = raw.match(/^0*(\d+)([A-Z]?)$/);
   if (match) {
@@ -169,16 +176,18 @@ export function parseFrameNumberParts(
     const padded = String(num).padStart(2, "0");
     const suffix = match[2] || "A";
     return {
+      plain: padded,
+      half: `${padded}${suffix}`,
       main: `${padded}${suffix}`,
-      half: padded,
       numeric: num,
     };
   }
   const safeNum = Math.max(1, fallbackIndex);
   const padded = String(safeNum).padStart(2, "0");
   return {
+    plain: padded,
+    half: raw || `${padded}A`,
     main: raw || `${padded}A`,
-    half: padded,
     numeric: safeNum,
   };
 }

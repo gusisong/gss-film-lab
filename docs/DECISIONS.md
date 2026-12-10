@@ -198,3 +198,13 @@
   2. **27+1 分品牌真实边字库（`frontend/src/config/rebateStyles.ts`）**：动态绑定不可变 `frame.frame_number`，按 Fujifilm（金琥珀 + `▷` + 半格号）、Kodak 彩负/反转（暖橙金 + `▶` + 极细稀疏局部 DX）、Kodak 电影（冷暗金灰 Keykode）、黑白银盐（浅银灰 `#B8B4A8`，严禁亮橙色）与 CineStill / Harman 五大家族独立排版，统一施加柔和光学潜影光晕（`rgba(var(--rebate-rgb), 0.38)`），严格落于齿孔外侧极窄片基边缘。
   3. **GitHub 式非空整卷安全删除（`DELETE ROLL`）**：仅在卷详情右上角 `···` 菜单最底部暴露复古暗红 `DELETE ROLL`（严禁进入干燥箱长按菜单），前端以 `autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false}` 规避 iOS 自动大写干扰，后端强制校验无活跃任务且 `confirm_title === roll.title` 后原子删库（保持 `modal_usage_ledger` 完整）再 `.deleting_<uuid>` 重命名清理磁盘目录。
 * **影响**：Level 2 达到真实 35mm 物理几何与胶卷乳剂特征精度，非空整卷删除兼具防误操作安全性与账本审计完整性，全线具备进入 `Stage 2C` 真机 QA Gate 与 `v1.0.0` 发版条件。
+
+## ADR-020：Stage 2D-7 暗房光学融合、PrintFile 35-6B 物理质感、ISO 1007 几何纠偏与 4× 西德观片器
+* **状态**：Accepted（2026-12-10）
+* **背景**：`Stage 2D-6C` 真机验收中发现商业棚拍暗盒在 `#12110F` 暗房柜腔中光比偏亮略显悬浮、Level 1 底片袋缺少物理薄膜质感且微缩齿孔未与 ISO 1007 对齐、Level 2 齿孔存在暗色描边与 Fujifilm 半格号左右顺序倒置、横滑 `rAF` 每帧触发 `setState` 影响 120Hz 纯度，以及卷详情返回干燥箱 FLIP 时偶发其余暗盒空白/目标重影与 `RE-ROLL` 折行。
+* **决策**：
+  1. **纯前端四层暗房光学融合**：干燥箱与收藏柜商用暗盒统一压光（`unexposed_black` 豁免），干燥箱叠加自遮罩顶亮底暗受光层及全列数最左/最右列柜壁侧暗角；`48px` 拉丝台面叠加前后进深（`#141210` → `#211E1A` → `#141210`）与中央顶灯漫反射，配合接触黑缝、扩散投影与轻量镜像彩影；收藏柜单元格 `::after` 压入木格顶檐阴影。
+  2. **PrintFile 35-6B 与 Level 2 ISO 1007 几何/极性/性能修复**：Level 1 改为 `2px` 锐利微倒角、`18px` 丝印顶条、热压封口双细线、条件式有片薄膜隆起（峰值 `0.055`）与同源 SVG `<pattern>` 连续微缩齿孔；Level 2 删除齿孔暗描边恢复 D50 真镂空透光极性、按 E-6(`#0D0C0B`) / C-41(`#1E150F`) / B&W(`#1B1C1E`) 区分片基密度、修正 Fujifilm 边字为 `02 → ▷02A → 03 → ▷03A`，并移除 `.strip-modal-backdrop` `backdrop-filter` 与 120Hz 横滑逐帧 `setState`。
+  3. **Level 1 ↔ Level 2「俯身放镜」FLIP 与固定 4× 西德观片器（`WestGermanLoupe4xOverlay.tsx`）**：基于单帧槽位 `DOMRect` 的 WAAPI FLIP 配合观片器 `scale(1.16) → 1.0` 阻尼落焦；观片器透光圆孔 $D = \min(\text{calc}(\text{var(--l2-frame-w)} \times 1.29),\ 94\text{vw},\ 62\text{dvh})$ 确保居中 `36×24` 四角零裁切且 100% 绝对通透，外环哑黑阳极氧化金属与纯 GPU 烟灰径向渐变裙边压暗相邻帧至 ~36%。
+  4. **WAAPI 原子 FLIP 与快捷菜单防折行**：`App.tsx` 采用 `ghost.animate().onfinish` 原子恢复目标 `visibility` 并销毁飞行层（配合 `loading="eager"`），彻底清零返回干燥箱重影与空架闪烁；`.canister-quick-btn` 锁定单行 `white-space: nowrap`。
+* **影响**：纯前端闭环解决所有光学拟真与实机交互瑕疵（零后端/渲染引擎改动），详细规格见 [`docs/STAGE_2D7_SPEC.md`](./STAGE_2D7_SPEC.md)。

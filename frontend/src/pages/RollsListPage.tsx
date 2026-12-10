@@ -480,7 +480,7 @@ export function RollsListPage({
     const rect = anchorEl.getBoundingClientRect();
     const vw = window.innerWidth;
     const vh = window.innerHeight;
-    const barW = 196;
+    const barW = 224;
     const left = clamp(rect.left + rect.width / 2 - barW / 2, 12, Math.max(12, vw - barW - 12));
     const preferTop = rect.top > 130 ? rect.top - 52 : Math.min(vh - 64, rect.bottom + 8);
     setQuickMenu({ roll, left, top: preferTop });
@@ -664,15 +664,26 @@ export function RollsListPage({
                               className="dry-cabinet-tier-grid"
                               style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
                             >
-                              {tierRolls.map((roll) => (
-                                <CanisterCard
-                                  key={roll.id}
-                                  roll={roll}
-                                  onOpenRoll={onOpenRoll}
-                                  onLongPress={handleCardLongPress}
-                                  isQuickMenuOpen={quickMenu?.roll.id === roll.id}
-                                />
-                              ))}
+                              {tierRolls.map((roll, colIdx) => {
+                                const edgeSide =
+                                  cols <= 1
+                                    ? "both"
+                                    : colIdx === 0
+                                      ? "left"
+                                      : colIdx === cols - 1
+                                        ? "right"
+                                        : null;
+                                return (
+                                  <CanisterCard
+                                    key={roll.id}
+                                    roll={roll}
+                                    onOpenRoll={onOpenRoll}
+                                    onLongPress={handleCardLongPress}
+                                    isQuickMenuOpen={quickMenu?.roll.id === roll.id}
+                                    edgeSide={edgeSide}
+                                  />
+                                );
+                              })}
                             </div>
                             <div className="dry-cabinet-plank" aria-hidden="true" />
                           </div>

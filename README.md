@@ -119,8 +119,9 @@ PYTHONPATH=. .venv/bin/pytest modal_worker/tests/ -q
 ## Governance & Documentation
 
 * [`docs/PRD.md`](./docs/PRD.md) — Product requirements, scope boundaries, REST v1 contracts & acceptance criteria
-* [`docs/DECISIONS.md`](./docs/DECISIONS.md) — Architecture Decision Records (`ADR-001` through `ADR-019`)
+* [`docs/DECISIONS.md`](./docs/DECISIONS.md) — Architecture Decision Records (`ADR-001` through `ADR-020`)
 * [`docs/PWA_UX_AND_QA_GUIDE.md`](./docs/PWA_UX_AND_QA_GUIDE.md) — Optical UI aesthetics, gesture matrix & QA gate checklist
+* [`docs/STAGE_2D7_SPEC.md`](./docs/STAGE_2D7_SPEC.md) — Stage 2D-7 optical fusion, PrintFile 35-6B, ISO 1007 & 4× West German loupe spec
 * [`docs/REAL_DEVICE_TEST_MANUAL.md`](./docs/REAL_DEVICE_TEST_MANUAL.md) — Photographer-perspective iPhone / iPad field verification manual
 * [`agent.md`](./agent.md) — Engineering handbook and operational guardrails
 
@@ -129,7 +130,7 @@ PYTHONPATH=. .venv/bin/pytest modal_worker/tests/ -q
 | Stage | Scope | Status |
 | :--- | :--- | :--- |
 | **Stage -1 – 1** | Repo governance, `noahhaasis/negs` calibration, control plane, Modal Volume v2 & ledger circuit breakers | **Completed** |
-| **Stage 2D (`2D-1`–`2D-6C`)** | Full lifecycle (`ADD DNG`/`DEV +N`/`RE-ROLL`/`REMOVE`/`DELETE ROLL`), 27+1 stocks, 1960s West German UI, 120Hz gesture matrix, borosilicate tank, ISO 1007 SVG strip & 5-family brand rebates | **Completed** |
+| **Stage 2D (`2D-1`–`2D-7`)** | Full lifecycle (`ADD DNG`/`DEV +N`/`RE-ROLL`/`REMOVE`/`DELETE ROLL`), 27+1 stocks, 1960s West German UI, darkroom optical fusion, PrintFile 35-6B, 120Hz gesture matrix, borosilicate tank, ISO 1007 SVG strip, 5-family brand rebates & fixed 4× optical loupe | **Completed** |
 | **Stage 2D-2 (Canisters)** | Custom AI-rendered 28-canister set (**14/27 retro canisters live** with `--body-height-ratio 0.85` & darkroom edge-wrap; remaining stocks fall back to `unexposed_black` post-`v1.0.0`) | **14/27 Live · Remainder Deferred** |
 | **Stage 2C** | Final `mac-server` deployment, golden suite & real-device iPhone/iPad QA Gate → **`v1.0.0` Tag** | **Ready** |
 | **Stage 3** | Long-term cold archiving, push notifications, CI & multi-lens calibration | Planned |

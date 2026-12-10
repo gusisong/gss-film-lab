@@ -330,6 +330,8 @@ export function ShadowboxView({
               );
             }
             const meta = getStockMeta(roll.default_stock);
+            const isUnexposedAsset =
+              !roll.stock_locked || (roll.total_frames === 0 && !roll.raw_purged);
             const isScrubActive = scrubRoll?.id === roll.id;
             return (
               <button
@@ -349,9 +351,9 @@ export function ShadowboxView({
                 aria-label={`${roll.title} · ${meta.shortName} · ${roll.total_frames}/${roll.max_frames}`}
               >
                 <img
-                  src={meta.canisterThumbImage}
-                  alt={meta.shortName}
-                  className="shadowbox-thumb"
+                  src={isUnexposedAsset ? UNEXPOSED_CANISTER_THUMB : meta.canisterThumbImage}
+                  alt={isUnexposedAsset ? "UNEXPOSED" : meta.shortName}
+                  className={`shadowbox-thumb ${isUnexposedAsset ? "is-unexposed-asset" : ""}`}
                   loading="eager"
                   decoding="async"
                   draggable={false}
@@ -359,6 +361,7 @@ export function ShadowboxView({
                     if (e.currentTarget.dataset.fallbackApplied) return;
                     e.currentTarget.dataset.fallbackApplied = "1";
                     e.currentTarget.src = UNEXPOSED_CANISTER_THUMB;
+                    e.currentTarget.classList.add("is-unexposed-asset");
                   }}
                 />
               </button>

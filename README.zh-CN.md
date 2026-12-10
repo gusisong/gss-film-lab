@@ -119,8 +119,9 @@ PYTHONPATH=. .venv/bin/pytest modal_worker/tests/ -q
 ## 治理文档导航
 
 * [`docs/PRD.md`](./docs/PRD.md) — 产品需求规格、严格裁剪边界、REST v1 契约与验收标准
-* [`docs/DECISIONS.md`](./docs/DECISIONS.md) — 关键架构决策记录（`ADR-001` 至 `ADR-019`）
+* [`docs/DECISIONS.md`](./docs/DECISIONS.md) — 关键架构决策记录（`ADR-001` 至 `ADR-020`）
 * [`docs/PWA_UX_AND_QA_GUIDE.md`](./docs/PWA_UX_AND_QA_GUIDE.md) — PWA 零汉字光学器材美学、手势交互规范与 QA Gate 清单
+* [`docs/STAGE_2D7_SPEC.md`](./docs/STAGE_2D7_SPEC.md) — Stage 2D-7 暗房光学融合、PrintFile 35-6B、ISO 1007 纠偏与 4× 观片器规格说明书
 * [`docs/REAL_DEVICE_TEST_MANUAL.md`](./docs/REAL_DEVICE_TEST_MANUAL.md) — 摄影师视角 iPhone / iPad 实机暗房验收手册
 * [`agent.md`](./agent.md) — AI Agent 与工程开发操作手册及不可逾越红线
 
@@ -129,7 +130,7 @@ PYTHONPATH=. .venv/bin/pytest modal_worker/tests/ -q
 | 阶段 | 目标 | 状态 |
 | :--- | :--- | :--- |
 | **阶段 -1 – 1** | 仓库治理、`noahhaasis/negs` 光谱定标、本地控制面、Modal Volume v2 与账本熔断 | **已完成** |
-| **阶段 2D（`2D-1`–`2D-6C`）** | 完整卷/帧生命周期（`ADD DNG`/`DEV +N`/`RE-ROLL`/`REMOVE`/`DELETE ROLL`）、27+1 款胶卷、60s 西德图录 UI、120Hz 手势仲裁、硼硅玻璃显影缸、ISO 1007 连续 SVG 齿孔轨与 5 大家族边字 | **已完成** |
+| **阶段 2D（`2D-1`–`2D-7`）** | 完整卷/帧生命周期（`ADD DNG`/`DEV +N`/`RE-ROLL`/`REMOVE`/`DELETE ROLL`）、27+1 款胶卷、60s 西德图录 UI、暗房光学融合、PrintFile 35-6B 质感、120Hz 手势仲裁、硼硅玻璃显影缸、ISO 1007 连续齿孔轨、5 大家族边字与 4× 西德观片器 | **已完成** |
 | **阶段 2D-2（暗盒资产）** | 28 枚 AI 定制商业暗盒（**第一批 14 款复古暗盒已实装**，`--body-height-ratio 0.85` + 暗室收边；余 13 款安全兜底 `unexposed_black` 并后置至 `v1.0.0` 之后） | **14/27 已上线 · 余项后置** |
 | **阶段 2C** | `mac-server` 最终部署、黄金样张回归与真机 QA Gate → 发布不可变 **`v1.0.0`** Tag | **就绪待检** |
 | **阶段 3** | 长周期冷热归档、推送通知、CI 与多镜头标定 | 规划预留 |

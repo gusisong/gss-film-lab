@@ -223,6 +223,13 @@
 - [x] 非空整卷安全删除（`DELETE ROLL`）：`DELETE /api/v1/rolls/{roll_id}` 兼容空卷无体请求，非空卷（含红蜡笔划除帧）拦截活跃任务（`409 ACTIVE_JOBS_RUNNING`）并要求 `confirm_title == roll.title`（`409 CONFIRM_TITLE_MISMATCH`），原子事务删库（不触碰 `modal_usage_ledger`）后将 `rolls/<slug>` 与 `immich-prints/<slug>` 原子重命名为 `.deleting_<uuid>` 再清理；前端仅在卷详情右上角 `···` 最底部提供复古暗红 `DELETE ROLL` 及 GitHub 式精确确认弹窗（禁用 iOS 自动大写/纠正/智能拼写）。
 - [x] 全仓文档口径统一（清除 `#161618` 与 `RE-ROLL` + `print_dirty` 旧描述）并核验云端 27 份 `noahhaasis/negs` Profile 打包就绪。
 
+### 阶段 2D-7：暗房光学融合、PrintFile 35-6B 物理质感、ISO 1007 几何纠偏与 4× 西德观片器（已完成，详见 [`docs/STAGE_2D7_SPEC.md`](./STAGE_2D7_SPEC.md)）
+- [x] 暗盒暗房光学融合：干燥箱与收藏柜商业暗盒压光（`unexposed_black` 豁免）、干燥箱自遮罩柱面受光与最左/最右列柜壁侧暗角、`48px` 拉丝台面进深抬亮与真落地三件套（接触黑缝 / 扩散投影 / 低反光彩影），以及收藏柜木格顶檐压影。
+- [x] PrintFile 35-6B 物理精修：`2px` 锐利微倒角、`18px` 丝印顶条、热压封口双细线、有片通道轻微隆起反光与空槽贴平对比、同源连续 SVG `<pattern>` 微缩齿孔与 1:1 槽位对齐。
+- [x] Level 2 ISO 1007 几何/极性/性能修复：单一连续 `38×35` 坐标系（`1.98×2.80` 齿孔、`rx=0.50`、跨帧净距 `2.77`）、移除齿孔暗描边恢复 D50 镂空透光极性、区分 E-6 / C-41 / B&W 片基密度、修正 Fujifilm 边字递增顺序为 `02 → ▷02A → 03 → ▷03A`，并取消 120Hz 横滑逐帧 `setState` 与重型 `backdrop-filter`。
+- [x] Level 1 ↔ Level 2 单帧 WAAPI「俯身放镜」FLIP 动效与固定 4× 西德光学观片器（`WestGermanLoupe4xOverlay.tsx`）：居中画幅零裁切零暗角，哑黑阳极氧化金属内环与纯 GPU 烟灰亚克力裙边压暗相邻帧至 ~36%，进入 Level 3 彻底消失。
+- [x] 清零返回干燥箱 WAAPI 原子 FLIP 重影/空架闪烁与长按快捷菜单 `RE-ROLL` 折行瑕疵。
+
 ### 阶段 2C：最终真机 QA Gate 与 `v1.0.0` 发布
 - [ ] 完成 `mac-server` 重新部署、黄金样张回归与 `mac-server-telemetry.jsonl` 遥测记录。
 - [ ] 完成第 5 节全部 iPhone / iPad 真机实测（配合 [`docs/REAL_DEVICE_TEST_MANUAL.md`](./REAL_DEVICE_TEST_MANUAL.md)），打下不可变 `v1.0.0` Git Tag。

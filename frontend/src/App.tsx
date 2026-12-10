@@ -39,14 +39,6 @@ interface FlipRect {
   height: number;
 }
 
-interface FlipFlightState {
-  src: string;
-  from: FlipRect;
-  to: FlipRect;
-  active: boolean;
-  direction: "in" | "out";
-}
-
 function toFlipRect(r: DOMRect): FlipRect {
   return { left: r.left, top: r.top, width: r.width, height: r.height };
 }
@@ -86,20 +78,97 @@ export function App() {
   const [storageStatus, setStorageStatus] = useState<StorageStatusResponse | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const [flipFlight, setFlipFlight] = useState<FlipFlightState | null>(null);
   const dockCanisterRef = useRef<HTMLImageElement | null>(null);
   const pendingFlipInRef = useRef<{ rollId: string; src: string; from: FlipRect } | null>(null);
   const pendingFlipOutRef = useRef<{ rollId: string; src: string; from: FlipRect } | null>(null);
-  const flipCleanupTimerRef = useRef<number | null>(null);
+  const activeFlipCleanupRef = useRef<(() => void) | null>(null);
 
-  const clearFlipTimers = useCallback(() => {
-    if (flipCleanupTimerRef.current !== null) {
-      window.clearTimeout(flipCleanupTimerRef.current);
-      flipCleanupTimerRef.current = null;
+  const clearActiveFlip = useCallback(() => {
+    if (activeFlipCleanupRef.current) {
+      activeFlipCleanupRef.current();
+      activeFlipCleanupRef.current = null;
     }
   }, []);
 
-  useEffect(() => () => clearFlipTimers(), [clearFlipTimers]);
+  useEffect(() => () => clearActiveFlip(), [clearActiveFlip]);
+
+  const runCanisterFlip = useCallback(
+    (src: string, from: FlipRect, to: FlipRect, targetToHide: HTMLElement) => {
+      clearActiveFlip();
+
+      targetToHide.style.visibility = "hidden";
+
+      const ghost = document.createElement("img");
+      ghost.src = src;
+      ghost.alt = "";
+      ghost.setAttribute("aria-hidden", "true");
+      ghost.className = "flip-canister-ghost";
+      ghost.style.left = `${from.left}px`;
+      ghost.style.top = `${from.top}px`;
+      ghost.style.width = `${from.width}px`;
+      ghost.style.height = `${from.height}px`;
+      ghost.style.transform = "translate3d(0, 0, 0) scale(1, 1)";
+      ghost.style.opacity = "1";
+      document.body.appendChild(ghost);
+
+      const dx = to.left - from.left;
+      const dy = to.top - from.top;
+      const sx = to.width / from.width;
+      const sy = to.height / from.height;
+
+      let cleaned = false;
+      let anim: Animation | null = null;
+      let fallbackTimer: number | null = null;
+
+      const finish = () => {
+        if (cleaned) return;
+        cleaned = true;
+        if (fallbackTimer !== null) {
+          window.clearTimeout(fallbackTimer);
+          fallbackTimer = null;
+        }
+        targetToHide.style.visibility = "";
+        ghost.remove();
+        if (activeFlipCleanupRef.current === cleanup) {
+          activeFlipCleanupRef.current = null;
+        }
+      };
+
+      const cleanup = () => {
+        if (anim) {
+          anim.onfinish = null;
+          anim.oncancel = null;
+          anim.cancel();
+        }
+        finish();
+      };
+
+      activeFlipCleanupRef.current = cleanup;
+
+      if (typeof ghost.animate === "function") {
+        anim = ghost.animate(
+          [
+            { transform: "translate3d(0, 0, 0) scale(1, 1)", opacity: 1 },
+            {
+              transform: `translate3d(${dx.toFixed(2)}px, ${dy.toFixed(2)}px, 0) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`,
+              opacity: 1,
+            },
+          ],
+          {
+            duration: 360,
+            easing: "cubic-bezier(0.22, 1.03, 0.36, 1)",
+            fill: "forwards",
+          }
+        );
+        anim.onfinish = finish;
+        anim.oncancel = finish;
+        fallbackTimer = window.setTimeout(finish, 420);
+      } else {
+        finish();
+      }
+    },
+    [clearActiveFlip]
+  );
 
   const refreshGlobals = useCallback(async () => {
     const [rollsData, statsData, mStatus, sStatus] = await Promise.all([
@@ -200,26 +269,11 @@ export function App() {
     const to = toFlipRect(target.getBoundingClientRect());
     if (to.width <= 0 || to.height <= 0) return;
 
-    clearFlipTimers();
-    setFlipFlight({
-      src: pending.src,
-      from: pending.from,
-      to,
-      active: false,
-      direction: "in",
-    });
-    const raf = requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        setFlipFlight((prev) => (prev ? { ...prev, active: true } : null));
-      });
-    });
-    flipCleanupTimerRef.current = window.setTimeout(() => {
-      setFlipFlight(null);
-    }, 380);
-    return () => cancelAnimationFrame(raf);
-  }, [activeRoll, clearFlipTimers]);
+    const targetToHide = target.closest<HTMLElement>(".docked-canister-pic") ?? target;
+    runCanisterFlip(pending.src, pending.from, to, targetToHide);
+  }, [activeRoll, runCanisterFlip]);
 
-  // Trigger outbound FLIP flight back to Dry Cabinet shelf
+  // Trigger outbound FLIP flight back to Dry Cabinet shelf (atomic onfinish, other canisters stay visible)
   useLayoutEffect(() => {
     const pending = pendingFlipOutRef.current;
     if (!pending || activeRoll !== null) return;
@@ -232,24 +286,9 @@ export function App() {
     const to = getUndistortedFlipRect(target);
     if (to.width <= 0 || to.height <= 0) return;
 
-    clearFlipTimers();
-    setFlipFlight({
-      src: pending.src,
-      from: pending.from,
-      to,
-      active: false,
-      direction: "out",
-    });
-    const raf = requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        setFlipFlight((prev) => (prev ? { ...prev, active: true } : null));
-      });
-    });
-    flipCleanupTimerRef.current = window.setTimeout(() => {
-      setFlipFlight(null);
-    }, 380);
-    return () => cancelAnimationFrame(raf);
-  }, [activeRoll, clearFlipTimers, rolls]);
+    const targetToHide = target.closest<HTMLElement>(".canister-picture") ?? target;
+    runCanisterFlip(pending.src, pending.from, to, targetToHide);
+  }, [activeRoll, rolls, runCanisterFlip]);
 
   const handleVerifyPin = useCallback(
     async (pin: string): Promise<boolean> => {
@@ -481,7 +520,6 @@ export function App() {
             roll={activeRoll}
             isDemoMode={filmLabApi.isDemoMode}
             dockCanisterRef={dockCanisterRef}
-            hideDockCanister={flipFlight?.direction === "in"}
             onBack={handleBackFromRoll}
             onRenameRoll={handleRenameRoll}
             onToggleSelection={handleToggleSelection}
@@ -515,31 +553,6 @@ export function App() {
           />
         )}
       </main>
-
-      {/* GPU-Composited FLIP Canister Ghost */}
-      {flipFlight && (
-        <img
-          src={flipFlight.src}
-          alt=""
-          aria-hidden="true"
-          className="flip-canister-ghost"
-          style={{
-            left: `${flipFlight.from.left}px`,
-            top: `${flipFlight.from.top}px`,
-            width: `${flipFlight.from.width}px`,
-            height: `${flipFlight.from.height}px`,
-            transform: flipFlight.active
-              ? `translate3d(${flipFlight.to.left - flipFlight.from.left}px, ${
-                  flipFlight.to.top - flipFlight.from.top
-                }px, 0) scale(${flipFlight.to.width / flipFlight.from.width}, ${
-                  flipFlight.to.height / flipFlight.from.height
-                })`
-              : "translate3d(0, 0, 0) scale(1, 1)",
-            opacity: flipFlight.active && flipFlight.direction === "out" ? 0.92 : 1,
-          }}
-          onTransitionEnd={() => setFlipFlight(null)}
-        />
-      )}
 
       <ModalStatusDrawer
         open={statusDrawerOpen}

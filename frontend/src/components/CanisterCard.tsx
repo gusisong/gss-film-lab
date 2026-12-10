@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import {
   RollSummary,
   UNEXPOSED_CANISTER_IMAGE,
+  UNEXPOSED_CANISTER_THUMB,
   getStockMeta,
 } from "../types/api";
 import { BorosilicateTankOverlay } from "./BorosilicateTankOverlay";
@@ -13,6 +14,7 @@ interface CanisterCardProps {
   onOpenRoll: (rollId: string) => void;
   onLongPress?: (roll: RollSummary, anchorEl: HTMLElement) => void;
   isQuickMenuOpen?: boolean;
+  edgeSide?: "left" | "right" | "both" | null;
 }
 
 export function isRollUndeveloped(roll: RollSummary): boolean {
@@ -47,11 +49,13 @@ export function CanisterCard({
   onOpenRoll,
   onLongPress,
   isQuickMenuOpen = false,
+  edgeSide = null,
 }: CanisterCardProps) {
   const unexposed = isRollUndeveloped(roll);
   const stockMeta = getStockMeta(roll.default_stock);
   const canisterPng = unexposed ? UNEXPOSED_CANISTER_IMAGE : stockMeta.canisterImage;
   const [imgFallback, setImgFallback] = useState(false);
+  const [reflectionHidden, setReflectionHidden] = useState(false);
   const [isPressingLong, setIsPressingLong] = useState(false);
 
   const btnRef = useRef<HTMLButtonElement | null>(null);
@@ -61,6 +65,7 @@ export function CanisterCard({
 
   useEffect(() => {
     setImgFallback(false);
+    setReflectionHidden(false);
   }, [canisterPng]);
 
   const cancelLongPress = () => {
@@ -74,8 +79,20 @@ export function CanisterCard({
 
   useEffect(() => () => cancelLongPress(), []);
 
-  const resolvedPng = imgFallback ? UNEXPOSED_CANISTER_IMAGE : canisterPng;
+  const isUnexposedAsset = unexposed || imgFallback;
+  const resolvedPng = isUnexposedAsset ? UNEXPOSED_CANISTER_IMAGE : canisterPng;
   const resolvedWebp = resolvedPng.replace(/\.png$/i, ".webp");
+  const resolvedThumbWebp = isUnexposedAsset
+    ? UNEXPOSED_CANISTER_THUMB
+    : stockMeta.canisterThumbImage;
+  const edgeClass =
+    edgeSide === "both"
+      ? "is-edge-left is-edge-right"
+      : edgeSide === "left"
+        ? "is-edge-left"
+        : edgeSide === "right"
+          ? "is-edge-right"
+          : "";
   const tank = getTankState(roll);
   const dateLabel = formatRollMonthDay(roll.captured_at, roll.created_at);
 
@@ -133,19 +150,36 @@ export function CanisterCard({
       aria-label={`${roll.title} · ${unexposed ? "UNEXPOSED" : stockMeta.shortName} · ${roll.total_frames}/${roll.max_frames}`}
     >
       <div className="canister-stage">
-        <span className="canister-contact-shadow" aria-hidden="true" />
+        <span className="canister-cast-shadow" aria-hidden="true" />
+        <span className="canister-contact-ao" aria-hidden="true" />
+        {!reflectionHidden && (
+          <img
+            src={resolvedThumbWebp}
+            alt=""
+            aria-hidden="true"
+            className="canister-deck-reflection"
+            loading="eager"
+            draggable={false}
+            onError={() => setReflectionHidden(true)}
+          />
+        )}
         <picture className="canister-picture">
           <source srcSet={resolvedWebp} type="image/webp" />
           <img
             src={resolvedPng}
             alt={unexposed ? "Unexposed 35mm Canister" : stockMeta.displayName}
-            className="canister-asset"
+            className={`canister-asset ${isUnexposedAsset ? "is-unexposed-asset" : ""}`}
             data-roll-canister={roll.id}
-            loading="lazy"
+            loading="eager"
             draggable={false}
             onError={() => {
               if (!unexposed && !imgFallback) setImgFallback(true);
             }}
+          />
+          <span
+            className={`canister-ambient-mask ${edgeClass}`}
+            style={{ "--canister-mask-url": `url("${resolvedWebp}")` } as CSSProperties}
+            aria-hidden="true"
           />
         </picture>
 

@@ -1,4 +1,4 @@
-import { ChangeEvent, FormEvent, RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { ChangeEvent, FormEvent, RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePinchHierarchy } from "../hooks/usePinchHierarchy";
 import {
   IconBack,
@@ -93,6 +93,7 @@ export function RollWorkspacePage({
   const [stripIndex, setStripIndex] = useState<number | null>(null);
   const [stripFocusFrameId, setStripFocusFrameId] = useState<string | null>(null);
   const [stripFocusSlotNumber, setStripFocusSlotNumber] = useState<number | null>(null);
+  const [stripOriginRect, setStripOriginRect] = useState<DOMRect | null>(null);
   const [loupeIndex, setLoupeIndex] = useState<number | null>(null);
   const [showOverflow, setShowOverflow] = useState(false);
   const [stockDrawerMode, setStockDrawerMode] = useState<"dev" | "reroll" | null>(null);
@@ -137,6 +138,13 @@ export function RollWorkspacePage({
   const onBackRef = useRef(onBack);
   onBackRef.current = onBack;
 
+  const getSleeveSlotRect = useCallback((slotNumber: number): DOMRect | null => {
+    const el = lightboxPlateRef.current?.querySelector<HTMLElement>(
+      `[data-sleeve-slot="${slotNumber}"]`
+    );
+    return el ? el.getBoundingClientRect() : null;
+  }, []);
+
   usePinchHierarchy({
     targetRef: lightboxPlateRef,
     enabled: activeTab === "contact" && !anyOverlayOpen,
@@ -144,8 +152,13 @@ export function RollWorkspacePage({
     onPinchOut: () => {
       if (populatedStrips.length === 0) return;
       const targetStrip = Math.min(lastStripPosRef.current.stripIdx, populatedStrips.length - 1);
+      const targetSlot =
+        lastStripPosRef.current.slotNumber ??
+        populatedStrips[targetStrip]?.[0]?.slotNumber ??
+        null;
+      setStripOriginRect(targetSlot !== null ? getSleeveSlotRect(targetSlot) : null);
       setStripFocusFrameId(lastStripPosRef.current.frameId);
-      setStripFocusSlotNumber(lastStripPosRef.current.slotNumber);
+      setStripFocusSlotNumber(targetSlot);
       setStripIndex(targetStrip);
     },
   });
@@ -708,10 +721,23 @@ export function RollWorkspacePage({
     if (idx >= 0) setLoupeIndex(idx);
   };
 
-  const openStripAt = (populatedIdx: number, frameId: string | null, slotNumber: number | null = null) => {
-    lastStripPosRef.current = { stripIdx: populatedIdx, frameId, slotNumber };
+  const openStripAt = (
+    populatedIdx: number,
+    frameId: string | null,
+    slotNumber: number | null = null,
+    originEl: HTMLElement | null = null
+  ) => {
+    const resolvedSlot =
+      slotNumber ?? populatedStrips[populatedIdx]?.[0]?.slotNumber ?? null;
+    const originRect = originEl
+      ? originEl.getBoundingClientRect()
+      : resolvedSlot !== null
+        ? getSleeveSlotRect(resolvedSlot)
+        : null;
+    lastStripPosRef.current = { stripIdx: populatedIdx, frameId, slotNumber: resolvedSlot };
+    setStripOriginRect(originRect);
     setStripFocusFrameId(frameId);
-    setStripFocusSlotNumber(slotNumber);
+    setStripFocusSlotNumber(resolvedSlot);
     setStripIndex(populatedIdx);
   };
 
@@ -958,6 +984,12 @@ export function RollWorkspacePage({
               !isUnexposed && defaultMeta.category === "positive" ? "is-reversal" : "is-negative"
             } ${roll.frames.length === 0 ? "is-blank-sleeve" : ""}`}
           >
+            <div className="printfile-header-strip" aria-hidden="true">
+              <span className="printfile-header-silkscreen mono">
+                PRINT FILE® · 35-6B · ARCHIVAL PRESERVERS
+              </span>
+            </div>
+
             {roll.frames.length === 0 && !roll.raw_purged && (
               <button
                 type="button"
@@ -979,6 +1011,7 @@ export function RollWorkspacePage({
                 const firstNum = rowCells.find((c) => c.frame)?.frame?.frame_number ?? "";
                 const lastNum =
                   [...rowCells].reverse().find((c) => c.frame)?.frame?.frame_number ?? "";
+                const miniPatId = `mini-perf-pat-${rIdx}`;
 
                 return (
                   <div
@@ -993,19 +1026,42 @@ export function RollWorkspacePage({
                     }
                   >
                     <div className="mini-film-strip">
-                      <div className="mini-sprocket-row" aria-hidden="true">
-                        {rowCells.map((cell, slotIdx) => (
-                          <div
-                            key={`mt-${rIdx}-${slotIdx}`}
-                            className={`mini-sprocket-slot ${cell.frame ? "" : "is-empty"}`}
+                      <svg
+                        className="mini-sprocket-svg"
+                        viewBox="0 0 228 4.2"
+                        preserveAspectRatio="none"
+                        aria-hidden="true"
+                      >
+                        <defs>
+                          <pattern
+                            id={miniPatId}
+                            width="4.75"
+                            height="4.2"
+                            patternUnits="userSpaceOnUse"
                           >
-                            {cell.frame &&
-                              Array.from({ length: 8 }).map((__, hIdx) => (
-                                <span key={hIdx} className="mini-perf" />
-                              ))}
-                          </div>
-                        ))}
-                      </div>
+                            <rect
+                              x="1.385"
+                              y="0.7"
+                              width="1.98"
+                              height="2.8"
+                              rx="0.50"
+                              className="mini-perf-hole"
+                            />
+                          </pattern>
+                        </defs>
+                        {rowCells.map((cell, slotIdx) =>
+                          cell.frame !== null || cell.isCutout ? (
+                            <rect
+                              key={`mt-${rIdx}-${slotIdx}`}
+                              x={slotIdx * 38}
+                              y={0}
+                              width={38}
+                              height={4.2}
+                              fill={`url(#${miniPatId})`}
+                            />
+                          ) : null
+                        )}
+                      </svg>
 
                       <div className="mini-six-cells">
                         {rowCells.map((cell, slotIdx) => {
@@ -1017,17 +1073,28 @@ export function RollWorkspacePage({
                                   key={`cut-${rIdx}-${slotIdx}`}
                                   role="button"
                                   tabIndex={0}
+                                  data-sleeve-slot={cell.slotNumber}
                                   className="sleeve-cell is-cutout"
                                   aria-label={`CUT SLOT ${String(cell.slotNumber).padStart(2, "0")}A`}
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    openStripAt(populatedIdx, null, cell.slotNumber);
+                                    openStripAt(
+                                      populatedIdx,
+                                      null,
+                                      cell.slotNumber,
+                                      e.currentTarget
+                                    );
                                   }}
                                   onKeyDown={(e) => {
                                     if (e.key === "Enter" || e.key === " ") {
                                       e.preventDefault();
                                       e.stopPropagation();
-                                      openStripAt(populatedIdx, null, cell.slotNumber);
+                                      openStripAt(
+                                        populatedIdx,
+                                        null,
+                                        cell.slotNumber,
+                                        e.currentTarget
+                                      );
                                     }
                                   }}
                                 />
@@ -1036,6 +1103,7 @@ export function RollWorkspacePage({
                             return (
                               <div
                                 key={`empty-${rIdx}-${slotIdx}`}
+                                data-sleeve-slot={cell.slotNumber}
                                 className={`sleeve-cell ${cell.isCutout ? "is-cutout" : "empty"}`}
                               />
                             );
@@ -1064,6 +1132,7 @@ export function RollWorkspacePage({
                               key={frame.id}
                               role="button"
                               tabIndex={0}
+                              data-sleeve-slot={cell.slotNumber}
                               className={`sleeve-cell ${isCulled ? "culled" : ""} ${
                                 isPrintReady ? "is-print-ready" : ""
                               } ${isDirty ? "is-print-dirty" : ""} ${
@@ -1073,7 +1142,12 @@ export function RollWorkspacePage({
                               onClick={(e) => {
                                 e.stopPropagation();
                                 if (populatedIdx !== undefined) {
-                                  openStripAt(populatedIdx, frame.id, cell.slotNumber);
+                                  openStripAt(
+                                    populatedIdx,
+                                    frame.id,
+                                    cell.slotNumber,
+                                    e.currentTarget
+                                  );
                                 }
                               }}
                               onKeyDown={(e) => {
@@ -1081,7 +1155,12 @@ export function RollWorkspacePage({
                                   e.preventDefault();
                                   e.stopPropagation();
                                   if (populatedIdx !== undefined) {
-                                    openStripAt(populatedIdx, frame.id, cell.slotNumber);
+                                    openStripAt(
+                                      populatedIdx,
+                                      frame.id,
+                                      cell.slotNumber,
+                                      e.currentTarget
+                                    );
                                   }
                                 }
                               }}
@@ -1125,19 +1204,25 @@ export function RollWorkspacePage({
                         })}
                       </div>
 
-                      <div className="mini-sprocket-row" aria-hidden="true">
-                        {rowCells.map((cell, slotIdx) => (
-                          <div
-                            key={`mb-${rIdx}-${slotIdx}`}
-                            className={`mini-sprocket-slot ${cell.frame ? "" : "is-empty"}`}
-                          >
-                            {cell.frame &&
-                              Array.from({ length: 8 }).map((__, hIdx) => (
-                                <span key={hIdx} className="mini-perf" />
-                              ))}
-                          </div>
-                        ))}
-                      </div>
+                      <svg
+                        className="mini-sprocket-svg"
+                        viewBox="0 0 228 4.2"
+                        preserveAspectRatio="none"
+                        aria-hidden="true"
+                      >
+                        {rowCells.map((cell, slotIdx) =>
+                          cell.frame !== null || cell.isCutout ? (
+                            <rect
+                              key={`mb-${rIdx}-${slotIdx}`}
+                              x={slotIdx * 38}
+                              y={0}
+                              width={38}
+                              height={4.2}
+                              fill={`url(#${miniPatId})`}
+                            />
+                          ) : null
+                        )}
+                      </svg>
                     </div>
                   </div>
                 );
@@ -1306,7 +1391,12 @@ export function RollWorkspacePage({
           }}
           onOpenLoupe={openLoupeByFrame}
           onToggleSelection={onToggleSelection}
-          onClose={() => setStripIndex(null)}
+          originRect={stripOriginRect}
+          getSlotRect={getSleeveSlotRect}
+          onClose={() => {
+            setStripIndex(null);
+            setStripOriginRect(null);
+          }}
         />
       )}
 
