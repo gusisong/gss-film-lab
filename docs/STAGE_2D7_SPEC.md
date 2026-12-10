@@ -55,3 +55,12 @@
 
 1. **修复返回干燥箱 FLIP「其余暗盒消失 + 目标暗盒重影」**：采用 WAAPI `animate().onfinish` 原子切换，飞行期间仅将目标暗盒 `.canister-picture` 设为 `visibility: hidden`（其余暗盒全程可见且 `loading="eager"`），落槽同帧恢复 `visibility` 并销毁飞行层。
 2. **修复干燥箱长按快捷菜单 `RE-ROLL` 文字折行**：为 `.canister-quick-btn` 添加 `white-space: nowrap; flex-shrink: 0;` 并自适应 `width: max-content`。
+
+---
+
+## 六、Stage 2D-7B 真机实测二次精修（2026-12-11）
+
+1. **硼硅玻璃显影缸居中与液压流体动效**：`.borosilicate-tank-svg` 移入 `.canister-picture` 实现与暗盒 100% 同心与视差同步；新增液压位移过渡、液面波纹与上升微气泡；活跃显影/精冲期间轮询加密至 `1200ms` 并配合 `CanisterCard` 步间平滑爬升插值。
+2. **Level 2 双层同步 `1.28×` 光学放大与 3D 外扩镜身**：镜外桌面胶片带按 `0.78×` 比例渲染，镜孔内通过 `clip-path` + `rAF` 同步渲染 `1.282×` 放大层实现真实倍率差；`WestGermanLoupe4xOverlay` 升级为同心阶梯铝环 + 外扩烟灰亚克力锥形镜身。
+3. **PrintFile 35-6B 固定单页与实拍级拟物**：`6×6` 视图锁定 `100dvh` 零上下滚动；左侧增加 `16px` 7 孔（2+3+2）装订边距，顶部按实拍还原 `Print File® · ARCHIVAL PRESERVERS · STYLE NO. 35-6B · DATE / ASSIGNMENT / FILE NO`，并提亮磨砂无酸薄膜 D50 透光层。
+4. **干燥箱纵深、复古手写体、落地透视与潜影/边字修正**：新增固定底座（`DRY CABINET · 45% RH`）与左右内壁；引入离线自托管 `@fontsource/kalam` 复古手写体；压缩层间距、暗盒底边下沉紧踩层板前缘后方、顶部向下方单调压暗；移除上传 `LOADED` 提示条；未选卷（`!stock_locked` / `latent_ready`）隐藏全部边字并前后端协同适度提亮潜影轮廓。

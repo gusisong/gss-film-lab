@@ -245,11 +245,12 @@ export function RollsListPage({
 
         const yCenter = (relTop + relBottom) * 0.5;
         const d = clamp((yCenter - y0) / halfVp, -1, 1);
+        const normY = clamp(yCenter / Math.max(1, vpHeight), 0, 1);
 
         const deckTilt = clamp(63 - d * 5 - vel * 0.25, 56, 69);
         const deckScale = clamp(1.0 + d * 0.14 + vel * 0.008, 0.84, 1.16);
         const canisterParallaxY = clamp(d * -2.2 + vel * 0.18, -3.5, 3.5);
-        const tierShade = clamp(Math.max(0, d) * 0.24 + Math.max(0, -d) * 0.12, 0, 0.3);
+        const tierShade = clamp(normY * 0.36, 0, 0.38);
 
         el.style.setProperty("--shelf-deck-tilt", `${deckTilt.toFixed(2)}deg`);
         el.style.setProperty("--shelf-deck-scale", deckScale.toFixed(3));
@@ -539,8 +540,12 @@ export function RollsListPage({
 
   return (
     <section ref={rootRef} className="dry-cabinet-root">
-      {/* 0.78x Parallax Grain Backplate */}
+      {/* 0.65x Parallax Grain Backplate */}
       <div ref={backplateRef} className="dry-cabinet-backplate" aria-hidden="true" />
+
+      {/* Fixed Inner Cabinet Side Walls (Depth Framing) */}
+      <div className="dry-cabinet-wall dry-cabinet-wall-left" aria-hidden="true" />
+      <div className="dry-cabinet-wall dry-cabinet-wall-right" aria-hidden="true" />
 
       <div ref={scrollRef} className="dry-cabinet-scroll">
         <div ref={contentWrapRef} className="dry-cabinet-pull-wrap">
@@ -704,6 +709,13 @@ export function RollsListPage({
 
       {/* Viewport-Locked Overhead Warm-White Light Cone + Side Vignette */}
       <div className="dry-cabinet-light-cone" aria-hidden="true" />
+
+      {/* Fixed Dry Cabinet Dehumidifier Base Plinth */}
+      <div className="dry-cabinet-plinth" aria-hidden="true">
+        <div className="dry-cabinet-plinth-grille" />
+        <span className="dry-cabinet-plinth-label mono">DRY CABINET · 45% RH</span>
+        <div className="dry-cabinet-plinth-grille" />
+      </div>
 
       {/* Long-Press In-Place Canister Quick Action Bar */}
       {quickMenu && (

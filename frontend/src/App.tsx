@@ -219,20 +219,20 @@ export function App() {
     [rolls]
   );
 
-  // Conditional 2.5s polling ONLY when current roll or shelf has in-flight tasks (zero idle traffic)
+  // Conditional 1.2s polling ONLY when current roll or shelf has in-flight tasks (zero idle traffic)
   useEffect(() => {
     if (!authenticated) return;
     if (activeRollId) {
       if (!activeRollBusy) return;
       const timer = window.setInterval(() => {
         void refreshActiveRoll(activeRollId);
-      }, 2500);
+      }, 1200);
       return () => window.clearInterval(timer);
     }
     if (!anyShelfRollBusy) return;
     const timer = window.setInterval(() => {
       void refreshGlobals();
-    }, 2500);
+    }, 1200);
     return () => window.clearInterval(timer);
   }, [
     authenticated,

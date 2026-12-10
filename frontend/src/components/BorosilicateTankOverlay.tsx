@@ -14,15 +14,15 @@ export function BorosilicateTankOverlay({
   fillPct,
 }: BorosilicateTankOverlayProps) {
   const uid = useId().replace(/:/g, "");
-  const clampedPct = Math.max(18, Math.min(92, fillPct));
-  const yBase = 134;
-  const yMeniscus = Number((yBase - (clampedPct / 100) * 108).toFixed(2));
+  const clampedPct = Math.max(18, Math.min(94, fillPct));
+  const yTopMax = 26;
+  const fluidTravelPx = Number((((100 - clampedPct) / 100) * 108).toFixed(2));
 
   const isDev = mode === "developing";
-  const fluidTopColor = isDev ? "rgba(217, 138, 43, 0.42)" : "rgba(216, 222, 232, 0.34)";
-  const fluidBottomColor = isDev ? "rgba(154, 82, 16, 0.62)" : "rgba(148, 158, 174, 0.50)";
-  const meniscusFill = isDev ? "rgba(235, 162, 68, 0.34)" : "rgba(234, 240, 248, 0.28)";
-  const meniscusRim = isDev ? "rgba(255, 228, 184, 0.62)" : "rgba(255, 255, 255, 0.56)";
+  const fluidTopColor = isDev ? "rgba(217, 138, 43, 0.44)" : "rgba(216, 222, 232, 0.36)";
+  const fluidBottomColor = isDev ? "rgba(154, 82, 16, 0.64)" : "rgba(148, 158, 174, 0.52)";
+  const meniscusFill = isDev ? "rgba(235, 162, 68, 0.36)" : "rgba(234, 240, 248, 0.30)";
+  const meniscusRim = isDev ? "rgba(255, 228, 184, 0.66)" : "rgba(255, 255, 255, 0.58)";
 
   const bodyClipId = `tank-clip-${uid}`;
   const glassTintId = `tank-glass-${uid}`;
@@ -90,33 +90,48 @@ export function BorosilicateTankOverlay({
         strokeWidth="1"
       />
 
-      {/* Clipped liquid column + curved meniscus */}
+      {/* Clipped liquid column + hydraulic glide + meniscus wave + micro-bubbles */}
       <g clipPath={`url(#${bodyClipId})`}>
-        <path
-          d={`M 14.5 ${yMeniscus} L 14.5 134 A 45.5 9.3 0 0 0 105.5 134 L 105.5 ${yMeniscus} Z`}
-          fill={`url(#${fluidGradId})`}
-        />
-        <ellipse
-          cx="60"
-          cy={yMeniscus}
-          rx="45.2"
-          ry="9.0"
-          fill={`url(#${meniscusGradId})`}
-        />
-        {/* Front & back elliptical meniscus capillary lines */}
-        <path
-          d={`M 15 ${yMeniscus} A 45 9.0 0 0 1 105 ${yMeniscus}`}
-          fill="none"
-          stroke={meniscusRim}
-          strokeOpacity="0.38"
-          strokeWidth="0.9"
-        />
-        <path
-          d={`M 15 ${yMeniscus} A 45 9.0 0 0 0 105 ${yMeniscus}`}
-          fill="none"
-          stroke={meniscusRim}
-          strokeWidth="1.35"
-        />
+        <g
+          className="tank-fluid-group"
+          style={{ transform: `translateY(${fluidTravelPx}px)` }}
+        >
+          <rect
+            x="13"
+            y={yTopMax}
+            width="94"
+            height="120"
+            fill={`url(#${fluidGradId})`}
+          />
+          <g className="tank-meniscus-wave">
+            <ellipse
+              cx="60"
+              cy={yTopMax}
+              rx="45.6"
+              ry="9.0"
+              fill={`url(#${meniscusGradId})`}
+            />
+            <path
+              d={`M 14.5 ${yTopMax} Q 37 ${yTopMax - 2.2} 60 ${yTopMax} T 105.5 ${yTopMax}`}
+              fill="none"
+              stroke={meniscusRim}
+              strokeOpacity="0.46"
+              strokeWidth="1.0"
+            />
+            <path
+              d={`M 15 ${yTopMax} A 45 9.0 0 0 0 105 ${yTopMax}`}
+              fill="none"
+              stroke={meniscusRim}
+              strokeWidth="1.35"
+            />
+          </g>
+        </g>
+
+        {/* Subtle rising developer bubbles inside fluid */}
+        <circle cx="34" cy="126" r="1.35" fill={meniscusRim} className="tank-bubble b1" />
+        <circle cx="52" cy="130" r="1.0" fill={meniscusRim} className="tank-bubble b2" />
+        <circle cx="71" cy="124" r="1.5" fill={meniscusRim} className="tank-bubble b3" />
+        <circle cx="86" cy="129" r="1.15" fill={meniscusRim} className="tank-bubble b4" />
 
         {/* Symmetric left & right curved refraction highlight columns (wall thickness) */}
         <rect x="17.5" y="20" width="5.5" height="114" rx="2.5" fill={`url(#${specLeftId})`} opacity="0.45" />

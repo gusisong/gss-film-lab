@@ -111,6 +111,7 @@
   --font-sans: "LeicaSans", "D-DIN-PRO", "D-DIN", -apple-system, BlinkMacSystemFont, "SF Pro Text",
     "Helvetica Neue", sans-serif;
   --font-mono: "LG1050", "D-DIN-PRO", "D-DIN", "SF Mono", ui-monospace, Menlo, monospace;
+  --font-handwriting: "Kalam", "Architects Daughter", cursive;
 
   /* Spacing Scale */
   --space-1: 4px;

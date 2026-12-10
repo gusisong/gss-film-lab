@@ -24,6 +24,7 @@ export function isRollUndeveloped(roll: RollSummary): boolean {
 function getTankState(roll: RollSummary): {
   mode: "developing" | "printing";
   fillPct: number;
+  stepRoom: number;
 } | null {
   if (roll.printing_count > 0) {
     const denom = Math.max(1, roll.selected_count || roll.total_frames);
@@ -31,6 +32,7 @@ function getTankState(roll: RollSummary): {
     return {
       mode: "printing",
       fillPct: Math.round(Math.min(92, Math.max(22, 22 + ratio * 70))),
+      stepRoom: Math.max(6, Math.round(70 / denom)),
     };
   }
   if (roll.developing_count > 0) {
@@ -39,6 +41,7 @@ function getTankState(roll: RollSummary): {
     return {
       mode: "developing",
       fillPct: Math.round(Math.min(92, Math.max(22, 22 + ratio * 70))),
+      stepRoom: Math.max(6, Math.round(70 / denom)),
     };
   }
   return null;
@@ -94,6 +97,29 @@ export function CanisterCard({
           ? "is-edge-right"
           : "";
   const tank = getTankState(roll);
+  const [creepPct, setCreepPct] = useState<number>(tank?.fillPct ?? 0);
+  const tankMode = tank?.mode ?? null;
+  const tankFillPct = tank?.fillPct ?? 0;
+  const tankStepRoom = tank?.stepRoom ?? 0;
+
+  useEffect(() => {
+    if (!tankMode) {
+      setCreepPct(0);
+      return;
+    }
+    setCreepPct((prev) => Math.max(prev, tankFillPct));
+    const ceiling = Math.min(94, tankFillPct + tankStepRoom);
+    const id = window.setInterval(() => {
+      setCreepPct((prev) => {
+        const base = Math.max(prev, tankFillPct);
+        if (base >= ceiling) return base;
+        const delta = Math.max(0.4, (ceiling - base) * 0.14);
+        return Math.min(ceiling, Number((base + delta).toFixed(2)));
+      });
+    }, 400);
+    return () => window.clearInterval(id);
+  }, [tankMode, tankFillPct, tankStepRoom]);
+
   const dateLabel = formatRollMonthDay(roll.captured_at, roll.created_at);
 
   return (
@@ -181,16 +207,20 @@ export function CanisterCard({
             style={{ "--canister-mask-url": `url("${resolvedWebp}")` } as CSSProperties}
             aria-hidden="true"
           />
+          {tank && (
+            <BorosilicateTankOverlay
+              mode={tank.mode}
+              fillPct={Math.max(tank.fillPct, creepPct)}
+            />
+          )}
         </picture>
-
-        {tank && <BorosilicateTankOverlay mode={tank.mode} fillPct={tank.fillPct} />}
       </div>
 
       <div className="canister-caption">
         <div className="canister-line-title" title={roll.title}>
           {roll.title}
         </div>
-        <div className={`canister-line-meta mono ${unexposed ? "is-unexposed" : ""}`}>
+        <div className={`canister-line-meta ${unexposed ? "is-unexposed" : ""}`}>
           {unexposed ? (
             <span>
               UNEXPOSED · {roll.total_frames}/{roll.max_frames}

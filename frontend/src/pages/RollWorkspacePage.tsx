@@ -517,12 +517,8 @@ export function RollWorkspacePage({
     setNotice(null);
     setBusyLabel(`UPLOAD 0/${files.length}`);
     try {
-      const res = await onUploadFiles(files, (p) => {
+      await onUploadFiles(files, (p) => {
         setBusyLabel(p.statusLabel);
-      });
-      setNotice({
-        kind: "info",
-        text: `LOADED ${res.uploaded}${res.skippedDuplicates > 0 ? ` · SKIP ${res.skippedDuplicates}` : ""}`,
       });
     } catch (err) {
       setNotice({
@@ -766,7 +762,10 @@ export function RollWorkspacePage({
   const rollDateStr = formatRollDateFull(roll.captured_at, roll.created_at);
 
   return (
-    <section ref={workspaceRef} className="roll-workspace">
+    <section
+      ref={workspaceRef}
+      className={`roll-workspace ${activeTab === "contact" ? "is-contact-locked" : ""}`}
+    >
       <input
         ref={fileInputRef}
         type="file"
@@ -984,27 +983,63 @@ export function RollWorkspacePage({
               !isUnexposed && defaultMeta.category === "positive" ? "is-reversal" : "is-negative"
             } ${roll.frames.length === 0 ? "is-blank-sleeve" : ""}`}
           >
-            <div className="printfile-header-strip" aria-hidden="true">
-              <span className="printfile-header-silkscreen mono">
-                PRINT FILE® · 35-6B · ARCHIVAL PRESERVERS
-              </span>
+            {/* Left 7-Hole Binder Punch Margin */}
+            <div className="printfile-punch-margin" aria-hidden="true">
+              <div className="printfile-punch-group">
+                <span className="printfile-punch-hole" />
+                <span className="printfile-punch-hole" />
+              </div>
+              <div className="printfile-punch-group is-middle">
+                <span className="printfile-punch-hole" />
+                <span className="printfile-punch-hole" />
+                <span className="printfile-punch-hole" />
+              </div>
+              <div className="printfile-punch-group">
+                <span className="printfile-punch-hole" />
+                <span className="printfile-punch-hole" />
+              </div>
             </div>
 
-            {roll.frames.length === 0 && !roll.raw_purged && (
-              <button
-                type="button"
-                className="sleeve-load-center"
-                onClick={() => fileInputRef.current?.click()}
-                aria-label="LOAD DNG"
-              >
-                <span className="sleeve-load-ring">
-                  <IconPlus size={22} />
-                </span>
-                <span className="mono sleeve-load-text">LOAD</span>
-              </button>
-            )}
+            <div className="printfile-sheet-body">
+              <div className="printfile-memo-header" aria-hidden="true">
+                <div className="printfile-memo-top">
+                  <div className="printfile-logo-stack">
+                    <span className="printfile-logo-main">
+                      Print File<sup className="printfile-reg">®</sup>
+                    </span>
+                    <span className="printfile-logo-sub">ARCHIVAL PRESERVERS</span>
+                  </div>
+                  <span className="printfile-emulsion-note mono">INSERT EMULSION SIDE DOWN</span>
+                  <span className="printfile-style-no mono">STYLE NO. 35-6B</span>
+                </div>
+                <div className="printfile-memo-fields mono">
+                  <span className="printfile-memo-field">
+                    <em>DATE:</em> {rollDateStr}
+                  </span>
+                  <span className="printfile-memo-field is-assignment">
+                    <em>ASSIGNMENT:</em> {roll.title}
+                  </span>
+                  <span className="printfile-memo-field">
+                    <em>FILE NO:</em> {roll.total_frames}/{roll.max_frames}
+                  </span>
+                </div>
+              </div>
 
-            <div className="sleeve-strips-list">
+              {roll.frames.length === 0 && !roll.raw_purged && (
+                <button
+                  type="button"
+                  className="sleeve-load-center"
+                  onClick={() => fileInputRef.current?.click()}
+                  aria-label="LOAD DNG"
+                >
+                  <span className="sleeve-load-ring">
+                    <IconPlus size={22} />
+                  </span>
+                  <span className="mono sleeve-load-text">LOAD</span>
+                </button>
+              )}
+
+              <div className="sleeve-strips-list">
               {sleeveRows.map((rowCells, rIdx) => {
                 const populatedIdx = stripIndexMap[rIdx];
                 const hasAnyFrame = populatedIdx !== undefined;
@@ -1181,8 +1216,8 @@ export function RollWorkspacePage({
                                   src={thumbSrc}
                                   alt=""
                                   className={`sleeve-thumb-img ${isPortrait ? "is-portrait-ccw" : ""} ${
-                                    isEmerging ? "is-emerging" : ""
-                                  }`}
+                                    isReDeveloping ? "is-latent-preview" : ""
+                                  } ${isEmerging ? "is-emerging" : ""}`}
                                   loading="lazy"
                                   draggable={false}
                                 />
@@ -1227,6 +1262,7 @@ export function RollWorkspacePage({
                   </div>
                 );
               })}
+              </div>
             </div>
           </div>
 
@@ -1379,6 +1415,7 @@ export function RollWorkspacePage({
           frames={roll.frames}
           strips={populatedStrips}
           stripIndex={stripIndex}
+          isUnexposed={isUnexposed}
           initialFrameId={stripFocusFrameId}
           initialSlotNumber={stripFocusSlotNumber}
           onFocusChange={(sIdx, frameId, slotNumber) => {

@@ -207,4 +207,5 @@
   2. **PrintFile 35-6B 与 Level 2 ISO 1007 几何/极性/性能修复**：Level 1 改为 `2px` 锐利微倒角、`18px` 丝印顶条、热压封口双细线、条件式有片薄膜隆起（峰值 `0.055`）与同源 SVG `<pattern>` 连续微缩齿孔；Level 2 删除齿孔暗描边恢复 D50 真镂空透光极性、按 E-6(`#0D0C0B`) / C-41(`#1E150F`) / B&W(`#1B1C1E`) 区分片基密度、修正 Fujifilm 边字为 `02 → ▷02A → 03 → ▷03A`，并移除 `.strip-modal-backdrop` `backdrop-filter` 与 120Hz 横滑逐帧 `setState`。
   3. **Level 1 ↔ Level 2「俯身放镜」FLIP 与固定 4× 西德观片器（`WestGermanLoupe4xOverlay.tsx`）**：基于单帧槽位 `DOMRect` 的 WAAPI FLIP 配合观片器 `scale(1.16) → 1.0` 阻尼落焦；观片器透光圆孔 $D = \min(\text{calc}(\text{var(--l2-frame-w)} \times 1.29),\ 94\text{vw},\ 62\text{dvh})$ 确保居中 `36×24` 四角零裁切且 100% 绝对通透，外环哑黑阳极氧化金属与纯 GPU 烟灰径向渐变裙边压暗相邻帧至 ~36%。
   4. **WAAPI 原子 FLIP 与快捷菜单防折行**：`App.tsx` 采用 `ghost.animate().onfinish` 原子恢复目标 `visibility` 并销毁飞行层（配合 `loading="eager"`），彻底清零返回干燥箱重影与空架闪烁；`.canister-quick-btn` 锁定单行 `white-space: nowrap`。
-* **影响**：纯前端闭环解决所有光学拟真与实机交互瑕疵（零后端/渲染引擎改动），详细规格见 [`docs/STAGE_2D7_SPEC.md`](./STAGE_2D7_SPEC.md)。
+  5. **Stage 2D-7B 真机实测精修（2026-12-11）**：显影缸同心对齐 + 液压/微气泡动效与 `1200ms` 活跃轮询；Level 2 双层 `0.78× / 1.28×` 同步放大与 3D 外扩锥形镜身；PrintFile 35-6B 固定 `100dvh` 零竖滚 + 7 孔装订边距 + `Print File®` 备忘顶栏；干燥箱固定底座/左右内壁/`Kalam` 本地手写体/落地透视修正；移除 `LOADED` 提示条、修复未选卷误显边字，并前后端协同适度提亮潜影可见度。
+* **影响**：纯前端闭环（含 `dng_validator.py` 潜影温和提亮）解决所有光学拟真与实机交互瑕疵，详细规格见 [`docs/STAGE_2D7_SPEC.md`](./STAGE_2D7_SPEC.md)。
