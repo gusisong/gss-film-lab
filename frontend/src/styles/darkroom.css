@@ -1909,11 +1909,12 @@ body::-webkit-scrollbar {
 }
 
 /* Plan A 20-deg Cylindrical Borosilicate Glass Developing Tank (Pure SVG, zero backdrop-filter) */
+/* Centered over the actual cylinder body axis (45.1% across 660x840 canister asset) */
 .borosilicate-tank-svg {
   position: absolute;
-  left: 50%;
+  left: 45.1%;
   bottom: 0;
-  width: 96%;
+  width: 82%;
   height: 100%;
   transform: translateX(-50%);
   z-index: 4;
@@ -2086,9 +2087,22 @@ body::-webkit-scrollbar {
 }
 
 .roll-workspace.is-contact-locked {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  width: 100%;
   height: 100dvh;
   max-height: 100dvh;
   overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: pan-x;
+  background: var(--bg-canvas);
+}
+
+.roll-workspace.is-contact-locked .ws-sticky-header {
+  position: relative;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .ws-sticky-header {
@@ -3366,10 +3380,10 @@ body::-webkit-scrollbar {
 }
 
 .l2-middle-viewport {
-  --l2-bay-w: clamp(276px, 76vw, 360px);
+  --l2-bay-w: clamp(256px, 70vw, 344px);
   --l2-table-bay-w: calc(var(--l2-bay-w) * 0.78);
   --l2-frame-w: calc(var(--l2-bay-w) * 36 / 38);
-  --l2-loupe-d: min(calc(var(--l2-frame-w) * 1.29), 94vw, 62dvh);
+  --l2-loupe-d: min(calc(var(--l2-frame-w) * 1.26), 86vw, 56dvh);
   flex: 1;
   min-height: 0;
   overflow: hidden;
@@ -3443,6 +3457,7 @@ body::-webkit-scrollbar {
 }
 
 /* Synchronized 1.28x Optical Magnification Layer inside circular lens aperture */
+/* Opaque D50 light-table backdrop completely occludes the 0.78x tabletop strip underneath */
 .l2-loupe-magnifier-clip {
   position: absolute;
   inset: 0;
@@ -3451,9 +3466,26 @@ body::-webkit-scrollbar {
   overflow: hidden;
   display: flex;
   align-items: center;
+  background:
+    radial-gradient(
+      ellipse 78% 42% at 50% 50%,
+      rgba(74, 70, 62, 0.96) 0%,
+      rgba(54, 50, 44, 0.98) 54%,
+      rgba(28, 26, 23, 1) 100%
+    );
   -webkit-clip-path: circle(calc(var(--l2-loupe-d) / 2) at 50% 50%);
   clip-path: circle(calc(var(--l2-loupe-d) / 2) at 50% 50%);
-  will-change: opacity, transform;
+  will-change: opacity;
+}
+
+.l2-middle-viewport.is-slide .l2-loupe-magnifier-clip {
+  background:
+    radial-gradient(
+      ellipse 80% 44% at 50% 50%,
+      rgba(96, 92, 84, 0.96) 0%,
+      rgba(68, 65, 58, 0.98) 56%,
+      rgba(32, 30, 27, 1) 100%
+    );
 }
 
 .l2-mag-strip-stage {
@@ -3493,21 +3525,41 @@ body::-webkit-scrollbar {
     circle at 50% 50%,
     transparent 0,
     transparent calc(var(--l2-loupe-d) / 2),
-    rgba(10, 9, 8, 0.58) calc(var(--l2-loupe-d) / 2 + 8px),
-    rgba(12, 11, 10, 0.72) calc(var(--l2-loupe-d) * 246 / 382),
-    rgba(12, 11, 10, 0.82) calc(var(--l2-loupe-d) * 254 / 382),
-    rgba(12, 11, 10, 0.9) calc(var(--l2-loupe-d) / 2 + 120px),
-    rgba(12, 11, 10, 0.94) 100%
+    rgba(10, 9, 8, 0.62) calc(var(--l2-loupe-d) / 2 + 12px),
+    rgba(12, 11, 10, 0.8) calc(var(--l2-loupe-d) / 2 + 20px),
+    rgba(12, 11, 10, 0.92) calc(var(--l2-loupe-d) / 2 + 96px),
+    rgba(11, 10, 9, 0.95) 100%
   );
+}
+
+.l2-loupe-housing {
+  position: absolute;
+  width: calc(var(--l2-loupe-d) + 32px);
+  height: calc(var(--l2-loupe-d) + 32px);
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(
+    circle at 50% 50%,
+    transparent 0,
+    transparent calc(var(--l2-loupe-d) / 2 + 4px),
+    rgba(32, 29, 25, 0.96) calc(var(--l2-loupe-d) / 2 + 6px),
+    rgba(48, 43, 38, 0.94) calc(var(--l2-loupe-d) / 2 + 10px),
+    rgba(18, 16, 14, 0.86) calc(var(--l2-loupe-d) / 2 + 12px),
+    rgba(14, 13, 11, 0.66) 100%
+  );
+  border: 1px solid rgba(234, 227, 210, 0.16);
+  box-shadow:
+    inset 1.5px 1.5px 0 rgba(234, 227, 210, 0.12),
+    inset -2px -2px 6px rgba(0, 0, 0, 0.68),
+    0 10px 22px rgba(0, 0, 0, 0.68);
 }
 
 .l2-loupe-ring-svg {
   position: relative;
-  width: calc(var(--l2-loupe-d) * 520 / 382);
-  height: calc(var(--l2-loupe-d) * 520 / 382);
+  width: calc(var(--l2-loupe-d) * 400 / 382);
+  height: calc(var(--l2-loupe-d) * 400 / 382);
   flex-shrink: 0;
   pointer-events: none;
-  filter: drop-shadow(0 14px 28px rgba(0, 0, 0, 0.72));
 }
 
 .strip-edge-spacer {

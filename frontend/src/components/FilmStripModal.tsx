@@ -162,6 +162,16 @@ export function FilmStripModal({
   const desiredColRef = useRef<number>(0);
   const appliedInitialRef = useRef<string | null>(null);
   const lastFocusedTapRef = useRef<{ frameId: string; t: number } | null>(null);
+  const layoutCacheRef = useRef<{
+    sIdx: number;
+    clientW: number;
+    maxScroll: number;
+    outerOffsetLeft: number;
+    outerW: number;
+    magW: number;
+    vpCenter: number;
+    bayCenters: number[];
+  } | null>(null);
 
   const touchStateRef = useRef<{
     mode: "none" | "vertical" | "horizontal" | "pinch";
@@ -203,27 +213,57 @@ export function FilmStripModal({
     []
   );
 
+  const refreshLayoutCache = useCallback(
+    (sIdx: number) => {
+      const container = stageRefs.current[sIdx];
+      const outerStrip = stripRefs.current[sIdx];
+      const magStage = magStageRef.current;
+      const magStrip = magStripRef.current;
+      const rowSlots = strips[sIdx] ?? [];
+      if (!container || !outerStrip || !magStage || !magStrip || rowSlots.length === 0) {
+        return null;
+      }
+      const bayCenters = rowSlots.map((s) => {
+        const bayEl = bayRefs.current[s.slotNumber];
+        if (!bayEl) return 0;
+        return getOffsetLeftInContainer(bayEl, container) + bayEl.offsetWidth / 2;
+      });
+      const cache = {
+        sIdx,
+        clientW: container.clientWidth,
+        maxScroll: Math.max(0, container.scrollWidth - container.clientWidth),
+        outerOffsetLeft: outerStrip.offsetLeft,
+        outerW: outerStrip.offsetWidth,
+        magW: magStrip.offsetWidth,
+        vpCenter: magStage.clientWidth / 2,
+        bayCenters,
+      };
+      layoutCacheRef.current = cache;
+      return cache;
+    },
+    [strips]
+  );
+
   const syncMagnifierLayer = useCallback(
     (sIdx: number, scrollLeftOverride?: number) => {
       if (sIdx !== stripIndex) return;
       const scrollEl = stageRefs.current[sIdx];
-      const outerStrip = stripRefs.current[sIdx];
-      const magStage = magStageRef.current;
       const magStrip = magStripRef.current;
-      if (!scrollEl || !outerStrip || !magStage || !magStrip) return;
+      if (!scrollEl || !magStrip) return;
 
-      const outerW = outerStrip.offsetWidth;
-      const magW = magStrip.offsetWidth;
-      if (outerW <= 0 || magW <= 0) return;
+      const cache =
+        layoutCacheRef.current && layoutCacheRef.current.sIdx === sIdx
+          ? layoutCacheRef.current
+          : refreshLayoutCache(sIdx);
+      if (!cache || cache.outerW <= 0 || cache.magW <= 0) return;
 
       const scrollLeft = scrollLeftOverride ?? scrollEl.scrollLeft;
-      const centerOnTable = scrollLeft + scrollEl.clientWidth / 2 - outerStrip.offsetLeft;
-      const u = centerOnTable / outerW;
-      const vpCenter = magStage.clientWidth / 2;
-      const tx = vpCenter - u * magW;
+      const centerOnTable = scrollLeft + cache.clientW / 2 - cache.outerOffsetLeft;
+      const u = centerOnTable / cache.outerW;
+      const tx = cache.vpCenter - u * cache.magW;
       magStrip.style.transform = `translate3d(${tx.toFixed(2)}px, 0, 0)`;
     },
-    [stripIndex]
+    [refreshLayoutCache, stripIndex]
   );
 
   const scrollToSlotOffset = useCallback(
@@ -232,11 +272,20 @@ export function FilmStripModal({
       const rowSlots = strips[sIdx] ?? [];
       const targetSlot = rowSlots[offset];
       if (!container || !targetSlot) return;
-      const bayEl = bayRefs.current[targetSlot.slotNumber];
-      if (!bayEl) return;
-      const bayLeft = getOffsetLeftInContainer(bayEl, container);
-      const targetLeft = bayLeft + bayEl.offsetWidth / 2 - container.clientWidth / 2;
-      const maxScroll = Math.max(0, container.scrollWidth - container.clientWidth);
+      const cache = refreshLayoutCache(sIdx);
+      const bayCenter = cache?.bayCenters[offset];
+      let targetLeft: number;
+      let maxScroll: number;
+      if (cache && bayCenter !== undefined) {
+        targetLeft = bayCenter - cache.clientW / 2;
+        maxScroll = cache.maxScroll;
+      } else {
+        const bayEl = bayRefs.current[targetSlot.slotNumber];
+        if (!bayEl) return;
+        const bayLeft = getOffsetLeftInContainer(bayEl, container);
+        targetLeft = bayLeft + bayEl.offsetWidth / 2 - container.clientWidth / 2;
+        maxScroll = Math.max(0, container.scrollWidth - container.clientWidth);
+      }
       const clampedLeft = Math.max(0, Math.min(maxScroll, targetLeft));
       container.scrollTo({ left: clampedLeft, behavior });
       if (behavior === "auto") {
@@ -248,7 +297,7 @@ export function FilmStripModal({
       const ratio = maxScroll > 0 ? Math.max(0, Math.min(1, clampedLeft / maxScroll)) : 0;
       updateMinimapDotDom(rowSlots, physRow, ratio);
     },
-    [strips, syncMagnifierLayer, updateMinimapDotDom]
+    [refreshLayoutCache, strips, syncMagnifierLayer, updateMinimapDotDom]
   );
 
   const findOffsetForDesiredCol = useCallback(
@@ -275,26 +324,29 @@ export function FilmStripModal({
       const rowSlots = strips[sIdx] ?? [];
       if (!container || rowSlots.length === 0) return;
 
-      syncMagnifierLayer(sIdx);
+      const cache =
+        layoutCacheRef.current && layoutCacheRef.current.sIdx === sIdx
+          ? layoutCacheRef.current
+          : refreshLayoutCache(sIdx);
+      if (!cache) return;
 
-      const maxScroll = Math.max(0, container.scrollWidth - container.clientWidth);
-      const ratio = maxScroll > 0 ? Math.max(0, Math.min(1, container.scrollLeft / maxScroll)) : 0;
+      const scrollLeft = container.scrollLeft;
+      syncMagnifierLayer(sIdx, scrollLeft);
+
+      const ratio = cache.maxScroll > 0 ? Math.max(0, Math.min(1, scrollLeft / cache.maxScroll)) : 0;
       const physRow = rowSlots[0] ? Math.floor((rowSlots[0].slotNumber - 1) / 6) : sIdx;
       updateMinimapDotDom(rowSlots, physRow, ratio);
 
-      const centerX = container.scrollLeft + container.clientWidth / 2;
+      const centerX = scrollLeft + cache.clientW / 2;
       let bestIdx = 0;
       let bestDist = Number.POSITIVE_INFINITY;
-      rowSlots.forEach((s, idx) => {
-        const bayEl = bayRefs.current[s.slotNumber];
-        if (!bayEl) return;
-        const elCenter = getOffsetLeftInContainer(bayEl, container) + bayEl.offsetWidth / 2;
-        const dist = Math.abs(centerX - elCenter);
+      for (let idx = 0; idx < cache.bayCenters.length; idx += 1) {
+        const dist = Math.abs(centerX - cache.bayCenters[idx]);
         if (dist < bestDist) {
           bestDist = dist;
           bestIdx = idx;
         }
-      });
+      }
       if (bestIdx !== activeOffsetRef.current) {
         activeOffsetRef.current = bestIdx;
         setActiveOffset(bestIdx);
@@ -305,7 +357,7 @@ export function FilmStripModal({
         onFocusChange?.(sIdx, bestSlot.frame?.id ?? null, bestSlot.slotNumber);
       }
     },
-    [onFocusChange, strips, syncMagnifierLayer, updateMinimapDotDom]
+    [onFocusChange, refreshLayoutCache, strips, syncMagnifierLayer, updateMinimapDotDom]
   );
 
   useLayoutEffect(() => {
@@ -431,7 +483,10 @@ export function FilmStripModal({
   ]);
 
   useEffect(() => {
-    const onResize = () => syncMagnifierLayer(stripIndex);
+    const onResize = () => {
+      refreshLayoutCache(stripIndex);
+      syncMagnifierLayer(stripIndex);
+    };
     window.addEventListener("resize", onResize);
     return () => {
       window.removeEventListener("resize", onResize);
@@ -441,7 +496,7 @@ export function FilmStripModal({
         window.clearTimeout(closeFallbackTimerRef.current);
       }
     };
-  }, [stripIndex, syncMagnifierLayer]);
+  }, [refreshLayoutCache, stripIndex, syncMagnifierLayer]);
 
   const handleAnimatedClose = useCallback(() => {
     if (isClosingRef.current) return;

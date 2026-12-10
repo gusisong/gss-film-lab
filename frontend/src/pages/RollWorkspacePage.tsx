@@ -133,6 +133,21 @@ export function RollWorkspacePage({
 
   const activeTabRef = useRef<WorkspaceTab>(activeTab);
   activeTabRef.current = activeTab;
+
+  useEffect(() => {
+    if (activeTab !== "contact") return;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevBodyOverscroll = document.body.style.overscrollBehaviorY;
+    document.documentElement.style.overflow = "hidden";
+    document.body.style.overflow = "hidden";
+    document.body.style.overscrollBehaviorY = "none";
+    return () => {
+      document.documentElement.style.overflow = prevHtmlOverflow;
+      document.body.style.overflow = prevBodyOverflow;
+      document.body.style.overscrollBehaviorY = prevBodyOverscroll;
+    };
+  }, [activeTab]);
   const overlayOpenRef = useRef(anyOverlayOpen);
   overlayOpenRef.current = anyOverlayOpen;
   const onBackRef = useRef(onBack);
