@@ -2176,25 +2176,25 @@ body::-webkit-scrollbar {
   color: var(--text-primary);
 }
 
-/* 60px Docked Canister Bar beside Lightbox */
-.docked-canister-bar {
-  height: 60px;
+/* Darkroom Desk Header: Placed Canister + Vintage Handwritten Index Card */
+.darkroom-desk-header {
+  min-height: 66px;
   max-width: 1120px;
   width: 100%;
   margin: 0 auto;
-  padding: 0 14px;
+  padding: 6px 14px 8px;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
   background:
-    radial-gradient(circle at 28px 30px, rgba(234, 227, 210, 0.12) 0%, transparent 62%),
-    #161412;
+    radial-gradient(circle at 28px 32px, rgba(234, 227, 210, 0.14) 0%, transparent 56%),
+    linear-gradient(180deg, #171512 0%, #12100e 100%);
   border-bottom: 1px solid var(--hairline-brass);
 }
 
 .docked-canister-slot {
-  width: 30px;
-  height: 38px;
+  width: 32px;
+  height: 40px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2202,8 +2202,8 @@ body::-webkit-scrollbar {
 }
 
 .docked-canister-pic {
-  width: 28px;
-  height: 36px;
+  width: 30px;
+  height: 38px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2215,55 +2215,114 @@ body::-webkit-scrollbar {
 }
 
 .docked-canister-img {
-  width: 28px;
-  height: 36px;
+  width: 30px;
+  height: 38px;
   object-fit: contain;
   display: block;
 }
 
-.docked-canister-lines {
+.handwritten-index-card {
+  position: relative;
   min-width: 0;
   flex: 1;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 2px;
+  max-width: 440px;
+  padding: 6px 12px 6px 16px;
+  border-radius: 2px;
+  text-align: left;
+  background:
+    repeating-linear-gradient(
+      180deg,
+      transparent 0px,
+      transparent 20px,
+      rgba(94, 78, 58, 0.14) 20px,
+      rgba(94, 78, 58, 0.14) 21px
+    ),
+    linear-gradient(180deg, #ece5d5 0%, #dfd6c3 100%);
+  border: 1px solid rgba(194, 166, 121, 0.45);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 244, 0.65),
+    0 5px 14px rgba(0, 0, 0, 0.65);
+  transform: rotate(-0.55deg);
+  transition:
+    transform var(--duration-key-release) var(--ease-mechanical),
+    box-shadow var(--duration-fast) var(--ease-detent);
 }
 
-.docked-line-title {
-  font-size: 15px;
-  font-weight: 500;
-  line-height: 1.18;
-  color: var(--text-primary);
+.handwritten-index-card:active:not(:disabled) {
+  transform: rotate(0deg) translate3d(0, 1px, 0) scale(0.99);
+}
+
+.handwritten-index-card:disabled {
+  cursor: default;
+}
+
+.index-card-pin {
+  position: absolute;
+  left: 6px;
+  top: 7px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #d6b67c 0%, #7d6235 100%);
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.45);
+}
+
+.index-card-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.index-card-title {
+  font-family: var(--font-handwriting);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.15;
+  color: #211b15;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.docked-line-progress {
-  font-size: 12px;
-  line-height: 1.18;
-  color: var(--text-secondary);
+.index-card-date {
+  flex-shrink: 0;
+  font-family: var(--font-handwriting);
+  font-size: 11px;
+  line-height: 1.15;
+  color: rgba(45, 36, 28, 0.72);
+  white-space: nowrap;
 }
 
-.docked-line-stock {
+.index-card-recipe-row {
+  margin-top: 2px;
+  display: flex;
+  align-items: center;
+}
+
+.index-card-formula {
+  font-family: var(--font-handwriting);
+  font-size: 11.5px;
+  font-weight: 400;
+  line-height: 1.15;
+  color: #5c4028;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.handwritten-index-card.is-unexposed .index-card-formula {
+  color: #9a4718;
+}
+
+.index-card-telemetry {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  align-self: flex-start;
-  font-size: 12px;
-  line-height: 1.18;
+  font-size: 11px;
+  line-height: 1.15;
   letter-spacing: 0.08em;
-  color: var(--accent-brass);
-}
-
-.docked-line-stock:hover:not(:disabled) {
-  color: var(--text-primary);
-}
-
-.docked-line-stock.is-unexposed,
-.docked-line-stock.is-telemetry {
-  color: var(--accent-safelight);
+  color: #8c4a12;
 }
 
 .docked-pulse-dot {
@@ -2345,6 +2404,23 @@ body::-webkit-scrollbar {
   box-shadow:
     inset 0 0 28px rgba(244, 242, 236, 0.08),
     0 18px 44px rgba(0, 0, 0, 0.65);
+}
+
+.lightbox-plate.is-entering-desk {
+  animation: printfileSlideIn 360ms var(--ease-mechanical) both;
+}
+
+@keyframes printfileSlideIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 42px, 0) scale(0.985);
+    filter: brightness(0.76);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: brightness(1);
+  }
 }
 
 .lightbox-plate.is-reversal {
@@ -2814,6 +2890,45 @@ body::-webkit-scrollbar {
 
 .roll-workspace.is-contact-locked .ws-bottom-dock {
   margin: auto auto calc(22px + var(--safe-bottom));
+}
+
+/* Anti-Mistouch 0.8s Hold-to-Enlarge Darkroom Timer Button */
+.hold-enlarge-btn {
+  position: relative;
+  overflow: hidden;
+  min-width: 176px;
+  height: 44px;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: none;
+  transition: transform 90ms var(--ease-detent);
+}
+
+.hold-enlarge-btn[data-holding="true"] {
+  transform: translate3d(0, 1.5px, 0) scale(0.98);
+}
+
+.hold-enlarge-fill {
+  position: absolute;
+  inset: 0;
+  transform-origin: left center;
+  transform: scaleX(0);
+  background: linear-gradient(
+    90deg,
+    rgba(255, 224, 172, 0.28) 0%,
+    rgba(235, 165, 70, 0.54) 100%
+  );
+  pointer-events: none;
+  will-change: transform;
+}
+
+.hold-enlarge-label {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 /* Print Box (24M) Gallery */
@@ -3336,6 +3451,14 @@ body::-webkit-scrollbar {
   white-space: nowrap;
 }
 
+.l2-topbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* 6x6 Etched Minimap (top-right exit button) */
 .l2-minimap-btn {
   padding: 4px;
   border-radius: 4px;
@@ -3830,7 +3953,7 @@ body::-webkit-scrollbar {
 }
 
 .strip-crayon-btn,
-.strip-loupe-btn {
+.strip-adj-btn {
   min-width: 96px;
   height: 40px;
 }
@@ -3843,6 +3966,120 @@ body::-webkit-scrollbar {
   border-color: rgba(201, 59, 43, 0.65);
   background: var(--accent-china-red-soft);
   color: var(--accent-china-red);
+}
+
+.strip-adj-btn {
+  position: relative;
+  gap: 7px;
+  color: var(--text-primary);
+}
+
+.strip-adj-btn.is-open {
+  border-color: var(--accent-safelight);
+  background: rgba(217, 138, 43, 0.16);
+  color: var(--accent-safelight-bright);
+}
+
+.strip-adj-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-safelight-bright);
+  box-shadow: 0 0 6px var(--accent-safelight-glow);
+}
+
+.l2-before-pill {
+  padding: 1px 6px;
+  border-radius: 3px;
+  border: 1px solid var(--accent-safelight);
+  background: rgba(217, 138, 43, 0.18);
+  color: var(--accent-safelight-bright);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+}
+
+/* Collapsible Black-Chrome Darkroom Controls Drawer (Zero backdrop-filter for 120Hz) */
+.l2-darkroom-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-modal) + 4);
+  background: rgba(8, 7, 6, 0);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  pointer-events: none;
+  transition: background 240ms var(--ease-mechanical);
+}
+
+.l2-darkroom-drawer-backdrop.is-open {
+  background: rgba(8, 7, 6, 0.56);
+  pointer-events: auto;
+}
+
+.l2-darkroom-drawer {
+  width: min(520px, 100vw);
+  max-height: 78dvh;
+  background: linear-gradient(180deg, #1b1916 0%, #13110f 100%);
+  border-top: 1px solid rgba(194, 166, 121, 0.34);
+  border-left: 1px solid var(--border-subtle);
+  border-right: 1px solid var(--border-subtle);
+  border-radius: 14px 14px 0 0;
+  box-shadow: 0 -16px 40px rgba(0, 0, 0, 0.85);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  transform: translate3d(0, 100%, 0);
+  transition: transform 280ms var(--ease-mechanical);
+  will-change: transform;
+}
+
+.l2-darkroom-drawer.is-open {
+  transform: translate3d(0, 0, 0);
+}
+
+.l2-drawer-head {
+  height: 44px;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+  touch-action: pan-y;
+}
+
+.l2-drawer-head-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.l2-drawer-collapse-btn svg {
+  transform: rotate(180deg);
+}
+
+.l2-drawer-body {
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow-y: auto;
+}
+
+.l2-drawer-footer {
+  flex-shrink: 0;
+  padding: 10px 18px calc(14px + var(--safe-bottom));
+  border-top: 1px solid var(--border-subtle);
+  background: #12100e;
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 /* GPU-Composited FLIP Ghost Layer (driven by WAAPI animate()) */
@@ -3916,16 +4153,205 @@ body::-webkit-scrollbar {
 }
 
 /* ==========================================================================
- * 4-Digit Auto-Unlock PIN Screen (Stage 2D-3)
+ * Closed Dry Cabinet Red-Light Smoked Glass Door Ritual (Stage 2D-8)
  * ========================================================================== */
-.pin-screen {
-  min-height: 100dvh;
-  background: var(--bg-canvas);
+.app-shell.is-cabinet-dimmed .dry-cabinet-root {
+  filter: brightness(0.28) contrast(1.18) saturate(0.42);
+}
+
+.app-shell.is-cabinet-lit .dry-cabinet-root {
+  filter: none;
+  transition: filter 320ms ease-out;
+}
+
+.app-shell.is-cabinet-dimmed .dry-cabinet-light-cone {
+  opacity: 0.14;
+}
+
+.app-shell.is-cabinet-lit .dry-cabinet-light-cone {
+  opacity: 1;
+  transition: opacity 320ms ease-out;
+}
+
+.dry-cabinet-locked-silhouettes {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 44px;
+  padding: 28px 24px;
+}
+
+.locked-silhouette-tier {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 18px;
+  justify-items: center;
+  padding-bottom: 34px;
+}
+
+.locked-silhouette-canister {
+  width: 58px;
+  height: 92px;
+  border-radius: 6px 6px 4px 4px;
+  background: linear-gradient(180deg, #1b1312 0%, #0d0a09 100%);
+  border: 1px solid rgba(201, 59, 43, 0.14);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.85);
+}
+
+.cabinet-door-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  perspective: 1400px;
+  background: rgba(8, 5, 5, 0.52);
+  overflow: hidden;
+  will-change: opacity;
+}
+
+.cabinet-glass-door-leaf {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-origin: left center;
+  transform-style: preserve-3d;
+  background:
+    radial-gradient(
+      circle at 86% 14%,
+      rgba(201, 59, 43, 0.16) 0%,
+      rgba(120, 26, 20, 0.08) 28%,
+      rgba(8, 7, 7, 0.56) 70%
+    ),
+    linear-gradient(
+      115deg,
+      rgba(255, 255, 255, 0.04) 0%,
+      rgba(255, 255, 255, 0.01) 36%,
+      rgba(0, 0, 0, 0.42) 100%
+    );
+  border-right: 2px solid rgba(194, 166, 121, 0.24);
+  box-shadow:
+    inset 0 0 80px rgba(0, 0, 0, 0.86),
+    inset -1px 0 0 rgba(234, 227, 210, 0.16);
   display: flex;
   align-items: center;
   justify-content: center;
   padding: calc(24px + var(--safe-top)) calc(24px + var(--safe-right))
     calc(24px + var(--safe-bottom)) calc(24px + var(--safe-left));
+  will-change: transform, opacity;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.cabinet-door-overlay.is-unlocked .cabinet-glass-door-leaf {
+  cursor: pointer;
+}
+
+.cabinet-door-red-wash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse 64% 58% at 50% 56%,
+    rgba(201, 59, 43, 0.05) 0%,
+    rgba(0, 0, 0, 0.42) 100%
+  );
+}
+
+.cabinet-door-glass-glint {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    126deg,
+    transparent 16%,
+    rgba(234, 227, 210, 0.035) 22%,
+    transparent 31%
+  );
+}
+
+.cabinet-safelight-led {
+  position: absolute;
+  top: calc(18px + var(--safe-top));
+  right: calc(22px + var(--safe-right));
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #e03c31;
+  box-shadow:
+    0 0 12px rgba(224, 60, 49, 0.95),
+    0 0 28px rgba(201, 59, 43, 0.65);
+  animation: safelight-breathe 2.4s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.cabinet-door-hinge {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  background: linear-gradient(90deg, #0b0a09 0%, #2a2520 75%, #12100e 100%);
+  border-right: 1px solid rgba(194, 166, 121, 0.22);
+  pointer-events: none;
+}
+
+.cabinet-door-handle-bar {
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 10px;
+  height: 112px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #3c342b 0%, #1d1915 55%, #2f2820 100%);
+  border: 1px solid rgba(194, 166, 121, 0.34);
+  box-shadow:
+    inset 0 1px 0 rgba(234, 227, 210, 0.16),
+    -4px 0 14px rgba(0, 0, 0, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.cabinet-door-handle-grip {
+  width: 2px;
+  height: 64px;
+  background: rgba(194, 166, 121, 0.36);
+  border-radius: 1px;
+}
+
+.cabinet-door-center {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 280px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 28px;
+}
+
+.cabinet-door-open-cue {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 18px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(194, 166, 121, 0.32);
+  background: rgba(16, 13, 12, 0.68);
+  font-size: 12px;
+  letter-spacing: 0.22em;
+  color: rgba(234, 227, 210, 0.85);
+}
+
+.cabinet-door-detent-mark {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-china-red);
+  box-shadow: 0 0 8px rgba(201, 59, 43, 0.75);
 }
 
 .pin-chassis {

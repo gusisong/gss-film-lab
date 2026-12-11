@@ -303,3 +303,17 @@ export function IconTrash({ size = 15, className, ...rest }: EtchedIconProps) {
     </svg>
   );
 }
+
+/** Tier 2: Minimal 3-rail horizontal faders (ADJ darkroom drawer trigger) */
+export function IconDarkroomSliders({ size = 17, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <line x1="2.75" y1="4.5" x2="15.25" y2="4.5" />
+      <rect x="6" y="3" width="2.5" height="3" fill="currentColor" />
+      <line x1="2.75" y1="9" x2="15.25" y2="9" />
+      <rect x="10.25" y="7.5" width="2.5" height="3" fill="currentColor" />
+      <line x1="2.75" y1="13.5" x2="15.25" y2="13.5" />
+      <rect x="4.5" y="12" width="2.5" height="3" fill="currentColor" />
+    </svg>
+  );
+}

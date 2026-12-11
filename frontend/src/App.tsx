@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CreateRollInput, DevelopRollOptions, filmLabApi } from "./api/client";
+import { DryCabinetDoorOverlay } from "./components/DryCabinetDoorOverlay";
 import { ModalStatusDrawer } from "./components/ModalStatusDrawer";
-import { PinLockScreen } from "./components/PinLockScreen";
 import { ShadowboxView } from "./components/ShadowboxView";
 import { HomeViewMode, TopBar } from "./components/TopBar";
 import { RollWorkspacePage } from "./pages/RollWorkspacePage";
@@ -71,6 +71,7 @@ export function App() {
   const [homeView, setHomeView] = useState<HomeViewMode>("shelf");
   const [statusDrawerOpen, setStatusDrawerOpen] = useState(false);
   const [authenticated, setAuthenticated] = useState<boolean>(filmLabApi.isDemoMode);
+  const [doorOpen, setDoorOpen] = useState<boolean>(false);
   const [rolls, setRolls] = useState<RollSummary[]>([]);
   const [archiveStats, setArchiveStats] = useState<ArchiveStatsResponse | null>(null);
   const [activeRoll, setActiveRoll] = useState<RollDetail | null>(null);
@@ -427,20 +428,6 @@ export function App() {
     await refreshGlobals();
   };
 
-  const handlePrintFrame = async (frame: FrameRecord) => {
-    const updated = await filmLabApi.printFrame(frame.id);
-    setActiveRoll((prev) => {
-      if (!prev) return prev;
-      const frames = prev.frames.map((f) => (f.id === updated.id ? updated : f));
-      return {
-        ...prev,
-        frames,
-        print_ready_count: frames.filter((f) => f.status === "print_ready").length,
-      };
-    });
-    await refreshGlobals();
-  };
-
   const handleApplyRollStock = async (
     stock: StockId,
     scope: "all" | "unprinted",
@@ -475,12 +462,14 @@ export function App() {
     return { uploaded: res.uploaded, skippedDuplicates: res.skippedDuplicates };
   };
 
-  if (!authenticated && !loading) {
-    return <PinLockScreen onVerifyPin={handleVerifyPin} />;
-  }
+  const showClosedCabinet = !doorOpen && !activeRoll;
 
   return (
-    <div className={`app-shell ${!activeRoll ? "is-viewport-locked" : ""}`}>
+    <div
+      className={`app-shell ${!activeRoll ? "is-viewport-locked" : ""} ${
+        showClosedCabinet ? "is-cabinet-dimmed" : "is-cabinet-lit"
+      }`}
+    >
       <div className="app-grain-overlay" aria-hidden="true" />
       {!activeRoll && (
         <TopBar
@@ -505,7 +494,27 @@ export function App() {
           activeRoll ? "is-workspace" : ""
         }`}
       >
-        {loading ? (
+        {!authenticated || (loading && !doorOpen) ? (
+          <div className="dry-cabinet-root" aria-hidden="true">
+            <div className="dry-cabinet-wall dry-cabinet-wall-left" />
+            <div className="dry-cabinet-wall dry-cabinet-wall-right" />
+            <div className="dry-cabinet-locked-silhouettes">
+              {[0, 1].map((row) => (
+                <div key={row} className="locked-silhouette-tier">
+                  <div className="locked-silhouette-canister" />
+                  <div className="locked-silhouette-canister" />
+                  <div className="locked-silhouette-canister" />
+                  <div className="dry-cabinet-plank" />
+                </div>
+              ))}
+            </div>
+            <div className="dry-cabinet-plinth">
+              <span className="dry-cabinet-plinth-grille" />
+              <span className="dry-cabinet-plinth-label mono">DRY CABINET · 45% RH</span>
+              <span className="dry-cabinet-plinth-grille" />
+            </div>
+          </div>
+        ) : loading ? (
           <div className="darkroom-boot-wait">
             <div className="safelight-orb" />
             <div
@@ -527,7 +536,6 @@ export function App() {
             onDeleteRoll={handleDeleteRoll}
             onDevelopRoll={handleDevelopRoll}
             onReproofFrame={handleReproofFrame}
-            onPrintFrame={handlePrintFrame}
             onApplyRollStock={handleApplyRollStock}
             onPrintRoll={handlePrintRoll}
             onDeleteRollRaw={handleDeleteRollRaw}
@@ -553,6 +561,15 @@ export function App() {
           />
         )}
       </main>
+
+      {showClosedCabinet && (
+        <DryCabinetDoorOverlay
+          authenticated={authenticated}
+          loading={loading}
+          onVerifyPin={handleVerifyPin}
+          onDoorOpened={() => setDoorOpen(true)}
+        />
+      )}
 
       <ModalStatusDrawer
         open={statusDrawerOpen}

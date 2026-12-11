@@ -1,10 +1,28 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getFilmBaseColor, getRebateStyle, parseFrameNumberParts } from "../config/rebateStyles";
-import { FrameRecord, getStockMeta } from "../types/api";
+import {
+  COLOR_TEMP_FILTER_OPTIONS,
+  ColorTempFilterId,
+  DIFFUSION_FILTER_OPTIONS,
+  DarkroomParams,
+  DiffusionFilterId,
+  FrameRecord,
+  getStockMeta,
+  normalizeDarkroomParams,
+} from "../types/api";
 import { ChinaRedSlash } from "./ChinaRedSlash";
+import { SegmentedDetentControl, VernierEvDial, paramsEqual } from "./DarkroomControls";
 import { DevelopingOverlay } from "./DevelopingOverlay";
 import { WestGermanLoupe4xOverlay } from "./WestGermanLoupe4xOverlay";
-import { IconCrayonSlash, IconLoupe10x } from "./icons/EtchedIcons";
+import {
+  IconChevronUp,
+  IconCrayonSlash,
+  IconDarkroomSliders,
+  IconLightSource,
+  IconMore,
+  IconReset,
+  IconTrash,
+} from "./icons/EtchedIcons";
 import { formatExifSummary } from "../utils/dateFormat";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
 
@@ -19,14 +37,16 @@ interface FilmStripModalProps {
   strips: StripSlot[][];
   stripIndex: number;
   isUnexposed?: boolean;
+  rawPurged?: boolean;
   initialFrameId?: string | null;
   initialSlotNumber?: number | null;
   originRect?: DOMRect | null;
   getSlotRect?: (slotNumber: number) => DOMRect | null;
   onFocusChange?: (stripIdx: number, frameId: string | null, slotNumber: number) => void;
   onSelectStrip: (idx: number) => void;
-  onOpenLoupe: (frame: FrameRecord) => void;
   onToggleSelection: (frame: FrameRecord) => Promise<void>;
+  onReproof: (frame: FrameRecord, params: DarkroomParams) => Promise<void>;
+  onDeleteFrame: (frame: FrameRecord) => Promise<void>;
   onClose: () => void;
 }
 
@@ -112,19 +132,29 @@ function SparseDxTicks() {
   );
 }
 
+const FALLBACK_DRAFT_PARAMS: DarkroomParams = {
+  stock: "kodak_portra_160",
+  exposure_rating: "box",
+  process_mode: "normal",
+  exposure_ev: 0,
+  lens_filter: { diffusion: "none", color_temp: "none" },
+};
+
 export function FilmStripModal({
   frames,
   strips,
   stripIndex,
   isUnexposed = false,
+  rawPurged = false,
   initialFrameId = null,
   initialSlotNumber = null,
   originRect = null,
   getSlotRect,
   onFocusChange,
   onSelectStrip,
-  onOpenLoupe,
   onToggleSelection,
+  onReproof,
+  onDeleteFrame,
   onClose,
 }: FilmStripModalProps) {
   const totalStrips = strips.length;
@@ -135,6 +165,16 @@ export function FilmStripModal({
   const [activeOffset, setActiveOffset] = useState(0);
   const activeOffsetRef = useRef(0);
   activeOffsetRef.current = activeOffset;
+
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [showOverflow, setShowOverflow] = useState(false);
+  const [showRemoveConfirm, setShowRemoveConfirm] = useState(false);
+  const [isRemoving, setIsRemoving] = useState(false);
+  const [isReproofing, setIsReproofing] = useState(false);
+  const [isComparingAB, setIsComparingAB] = useState(false);
+  const [draft, setDraft] = useState<DarkroomParams>(() =>
+    normalizeDarkroomParams(firstFrameInActive?.params ?? FALLBACK_DRAFT_PARAMS)
+  );
 
   const verticalTrackRef = useRef<HTMLDivElement | null>(null);
   const magVerticalTrackRef = useRef<HTMLDivElement | null>(null);
@@ -153,7 +193,10 @@ export function FilmStripModal({
   const vertDragYRef = useRef<number>(0);
   const desiredColRef = useRef<number>(0);
   const appliedInitialRef = useRef<string | null>(null);
-  const lastFocusedTapRef = useRef<{ frameId: string; t: number } | null>(null);
+  const prevContactUrlsRef = useRef<Record<string, string>>({});
+  const abTimerRef = useRef<number | null>(null);
+  const dockTouchStartYRef = useRef<number | null>(null);
+  const drawerTouchStartYRef = useRef<number | null>(null);
   const stripPosRef = useRef<Record<number, number>>({});
   const stripTxRef = useRef<Record<number, number>>({});
   const stripMetricsRef = useRef<
@@ -468,6 +511,9 @@ export function FilmStripModal({
       if (wheelAccumRef.current.timer !== null) {
         window.clearTimeout(wheelAccumRef.current.timer);
       }
+      if (abTimerRef.current !== null) {
+        window.clearTimeout(abTimerRef.current);
+      }
       if (closeFallbackTimerRef.current !== null) {
         window.clearTimeout(closeFallbackTimerRef.current);
       }
@@ -569,7 +615,19 @@ export function FilmStripModal({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") handleAnimatedClose();
+      if (e.key === "Escape") {
+        if (showRemoveConfirm) {
+          if (!isRemoving) setShowRemoveConfirm(false);
+        } else if (showOverflow) {
+          setShowOverflow(false);
+        } else if (drawerOpen) {
+          setDrawerOpen(false);
+        } else {
+          handleAnimatedClose();
+        }
+        return;
+      }
+      if (showRemoveConfirm) return;
       if (e.key === "ArrowUp" && stripIndex > 0) onSelectStrip(stripIndex - 1);
       if (e.key === "ArrowDown" && stripIndex < totalStrips - 1) onSelectStrip(stripIndex + 1);
       if (e.key === "ArrowLeft" && activeOffset > 0) {
@@ -584,8 +642,12 @@ export function FilmStripModal({
   }, [
     activeOffset,
     activeStripSlots.length,
+    drawerOpen,
     handleAnimatedClose,
+    isRemoving,
     onSelectStrip,
+    showOverflow,
+    showRemoveConfirm,
     snapToSlotOffset,
     stripIndex,
     totalStrips,
@@ -595,6 +657,53 @@ export function FilmStripModal({
     activeStripSlots[Math.min(activeOffset, Math.max(0, activeStripSlots.length - 1))] ?? null;
   const activeFrame = activeSlot?.frame ?? null;
   const activeStatus = activeFrame ? frameStatusBadge(activeFrame) : null;
+  const activeMeta = activeFrame ? getStockMeta(activeFrame.params.stock) : firstMeta;
+
+  useEffect(() => {
+    setShowOverflow(false);
+    setShowRemoveConfirm(false);
+    setIsComparingAB(false);
+    if (activeFrame) {
+      setDraft(normalizeDarkroomParams(activeFrame.params));
+    }
+  }, [activeFrame?.id, activeFrame?.params]);
+
+  const hasPendingChanges = activeFrame ? !paramsEqual(draft, activeFrame.params) : false;
+  const activePrevUrl = activeFrame ? prevContactUrlsRef.current[activeFrame.id] ?? null : null;
+
+  const handleReproofClick = async () => {
+    if (!activeFrame || !hasPendingChanges || rawPurged || isReproofing) return;
+    playMechanicalSound("switch");
+    if (activeFrame.contact_url) {
+      prevContactUrlsRef.current[activeFrame.id] = activeFrame.contact_url;
+    }
+    setIsReproofing(true);
+    try {
+      await onReproof(activeFrame, draft);
+    } finally {
+      setIsReproofing(false);
+    }
+  };
+
+  const handleConfirmRemove = async () => {
+    if (!activeFrame || isRemoving) return;
+    setIsRemoving(true);
+    playMechanicalSound("switch");
+    try {
+      await onDeleteFrame(activeFrame);
+      setShowRemoveConfirm(false);
+      setDrawerOpen(false);
+    } finally {
+      setIsRemoving(false);
+    }
+  };
+
+  const clearAbTimer = () => {
+    if (abTimerRef.current !== null) {
+      window.clearTimeout(abTimerRef.current);
+      abTimerRef.current = null;
+    }
+  };
 
   const applyVerticalTrackDrag = () => {
     vertRafRef.current = null;
@@ -617,7 +726,9 @@ export function FilmStripModal({
   };
 
   const handleViewportTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    clearAbTimer();
     if (e.touches.length === 2) {
+      setIsComparingAB(false);
       const dx = e.touches[0].clientX - e.touches[1].clientX;
       const dy = e.touches[0].clientY - e.touches[1].clientY;
       touchStateRef.current = {
@@ -650,6 +761,13 @@ export function FilmStripModal({
         startPinchDist: 0,
         pinchTriggered: false,
       };
+      if (activeFrame && prevContactUrlsRef.current[activeFrame.id]) {
+        abTimerRef.current = window.setTimeout(() => {
+          abTimerRef.current = null;
+          setIsComparingAB(true);
+          playMechanicalSound("detent");
+        }, 300);
+      }
     }
   };
 
@@ -667,10 +785,6 @@ export function FilmStripModal({
           state.pinchTriggered = true;
           playMechanicalSound("detent");
           handleAnimatedClose();
-        } else if (ratio > 1.28 && activeFrame) {
-          state.pinchTriggered = true;
-          playMechanicalSound("detent");
-          onOpenLoupe(activeFrame);
         }
       }
       return;
@@ -684,6 +798,8 @@ export function FilmStripModal({
 
     if (state.mode === "none") {
       if (Math.hypot(dx, dy) < 9) return;
+      clearAbTimer();
+      setIsComparingAB(false);
       state.mode = Math.abs(dy) > Math.abs(dx) * 1.25 ? "vertical" : "horizontal";
       if (state.mode === "vertical") {
         // Ensure immediately adjacent strips match current column before peeking
@@ -744,6 +860,8 @@ export function FilmStripModal({
   };
 
   const handleViewportTouchEnd = () => {
+    clearAbTimer();
+    setIsComparingAB(false);
     if (vertRafRef.current !== null) {
       cancelAnimationFrame(vertRafRef.current);
       vertRafRef.current = null;
@@ -1005,9 +1123,15 @@ export function FilmStripModal({
               frame.status === "contact_queued";
             const hideSlotRebate =
               isUnexposed || frame.status === "uploading" || frame.status === "latent_ready";
-            const imgUrl = isReDeveloping
-              ? frame.latent_url ?? frame.contact_url ?? ""
-              : frame.contact_url ?? frame.latent_url ?? "";
+            const baselineUrl =
+              activeFrame?.id === frame.id && isComparingAB
+                ? prevContactUrlsRef.current[frame.id] ?? null
+                : null;
+            const imgUrl =
+              baselineUrl ??
+              (isReDeveloping
+                ? frame.latent_url ?? frame.contact_url ?? ""
+                : frame.contact_url ?? frame.latent_url ?? "");
             const isQueued =
               frame.status === "contact_queued" || frame.status === "print_queued";
             const isPortrait = frame.height > frame.width;
@@ -1052,18 +1176,7 @@ export function FilmStripModal({
                     isMag
                       ? undefined
                       : () => {
-                          if (sIdx === stripIndex && offset === activeOffset) {
-                            const now = performance.now();
-                            const prev = lastFocusedTapRef.current;
-                            if (prev && prev.frameId === frame.id && now - prev.t < 280) {
-                              lastFocusedTapRef.current = null;
-                              playMechanicalSound("switch");
-                              onOpenLoupe(frame);
-                            } else {
-                              lastFocusedTapRef.current = { frameId: frame.id, t: now };
-                            }
-                          } else {
-                            lastFocusedTapRef.current = null;
+                          if (sIdx !== stripIndex || offset !== activeOffset) {
                             if (sIdx !== stripIndex) onSelectStrip(sIdx);
                             desiredColRef.current = (slot.slotNumber - 1) % 6;
                             snapToSlotOffset(sIdx, offset, true);
@@ -1165,37 +1278,68 @@ export function FilmStripModal({
           ) : null}
         </div>
 
-        {/* 6x6 Etched Minimap with rAF Amber Dot (tap to exit) */}
-        <button
-          type="button"
-          className="l2-minimap-btn"
-          onClick={handleAnimatedClose}
-          aria-label="Close Strip View"
-          title="EXIT"
-        >
-          <div className="l2-minimap-grid" aria-hidden="true">
-            {Array.from({ length: 36 }, (_, idx) => {
-              const slotNum = idx + 1;
-              const rowIdx = Math.floor(idx / 6);
-              const isOccupied = occupiedSlots.has(slotNum);
-              const isCulledSlot = culledSlots.has(slotNum);
-              const isRowActive = rowIdx === activePhysicalRow;
-              return (
-                <span
-                  key={slotNum}
-                  className={`l2-minimap-cell ${isOccupied ? "is-occupied" : ""} ${
-                    isCulledSlot ? "is-culled" : ""
-                  } ${isRowActive ? "is-active-row" : ""}`}
-                />
-              );
-            })}
-            <span
-              ref={minimapDotRef}
-              className="l2-minimap-amber-dot"
-              style={{ left: `${initialDotLeftPct}%`, top: `${initialDotTopPct}%` }}
-            />
-          </div>
-        </button>
+        <div className="l2-topbar-actions">
+          {activeFrame && !isUnexposed && (
+            <div className="overflow-menu-wrap">
+              <button
+                type="button"
+                className="topbar-icon-btn"
+                aria-label="Frame Menu"
+                aria-expanded={showOverflow}
+                onClick={() => setShowOverflow((v) => !v)}
+              >
+                <IconMore size={18} />
+              </button>
+              {showOverflow && (
+                <div className="overflow-menu mono" role="menu">
+                  <button
+                    type="button"
+                    className="overflow-item danger"
+                    onClick={() => {
+                      setShowOverflow(false);
+                      setShowRemoveConfirm(true);
+                    }}
+                  >
+                    <IconTrash size={14} />
+                    <span>REMOVE</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 6x6 Etched Minimap with rAF Amber Dot (tap to exit) */}
+          <button
+            type="button"
+            className="l2-minimap-btn"
+            onClick={handleAnimatedClose}
+            aria-label="Close Strip View"
+            title="EXIT"
+          >
+            <div className="l2-minimap-grid" aria-hidden="true">
+              {Array.from({ length: 36 }, (_, idx) => {
+                const slotNum = idx + 1;
+                const rowIdx = Math.floor(idx / 6);
+                const isOccupied = occupiedSlots.has(slotNum);
+                const isCulledSlot = culledSlots.has(slotNum);
+                const isRowActive = rowIdx === activePhysicalRow;
+                return (
+                  <span
+                    key={slotNum}
+                    className={`l2-minimap-cell ${isOccupied ? "is-occupied" : ""} ${
+                      isCulledSlot ? "is-culled" : ""
+                    } ${isRowActive ? "is-active-row" : ""}`}
+                  />
+                );
+              })}
+              <span
+                ref={minimapDotRef}
+                className="l2-minimap-amber-dot"
+                style={{ left: `${initialDotLeftPct}%`, top: `${initialDotTopPct}%` }}
+              />
+            </div>
+          </button>
+        </div>
       </div>
 
       {/* l2-middle-viewport: Tabletop 0.78x Strip + Synchronized 1.28x Lens Aperture + 3D Flared 4x Loupe */}
@@ -1263,8 +1407,33 @@ export function FilmStripModal({
         <WestGermanLoupe4xOverlay overlayRef={loupeOverlayRef} />
       </div>
 
-      {/* External Active-Frame Metadata & Thumb-Zone Dock (Strictly Outside Film Strip) */}
-      <div className="strip-external-dock">
+      {/* External Active-Frame Metadata & Minimalist Thumb-Zone Dock (swipe up or tap ADJ for darkroom drawer) */}
+      <div
+        className="strip-external-dock"
+        onTouchStart={(e) => {
+          if (e.touches.length === 1) {
+            dockTouchStartYRef.current = e.touches[0].clientY;
+          }
+        }}
+        onTouchMove={(e) => {
+          if (
+            dockTouchStartYRef.current !== null &&
+            e.touches.length === 1 &&
+            activeFrame &&
+            !isUnexposed &&
+            !rawPurged
+          ) {
+            if (e.touches[0].clientY - dockTouchStartYRef.current < -24) {
+              dockTouchStartYRef.current = null;
+              playMechanicalSound("detent");
+              setDrawerOpen(true);
+            }
+          }
+        }}
+        onTouchEnd={() => {
+          dockTouchStartYRef.current = null;
+        }}
+      >
         {activeFrame && activeStatus ? (
           (() => {
             const exifText = formatExifSummary([
@@ -1284,6 +1453,9 @@ export function FilmStripModal({
                   )}
                   <span>·</span>
                   <span style={{ color: activeStatus.tone }}>{activeStatus.text}</span>
+                  {isComparingAB && activePrevUrl && (
+                    <span className="l2-before-pill">BEFORE</span>
+                  )}
                 </div>
 
                 <div className="strip-external-actions">
@@ -1302,15 +1474,20 @@ export function FilmStripModal({
 
                   <button
                     type="button"
-                    className="btn btn-primary strip-loupe-btn mono"
-                    aria-label="Open 10x Loupe"
+                    className={`btn strip-adj-btn mono ${drawerOpen ? "is-open" : ""}`}
+                    disabled={isUnexposed || rawPurged}
+                    aria-label="Adjust Exposure and Lens Filters"
+                    aria-expanded={drawerOpen}
                     onClick={() => {
-                      playMechanicalSound("switch");
-                      onOpenLoupe(activeFrame);
+                      playMechanicalSound("detent");
+                      setDrawerOpen((v) => !v);
                     }}
                   >
-                    <IconLoupe10x size={17} />
-                    <span>10×</span>
+                    {(hasPendingChanges || drawerOpen) && (
+                      <span className="strip-adj-dot" aria-hidden="true" />
+                    )}
+                    <IconDarkroomSliders size={16} />
+                    <span>ADJ</span>
                   </button>
                 </div>
               </>
@@ -1327,6 +1504,202 @@ export function FilmStripModal({
           </>
         ) : null}
       </div>
+
+      {/* Collapsible Black-Chrome Darkroom Controls Drawer (EV + BPM + WB + PROOF) */}
+      {activeFrame && activeMeta && (
+        <div
+          className={`l2-darkroom-drawer-backdrop ${drawerOpen ? "is-open" : ""}`}
+          aria-hidden={!drawerOpen}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setDrawerOpen(false);
+          }}
+        >
+          <aside
+            className={`l2-darkroom-drawer ${drawerOpen ? "is-open" : ""}`}
+            aria-label="Darkroom Frame Controls"
+          >
+            <div
+              className="l2-drawer-head"
+              onTouchStart={(e) => {
+                if (e.touches.length === 1) {
+                  drawerTouchStartYRef.current = e.touches[0].clientY;
+                }
+              }}
+              onTouchMove={(e) => {
+                if (drawerTouchStartYRef.current !== null && e.touches.length === 1) {
+                  if (e.touches[0].clientY - drawerTouchStartYRef.current > 44) {
+                    drawerTouchStartYRef.current = null;
+                    setDrawerOpen(false);
+                  }
+                }
+              }}
+              onTouchEnd={() => {
+                drawerTouchStartYRef.current = null;
+              }}
+            >
+              <div className="l2-drawer-head-meta mono">
+                <span className="frame-num">{activeFrame.frame_number}</span>
+                <span>·</span>
+                <span>
+                  {activeMeta.shortName.toUpperCase()} · {activeMeta.processLabel}
+                </span>
+              </div>
+
+              <div className="roll-engraving-actions">
+                <span
+                  className={`ab-status-slot mono ${activePrevUrl ? "is-available" : ""} ${
+                    isComparingAB && activePrevUrl ? "is-comparing" : ""
+                  }`}
+                >
+                  {isComparingAB && activePrevUrl ? "BEFORE" : "A/B"}
+                </span>
+
+                {hasPendingChanges && !rawPurged && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => setDraft(normalizeDarkroomParams(activeFrame.params))}
+                    aria-label="Reset Draft"
+                  >
+                    <IconReset size={14} />
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  className="topbar-icon-btn l2-drawer-collapse-btn"
+                  aria-label="Collapse Darkroom Controls"
+                  onClick={() => setDrawerOpen(false)}
+                >
+                  <IconChevronUp size={15} />
+                </button>
+              </div>
+            </div>
+
+            <div className="l2-drawer-body">
+              <div className="control-block">
+                <div className="control-label mono">
+                  <span>EV</span>
+                  <span style={{ color: "var(--accent-safelight-bright)" }}>
+                    {draft.exposure_ev > 0
+                      ? `+${draft.exposure_ev.toFixed(1)}`
+                      : draft.exposure_ev.toFixed(1)}
+                  </span>
+                </div>
+                <VernierEvDial
+                  value={draft.exposure_ev}
+                  disabled={rawPurged}
+                  onChange={(ev) => setDraft((prev) => ({ ...prev, exposure_ev: ev }))}
+                />
+              </div>
+
+              <div className="control-block">
+                <div className="control-label mono">
+                  <span>BPM</span>
+                </div>
+                <SegmentedDetentControl<DiffusionFilterId>
+                  options={DIFFUSION_FILTER_OPTIONS}
+                  value={draft.lens_filter.diffusion}
+                  disabled={rawPurged}
+                  onChange={(next) =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      lens_filter: { ...prev.lens_filter, diffusion: next },
+                    }))
+                  }
+                />
+              </div>
+
+              {activeMeta.supportsColorTempFilter && (
+                <div className="control-block" data-testid="color-temp-control">
+                  <div className="control-label mono">
+                    <span>WB</span>
+                  </div>
+                  <SegmentedDetentControl<ColorTempFilterId>
+                    options={COLOR_TEMP_FILTER_OPTIONS}
+                    value={draft.lens_filter.color_temp}
+                    disabled={rawPurged}
+                    onChange={(next) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        lens_filter: { ...prev.lens_filter, color_temp: next },
+                      }))
+                    }
+                  />
+                </div>
+              )}
+            </div>
+
+            <div className="l2-drawer-footer">
+              <button
+                type="button"
+                className={`btn loupe-crayon-btn ${!activeFrame.selected_for_print ? "is-culled" : ""}`}
+                aria-label={activeFrame.selected_for_print ? "Cull Frame" : "Restore Frame"}
+                aria-pressed={!activeFrame.selected_for_print}
+                onClick={() => {
+                  playMechanicalSound("switch");
+                  void onToggleSelection(activeFrame);
+                }}
+              >
+                <IconCrayonSlash size={18} />
+              </button>
+
+              <button
+                type="button"
+                className="btn btn-primary loupe-primary-key mono"
+                disabled={!hasPendingChanges || rawPurged || isReproofing}
+                onClick={() => void handleReproofClick()}
+              >
+                <IconLightSource size={16} />
+                <span>{isReproofing ? "PROOF..." : "PROOF"}</span>
+              </button>
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* Hard-Delete Single Frame Confirmation (REMOVE) */}
+      {showRemoveConfirm && activeFrame && (
+        <div
+          className="modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="REMOVE FRAME"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isRemoving) setShowRemoveConfirm(false);
+          }}
+        >
+          <div className="modal-card modal-card-compact">
+            <div className="modal-head-row">
+              <span className="modal-code-title mono" style={{ color: "var(--accent-china-red)" }}>
+                REMOVE {activeFrame.frame_number}
+              </span>
+            </div>
+            <p className="mono" style={{ margin: 0, fontSize: "12px", color: "var(--text-secondary)", lineHeight: 1.6 }}>
+              PERMANENTLY DELETE {activeFrame.original_filename} · SURVIVING FRAME NUMBERS STAY FROZEN
+            </p>
+            <div className="modal-actions-row">
+              <button
+                type="button"
+                className="btn mono"
+                disabled={isRemoving}
+                onClick={() => setShowRemoveConfirm(false)}
+              >
+                CANCEL
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger mono"
+                disabled={isRemoving}
+                onClick={() => void handleConfirmRemove()}
+              >
+                <IconTrash size={14} />
+                <span>{isRemoving ? "REMOVING..." : "REMOVE"}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

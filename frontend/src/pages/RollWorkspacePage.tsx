@@ -4,7 +4,6 @@ import {
   IconBack,
   IconDevTank,
   IconDismiss,
-  IconEnlarger,
   IconExportTray,
   IconMore,
   IconPencil,
@@ -31,7 +30,7 @@ import {
 import { ChinaRedSlash } from "../components/ChinaRedSlash";
 import { FilmStockDrawer } from "../components/FilmStockDrawer";
 import { FilmStripModal, StripSlot } from "../components/FilmStripModal";
-import { LoupeDarkroomModal } from "../components/LoupeDarkroomModal";
+import { HoldToEnlargeButton } from "../components/HoldToEnlargeButton";
 import { formatRollDateFull } from "../utils/dateFormat";
 import { blurActiveElement } from "../utils/dom";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
@@ -48,7 +47,6 @@ interface RollWorkspacePageProps {
   onDeleteRoll: (confirmTitle?: string) => Promise<void>;
   onDevelopRoll: (opts: DevelopRollOptions) => Promise<void>;
   onReproofFrame: (frame: FrameRecord, params: DarkroomParams) => Promise<void>;
-  onPrintFrame: (frame: FrameRecord) => Promise<void>;
   onApplyRollStock: (
     stock: StockId,
     scope: "all" | "unprinted",
@@ -83,7 +81,6 @@ export function RollWorkspacePage({
   onDeleteRoll,
   onDevelopRoll,
   onReproofFrame,
-  onPrintFrame,
   onApplyRollStock,
   onPrintRoll,
   onDeleteRollRaw,
@@ -94,7 +91,6 @@ export function RollWorkspacePage({
   const [stripFocusFrameId, setStripFocusFrameId] = useState<string | null>(null);
   const [stripFocusSlotNumber, setStripFocusSlotNumber] = useState<number | null>(null);
   const [stripOriginRect, setStripOriginRect] = useState<DOMRect | null>(null);
-  const [loupeIndex, setLoupeIndex] = useState<number | null>(null);
   const [showOverflow, setShowOverflow] = useState(false);
   const [stockDrawerMode, setStockDrawerMode] = useState<"dev" | "reroll" | null>(null);
   const [showRenameModal, setShowRenameModal] = useState(false);
@@ -124,7 +120,6 @@ export function RollWorkspacePage({
 
   const anyOverlayOpen =
     stripIndex !== null ||
-    loupeIndex !== null ||
     stockDrawerMode !== null ||
     showRenameModal ||
     showPurgeConfirm ||
@@ -510,6 +505,7 @@ export function RollWorkspacePage({
   useEffect(() => {
     if (stripIndex !== null && populatedStrips.length === 0) {
       setStripIndex(null);
+      setStripOriginRect(null);
     } else if (stripIndex !== null && stripIndex >= populatedStrips.length) {
       setStripIndex(populatedStrips.length - 1);
     }
@@ -727,9 +723,11 @@ export function RollWorkspacePage({
     }
   };
 
-  const openLoupeByFrame = (frame: FrameRecord) => {
-    const idx = roll.frames.findIndex((f) => f.id === frame.id);
-    if (idx >= 0) setLoupeIndex(idx);
+  const openLoupeByFrame = (frame: FrameRecord, originEl: HTMLElement | null = null) => {
+    const pIdx = populatedStrips.findIndex((row) => row.some((s) => s.frame?.id === frame.id));
+    if (pIdx >= 0) {
+      openStripAt(pIdx, frame.id, frame.frame_index, originEl);
+    }
   };
 
   const openStripAt = (
@@ -914,8 +912,8 @@ export function RollWorkspacePage({
           </div>
         </header>
 
-        {/* 60px Docked Canister Bar */}
-        <div className="docked-canister-bar">
+        {/* Darkroom Desk Header: Placed Canister + Vintage Handwritten Index Card */}
+        <div className="darkroom-desk-header">
           <div className="docked-canister-slot">
             <picture className={`docked-canister-pic ${hideDockCanister ? "is-hidden" : ""}`}>
               <source srcSet={resolvedDockWebp} type="image/webp" />
@@ -932,34 +930,41 @@ export function RollWorkspacePage({
             </picture>
           </div>
 
-          <div className="docked-canister-lines">
-            <div className="docked-line-title" title={roll.title}>
-              {roll.title}
+          <button
+            type="button"
+            className={`handwritten-index-card ${isUnexposed ? "is-unexposed" : ""}`}
+            disabled={roll.raw_purged || !!busyLabel || hasQueuedFrames}
+            onClick={() => {
+              blurActiveElement();
+              playMechanicalSound("detent");
+              setStockDrawerMode(isUnexposed ? "dev" : "reroll");
+            }}
+            aria-label={isUnexposed ? "Select Film Stock & Recipe" : "Change Film Stock Recipe"}
+          >
+            <span className="index-card-pin" aria-hidden="true" />
+            <div className="index-card-top">
+              <span className="index-card-title" title={roll.title}>
+                {roll.title}
+              </span>
+              <span className="index-card-date">
+                {rollDateStr} · {roll.total_frames}/{roll.max_frames}
+              </span>
             </div>
-            <div className="docked-line-progress mono">
-              {rollDateStr} · {roll.total_frames}/{roll.max_frames}
+            <div className="index-card-recipe-row">
+              {busyLabel || hasQueuedFrames ? (
+                <span className="index-card-telemetry mono">
+                  <span className="docked-pulse-dot" aria-hidden="true" />
+                  <span>{busyLabel ?? processTelemetry}</span>
+                </span>
+              ) : (
+                <span className="index-card-formula">
+                  {isUnexposed
+                    ? "UNEXPOSED · TAP TO LOAD"
+                    : `${defaultMeta.shortName} · ${rollProcessLabel}`}
+                </span>
+              )}
             </div>
-            {busyLabel || hasQueuedFrames ? (
-              <div className="docked-line-stock is-telemetry mono">
-                <span className="docked-pulse-dot" aria-hidden="true" />
-                <span>{busyLabel ?? processTelemetry}</span>
-              </div>
-            ) : (
-              <button
-                type="button"
-                className={`docked-line-stock mono ${isUnexposed ? "is-unexposed" : ""}`}
-                disabled={roll.raw_purged}
-                onClick={() => {
-                  blurActiveElement();
-                  setStockDrawerMode(isUnexposed ? "dev" : "reroll");
-                }}
-              >
-                {isUnexposed
-                  ? "UNEXPOSED ▾"
-                  : `${defaultMeta.shortName.toUpperCase()} · ${rollProcessLabel} ▾`}
-              </button>
-            )}
-          </div>
+          </button>
         </div>
       </div>
 
@@ -991,10 +996,10 @@ export function RollWorkspacePage({
 
       {activeTab === "contact" ? (
         <>
-          {/* Level 1: PrintFile 35-6B Acid-Free Sleeve */}
+          {/* Level 1: PrintFile 35-6B Acid-Free Sleeve (slides onto lit D50 lightbox) */}
           <div
             ref={lightboxPlateRef}
-            className={`lightbox-plate ${
+            className={`lightbox-plate is-entering-desk ${
               !isUnexposed && defaultMeta.category === "positive" ? "is-reversal" : "is-negative"
             } ${roll.frames.length === 0 ? "is-blank-sleeve" : ""}`}
           >
@@ -1314,15 +1319,11 @@ export function RollWorkspacePage({
                 )}
 
                 {!isUnexposed && selectedPendingPrintCount > 0 && (
-                  <button
-                    type="button"
-                    className="btn btn-primary mono"
+                  <HoldToEnlargeButton
+                    count={selectedPendingPrintCount}
                     disabled={!!busyLabel}
-                    onClick={() => void handlePrintRoll()}
-                  >
-                    <IconEnlarger size={16} />
-                    <span>24M · {selectedPendingPrintCount}</span>
-                  </button>
+                    onTrigger={() => void handlePrintRoll()}
+                  />
                 )}
               </div>
             )}
@@ -1359,7 +1360,7 @@ export function RollWorkspacePage({
                       <button
                         type="button"
                         className={`print-box-thumb-wrap ${border === "35mm" ? "has-35mm" : ""}`}
-                        onClick={() => openLoupeByFrame(frame)}
+                        onClick={(e) => openLoupeByFrame(frame, e.currentTarget)}
                         aria-label={`Inspect ${frame.frame_number}`}
                       >
                         {previewSrc && (
@@ -1424,13 +1425,14 @@ export function RollWorkspacePage({
         onSubmit={handleStockDrawerSubmit}
       />
 
-      {/* Level 2: Authentic Pure 35mm Film Strip with l2-middle-viewport & rAF 6x6 minimap */}
+      {/* Level 2: Unified Optical Loupe + Collapsible Darkroom Controls Drawer */}
       {stripIndex !== null && populatedStrips[stripIndex] && (
         <FilmStripModal
           frames={roll.frames}
           strips={populatedStrips}
           stripIndex={stripIndex}
           isUnexposed={isUnexposed}
+          rawPurged={roll.raw_purged}
           initialFrameId={stripFocusFrameId}
           initialSlotNumber={stripFocusSlotNumber}
           onFocusChange={(sIdx, frameId, slotNumber) => {
@@ -1441,37 +1443,21 @@ export function RollWorkspacePage({
             setStripFocusSlotNumber(null);
             setStripIndex(nextIdx);
           }}
-          onOpenLoupe={openLoupeByFrame}
           onToggleSelection={onToggleSelection}
+          onReproof={onReproofFrame}
+          onDeleteFrame={async (frame) => {
+            await onDeleteFrame(frame);
+            if (roll.frames.length <= 1) {
+              setStripIndex(null);
+              setStripOriginRect(null);
+            }
+          }}
           originRect={stripOriginRect}
           getSlotRect={getSleeveSlotRect}
           onClose={() => {
             setStripIndex(null);
             setStripOriginRect(null);
           }}
-        />
-      )}
-
-      {/* Level 3: 10x Loupe + Physical Frame Controls (#1C1A17 + REMOVE + EV + BPM/WB + HOLD A/B) */}
-      {loupeIndex !== null && roll.frames[loupeIndex] && (
-        <LoupeDarkroomModal
-          frames={roll.frames}
-          activeIndex={loupeIndex}
-          rawPurged={roll.raw_purged}
-          isDemoMode={isDemoMode}
-          onSelectIndex={setLoupeIndex}
-          onClose={() => setLoupeIndex(null)}
-          onToggleSelection={onToggleSelection}
-          onDeleteFrame={async (frame) => {
-            await onDeleteFrame(frame);
-            if (roll.frames.length <= 1) {
-              setLoupeIndex(null);
-            } else if (loupeIndex >= roll.frames.length - 1) {
-              setLoupeIndex(Math.max(0, roll.frames.length - 2));
-            }
-          }}
-          onReproof={onReproofFrame}
-          onPrintFrame={onPrintFrame}
         />
       )}
 
