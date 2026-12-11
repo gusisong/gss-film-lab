@@ -156,14 +156,14 @@ export function App() {
             },
           ],
           {
-            duration: 360,
+            duration: 540,
             easing: "cubic-bezier(0.22, 1.03, 0.36, 1)",
             fill: "forwards",
           }
         );
         anim.onfinish = finish;
         anim.oncancel = finish;
-        fallbackTimer = window.setTimeout(finish, 420);
+        fallbackTimer = window.setTimeout(finish, 600);
       } else {
         finish();
       }

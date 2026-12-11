@@ -391,3 +391,57 @@ def test_queued_reproof_does_not_poison_immutable_cache(client: TestClient) -> N
     in_flight_resp = client.get(f"/api/v1/frames/{f1['id']}/contact?v={gen_before + 1}")
     assert in_flight_resp.status_code == 200
     assert in_flight_resp.headers["cache-control"] == "private, no-store"
+
+
+def test_paper_border_composition_cache_and_zip(client: TestClient) -> None:
+    from PIL import Image
+    from app.services.border import ensure_paper_border, expected_paper_path
+
+    roll = client.post("/api/v1/rolls", json={"title": "Optical Paper"}).json()
+    f1 = upload_dng_via_api(
+        client,
+        roll["id"],
+        "L1005001.DNG",
+        build_synthetic_m10_dng(captured_at="2026:12:05 12:00:00"),
+    )
+    client.post(f"/api/v1/rolls/{roll['id']}/develop", json={"stock": "kodak_portra_160"})
+    client.app.state.render_queue.wait_idle_sync()  # type: ignore[attr-defined]
+    client.post(f"/api/v1/rolls/{roll['id']}/print")
+    client.app.state.render_queue.wait_idle_sync()  # type: ignore[attr-defined]
+
+    fr = client.get(f"/api/v1/rolls/{roll['id']}").json()["frames"][0]
+    p1 = client.get(f"/api/v1/frames/{f1['id']}/print?border=paper&v={fr['render_generation']}")
+    assert p1.status_code == 200
+    assert p1.headers["x-border-applied"] == "paper-composited"
+    assert "_paper.jpg" in p1.headers["content-disposition"]
+
+    with Image.open(io.BytesIO(p1.content)) as out_im:
+        w, h = out_im.size
+        assert w > 0 and h > 0
+        # Warm acid-free cotton paper corner (#F6F4EE)
+        r, g, b = out_im.getpixel((2, 2))
+        assert r > 235 and g > 230 and b > 220
+
+    # Second request hits cached *_paper.jpg
+    p2 = client.get(f"/api/v1/frames/{f1['id']}/print?border=paper&v={fr['render_generation']}")
+    assert p2.status_code == 200
+    assert p2.headers["x-border-applied"] == "paper-cached"
+
+    # ZIP ticket with border=paper packs *_paper.jpg
+    ticket = client.post(f"/api/v1/rolls/{roll['id']}/prints-zip-ticket?border=paper").json()
+    z_resp = client.get(ticket["download_url"])
+    assert z_resp.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(z_resp.content)) as zf:
+        assert any(name.endswith("_paper.jpg") for name in zf.namelist())
+
+    # Direct service helper sanity on portrait dimensions
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        master = Path(td) / "portrait.jpg"
+        Image.new("RGB", (1000, 1500), (40, 60, 80)).save(master, format="JPEG", quality=95)
+        paper_path, status_str = ensure_paper_border(master)
+        assert status_str == "paper-composited"
+        assert paper_path == expected_paper_path(master)
+        with Image.open(paper_path) as pim:
+            # 6% of 1000 = 60 each side/top, 8% = 80 bottom -> 1120 x 1640
+            assert pim.size == (1120, 1640)

@@ -28,9 +28,11 @@ import {
   getStockMeta,
 } from "../types/api";
 import { ChinaRedSlash } from "../components/ChinaRedSlash";
+import { SegmentedDetentControl } from "../components/DarkroomControls";
 import { FilmStockDrawer } from "../components/FilmStockDrawer";
 import { FilmStripModal, StripSlot } from "../components/FilmStripModal";
 import { HoldToEnlargeButton } from "../components/HoldToEnlargeButton";
+import { PrintLightboxModal } from "../components/PrintLightboxModal";
 import { formatRollDateFull } from "../utils/dateFormat";
 import { blurActiveElement } from "../utils/dom";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
@@ -102,6 +104,8 @@ export function RollWorkspacePage({
   const [deleteRollError, setDeleteRollError] = useState<string | null>(null);
   const [deleteSubmitting, setDeleteSubmitting] = useState(false);
   const [printBorders, setPrintBorders] = useState<Record<string, BorderMode>>({});
+  const [defaultPrintBorder, setDefaultPrintBorder] = useState<BorderMode>("paper");
+  const [printLightboxIndex, setPrintLightboxIndex] = useState<number | null>(null);
 
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ kind: "warn" | "info"; text: string } | null>(null);
@@ -120,6 +124,7 @@ export function RollWorkspacePage({
 
   const anyOverlayOpen =
     stripIndex !== null ||
+    printLightboxIndex !== null ||
     stockDrawerMode !== null ||
     showRenameModal ||
     showPurgeConfirm ||
@@ -607,13 +612,16 @@ export function RollWorkspacePage({
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const blob = await resp.blob();
     const stem = frame.original_filename.replace(/\.dng$/i, "");
-    const suffix = border === "35mm" ? "_35mm" : "";
+    const suffix = border === "35mm" ? "_35mm" : border === "paper" ? "_paper" : "";
     return new File([blob], `${stem}_${frame.params.stock}${suffix}.jpg`, {
       type: "image/jpeg",
     });
   };
 
-  const handleSaveSinglePrint = async (frame: FrameRecord, border: BorderMode = "none") => {
+  const handleSaveSinglePrint = async (
+    frame: FrameRecord,
+    border: BorderMode = defaultPrintBorder
+  ) => {
     setBusyLabel(`SAVE ${frame.frame_number}`);
     try {
       const file = await fetchPrintFile(frame, border);
@@ -643,7 +651,7 @@ export function RollWorkspacePage({
     try {
       const files: File[] = [];
       for (const f of printFrames) {
-        const border = printBorders[f.id] ?? "none";
+        const border = printBorders[f.id] ?? defaultPrintBorder;
         const file = await fetchPrintFile(f, border);
         if (file) files.push(file);
       }
@@ -723,12 +731,19 @@ export function RollWorkspacePage({
     }
   };
 
-  const openLoupeByFrame = (frame: FrameRecord, originEl: HTMLElement | null = null) => {
-    const pIdx = populatedStrips.findIndex((row) => row.some((s) => s.frame?.id === frame.id));
-    if (pIdx >= 0) {
-      openStripAt(pIdx, frame.id, frame.frame_index, originEl);
+  const printLines = useMemo(() => {
+    const lines: Array<Array<{ frame: FrameRecord; printIdx: number }>> = [];
+    for (let i = 0; i < printFrames.length; i += 2) {
+      const pair: Array<{ frame: FrameRecord; printIdx: number }> = [
+        { frame: printFrames[i], printIdx: i },
+      ];
+      if (printFrames[i + 1]) {
+        pair.push({ frame: printFrames[i + 1], printIdx: i + 1 });
+      }
+      lines.push(pair);
     }
-  };
+    return lines;
+  }, [printFrames]);
 
   const openStripAt = (
     populatedIdx: number,
@@ -1329,88 +1344,160 @@ export function RollWorkspacePage({
             )}
         </>
       ) : (
-        /* Print Box (24M): Default FULL (border="none"), optional per-frame 35MM */
-        <div ref={printBoxPanelRef} className="print-box-panel">
+        /* 24MP Darkroom Drying Room: Hanging Optical Cotton Paper Prints with Clothespins */
+        <div ref={printBoxPanelRef} className="drying-room-panel">
           {printFrames.length === 0 ? (
             <div className="print-box-empty mono">NO 24M PRINTS</div>
           ) : (
             <>
-              <div className="print-box-bar">
-                <span className="mono print-box-count">
-                  {printFrames.length} {printFrames.length === 1 ? "PRINT" : "PRINTS"} · sRGB
+              <div className="drying-toolbar">
+                <span className="mono drying-toolbar-count">
+                  {printFrames.length} {printFrames.length === 1 ? "PRINT" : "PRINTS"} · 24MP
                 </span>
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm mono"
-                  disabled={!!busyLabel}
-                  aria-label={`Save All ${printFrames.length} Prints`}
-                  onClick={() => void handleSaveAllPrints()}
-                >
-                  <IconExportTray size={15} />
-                  <span>{printFrames.length}</span>
-                </button>
+
+                <div className="drying-toolbar-controls">
+                  <div className="drying-format-switch">
+                    <SegmentedDetentControl<BorderMode>
+                      options={[
+                        { id: "paper", label: "PAPER" },
+                        { id: "none", label: "FULL" },
+                        { id: "35mm", label: "35MM" },
+                      ]}
+                      value={defaultPrintBorder}
+                      onChange={(mode) => {
+                        setDefaultPrintBorder(mode);
+                        setPrintBorders({});
+                      }}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm drying-save-all-btn mono"
+                    disabled={!!busyLabel}
+                    aria-label={`Save All ${printFrames.length} Prints`}
+                    onClick={() => void handleSaveAllPrints()}
+                  >
+                    <IconExportTray size={15} />
+                    <span>{printFrames.length}</span>
+                  </button>
+                </div>
               </div>
 
-              <div className="print-box-grid">
-                {printFrames.map((frame) => {
-                  const border = printBorders[frame.id] ?? "none";
-                  const previewSrc = frame.contact_thumb_url ?? frame.contact_url ?? frame.print_url ?? "";
-                  return (
-                    <div key={frame.id} className="print-box-item">
-                      <button
-                        type="button"
-                        className={`print-box-thumb-wrap ${border === "35mm" ? "has-35mm" : ""}`}
-                        onClick={(e) => openLoupeByFrame(frame, e.currentTarget)}
-                        aria-label={`Inspect ${frame.frame_number}`}
-                      >
-                        {previewSrc && (
-                          <img
-                            src={previewSrc}
-                            alt={frame.original_filename}
-                            className="print-box-thumb"
-                            loading="lazy"
-                            draggable={false}
-                          />
-                        )}
-                        {frame.print_dirty && (
-                          <span className="print-dirty-tag mono">RE-DEV</span>
-                        )}
-                      </button>
+              <div className="drying-lines-wrap">
+                {printLines.map((line, lineIdx) => (
+                  <div key={`line-${lineIdx}`} className="drying-line-row">
+                    <svg
+                      className="drying-cord-svg"
+                      viewBox="0 0 400 22"
+                      preserveAspectRatio="none"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M 0,4 Q 200,19 400,4"
+                        fill="none"
+                        stroke="rgba(194, 166, 121, 0.34)"
+                        strokeWidth="1.2"
+                      />
+                      <path
+                        d="M 0,4.6 Q 200,19.6 400,4.6"
+                        fill="none"
+                        stroke="rgba(0, 0, 0, 0.65)"
+                        strokeWidth="1"
+                      />
+                    </svg>
 
-                      <div className="print-box-meta">
-                        <span className="frame-num mono">{frame.frame_number}</span>
-                        <div className="print-box-controls">
+                    <div className="drying-hangers-grid">
+                      {line.map(({ frame, printIdx }, colIdx) => {
+                        const previewSrc =
+                          frame.contact_thumb_url ?? frame.contact_url ?? frame.print_url ?? "";
+                        const isPortrait = frame.height > frame.width;
+                        const dropVariants = [1, 4, 2, 3];
+                        const tiltVariants = [-1.8, 1.5, 1.2, -1.9];
+                        const variantIdx = (lineIdx * 2 + colIdx) % 4;
+                        const dropPx = dropVariants[variantIdx];
+                        const tiltDeg = tiltVariants[variantIdx];
+                        return (
                           <button
+                            key={frame.id}
                             type="button"
-                            className={`border-pill mono ${border === "none" ? "is-full" : "is-35mm"}`}
-                            onClick={() =>
-                              setPrintBorders((prev) => ({
-                                ...prev,
-                                [frame.id]: border === "none" ? "35mm" : "none",
-                              }))
+                            className={`drying-print-card ${
+                              isPortrait ? "is-portrait" : "is-landscape"
+                            }`}
+                            style={
+                              {
+                                "--hang-drop": `${dropPx}px`,
+                                "--hang-tilt": `${tiltDeg}deg`,
+                              } as React.CSSProperties
                             }
-                            aria-label={`Toggle border format for ${frame.frame_number}`}
+                            onClick={() => {
+                              playMechanicalSound("switch");
+                              setPrintLightboxIndex(printIdx);
+                            }}
+                            aria-label={`Inspect 24MP Print ${frame.frame_number}`}
                           >
-                            {border === "none" ? "FULL" : "35MM"}
+                            <span className="drying-clip" aria-hidden="true">
+                              <span className="drying-clip-jaw" />
+                              <span className="drying-clip-spring" />
+                            </span>
+
+                            <div className="drying-paper-sheet">
+                              <div
+                                className="drying-paper-photo-well"
+                                style={{
+                                  aspectRatio:
+                                    frame.width > 0 && frame.height > 0
+                                      ? `${frame.width} / ${frame.height}`
+                                      : isPortrait
+                                        ? "2 / 3"
+                                        : "3 / 2",
+                                }}
+                              >
+                                {previewSrc && (
+                                  <img
+                                    src={previewSrc}
+                                    alt={frame.original_filename}
+                                    className="drying-print-img"
+                                    loading="lazy"
+                                    draggable={false}
+                                  />
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="drying-print-caption">
+                              <span className="drying-print-num">{frame.frame_number}</span>
+                              {frame.print_dirty && (
+                                <span className="drying-dirty-dot mono">RE-DEV</span>
+                              )}
+                            </div>
                           </button>
-                          <button
-                            type="button"
-                            className="btn btn-sm print-export-btn"
-                            disabled={!!busyLabel}
-                            aria-label={`Save ${frame.frame_number} to Photos`}
-                            onClick={() => void handleSaveSinglePrint(frame, border)}
-                          >
-                            <IconExportTray size={15} />
-                          </button>
-                        </div>
-                      </div>
+                        );
+                      })}
                     </div>
-                  );
-                })}
+                  </div>
+                ))}
               </div>
             </>
           )}
         </div>
+      )}
+
+      {/* 24MP Full-Resolution Pinch-Zoom Print Lightbox */}
+      {printLightboxIndex !== null && printFrames[printLightboxIndex] && (
+        <PrintLightboxModal
+          frames={printFrames}
+          activeIndex={printLightboxIndex}
+          printBorders={printBorders}
+          defaultBorder={defaultPrintBorder}
+          isDemoMode={isDemoMode}
+          busyLabel={busyLabel}
+          onSelectIndex={setPrintLightboxIndex}
+          onChangeBorder={(frameId, mode) =>
+            setPrintBorders((prev) => ({ ...prev, [frameId]: mode }))
+          }
+          onSavePrint={handleSaveSinglePrint}
+          onClose={() => setPrintLightboxIndex(null)}
+        />
       )}
 
       {/* 3-Part Fixed Film Stock Drawer (DEV / RE-ROLL) */}

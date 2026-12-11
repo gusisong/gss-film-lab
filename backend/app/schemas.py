@@ -223,7 +223,7 @@ ExposureRating = Literal["box", "over_2_3", "over_1"]
 ProcessMode = Literal["normal", "push_1", "push_2"]
 DiffusionFilterId = Literal["none", "bpm_1_8", "bpm_1_4"]
 ColorTempFilterId = Literal["none", "80a", "80b", "85", "85b"]
-BorderMode = Literal["35mm", "none"]
+BorderMode = Literal["35mm", "paper", "none"]
 FrameStatus = Literal[
     "uploading",
     "latent_ready",

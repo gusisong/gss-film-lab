@@ -38,7 +38,7 @@ from app.serializers import (
     serialize_roll_detail,
     serialize_roll_summary,
 )
-from app.services.border import resolve_print_serving_path
+from app.services.border import expected_paper_path, resolve_print_serving_path
 from app.services.render_queue import RenderQueue
 from app.services.storage import (
     create_roll_dirs,
@@ -299,6 +299,9 @@ def apply_stock_to_roll(
             if rel:
                 with contextlib.suppress(FileNotFoundError):
                     (settings.data_root / rel).unlink()
+        if frame.print_relpath:
+            with contextlib.suppress(FileNotFoundError):
+                expected_paper_path(settings.data_root / frame.print_relpath).unlink()
         remove_immich_print_hardlink(settings, roll.slug, frame.frame_number)
         frame.print_relpath = None
         frame.print_35mm_relpath = None
@@ -429,7 +432,12 @@ def download_prints_zip(
             else None
         )
         serving_path, _ = resolve_print_serving_path(master_path, bordered_path, border)
-        suffix = "_35mm" if border == "35mm" and serving_path == bordered_path else ""
+        if border == "paper" and serving_path != master_path:
+            suffix = "_paper"
+        elif border == "35mm" and serving_path == bordered_path:
+            suffix = "_35mm"
+        else:
+            suffix = ""
         arc_jpg = f"{frame.frame_number}_{master_path.stem}{suffix}{master_path.suffix}"
         entries.append((arc_jpg, serving_path))
         if frame.recipe_relpath:

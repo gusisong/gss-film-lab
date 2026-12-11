@@ -75,7 +75,7 @@ export function DryCabinetDoorOverlay({
 
     if (backdrop && typeof backdrop.animate === "function") {
       backdrop.animate([{ opacity: 1 }, { opacity: 0 }], {
-        duration: 460,
+        duration: 760,
         easing: "ease-out",
         fill: "forwards",
       });
@@ -87,14 +87,14 @@ export function DryCabinetDoorOverlay({
         { transform: "rotateY(-76deg) translate3d(-16%, 0, 0)", opacity: 0 },
       ],
       {
-        duration: 520,
+        duration: 880,
         easing: "cubic-bezier(0.22, 1, 0.36, 1)",
         fill: "forwards",
       }
     );
     anim.onfinish = finish;
     anim.oncancel = finish;
-    openFallbackTimerRef.current = window.setTimeout(finish, 560);
+    openFallbackTimerRef.current = window.setTimeout(finish, 940);
   }, [onDoorOpened]);
 
   const submitPin = useCallback(

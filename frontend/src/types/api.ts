@@ -35,7 +35,7 @@ export type ExposureRating = "box" | "over_2_3" | "over_1";
 export type ProcessMode = "normal" | "push_1" | "push_2";
 export type DiffusionFilterId = "none" | "bpm_1_8" | "bpm_1_4";
 export type ColorTempFilterId = "none" | "80a" | "80b" | "85" | "85b";
-export type BorderMode = "35mm" | "none";
+export type BorderMode = "35mm" | "paper" | "none";
 
 export type FrameStatus =
   | "uploading"

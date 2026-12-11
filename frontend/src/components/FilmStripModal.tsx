@@ -342,7 +342,7 @@ export function FilmStripModal({
       const rowSlots = strips[sIdx] ?? [];
       if (rowSlots.length === 0) return;
       const clamped = Math.max(0, Math.min(rowSlots.length - 1, Math.round(targetOffset)));
-      applyStripPosition(sIdx, clamped, animate ? 300 : 0, forceRefresh);
+      applyStripPosition(sIdx, clamped, animate ? 480 : 0, forceRefresh);
 
       if (sIdx === stripIndex) {
         if (clamped !== activeOffsetRef.current) {
@@ -363,11 +363,11 @@ export function FilmStripModal({
     vertDragYRef.current = 0;
     const vertTransform = `translate3d(0, ${-stripIndex * 100}%, 0)`;
     if (verticalTrackRef.current) {
-      verticalTrackRef.current.style.transition = "transform 360ms var(--ease-mechanical)";
+      verticalTrackRef.current.style.transition = "transform 560ms var(--ease-mechanical)";
       verticalTrackRef.current.style.transform = vertTransform;
     }
     if (magVerticalTrackRef.current) {
-      magVerticalTrackRef.current.style.transition = "transform 360ms var(--ease-mechanical)";
+      magVerticalTrackRef.current.style.transition = "transform 560ms var(--ease-mechanical)";
       magVerticalTrackRef.current.style.transform = vertTransform;
     }
 
@@ -423,7 +423,7 @@ export function FilmStripModal({
               { opacity: 1 },
             ],
             {
-              duration: 300,
+              duration: 500,
               easing: "ease-out",
               fill: "both",
             }
@@ -438,7 +438,7 @@ export function FilmStripModal({
               { transform: "scale(1)", opacity: 1 },
             ],
             {
-              duration: 260,
+              duration: 480,
               easing: "cubic-bezier(0.22, 1.03, 0.36, 1)",
               fill: "both",
             }
@@ -467,7 +467,7 @@ export function FilmStripModal({
                 { transform: flip.toTransform, opacity: 1 },
               ],
               {
-                duration: 320,
+                duration: 540,
                 easing: "cubic-bezier(0.22, 1.03, 0.36, 1)",
               }
             );
@@ -538,7 +538,7 @@ export function FilmStripModal({
 
     if (magClipEl && typeof magClipEl.animate === "function") {
       magClipEl.animate([{ opacity: 1 }, { opacity: 0 }], {
-        duration: 100,
+        duration: 200,
         easing: "ease-out",
         fill: "forwards",
       });
@@ -551,7 +551,7 @@ export function FilmStripModal({
           { transform: "scale(1.16)", opacity: 0 },
         ],
         {
-          duration: 220,
+          duration: 380,
           easing: "cubic-bezier(0.2, 0, 0, 1)",
           fill: "forwards",
         }
@@ -586,14 +586,14 @@ export function FilmStripModal({
           { transform: flip.fromTransform, opacity: 0.2 },
         ],
         {
-          duration: 280,
+          duration: 460,
           easing: "cubic-bezier(0.22, 1.03, 0.36, 1)",
           fill: "forwards",
         }
       );
       anim.onfinish = finish;
       anim.oncancel = finish;
-      closeFallbackTimerRef.current = window.setTimeout(finish, 320);
+      closeFallbackTimerRef.current = window.setTimeout(finish, 520);
       return;
     }
 
@@ -603,14 +603,14 @@ export function FilmStripModal({
         { transform: `translate3d(${baseTx.toFixed(2)}px, 0, 0) scale(0.92)`, opacity: 0 },
       ],
       {
-        duration: 220,
+        duration: 360,
         easing: "cubic-bezier(0.2, 0, 0, 1)",
         fill: "forwards",
       }
     );
     fadeAnim.onfinish = finish;
     fadeAnim.oncancel = finish;
-    closeFallbackTimerRef.current = window.setTimeout(finish, 260);
+    closeFallbackTimerRef.current = window.setTimeout(finish, 420);
   }, [activeStripSlots, getSlotRect, onClose, stripIndex]);
 
   useEffect(() => {
@@ -908,11 +908,11 @@ export function FilmStripModal({
     } else {
       const vertTransform = `translate3d(0, ${-stripIndex * 100}%, 0)`;
       if (verticalTrackRef.current) {
-        verticalTrackRef.current.style.transition = "transform 360ms var(--ease-mechanical)";
+        verticalTrackRef.current.style.transition = "transform 560ms var(--ease-mechanical)";
         verticalTrackRef.current.style.transform = vertTransform;
       }
       if (magVerticalTrackRef.current) {
-        magVerticalTrackRef.current.style.transition = "transform 360ms var(--ease-mechanical)";
+        magVerticalTrackRef.current.style.transition = "transform 560ms var(--ease-mechanical)";
         magVerticalTrackRef.current.style.transform = vertTransform;
       }
     }
@@ -972,7 +972,25 @@ export function FilmStripModal({
     const stripWidthMm = slotCount * ISO_SLOT_WIDTH_MM;
     const perfX = (ISO_PERF_PITCH_MM - ISO_PERF_WIDTH_MM) / 2;
     const perfPatId = `iso-ks-pat-${variant}-${sIdx}`;
-    const maskId = `iso-ks-mask-${variant}-${sIdx}`;
+    const isNearbyStrip = Math.abs(sIdx - stripIndex) <= 1;
+    const baseFill = isUnexposed ? "#161412" : getFilmBaseColor(meta);
+    const perfFill = isUnexposed ? "#2B2722" : isSlide ? "#B5B0A2" : "#8A8374";
+    const perfStroke = isUnexposed ? "rgba(255, 250, 238, 0.25)" : "rgba(255, 250, 238, 0.55)";
+
+    // Split non-CUT slots into contiguous celluloid runs so CUT slots render as real physical scissors gaps
+    const filmSegments: Array<{ startIdx: number; endIdx: number }> = [];
+    let segStart: number | null = null;
+    stripSlots.forEach((slot, idx) => {
+      if (slot.frame !== null) {
+        if (segStart === null) segStart = idx;
+      } else if (segStart !== null) {
+        filmSegments.push({ startIdx: segStart, endIdx: idx - 1 });
+        segStart = null;
+      }
+    });
+    if (segStart !== null) {
+      filmSegments.push({ startIdx: segStart, endIdx: stripSlots.length - 1 });
+    }
 
     return (
       <div
@@ -983,7 +1001,9 @@ export function FilmStripModal({
             stripRefs.current[sIdx] = el;
           }
         }}
-        className={`iso-film-strip ${isSlide ? "is-slide" : "is-negative"}`}
+        className={`iso-film-strip ${isSlide ? "is-slide" : "is-negative"} ${
+          isNearbyStrip ? "is-nearby-strip" : ""
+        }`}
         style={
           {
             "--slot-count": slotCount,
@@ -992,7 +1012,7 @@ export function FilmStripModal({
           } as React.CSSProperties
         }
       >
-        {/* Strip-level continuous ISO 1007 celluloid base & 8-per-slot KS perforations */}
+        {/* Zero-<mask> segmented ISO 1007 celluloid base & direct backlit KS perforations */}
         <svg
           className="iso-strip-base-svg"
           viewBox={`0 0 ${stripWidthMm} ${ISO_STRIP_HEIGHT_MM}`}
@@ -1007,19 +1027,14 @@ export function FilmStripModal({
               patternUnits="userSpaceOnUse"
             >
               <rect
-                x={0}
-                y={0}
-                width={ISO_PERF_PITCH_MM}
-                height={ISO_STRIP_HEIGHT_MM}
-                fill="#ffffff"
-              />
-              <rect
                 x={perfX}
                 y={ISO_PERF_TOP_Y_MM}
                 width={ISO_PERF_WIDTH_MM}
                 height={ISO_PERF_HEIGHT_MM}
                 rx={ISO_PERF_RADIUS_MM}
-                fill="#000000"
+                fill={perfFill}
+                stroke={perfStroke}
+                strokeWidth={0.15}
               />
               <rect
                 x={perfX}
@@ -1027,32 +1042,39 @@ export function FilmStripModal({
                 width={ISO_PERF_WIDTH_MM}
                 height={ISO_PERF_HEIGHT_MM}
                 rx={ISO_PERF_RADIUS_MM}
-                fill="#000000"
+                fill={perfFill}
+                stroke={perfStroke}
+                strokeWidth={0.15}
               />
             </pattern>
-            <mask id={maskId}>
-              <rect
-                x={0}
-                y={0}
-                width={stripWidthMm}
-                height={ISO_STRIP_HEIGHT_MM}
-                fill={`url(#${perfPatId})`}
-              />
-            </mask>
           </defs>
 
-          <rect
-            x={0}
-            y={0}
-            width={stripWidthMm}
-            height={ISO_STRIP_HEIGHT_MM}
-            rx={0.28}
-            fill={isUnexposed ? "#161412" : getFilmBaseColor(meta)}
-            mask={`url(#${maskId})`}
-          />
+          {filmSegments.map((seg) => {
+            const segX = seg.startIdx * ISO_SLOT_WIDTH_MM;
+            const segW = (seg.endIdx - seg.startIdx + 1) * ISO_SLOT_WIDTH_MM;
+            return (
+              <g key={`seg-${variant}-${sIdx}-${seg.startIdx}`}>
+                <rect
+                  x={segX}
+                  y={0}
+                  width={segW}
+                  height={ISO_STRIP_HEIGHT_MM}
+                  rx={0.28}
+                  fill={baseFill}
+                />
+                <rect
+                  x={segX}
+                  y={0}
+                  width={segW}
+                  height={ISO_STRIP_HEIGHT_MM}
+                  fill={`url(#${perfPatId})`}
+                />
+              </g>
+            );
+          })}
         </svg>
 
-        {/* Slots track aligned 1:1 over the continuous SVG base (0 extra gap between bays) */}
+        {/* Slots track aligned 1:1 over the segmented SVG base (CUT slots stay open physical gaps) */}
         <div className="iso-slots-track">
           {stripSlots.map((slot, offset) => {
             const frame = slot.frame;
@@ -1063,56 +1085,15 @@ export function FilmStripModal({
             const numParts = parseFrameNumberParts(frame?.frame_number, slot.slotNumber);
 
             if (!frame) {
-              const slotLabel = formatSlotNumber(slot.slotNumber);
               return (
                 <div
                   key={`cut-${variant}-${slot.slotNumber}`}
                   ref={(el) => {
                     if (!isMag) bayRefs.current[slot.slotNumber] = el;
                   }}
-                  className={`iso-frame-bay is-cutout-bay ${isFocused ? "is-focused" : ""}`}
-                >
-                  {!isUnexposed && (
-                    <div
-                      className={`iso-rebate-top is-muted ${slotRebate.fontStyle}`}
-                      aria-hidden="true"
-                    >
-                      <span className="iso-rebate-emulsion">{slotRebate.topLabel}</span>
-                    </div>
-                  )}
-
-                  <button
-                    type="button"
-                    tabIndex={isMag ? -1 : 0}
-                    className="celluloid-cutout-window iso-cutout-aperture"
-                    onClick={
-                      isMag
-                        ? undefined
-                        : () => {
-                            if (sIdx === stripIndex && offset === activeOffset) {
-                              playMechanicalSound("detent");
-                            } else {
-                              if (sIdx !== stripIndex) onSelectStrip(sIdx);
-                              desiredColRef.current = (slot.slotNumber - 1) % 6;
-                              snapToSlotOffset(sIdx, offset, true);
-                            }
-                          }
-                    }
-                    aria-label={isMag ? undefined : `EMPTY CUT SLOT ${slotLabel}`}
-                  >
-                    <span className="cutout-slot-code mono">{slotLabel}</span>
-                    <span className="cutout-slot-sub mono">CUT</span>
-                  </button>
-
-                  {!isUnexposed && (
-                    <div
-                      className={`iso-rebate-bottom is-muted ${slotRebate.fontStyle}`}
-                      aria-hidden="true"
-                    >
-                      <span className="iso-rebate-frame">{slotLabel}</span>
-                    </div>
-                  )}
-                </div>
+                  className="iso-frame-bay is-cutout-gap"
+                  aria-hidden="true"
+                />
               );
             }
 
@@ -1359,7 +1340,7 @@ export function FilmStripModal({
           className="l2-vertical-track"
           style={{
             transform: `translate3d(0, ${-stripIndex * 100}%, 0)`,
-            transition: "transform 360ms var(--ease-mechanical)",
+            transition: "transform 560ms var(--ease-mechanical)",
           }}
         >
           {strips.map((stripSlots, sIdx) => (
@@ -1392,7 +1373,7 @@ export function FilmStripModal({
             className="l2-mag-vertical-track"
             style={{
               transform: `translate3d(0, ${-stripIndex * 100}%, 0)`,
-              transition: "transform 360ms var(--ease-mechanical)",
+              transition: "transform 560ms var(--ease-mechanical)",
             }}
           >
             {strips.map((stripSlots, sIdx) => (

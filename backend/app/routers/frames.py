@@ -16,7 +16,7 @@ from app.db import get_db
 from app.models import Frame, Roll
 from app.schemas import BorderMode, DarkroomParams, FrameRecord, SelectionPatchRequest
 from app.serializers import serialize_frame
-from app.services.border import resolve_print_serving_path
+from app.services.border import expected_paper_path, resolve_print_serving_path
 from app.services.render_queue import RenderQueue
 from app.services.storage import remove_immich_print_hardlink, safe_unlink
 
@@ -92,6 +92,15 @@ def remove_frame(
         )
         if rel
     ]
+
+    if frame.print_relpath:
+        relpaths.append(
+            str(
+                expected_paper_path(settings.data_root / frame.print_relpath).relative_to(
+                    settings.data_root
+                )
+            )
+        )
 
     db.delete(frame)
     db.commit()
@@ -232,9 +241,19 @@ async def get_print_jpeg(
     bordered_path: Path | None = (
         settings.data_root / frame.print_35mm_relpath if frame.print_35mm_relpath else None
     )
-    serving_path, border_status = resolve_print_serving_path(master_path, bordered_path, border)
+    serving_path, border_status = await asyncio.to_thread(
+        resolve_print_serving_path,
+        master_path,
+        bordered_path,
+        border,
+    )
     jpg_bytes = await asyncio.to_thread(serving_path.read_bytes)
-    suffix = "_35mm" if border == "35mm" and serving_path == bordered_path else ""
+    if border == "paper" and serving_path != master_path:
+        suffix = "_paper"
+    elif border == "35mm" and serving_path == bordered_path:
+        suffix = "_35mm"
+    else:
+        suffix = ""
     download_name = f"{master_path.stem}{suffix}.jpg"
     cache_control = (
         "private, no-store"
