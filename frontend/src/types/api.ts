@@ -704,8 +704,46 @@ export interface RollSummary {
   preview_urls: string[];
 }
 
+export type AiRecommendationTier = "primary" | "character" | "alternate";
+
+export interface AiStockRecommendationItem {
+  tier: AiRecommendationTier;
+  stock_id: StockId;
+  exposure_rating: ExposureRating;
+  process_mode: ProcessMode;
+  note_en: string;
+  note_zh: string;
+}
+
+export interface AiFrameAdjustmentNote {
+  frame_number: string;
+  exposure_ev: number;
+  diffusion: DiffusionFilterId;
+  color_temp: ColorTempFilterId;
+  reason_zh: string;
+}
+
+export interface AiMasterJournal {
+  itinerary_and_light: string;
+  visual_notes: string;
+  selection_logic: string;
+  frame_notes: AiFrameAdjustmentNote[];
+}
+
+export interface AiRollRecommendation {
+  generated_at: string;
+  provider_used: string;
+  model_used: string;
+  fallback_used: boolean;
+  sheet_count: number;
+  frame_count: number;
+  master_journal?: AiMasterJournal | null;
+  recommendations: AiStockRecommendationItem[];
+}
+
 export interface RollDetail extends RollSummary {
   frames: FrameRecord[];
+  ai_recommendation?: AiRollRecommendation | null;
 }
 
 export interface ArchiveStockStat {

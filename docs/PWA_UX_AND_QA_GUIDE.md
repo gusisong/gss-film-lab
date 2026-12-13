@@ -66,7 +66,7 @@
 正式废弃旧版 Blender 建模 / UV 烘焙 / Pillow 3D 渲染方案，执行 **`ADR-015 v4`** 管线，同步产出 28 枚（27 款胶卷 + `unexposed_black`）`660×840` 主图（`.png` + `.webp`）与 `160×204` 收藏柜超轻缩略 WebP，以及 27 张 `256×256` `1:1` 机背方块标：
 1. **视觉规范与视觉锚点锁定**：
    * 采用 **1960s 西德工业图录喷绘风（Mid-Century Leitz / Agfa Catalog Style）**，严禁卡通黑描边，固定约 **18°–20° 微俯视视角**、纯圆形深炭黑缎面钢盖与暖香槟/古铜金属卷边、中空黑塑料片轴及左切向 C 形哑黑植绒护边；
-   * **仅 `unexposed_black` 右侧外露暗琥珀半透 35mm 片头**，其余 27 款已显影胶卷一律无外露片头；
+   * 全套 28 枚（27 款已显影胶卷 + 拉丝素钢初始暗盒 `unexposed_black`）一律无外露片头，统一保持干净的干燥箱搁板轮廓；
    * 正面仅保留 **2–3 块微降饱和复古油墨主题色块 + 极简竖排大号商业品牌名与胶卷型号**（去除条码、DX 码与警示小字）。
 2. **确定性自动化工具链**：
    * `scripts/specs/canister_palettes.json` + `scripts/validate_canister_palettes.py`：由实拍图提炼核心主题色与构图模板，固化 28 枚配色表并生成标准化 AI Prompt 与 **门禁 1** 色卡拼图；
@@ -93,7 +93,7 @@
 
 ### 3.1 新建卷解耦与纯黑潜影态铁律
 * 通过下拉装卷建卷时，极简弹窗**只填卷名**（默认预填日期如 `2026.12.05`），**严禁强制此时选择胶卷**。
-* 凡尚未执行「入罐显影」的新卷（含 `0/36` 空卷与潜影卷），干燥箱与停泊栏中**一律渲染哑光纯黑暗盒（`unexposed_black`）**；显影完成后正式换装商业贴纸（同时通过约 `650ms` 化学浮现交叉淡入让底片从安全灯单色潜影浮现色彩）。
+* 凡尚未执行「入罐显影」的新卷（含 `0/36` 空卷与潜影卷），干燥箱与停泊栏中**一律渲染无标拉丝素钢初始暗盒（`unexposed_black`）**；显影完成后正式换装商业贴纸（同时通过约 `650ms` 化学浮现交叉淡入让底片从安全灯单色潜影浮现色彩）。
 
 ### 3.2 抽屉三段式固定结构（机顶拨轮与击发键永久可见）
 选卷抽屉（`height: 88%`）必须采用严格的 `display: flex; flex-direction: column; overflow: hidden` 三段布局：
@@ -166,12 +166,9 @@
 
 ### 4. 真机抗中断、成片 EXIF、`FULL`/`35MM` 交付与 Immich 硬链接闭环
 - [ ] **锁屏抗中断**：通过 iOS「文件」App 批量上传 5–10 张真实 M10 DNG，中途锁屏 15 秒再解锁，验证 Wake Lock、断点续传与 `visibilitychange` 立刻刷新后台冲扫进度。
-- [ ] **默认 `FULL` 与按需 `35MM` 存入相册核验**：验证 Print Box 默认保存 `FULL` 无齿孔 24MP 纯净全画幅母版，并可按需切换单张 `35MM` 齿孔版通过 `navigator.share` 存入 Apple 相册；确认原始快门时间、`Leica M10` + 镜头 EXIF 与 `sRGB` ICC 完整一致。
-- [ ] **`RE-ROLL` / 增删帧 / `DELETE ROLL` / `immich-prints/` 联调核验**：验证任意阶段 `ADD DNG` + `DEV +N`、Level 3 `REMOVE`（存留帧号不重排）、空盒 `DISCARD`、非空测试卷在 `···` 底部通过精确输入卷名触发 `DELETE ROLL`（验证 iOS 无首字母大写干扰、平滑退回干燥箱且历史账本保留）及 `~/film-lab-data/immich-prints/<roll_slug>/` 零空间 POSIX 硬链接（`IMMICH_EXPORT_BORDER=none` 默认同步纯净母版）。
-- [ ] **Level 2 ISO 1007 连续底片带与 5 家族边字核验**：横滑任意 6 格条验证 48 枚齿孔在帧间黑缝处 100% 等距无错位，逐帧核对边字帧号与 EXIF 帧号完全一致；切换 `Provia 100F` / `Portra 400` / `Vision3 5207` / `HP5 Plus` 验证 5 大品牌边字色彩（黑白为浅银灰 `#B8B4A8`）与柔和光学微光晕、零穿孔叠字且竖拍维持 90° 横躺。
-
-### 5. `mac-server` 宿主机负载、温度遥测与持久化基准验收
-- [ ] **全周期硬件监控与基准持久化**：实机批量上传、潜影提取、`film35` 后台预合成与硬链接期间，采样并写入 `$DATA_ROOT/benchmarks/mac-server-telemetry.jsonl`，确认无过载/过热及同机服务干扰（exit code 2 立即中断汇报）。
+- [ ] **默认 `FULL` 与按需 `35MM`/`PAPER` 存入相册核验**：验证 Print Box 24MP 晾片绳与单帧灯箱（`PrintLightboxModal`）默认保存 `FULL` 无齿孔 24MP 纯净全画幅母版，并可按需切换单张 `35MM` 齿孔版或 `PAPER` 相纸白边版通过 `navigator.share` 存入 Apple 相册；确认原始快门时间、`Leica M10` + 镜头 EXIF 与 `sRGB` ICC 完整一致。
+- [ ] **`RE-ROLL` / 增删帧 / `DELETE ROLL` / `immich-prints/` 联调核验**：验证任意阶段 `ADD DNG` + `DEV +N`、统一观片器 `REMOVE`（存留帧号不重排、保留物理 `CUT` 空槽）、空盒 `DISCARD`、非空测试卷在 `···` 底部通过精确输入卷名触发 `DELETE ROLL`（验证 iOS 无首字母大写干扰、平滑退回干燥箱且历史账本保留）及 `~/film-lab-data/immich-prints/<roll_slug>/` 零空间 POSIX 硬链接（`IMMICH_EXPORT_BORDER=none` 默认同步纯净母版）。
+- [ ] **统一观片器 ISO 1007 连续底片带与 5 家族边字核验**：横滑任意 6 格条验证 48 枚齿孔在帧间黑缝处 100% 等距无错位，逐帧核对边字帧号与 EXIF 帧号完全一致；切换 `Provia 100F` / `Portra 400` / `Vision3 5207` / `HP5 Plus` 验证 5 大品牌边字色彩（黑白为浅银灰 `#B8B4A8`）与柔和光学微光晕、零穿孔叠字且竖拍维持 90° 横躺。
 
 ---
 
@@ -230,6 +227,17 @@
 - [x] Level 1 ↔ Level 2 单帧 WAAPI「俯身放镜」FLIP 动效与固定 4× 西德光学观片器（`WestGermanLoupe4xOverlay.tsx`）：居中画幅零裁切零暗角，哑黑阳极氧化金属内环与纯 GPU 烟灰亚克力裙边压暗相邻帧至 ~36%，进入 Level 3 彻底消失。
 - [x] 清零返回干燥箱 WAAPI 原子 FLIP 重影/空架闪烁与长按快捷菜单 `RE-ROLL` 折行瑕疵。
 
-### 阶段 2C：最终真机 QA Gate 与 `v1.0.0` 发布
-- [ ] 完成 `mac-server` 重新部署、黄金样张回归与 `mac-server-telemetry.jsonl` 遥测记录。
-- [ ] 完成第 5 节全部 iPhone / iPad 真机实测（配合 [`docs/REAL_DEVICE_TEST_MANUAL.md`](./REAL_DEVICE_TEST_MANUAL.md)），打下不可变 `v1.0.0` Git Tag。
+### 阶段 2D-8：物理防潮柜门锁、统一 120Hz 光学观片器与长按放大键（已完成，`3fc177c`）
+- [x] 以 `DryCabinetDoorOverlay` 物理防潮柜门锁替代独立 PIN 锁屏（4 位 PIN 自动提交触发 880ms 3D 柜门左开物理动画），并保留索引卡对齐。
+- [x] 将原 Level 2 连续底片带与原 Level 3 独立暗房弹窗合并为统一 120Hz 光学观片器（`FilmStripModal` + `DarkroomControls`），单屏集成 `EV` / `BPM` / `WB` 光学调参、`A/B` 对比与四态主机械键，新增 `HoldToEnlargeButton`（800ms 长按进度条 + 三段滚珠微声触发 24MP 放大精冲）。
+
+### 阶段 2D-9：物理剪片空槽、24MP 晾片绳、`PAPER` 边框与 1.7× 步调（已完成，`0fe7319`）
+- [x] Level 1 保留可识别物理 `CUT` 剪片空槽；统一观片器切帧调整为 1.7× 恒定步调并自动跳过 `CUT` 空槽。
+- [x] Print Box 升级为 24MP 晾片绳与单帧灯箱（`PrintLightboxModal`）；后端 `border.py` / `frames.py` 新增 `PAPER` 光学相纸白边支持，与 `FULL` / `35MM` 并列按需导出。
+
+### 阶段 2E：AI 阅卷选卷（规划中 · Next）
+- [ ] 结合整卷画面内容、机身/镜头 EXIF 参数、拍摄时间及 27 款经典胶卷特点，给出 **1 款最佳推荐胶卷 + 2 款备选推荐**，接入选卷/显影工作流。
+
+### 阶段 2C：`mac-server` 部署、真机 QA Gate 与 `v1.0.0` 发布
+- [ ] 完成 `mac-server` 最新容器部署与 `immich-prints/` 硬链接验证。
+- [ ] 完成第 5 节 iPhone / iPad 真机实测（配合 [`docs/REAL_DEVICE_TEST_MANUAL.md`](./REAL_DEVICE_TEST_MANUAL.md)），打下 `v1.0.0` Git Tag。

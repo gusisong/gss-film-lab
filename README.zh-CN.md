@@ -41,10 +41,10 @@
 - **CINE · 电影卷（6 款）**：CineStill 400D / 800T、Kodak Vision3 50D (5203) / 250D (5207) / 200T (5213) / 500T (5219)（ECN-2 配 `kodak_2383`）
 - **B&W · 黑白银盐（7 款）**：Ilford FP4 Plus / HP5 Plus / Delta 3200、Kodak T-MAX 100 / Tri-X 400 / Double-X 5222、Fujifilm Acros 100 II（配 `ilford_mgrc_deluxe_grade2`）
 
-### PrintFile 35-6B 三级渐进式暗房工作流
-- **Level 1（6×6 无酸底片袋全局概览）**：物理 36 格槽位（`01A`–`36A`），`REMOVE` 硬删除绝不重排存留帧号（中间保留暗灰剪片空槽）。以三阶介质视觉反差取代冗余角标：红蜡笔划除（`0.35` 透明度 + `180ms` 中国红斜杠）→ `82%` 接触小样 → `100%` D50 全亮 24MP 终稿 + 银色四角裁切准星与 `24M` 冲孔标。
-- **Level 2（ISO 1007 连续 35mm 底片带与 5 大家族真实边字）**：整条底片带采用单张连续 SVG `<mask>` KS 齿孔轨道（`38:35` 槽步距、`36:2 = 18:1` 画幅比、每槽 `8` 孔 / 满 6 格 `48` 孔在帧间黑缝零亚像素漂移），支持垂直切条、`rAF` 联动 `6×6` 缩图琥珀点，以及 `rebateStyles.ts` 驱动的 **5 大品牌边字模板**（Fujifilm 金琥珀 `▷` + 半格号、Kodak 暖橙金 `▶` + 极细稀疏局部 DX、Cinema Keykode 英尺码、黑白银盐浅银灰 `#B8B4A8`、CineStill / Harman），动态绑定不可变 `frame_number` 并叠加柔和光学潜影微光晕；竖拍照片保持 90° 横躺于横向片门内。
-- **Level 3（10× 观片放大镜 `#1C1A17`）**：惯性机械游标 `EV` 标尺、`BPM`（`1/8` / `1/4`）与相对 Mired `WB` 分段档位、显式 `PROOF` 出样、静止长按 `300ms` 本地 Blob 原样 `A/B` 对比（琥珀 `BEFORE`）、双击 `2×` 检焦与 `1.0×` 硬阻尼二段捏合止点，以及四态上下文感知黑铬主机械键。
+### PrintFile 35-6B 渐进式暗房工作流与物理门锁
+- **物理防潮柜门锁（`DryCabinetDoorOverlay`）**：4 位数字 PIN 自动解锁后触发 880ms 3D 柜门左开物理动画，进入 2.5D 陈列龛干燥箱。
+- **Level 1（6×6 无酸底片袋 + 24MP 晾片绳）**：物理 36 格槽位（`01A`–`36A`），`REMOVE` 硬删除绝不重排存留帧号（中间保留可交互物理 `CUT` 剪片空槽）。以三阶介质视觉反差取代冗余角标：红蜡笔划除（`0.35` 透明度 + `180ms` 中国红斜杠）→ `82%` 接触小样 → `100%` D50 全亮 24MP 终稿 + 银色四角裁切准星与 `24M` 冲孔标；长按底部 `HoldToEnlargeButton` 触发 24MP 放大精冲。Print Box 呈现 24MP 晾片绳与单帧灯箱（`PrintLightboxModal`），支持 `FULL` / `35MM` / `PAPER` 相纸白边三种光学交付格式。
+- **统一 120Hz 光学观片器（ISO 1007 连续 35mm 底片带 + `DarkroomControls`）**：整条底片带采用单张连续 SVG `<mask>` KS 齿孔轨道（`38:35` 槽步距、`36:2 = 18:1` 画幅比、每槽 `8` 孔 / 满 6 格 `48` 孔在帧间黑缝零亚像素漂移），支持 1.7× 恒定步调切帧、`rAF` 联动 `6×6` 缩图琥珀点，以及 `rebateStyles.ts` 驱动的 **5 大品牌边字模板**（动态绑定 `frame_number` 并叠加柔和光学潜影微光晕；竖拍保持 90° 横躺）。底部一体集成 `EV` 惯性游标（`-2.0` 至 `+2.0`）、`BPM` / `WB` 档位、静止长按 `300ms` 原样 `A/B` 对比与上下文感知四态主机械键。
 
 ### 120Hz 触控物理引擎与真圆柱硼硅玻璃显影缸
 - **120Hz GPU 2.5D 立体陈列龛干燥箱与零滚动收藏柜**：`Pull-to-Load` 下拉装卷（`tanh` 阻尼）、4 平面 2.5D 视差（`0.65×` 颗粒背板、20° 匹配 `48px` 拉丝暗炭铝纵深台面 `perspective(460px)` 呼吸、正立放大暗盒与 3 层接地影/轮廓阴影、视口锁定顶置暖白光锥及微弱玻璃门反光）、暗盒到 `60px` 停泊栏的 `360ms` FLIP 飞入动效、干燥箱长按 `400ms` 原位快捷条，以及收藏柜零滚动指尖掠过查卷与底部蚀刻档案铭牌。
@@ -54,7 +54,7 @@
 ### 移动端 Standalone PWA、无损溯源与 Immich 零空间硬链接
 - **iPhone / iPad 独立 PWA**：4 位数字自动解锁 PIN（90 天 `HttpOnly` Cookie）、零前端 SHA-256 的 4 MiB 串行断点续传（含 Screen Wake Lock 与满 36 张自动拆卷），结合 Tailscale Serve 自动 HTTPS。
 - **EXIF 与 `recipe.json` 完整溯源**：24MP `sRGB` ICC 终稿经 `ExifTool` 完整继承机身/镜头 EXIF，并落盘伴生 `.recipe.json`（含 `engine_commit` 与 `profile_hash`）。
-- **按需 `35MM` 齿孔交付与 Immich 零空间导出**：Print Box 默认直存 `FULL` 无齿孔纯净母版至 Apple 相册，支持单张按需切换后台低优先级预合成的 `35MM` 齿孔版；`~/film-lab-data/immich-prints/<roll_slug>/` 通过同盘 POSIX 硬链接单向对接 Immich External Library。
+- **按需 `35MM` / `PAPER` 交付与 Immich 零空间导出**：Print Box 默认直存 `FULL` 无齿孔纯净母版至 Apple 相册，支持单张按需切换后台低优先级预合成的 `35MM` 齿孔版与 `PAPER` 相纸白边版；`~/film-lab-data/immich-prints/<roll_slug>/` 通过同盘 POSIX 硬链接单向对接 Immich External Library。
 
 ### 成本账本熔断与安全删卷闭环
 - **Modal 账本与 80%/90% 熔断**：精确核算计算耗时、冷启动与缩容窗口摊销费用，支持官方账单对齐校准与 `90%` 自动熔断停机保护。
@@ -83,7 +83,7 @@
 * **`frontend/`**：React + TypeScript + Vite SPA、独立 `tokens.css` 视觉令牌、`EtchedIcons` 三层物理蚀刻图标、ISO 1007 SVG 胶片带（`rebateStyles.ts`）与离线交互演示模式（`VITE_DEMO_MODE=true`）。
 * **`backend/`**：FastAPI + SQLAlchemy 2.0 + Alembic + SQLite (WAL) + ExifTool + `RenderQueue`，负责断点续传、真 DNG 校验、20 GiB 磁盘水位熔断、`immich-prints/` 硬链接与 Modal 账本监控。
 * **`modal_worker/`**：无状态 Modal 算力应用（`app.py`、`pipeline.py`、`schema.py`、`house_calibration.json`），编译 `noahhaasis/negs` 并强制 `requires_proxy_auth=True`。
-* **`scripts/`**：SQLite `VACUUM INTO` 热备（`backup_db.sh` + systemd timer）、黄金样张回归套件（`run_golden_suite.py`）、宿主机遥测脚本（`collect_host_telemetry.py`）与暗盒/机背标资产管线。
+* **`scripts/`**：SQLite `VACUUM INTO` 热备（`backup_db.sh` + systemd timer）与暗盒/机背标/PWA 图标资产管线。
 
 ---
 
@@ -108,11 +108,6 @@ PYTHONPATH=. .venv/bin/pytest modal_worker/tests/ -q
   ```
 * **统一前后端容器（`mac-server`）**：开发机本地执行 `docker compose build` 构建一体化镜像，通过 `docker save ... | gzip -1 | ssh mac-server ... docker load` 零编译流式部署，并执行 `docker compose up -d --no-build`，由 Tailscale Serve 提供自动 HTTPS。
 * **SQLite WAL 在线热备（`ADR-009`）**：通过 `scripts/backup_db.sh`（严格使用 `VACUUM INTO` 与 `PRAGMA integrity_check`）配合 `scripts/systemd/film-lab-backup.{service,timer}` 每日自动热备。
-* **黄金样张回归与宿主机遥测（`ADR-010` / `ADR-012`）**：
-  ```bash
-  .venv/bin/python scripts/run_golden_suite.py --provider modal --strict
-  python3 scripts/collect_host_telemetry.py --data-root ~/film-lab-data --phase pre
-  ```
 
 ---
 
@@ -130,7 +125,8 @@ PYTHONPATH=. .venv/bin/pytest modal_worker/tests/ -q
 | 阶段 | 目标 | 状态 |
 | :--- | :--- | :--- |
 | **阶段 -1 – 1** | 仓库治理、`noahhaasis/negs` 光谱定标、本地控制面、Modal Volume v2 与账本熔断 | **已完成** |
-| **阶段 2D（`2D-1`–`2D-7`）** | 完整卷/帧生命周期（`ADD DNG`/`DEV +N`/`RE-ROLL`/`REMOVE`/`DELETE ROLL`）、27+1 款胶卷、60s 西德图录 UI、暗房光学融合、PrintFile 35-6B 质感、120Hz 手势仲裁、硼硅玻璃显影缸、ISO 1007 连续齿孔轨、5 大家族边字与 4× 西德观片器 | **已完成** |
-| **阶段 2D-2（暗盒资产）** | 28 枚 AI 定制商业暗盒（**第一批 14 款复古暗盒已实装**，`--body-height-ratio 0.85` + 暗室收边；余 13 款安全兜底 `unexposed_black` 并后置至 `v1.0.0` 之后） | **14/27 已上线 · 余项后置** |
-| **阶段 2C** | `mac-server` 最终部署、黄金样张回归与真机 QA Gate → 发布不可变 **`v1.0.0`** Tag | **就绪待检** |
-| **阶段 3** | 长周期冷热归档、推送通知、CI 与多镜头标定 | 规划预留 |
+| **阶段 2D（`2D-1`–`2D-9`）** | 完整卷/帧生命周期、27+1 款胶卷、60s 西德图录 UI、物理防潮柜门锁、统一 120Hz ISO 1007 观片器与 `DarkroomControls`、物理 `CUT` 空槽、24MP 晾片绳与 `PAPER` 相纸白边 | **已完成** |
+| **阶段 2E（AI 阅卷选卷）** | 结合整卷画面内容、机身/镜头 EXIF、拍摄时间与 27 款胶卷特性，输出 1 款最佳推荐 + 2 款备选推荐 | **规划中（Next）** |
+| **阶段 2D-2（暗盒资产）** | 28 枚 AI 定制商业暗盒（**全量 27 款复古胶卷 + 拉丝素钢 `unexposed_black` 初始暗盒已实装**，`--body-height-ratio 0.85 --tone-normalize` + 垂直腰线校准） | **已完成（28/28 全量上线）** |
+| **阶段 2C** | `mac-server` 部署、`immich-prints/` 硬链接验证与 iPhone / iPad 真机验收 → 发布 **`v1.0.0`** Tag | **就绪待检** |
+| **阶段 3** | 长周期冷热归档、推送通知与多镜头标定 | 规划预留 |

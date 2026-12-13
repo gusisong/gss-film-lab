@@ -111,7 +111,7 @@ export function HoldToEnlargeButton({
       type="button"
       className="btn btn-primary hold-enlarge-btn mono"
       disabled={disabled}
-      aria-label={`Hold to Enlarge 24M · ${count}`}
+      aria-label={`Hold to Enlarge · ${count}`}
       onContextMenu={(e) => e.preventDefault()}
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerRelease}
@@ -120,7 +120,7 @@ export function HoldToEnlargeButton({
       <span ref={fillRef} className="hold-enlarge-fill" aria-hidden="true" />
       <span className="hold-enlarge-label">
         <IconEnlarger size={16} />
-        <span>HOLD · 24M · {count}</span>
+        <span>ENLARGE · {count}</span>
       </span>
     </button>
   );

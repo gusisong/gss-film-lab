@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from app.models import Frame, Roll
 from app.schemas import (
     MAX_FRAMES_PER_ROLL,
+    AiRollRecommendation,
     DarkroomParams,
     FrameRecord,
     RollDetail,
@@ -166,10 +167,20 @@ def serialize_roll_summary(roll: Roll) -> RollSummary:
     )
 
 
+def parse_ai_recommendation(raw_json: str | None) -> AiRollRecommendation | None:
+    if not raw_json:
+        return None
+    try:
+        return AiRollRecommendation.model_validate_json(raw_json)
+    except Exception:
+        return None
+
+
 def serialize_roll_detail(roll: Roll) -> RollDetail:
     summary = serialize_roll_summary(roll)
     ordered = sorted(roll.frames, key=lambda f: f.frame_index)
     return RollDetail(
         **summary.model_dump(),
         frames=[serialize_frame(f) for f in ordered],
+        ai_recommendation=parse_ai_recommendation(roll.ai_recommendation_json),
     )

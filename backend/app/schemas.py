@@ -455,8 +455,52 @@ class PrintsZipTicketResponse(BaseModel):
     download_url: str
 
 
+AiRecommendationTier = Literal["primary", "character", "alternate"]
+
+
+class AiStockRecommendationItem(BaseModel):
+    tier: AiRecommendationTier
+    stock_id: StockId
+    exposure_rating: ExposureRating = "box"
+    process_mode: ProcessMode = "normal"
+    note_en: str
+    note_zh: str
+
+
+class AiFrameAdjustmentNote(BaseModel):
+    frame_number: str
+    exposure_ev: float = Field(default=0.0, ge=-2.0, le=2.0)
+    diffusion: DiffusionFilterId = "none"
+    color_temp: ColorTempFilterId = "none"
+    reason_zh: str
+
+
+class AiMasterJournal(BaseModel):
+    itinerary_and_light: str
+    visual_notes: str
+    selection_logic: str
+    frame_notes: list[AiFrameAdjustmentNote] = Field(default_factory=list)
+
+
+class AiRollRecommendation(BaseModel):
+    generated_at: str
+    provider_used: str
+    model_used: str
+    fallback_used: bool = False
+    sheet_count: int
+    frame_count: int
+    master_journal: AiMasterJournal | None = None
+    recommendations: list[AiStockRecommendationItem]
+
+
+class AiRecommendRollRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    force_refresh: bool = False
+
+
 class RollDetail(RollSummary):
     frames: list[FrameRecord]
+    ai_recommendation: AiRollRecommendation | None = None
 
 
 class CalibrateLedgerRequest(BaseModel):

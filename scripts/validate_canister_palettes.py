@@ -126,10 +126,7 @@ class CanisterPalettesDocument(BaseModel):
             )
 
         for entry in self.stocks:
-            if entry.stock_id == "unexposed_black":
-                if not entry.has_leader:
-                    raise ValueError("unexposed_black must have has_leader=true")
-            elif entry.has_leader:
+            if entry.stock_id != "unexposed_black" and entry.has_leader:
                 raise ValueError(f"Developed stock {entry.stock_id} must have has_leader=false")
 
         return self

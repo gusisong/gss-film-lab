@@ -395,6 +395,7 @@ def test_queued_reproof_does_not_poison_immutable_cache(client: TestClient) -> N
 
 def test_paper_border_composition_cache_and_zip(client: TestClient) -> None:
     from PIL import Image
+
     from app.services.border import ensure_paper_border, expected_paper_path
 
     roll = client.post("/api/v1/rolls", json={"title": "Optical Paper"}).json()

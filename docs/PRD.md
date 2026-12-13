@@ -18,8 +18,8 @@
 
 ### 1.2 分期边界（严禁 P2 功能提前塞入 P0/P1）
 * **P0（架构地基）**：仓库与治理、SQLite WAL + Alembic、`RenderProvider` 抽象 + `ModalRenderProvider`、Proxy Auth + 二进制直传 + `job_id` 幂等、真 DNG 校验与 SHA-256 去重、磁盘 20GB 水位熔断、僵尸任务重置与 24h 分片 GC、Docker 日志轮转、`ExifTool` 回写与 `recipe.json`、统一 `sRGB` ICC、Modal 四态灯与三层余额防线、前后端解耦 + Design Tokens 层、核心暗房三段式界面。
-* **P1（出行实战）**：iOS/iPadOS `standalone` PWA（`Film Lab`）+ 3 套定制桌面 Icon 选型与深色 Splash Screen、全暗房零汉字与 Leica 字体栈（`LeicaSans`/`LG1050` 本地插槽 + `D-DIN`）、零占位 `Pull-to-Load` 下拉装卷与 3 列干燥箱/方案 A 玻璃显影缸、单页零滚动暗盒收藏柜与全局档案统计铭牌、60s 西德图录复古视觉与 180ms 红蜡笔挑片交互、单卷 `<= 36` 张物理上限与超量自动拆卷（按文件名自然递增排序、追加自动顺延、`MAX+1` 不重排帧号）、方案 B「安全灯微弱单色潜影」未显影态（本地抽 DNG 内嵌预览零 Modal 耗时）、PrintFile 35-6B 6×6 虚拟无酸底片袋接触印相（`noahhaasis/negs` `film35` ISO 1007 边条）、本地解耦 `negs/film35` 24MP 默认无齿孔纯净全画幅母版输出（支持对个别照片按需单张切换 35mm 齿孔版，零额外 Modal GPU 费用）、`immich-prints/` 零空间 POSIX 硬链接导出、任意阶段 `ADD DNG`/`DEV +N`、`RE-ROLL` 整卷换卷与滤镜清洗、空盒 `DISCARD` 与 24h/7d GC、iOS Screen Wake Lock + 严格单分片（4MB）串行低内存读取器 + 指纹断点续传、成片双通道交付（`navigator.share` + 整卷终稿 ZIP）、每日 `VACUUM INTO` 热备脚本、5 张 M10 黄金样张回归集、Tailscale Serve 自动 HTTPS + 90 天 Cookie 4 位数字 PIN 鉴权、行前 72h 冻结与 `v1.0.0` Tag 全链路演练。
-* **P2（长周期演进，首版仅预留数据结构与接口位，不实现业务逻辑）**：灵感驱动的前端微交互精雕、AI 视觉模型“暗房技师”本地抽样预读整卷并推荐胶卷型号（零 Modal 消耗，P1 后期/P2）、10x 放大镜按需「6 卷试条」单解码批处理对比（1200px 优先路由 8 vCPU CPU，24MP 终稿走 T4 GPU）、`archived` 冷热分层归档（清理 `raw/` 保留画廊成片与记录）、Bark/ntfy/Telegram Webhook 主动推送、GitHub Actions 自动单测 CI、按镜头（如 `11879` / `11891`）统计出片率与差异化标定。
+* **P1（出行实战 + 下一阶段）**：iOS/iPadOS `standalone` PWA（`Film Lab`）+ 3 套定制桌面 Icon 选型与深色 Splash Screen、全暗房零汉字与 Leica 字体栈（`LeicaSans`/`LG1050` 本地插槽 + `D-DIN`）、物理防潮柜门锁 4 位 PIN 自动解锁（`DryCabinetDoorOverlay`）、零占位 `Pull-to-Load` 下拉装卷与 3 列干燥箱/方案 A 玻璃显影缸、单页零滚动暗盒收藏柜与全局档案统计铭牌、60s 西德图录复古视觉与 180ms 红蜡笔挑片交互、单卷 `<= 36` 张物理上限与超量自动拆卷（按文件名自然递增排序、追加自动顺延、`MAX+1` 不重排帧号）、方案 B「安全灯微弱单色潜影」未显影态（本地抽 DNG 内嵌预览零 Modal 耗时）、PrintFile 35-6B 6×6 虚拟无酸底片袋接触印相与物理 `CUT` 空槽、统一 120Hz ISO 1007 观片器与 `DarkroomControls`、24MP 晾片绳灯箱与默认无齿孔纯净全画幅母版输出（支持对个别照片按需单张切换 `35MM` 齿孔版或 `PAPER` 相纸白边版）、`immich-prints/` 零空间 POSIX 硬链接单向导出、任意阶段 `ADD DNG`/`DEV +N`、`RE-ROLL` 整卷换卷与滤镜清洗、空盒 `DISCARD` 与非空 `DELETE ROLL`、iOS Screen Wake Lock + 严格单分片（4MB）串行低内存读取器 + 指纹断点续传、成片双通道交付（`navigator.share` + 整卷终稿 ZIP）、每日 `VACUUM INTO` 热备脚本、Tailscale Serve 自动 HTTPS + 90 天 Cookie 4 位数字 PIN 鉴权，以及 **Stage 2E AI 阅卷选卷**（结合整卷画面内容、机身/镜头 EXIF、拍摄时间与 27 款胶卷特性输出 1 个最佳推荐 + 2 个备选推荐）。
+* **P2（长周期演进，首版仅预留数据结构与接口位，不实现业务逻辑）**：10x 放大镜按需「6 卷试条」单解码批处理对比（1200px 优先路由 8 vCPU CPU，24MP 终稿走 T4 GPU）、`archived` 冷热分层归档（清理 `raw/` 保留画廊成片与记录）、Bark/ntfy/Telegram Webhook 主动推送、GitHub Actions 自动单测 CI、按镜头（如 `11879` / `11891`）统计出片率与差异化标定。
 
 ---
 
@@ -268,10 +268,7 @@ film-lab-data/
 ├── db/
 │   ├── lab.sqlite                         # SQLite (WAL) 核心数据库
 │   └── backups/                           # 每日 VACUUM INTO 在线热备包
-├── benchmarks/                            # mac-server 实机负载/内存/温度基准遥测持久化
-│   └── mac-server-telemetry.jsonl         # 追加式 JSONL（loadavg, CPU%, RAM/Swap, Temp °C）
 ├── profiles/                              # 27 款常用胶卷物理配置文件（noahhaasis/negs）与 house_calibration.json
-├── golden-suite/                          # 5 张固定基准 M10 DNG（升级回归验收用）
 ├── tmp_uploads/                           # 4MB 临时分片目录（超过 24h 自动 GC）
 ├── immich-prints/                         # 零空间同盘 POSIX 硬链接只读导出（受 IMMICH_EXPORT_BORDER=none|35mm 默认 none 控制）
 │   └── 2026-12-01_Kyoto-Day1/
@@ -295,8 +292,7 @@ film-lab-data/
 * **数据库演进**：强制使用 Alembic 管理所有表结构升级，禁止删库重建。
 * **Docker 日志轮转**：`max-size: "10m"`, `max-file: "3"`。
 * **在线热备**：每日由宿主机定时器执行 `sqlite3 lab.sqlite "VACUUM INTO '...'"` 与 `profiles/` 归档（禁止直接 `cp` WAL 数据库）。
-* **宿主机实时负载与温度监控及持久化基准红线**：任何涉及 `mac-server` 的实机测试与运行任务，必须同步采集 **CPU 负载（loadavg / CPU%）、内存与 Swap 占用、CPU 温度（°C）** 并持久化追加至 `film-lab-data/benchmarks/mac-server-telemetry.jsonl` 供后续基准分析；一旦发现 CPU 持续高负载、温度异常或内存逼近瓶颈（可能波及 Immich/Jellyfin/qBittorrent），必须**立即中止当前压力并向用户报告数据**，共同商讨优化策略后再继续。
-* **行前 72 小时冻结与 Tag 发布**：出国旅行前 72 小时冻结功能变更与引擎升级，生产环境严格运行语义化 Git Tag（如 `v1.0.0`），确保异常时可秒级回滚。
+* **Tag 发布**：生产环境按语义化 Git Tag（如 `v1.0.0`）部署，便于异常时快速回滚。
 
 ---
 
@@ -320,4 +316,6 @@ film-lab-data/
     * **2D-5 / 2D-6A / 2D-6B（60s 西德图录视觉、一室一职、三层蚀刻图标、全站手势仲裁与真圆柱硼硅玻璃显影缸，已完成）**：详见 `docs/DECISIONS.md` ADR-017 / ADR-018 及 `docs/PWA_UX_AND_QA_GUIDE.md`；
     * **2D-6C（Level 2 ISO 1007 真实 35mm 底片带、非空整卷安全删除与发版收口对齐，已完成）**：Level 2 抽离为整条连续 SVG `<mask>` 等距 KS 齿孔轨道（单槽 8 孔、38:35 / 36:2 精确几何、动态绑定 `frame.frame_number` 与 5 大品牌家族 `rebateStyles.ts` 真实边字及光学潜影光晕）、非空整卷 `DELETE ROLL`（`confirm_title` 精确全等核验、活跃任务 `409` 拦截、原子删库 + `.deleting_<uuid>` 磁盘清理且保留 `modal_usage_ledger`），并完成全仓文档与云端 27 卷 Profile 核验；
     * **2D-7（暗房光学融合、PrintFile 35-6B 物理质感、ISO 1007 几何纠偏与 4× 西德光学观片器，已完成，详见 [`docs/STAGE_2D7_SPEC.md`](./STAGE_2D7_SPEC.md)）**：干燥箱与收藏柜暗盒暗室压光/自遮罩受光/台面进深落地影与木格檐影；Level 1 `2px` 冲切薄片、`18px` 丝印顶条、热压封口纹、条件式薄膜隆起与连续 SVG `<pattern>` 微缩齿孔；Level 2 移除齿孔暗描边恢复 D50 镂空透光极性、分乳剂片基密度、修正 Fujifilm `02 → ▷02A` 递增顺序、120Hz 零逐帧 `setState` 与单帧 WAAPI 俯身放镜 + 固定 4× 西德光学观片器；清零返回干燥箱 FLIP 重影与长按菜单 `RE-ROLL` 折行瑕疵。
-  * **阶段 2C（宿主机部署、真机 QA Gate 与 `v1.0.0` 发布）**：部署更新后的 `mac-server` 统一容器与每日 `VACUUM INTO` 定时热备，通过 5 张 M10 黄金样张回归与 `mac-server-telemetry.jsonl` 负载/温度持久化基准门禁；iPhone/iPad 通过 Tailscale Serve HTTPS 安装为 `Film Lab`，逐项通过 `docs/PWA_UX_AND_QA_GUIDE.md` 第 5 节全部真机 QA Gate 后，发布不可变 `v1.0.0` Tag。
+    * **2D-8 / 2D-9（物理门锁、统一 120Hz 观片器、物理 `CUT` 空槽、24MP 晾片绳与 `PAPER` 相纸白边，已完成）**：`DryCabinetDoorOverlay` 3D 防潮柜门锁、统一 120Hz ISO 1007 观片器（集成 `DarkroomControls` 与 `HoldToEnlargeButton`）、Level 1 物理 `CUT` 剪片空槽、1.7× 切帧步调、Print Box 24MP 晾片绳灯箱（`PrintLightboxModal`）及 `PAPER` 光学白边导出。
+  * **阶段 2E（AI 阅卷选卷，规划中 · Next）**：结合整卷画面内容、机身/镜头 EXIF、拍摄时间与 27 款经典胶卷特点，给出 1 款最佳推荐 + 2 款备选推荐。
+  * **阶段 2C（宿主机部署、真机 QA Gate 与 `v1.0.0` 发布）**：部署更新后的 `mac-server` 统一容器与每日 `VACUUM INTO` 定时热备，核验 `immich-prints/` 硬链接导出；iPhone/iPad 通过 Tailscale Serve HTTPS 安装为 `Film Lab`，逐项通过真机实测后发布 `v1.0.0` Tag。

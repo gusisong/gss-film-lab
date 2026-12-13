@@ -9,13 +9,15 @@ import {
   IconPencil,
   IconPlus,
   IconPrintFrame24M,
+  IconPrinterNote,
   IconShieldAlert,
   IconSleeve6x6,
   IconTrash,
   IconUpload,
 } from "../components/icons/EtchedIcons";
-import { DevelopRollOptions } from "../api/client";
+import { DevelopRollOptions, filmLabApi } from "../api/client";
 import {
+  AiRollRecommendation,
   BorderMode,
   DarkroomParams,
   ExposureRating,
@@ -32,6 +34,7 @@ import { SegmentedDetentControl } from "../components/DarkroomControls";
 import { FilmStockDrawer } from "../components/FilmStockDrawer";
 import { FilmStripModal, StripSlot } from "../components/FilmStripModal";
 import { HoldToEnlargeButton } from "../components/HoldToEnlargeButton";
+import { PrinterNoteDrawer } from "../components/PrinterNoteDrawer";
 import { PrintLightboxModal } from "../components/PrintLightboxModal";
 import { formatRollDateFull } from "../utils/dateFormat";
 import { blurActiveElement } from "../utils/dom";
@@ -95,6 +98,17 @@ export function RollWorkspacePage({
   const [stripOriginRect, setStripOriginRect] = useState<DOMRect | null>(null);
   const [showOverflow, setShowOverflow] = useState(false);
   const [stockDrawerMode, setStockDrawerMode] = useState<"dev" | "reroll" | null>(null);
+  const [stockDrawerPrefill, setStockDrawerPrefill] = useState<{
+    stock: StockId;
+    exposure_rating: ExposureRating;
+    process_mode: ProcessMode;
+  } | null>(null);
+  const [showPrinterNote, setShowPrinterNote] = useState(false);
+  const [aiRecommendation, setAiRecommendation] = useState<AiRollRecommendation | null>(
+    roll.ai_recommendation ?? null
+  );
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
   const [showRenameModal, setShowRenameModal] = useState(false);
   const [renameValue, setRenameValue] = useState(roll.title);
   const [showPurgeConfirm, setShowPurgeConfirm] = useState(false);
@@ -126,6 +140,7 @@ export function RollWorkspacePage({
     stripIndex !== null ||
     printLightboxIndex !== null ||
     stockDrawerMode !== null ||
+    showPrinterNote ||
     showRenameModal ||
     showPurgeConfirm ||
     showDiscardConfirm ||
@@ -415,6 +430,11 @@ export function RollWorkspacePage({
   }, [roll.id]);
 
   useEffect(() => {
+    setAiRecommendation(roll.ai_recommendation ?? null);
+    setAiError(null);
+  }, [roll.ai_recommendation, roll.id]);
+
+  useEffect(() => {
     const newlyEmerged: string[] = [];
     const nextStatuses: Record<string, string> = {};
     for (const f of roll.frames) {
@@ -546,6 +566,53 @@ export function RollWorkspacePage({
     }
   };
 
+  const handleRequestAiRecommendation = useCallback(
+    async (forceRefresh: boolean) => {
+      setAiLoading(true);
+      setAiError(null);
+      try {
+        const res = await filmLabApi.recommendRollStocks(roll.id, forceRefresh);
+        setAiRecommendation(res);
+      } catch (err) {
+        setAiError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setAiLoading(false);
+      }
+    },
+    [roll.id]
+  );
+
+  const handlePrinterNoteDevelop = async (payload: {
+    stock: StockId;
+    exposure_rating: ExposureRating;
+    process_mode: ProcessMode;
+  }) => {
+    const shortName = getStockMeta(payload.stock).shortName.toUpperCase();
+    const recipeParts = [shortName];
+    if (payload.exposure_rating === "over_2_3") recipeParts.push("+⅔ EI");
+    else if (payload.exposure_rating === "over_1") recipeParts.push("+1 EI");
+    if (payload.process_mode === "push_1") recipeParts.push("PUSH +1");
+    else if (payload.process_mode === "push_2") recipeParts.push("PUSH +2");
+    const recipeSuffix = recipeParts.join(" · ");
+    setBusyLabel(isUnexposed ? `DEV · ${recipeSuffix}` : `RE-ROLL · ${recipeSuffix}`);
+    setNotice(null);
+    try {
+      if (isUnexposed) {
+        await onDevelopRoll(payload);
+      } else {
+        await onApplyRollStock(payload.stock, "all", {
+          exposure_rating: payload.exposure_rating,
+          process_mode: payload.process_mode,
+        });
+      }
+      setShowPrinterNote(false);
+    } catch (err) {
+      setNotice({ kind: "warn", text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setBusyLabel(null);
+    }
+  };
+
   const handleStockDrawerSubmit = async (payload: {
     stock: StockId;
     exposure_rating: ExposureRating;
@@ -564,6 +631,7 @@ export function RollWorkspacePage({
         });
       }
       setStockDrawerMode(null);
+      setStockDrawerPrefill(null);
     } catch (err) {
       setNotice({ kind: "warn", text: err instanceof Error ? err.message : String(err) });
     } finally {
@@ -1302,46 +1370,64 @@ export function RollWorkspacePage({
           </div>
 
           {/* Explicit Bottom Action Dock (Never auto-renders) */}
-          {!roll.raw_purged &&
-            (roll.latent_count > 0 || (!isUnexposed && selectedPendingPrintCount > 0)) && (
-              <div className="ws-bottom-dock">
-                {isUnexposed && roll.latent_count > 0 && (
-                  <button
-                    type="button"
-                    className="btn btn-primary mono"
-                    disabled={!!busyLabel}
-                    onClick={() => {
-                      playMechanicalSound("switch");
-                      blurActiveElement();
-                      setStockDrawerMode("dev");
-                    }}
-                  >
-                    <IconDevTank size={16} />
-                    <span>DEV</span>
-                  </button>
-                )}
+          {((roll.total_frames > 0 && (!roll.raw_purged || aiRecommendation !== null)) ||
+            (!roll.raw_purged &&
+              (roll.latent_count > 0 || (!isUnexposed && selectedPendingPrintCount > 0)))) && (
+            <div className="ws-bottom-dock">
+              {roll.total_frames > 0 && (!roll.raw_purged || aiRecommendation !== null) && (
+                <button
+                  type="button"
+                  className="btn btn-primary printer-note-trigger-btn mono"
+                  disabled={!!busyLabel}
+                  onClick={() => {
+                    playMechanicalSound("detent");
+                    blurActiveElement();
+                    setShowPrinterNote(true);
+                  }}
+                >
+                  <IconPrinterNote size={16} />
+                  <span>PRINTER&apos;S NOTE</span>
+                </button>
+              )}
 
-                {!isUnexposed && roll.latent_count > 0 && (
-                  <button
-                    type="button"
-                    className="btn btn-primary mono"
-                    disabled={!!busyLabel}
-                    onClick={() => void handleDevPlusN()}
-                  >
-                    <IconDevTank size={16} />
-                    <span>+{roll.latent_count}</span>
-                  </button>
-                )}
+              {!roll.raw_purged && isUnexposed && roll.latent_count > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-primary dock-dev-btn mono"
+                  disabled={!!busyLabel}
+                  onClick={() => {
+                    playMechanicalSound("switch");
+                    blurActiveElement();
+                    setStockDrawerPrefill(null);
+                    setStockDrawerMode("dev");
+                  }}
+                >
+                  <IconDevTank size={16} />
+                  <span>DEV · {roll.latent_count}</span>
+                </button>
+              )}
 
-                {!isUnexposed && selectedPendingPrintCount > 0 && (
-                  <HoldToEnlargeButton
-                    count={selectedPendingPrintCount}
-                    disabled={!!busyLabel}
-                    onTrigger={() => void handlePrintRoll()}
-                  />
-                )}
-              </div>
-            )}
+              {!roll.raw_purged && !isUnexposed && roll.latent_count > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-primary mono"
+                  disabled={!!busyLabel}
+                  onClick={() => void handleDevPlusN()}
+                >
+                  <IconDevTank size={16} />
+                  <span>+{roll.latent_count}</span>
+                </button>
+              )}
+
+              {!roll.raw_purged && !isUnexposed && selectedPendingPrintCount > 0 && (
+                <HoldToEnlargeButton
+                  count={selectedPendingPrintCount}
+                  disabled={!!busyLabel}
+                  onTrigger={() => void handlePrintRoll()}
+                />
+              )}
+            </div>
+          )}
         </>
       ) : (
         /* 24MP Darkroom Drying Room: Hanging Optical Cotton Paper Prints with Clothespins */
@@ -1500,15 +1586,38 @@ export function RollWorkspacePage({
         />
       )}
 
+      {/* AI Darkroom Printer's Note Drawer */}
+      <PrinterNoteDrawer
+        open={showPrinterNote}
+        rollId={roll.id}
+        mode={isUnexposed ? "dev" : "reroll"}
+        rawPurged={roll.raw_purged}
+        rollTitle={roll.title}
+        frameCount={roll.total_frames}
+        currentStock={roll.default_stock}
+        currentExposureRating={roll.exposure_rating}
+        currentProcessMode={roll.process_mode}
+        recommendation={aiRecommendation}
+        loading={aiLoading}
+        error={aiError}
+        busy={!!busyLabel}
+        onRequestRecommendation={handleRequestAiRecommendation}
+        onDevelop={handlePrinterNoteDevelop}
+        onClose={() => setShowPrinterNote(false)}
+      />
+
       {/* 3-Part Fixed Film Stock Drawer (DEV / RE-ROLL) */}
       <FilmStockDrawer
         open={stockDrawerMode !== null}
         mode={stockDrawerMode ?? "dev"}
-        initialStock={roll.default_stock}
-        initialRating={roll.exposure_rating}
-        initialProcess={roll.process_mode}
+        initialStock={stockDrawerPrefill?.stock ?? roll.default_stock}
+        initialRating={stockDrawerPrefill?.exposure_rating ?? roll.exposure_rating}
+        initialProcess={stockDrawerPrefill?.process_mode ?? roll.process_mode}
         busy={!!busyLabel}
-        onClose={() => setStockDrawerMode(null)}
+        onClose={() => {
+          setStockDrawerMode(null);
+          setStockDrawerPrefill(null);
+        }}
         onSubmit={handleStockDrawerSubmit}
       />
 

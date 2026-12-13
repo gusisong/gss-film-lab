@@ -112,6 +112,7 @@
     "Helvetica Neue", sans-serif;
   --font-mono: "LG1050", "D-DIN-PRO", "D-DIN", "SF Mono", ui-monospace, Menlo, monospace;
   --font-handwriting: "Kalam", "Architects Daughter", cursive;
+  --font-retro-zh: "KingHwaOldSong", "京华老宋体", "Songti SC", "STSong", "Noto Serif SC", serif;
 
   /* Spacing Scale */
   --space-1: 4px;

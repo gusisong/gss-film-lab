@@ -4,6 +4,7 @@
  */
 
 import {
+  AiRollRecommendation,
   ArchiveStockStat,
   ArchiveStatsResponse,
   BorderMode,
@@ -40,6 +41,7 @@ interface InternalRoll {
   raw_purged: boolean;
   created_at: string;
   frames: InternalFrame[];
+  ai_recommendation?: AiRollRecommendation | null;
 }
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -431,6 +433,7 @@ export class DemoFilmLabApi implements FilmLabApi {
     return {
       ...this.toSummary(r),
       frames: r.frames.map(({ scene: _scene, ...rest }) => ({ ...rest })),
+      ai_recommendation: r.ai_recommendation ?? null,
     };
   }
 
@@ -539,11 +542,17 @@ export class DemoFilmLabApi implements FilmLabApi {
 
     const parsed: DevelopRollOptions = typeof opts === "string" ? { stock: opts } : (opts ?? {});
     const chosenStock = parsed.stock ?? roll.default_stock;
+    const meta = getStockMeta(chosenStock);
+    const nextRating: ExposureRating = meta.supportsOverexposureRating
+      ? (parsed.exposure_rating ?? roll.exposure_rating)
+      : "box";
+    const nextProcess: ProcessMode = meta.supportsPushProcess
+      ? (parsed.process_mode ?? roll.process_mode)
+      : "normal";
     roll.default_stock = chosenStock;
     roll.stock_locked = true;
-    if (parsed.exposure_rating) roll.exposure_rating = parsed.exposure_rating;
-    if (parsed.process_mode) roll.process_mode = parsed.process_mode;
-    const meta = getStockMeta(chosenStock);
+    roll.exposure_rating = nextRating;
+    roll.process_mode = nextProcess;
     this.modalStatus.health_state = "active";
     this.modalStatus.active_containers = Math.min(4, roll.frames.length);
 
@@ -553,8 +562,8 @@ export class DemoFilmLabApi implements FilmLabApi {
       f.params = normalizeDarkroomParams({
         ...f.params,
         stock: chosenStock,
-        ...(parsed.exposure_rating ? { exposure_rating: parsed.exposure_rating } : {}),
-        ...(parsed.process_mode ? { process_mode: parsed.process_mode } : {}),
+        exposure_rating: nextRating,
+        process_mode: nextProcess,
       });
       const assets = renderFrameAssets(f.scene, f.params, f.width, f.height, false);
       f.contact_url = assets.contactUrl;
@@ -587,10 +596,17 @@ export class DemoFilmLabApi implements FilmLabApi {
     if (!roll) throw new Error("Roll not found");
     if (roll.raw_purged) throw new Error("原片已清理，无法重出样");
 
+    const meta = getStockMeta(stock);
+    const nextRating: ExposureRating = meta.supportsOverexposureRating
+      ? (opts?.exposure_rating ?? roll.exposure_rating)
+      : "box";
+    const nextProcess: ProcessMode = meta.supportsPushProcess
+      ? (opts?.process_mode ?? roll.process_mode)
+      : "normal";
     roll.default_stock = stock;
     roll.stock_locked = true;
-    if (opts?.exposure_rating) roll.exposure_rating = opts.exposure_rating;
-    if (opts?.process_mode) roll.process_mode = opts.process_mode;
+    roll.exposure_rating = nextRating;
+    roll.process_mode = nextProcess;
     this.modalStatus.health_state = "active";
     this.modalStatus.active_containers = Math.min(4, roll.frames.length);
     await wait(500);
@@ -600,8 +616,8 @@ export class DemoFilmLabApi implements FilmLabApi {
       f.params = normalizeDarkroomParams({
         ...f.params,
         stock,
-        ...(opts?.exposure_rating ? { exposure_rating: opts.exposure_rating } : {}),
-        ...(opts?.process_mode ? { process_mode: opts.process_mode } : {}),
+        exposure_rating: nextRating,
+        process_mode: nextProcess,
       });
       const assets = renderFrameAssets(f.scene, f.params, f.width, f.height, false);
       f.contact_url = assets.contactUrl;
@@ -939,5 +955,92 @@ export class DemoFilmLabApi implements FilmLabApi {
 
   async getStorageStatus(): Promise<StorageStatusResponse> {
     return { ...this.storageStatus };
+  }
+
+  async recommendRollStocks(rollId: string, forceRefresh = false): Promise<AiRollRecommendation> {
+    const roll = this.rolls.find((r) => r.id === rollId);
+    if (!roll) {
+      throw new Error("Roll not found.");
+    }
+    if (roll.frames.length === 0) {
+      throw new Error("Upload at least one DNG frame before requesting a Printer's Note.");
+    }
+    if (roll.ai_recommendation && !forceRefresh) {
+      return roll.ai_recommendation;
+    }
+    await wait(650);
+    const rec: AiRollRecommendation = {
+      generated_at: new Date().toISOString(),
+      provider_used: "gemini",
+      model_used: "gemini-4-hydrogen",
+      fallback_used: false,
+      sheet_count: Math.max(1, Math.ceil(roll.frames.length / 9)),
+      frame_count: roll.frames.length,
+      master_journal: {
+        itinerary_and_light:
+          "全卷记录于两个对比鲜明的拍摄日：前段在正午直射烈日下推进，白墙与水面反射强烈，骑楼与桥洞阴影（如 03A）反差陡峭；后段转入傍晚斜射黄金光线，高光趋柔、暗部色温渐暖。",
+        visual_notes:
+          "Summicron 35mm f/2 ASPH 带来利落干脆的边缘微反差与立体剥离感。镜头在街头漫步与家庭同行间自然切换，朱红、晴空蓝与柔和肤色交织出克制而温润的夏日旅行叙事。",
+        selection_logic:
+          "主推 **Kodak Vision3 50D** 过曝 +2/3 档常冲，在进入特性曲线前先抬高暗部信噪比并舒缓高光肩部；破圈推荐 **Kodak Aerocolor 100** 原速常冲，激活干净白平衡与明快原色；反差备选 **Fujifilm Acros 100 II** 提纯银盐几何。",
+        frame_notes: [
+          {
+            frame_number: "01A",
+            exposure_ev: -0.3,
+            diffusion: "bpm_1_8",
+            color_temp: "none",
+            reason_zh: "正午白墙高光略刺眼，印相 -0.3 EV 收回细节并加 1/8 黑柔润泽高光。",
+          },
+          {
+            frame_number: "03A",
+            exposure_ev: 0.7,
+            diffusion: "none",
+            color_temp: "85",
+            reason_zh: "阴影遮挡偏冷且略欠曝，+0.7 EV 提亮主体并挂 85 暖镜平衡冷调。",
+          },
+          {
+            frame_number: "05A",
+            exposure_ev: 0.3,
+            diffusion: "bpm_1_4",
+            color_temp: "none",
+            reason_zh: "逆光轮廓与水花反光强烈，+0.3 EV 补面光并用 1/4 黑柔营造光晕。",
+          },
+        ],
+      },
+      recommendations: [
+        {
+          tier: "primary",
+          stock_id: "kodak_vision3_50d",
+          exposure_rating: "over_2_3",
+          process_mode: "normal",
+          note_en:
+            "Gentle golden-hour warmth and crisp M-glass transitions across these frames invite **Kodak Vision3 50D** rated two-thirds over. Its creamy highlight shoulder keeps bright walls luminous without losing delicate skin micro-contrast.",
+          note_zh:
+            "整卷光线柔和且明暗层次舒展，很适合用 **Kodak Vision3 50D** 过曝两档分之二冲印。细润如丝的颗粒与温柔的高光滚落，能把日落余温与徕卡镜头的通透感一并留住。",
+        },
+        {
+          tier: "character",
+          stock_id: "kodak_aerocolor_iv_2460",
+          exposure_rating: "box",
+          process_mode: "normal",
+          note_en:
+            "If you want a fresher palette outside your usual rotation, **Kodak Aerocolor 2460** gives remarkably clean neutral whites and punchy primary accents that make street signage and foliage sing.",
+          note_zh:
+            "如果想跳出平时常用的胶卷舒适区，强烈建议试试 **Kodak Aerocolor 2460**——航空负片特有的清澈白平衡与明快红蓝表现，会让整卷街景多一份罕见的现代电影质感。",
+        },
+        {
+          tier: "alternate",
+          stock_id: "fuji_acros_100_ii",
+          exposure_rating: "box",
+          process_mode: "normal",
+          note_en:
+            "Stripping away color reveals calm architectural geometry across this roll; **Fujifilm Acros 100 II** brings velvety deep shadows and pristine silver separation for quiet evening studies.",
+          note_zh:
+            "抽离色彩后，这卷画面里的光影线条其实非常克制耐看；改用 **Fujifilm Acros 100 II** 显影，能得到深邃丝绒般的暗部与近乎无颗粒的银盐质感。",
+        },
+      ],
+    };
+    roll.ai_recommendation = rec;
+    return rec;
   }
 }

@@ -41,10 +41,10 @@ Powered by [`noahhaasis/negs`](https://github.com/noahhaasis/negs) (`spektrafilm
 - **CINE · MOTION (6)**: CineStill 400D / 800T, Kodak Vision3 50D (5203) / 250D (5207) / 200T (5213) / 500T (5219) *(ECN-2 paired with `kodak_2383`)*
 - **B&W · SILVER (7)**: Ilford FP4 Plus / HP5 Plus / Delta 3200, Kodak T-MAX 100 / Tri-X 400 / Double-X 5222, Fujifilm Acros 100 II *(paired with `ilford_mgrc_deluxe_grade2`)*
 
-### Authentic PrintFile 35-6B Three-Level Darkroom Workflow
-- **Level 1 — 6×6 Acid-Free Contact Sleeve**: Physical 36-frame (`01A`–`36A`) layout with immutable frame numbers (`REMOVE` leaves an authentic dark-gray cut slot without renumbering remaining frames). Uses a three-tier visual hierarchy instead of cluttered badges: China-red crayon cull (`opacity: 0.35` + `180ms` slash) → `82%` contact proof → `100%` D50 bright 24MP print with silver corner crop reticles and `24M` punch mark.
-- **Level 2 — ISO 1007 Continuous 35mm Film Strip**: Strip-level continuous SVG `<mask>` KS sprocket track (`38:35` slot pitch, `36:2 = 18:1` gate-to-gap ratio, `8` perforations per frame / `48` per 6-frame strip with zero drift across frame gaps), `rAF`-linked `6×6` minimap, and **5 brand-authentic edge rebate templates** (`rebateStyles.ts`) dynamically bound to `frame.frame_number` with subtle optical latent halation (Fujifilm `▷` + half-frame `#D8A648`, Kodak `▶` + sparse DX `#D48832`, Cinema Keykode `#A9A489`, B&W silver-gray `#B8B4A8`, CineStill / Harman). Vertical frames preserve physical 90° horizontal orientation inside the 35mm gate.
-- **Level 3 — 10× Optical Loupe (`#1C1A17`)**: Distraction-free proofing with inertial `EV` vernier ruler, `BPM` (`1/8` / `1/4`) & `WB` Mired filters, explicit `PROOF` trigger, local Blob `300ms` stationary press `A/B` comparison (`BEFORE` indicator), `2×` focus zoom with `1.0×` hard-stop pinch damping, and four-state context-aware black-chrome shutter button.
+### PrintFile 35-6B Progressive Darkroom Workflow & Physical Cabinet Lock
+- **Physical Dry Cabinet Door Lock (`DryCabinetDoorOverlay`)**: 4-digit auto-submit PIN unlock triggers an 880ms 3D swing-open door animation into the 2.5D dry cabinet.
+- **Level 1 — 6×6 Acid-Free Contact Sleeve & 24MP Drying Line**: Physical 36-frame (`01A`–`36A`) layout with immutable frame numbers (`REMOVE` leaves an interactive physical `CUT` gap without renumbering remaining frames). Three-tier visual hierarchy: China-red crayon cull (`opacity: 0.35` + `180ms` slash) → `82%` contact proof → `100%` D50 bright 24MP print with silver corner crop reticles and `24M` punch mark, plus press-and-hold `HoldToEnlargeButton` enlargement. Print Box features a 24MP drying line and lightbox (`PrintLightboxModal`) supporting `FULL`, `35MM`, and `PAPER` borderless/optical-border exports.
+- **Unified 120Hz Optical Loupe (ISO 1007 35mm Strip + `DarkroomControls`)**: Strip-level continuous SVG `<mask>` KS sprocket track (`38:35` slot pitch, `36:2 = 18:1` gate-to-gap ratio, `8` perforations per frame / `48` per 6-frame strip with zero drift across frame gaps), `1.7×` pacing, `rAF`-linked `6×6` minimap, and **5 brand-authentic edge rebate templates** (`rebateStyles.ts`) dynamically bound to `frame.frame_number` with subtle optical latent halation (vertical frames preserve 90° horizontal orientation inside the 35mm gate). Integrated `EV` vernier ruler (`-2.0` to `+2.0`), `BPM` / `WB` detent switches, `300ms` stationary press `A/B` comparison (`BEFORE`), and four-state context-aware black-chrome shutter button.
 
 ### 120Hz Tactile Ergonomics & Borosilicate Developing Tank
 - **120Hz GPU-Accelerated 2.5D Diorama Dry Cabinet & Zero-Scroll Archive**: `Pull-to-Load` with `tanh` progressive damping, 4-plane 2.5D parallax (`0.65×` grain backplate, 20°-matched `48px` receding brushed-aluminum shelf decks with `perspective(460px)` breathing, upright canisters with 3-layer grounded shadows & `drop-shadow`, plus viewport-locked overhead lamp cone and subtle glass-door reflection), `360ms` FLIP canister flight from shelf to the `60px` docked workspace bar, `400ms` long-press shelf shortcuts, and zero-scroll fingertip scrubbing in the Archive Cabinet with an etched global telemetry plaque.
@@ -54,7 +54,7 @@ Powered by [`noahhaasis/negs`](https://github.com/noahhaasis/negs) (`spektrafilm
 ### Mobile-First Standalone PWA, Lossless Provenance & Zero-Space Immich Export
 - **iPhone / iPad Standalone PWA**: 4-digit auto-unlock PIN (90-day `HttpOnly` cookie), strict serial 4 MiB chunked DNG uploader (zero client-side SHA-256) with Screen Wake Lock and automatic 36-frame roll splitting, plus Tailscale Serve automatic HTTPS.
 - **Lossless EXIF & `recipe.json` Provenance**: 24MP `sRGB` ICC JPEGs inherit complete camera/lens EXIF via `ExifTool` alongside a human-readable `.recipe.json` sidecar recording exact `engine_commit` and `profile_hash`.
-- **On-Demand 35mm Print Borders & Zero-Space Immich Hardlinks**: Print Box defaults to `FULL` borderless 24MP delivery straight to Apple Photos via `navigator.share`, with per-frame `35MM` border toggle pre-composited in the background (`nice -n 15`, `Semaphore(1)`). `~/film-lab-data/immich-prints/<roll_slug>/` maintains zero-copy POSIX hardlinks for read-only Immich External Library indexing.
+- **On-Demand `35MM` / `PAPER` Borders & Zero-Space Immich Export**: Print Box defaults to `FULL` borderless 24MP delivery straight to Apple Photos via `navigator.share`, with per-frame `35MM` perforation and `PAPER` optical paper border toggles pre-composited in the background (`nice -n 15`, `Semaphore(1)`). `~/film-lab-data/immich-prints/<roll_slug>/` maintains zero-copy POSIX hardlinks for read-only Immich External Library indexing.
 
 ### Cost Guardrails & Safe Roll Lifecycle
 - **Modal Usage Ledger & Circuit Breakers**: Tracks compute seconds, cold-start amortization, and monthly USD spend against an adjustable budget (`80%` amber warning, `90%` automatic queue halt with manual unlock, and dashboard calibration).
@@ -83,7 +83,7 @@ Powered by [`noahhaasis/negs`](https://github.com/noahhaasis/negs) (`spektrafilm
 * **`frontend/`**: React + TypeScript + Vite SPA, CSS custom-property design tokens (`tokens.css`), `EtchedIcons`, ISO 1007 SVG film strip (`rebateStyles.ts`), and interactive Demo Mode (`VITE_DEMO_MODE=true`).
 * **`backend/`**: FastAPI + SQLAlchemy 2.0 + Alembic + SQLite (WAL) + ExifTool + `RenderQueue`, handling chunked uploads, DNG validation, 20 GiB low-disk circuit breaker, `immich-prints/` hardlinks, and Modal billing ledger.
 * **`modal_worker/`**: Stateless Modal app (`app.py`, `pipeline.py`, `schema.py`, `house_calibration.json`) compiling `noahhaasis/negs` (`CUDA` + `f64` CPU comparison endpoints) with `requires_proxy_auth=True`.
-* **`scripts/`**: SQLite `VACUUM INTO` hot-backup (`backup_db.sh` + systemd timer), golden image regression suite (`run_golden_suite.py`), host telemetry collector (`collect_host_telemetry.py`), film-tab & canister asset pipeline (`generate_film_tabs.py`, `normalize_canisters.py`).
+* **`scripts/`**: SQLite `VACUUM INTO` hot-backup (`backup_db.sh` + systemd timer) and film-tab / canister / PWA icon asset pipeline (`generate_film_tabs.py`, `normalize_canisters.py`, `generate_pwa_icons.py`).
 
 ---
 
@@ -108,11 +108,6 @@ PYTHONPATH=. .venv/bin/pytest modal_worker/tests/ -q
   ```
 * **Unified `mac-server` Container**: Build the multi-stage SPA + API image locally (`docker compose build`), stream via `docker save ... | gzip -1 | ssh mac-server ... docker load`, and run `docker compose up -d --no-build` with `APP_PORT` exposed through Tailscale Serve HTTPS.
 * **Daily SQLite WAL Hot Backups (`ADR-009`)**: `scripts/backup_db.sh` uses `VACUUM INTO` and `PRAGMA integrity_check` via `scripts/systemd/film-lab-backup.{service,timer}`.
-* **Golden Regression & Telemetry (`ADR-010` / `ADR-012`)**:
-  ```bash
-  .venv/bin/python scripts/run_golden_suite.py --provider modal --strict
-  python3 scripts/collect_host_telemetry.py --data-root ~/film-lab-data --phase pre
-  ```
 
 ---
 
@@ -130,7 +125,8 @@ PYTHONPATH=. .venv/bin/pytest modal_worker/tests/ -q
 | Stage | Scope | Status |
 | :--- | :--- | :--- |
 | **Stage -1 – 1** | Repo governance, `noahhaasis/negs` calibration, control plane, Modal Volume v2 & ledger circuit breakers | **Completed** |
-| **Stage 2D (`2D-1`–`2D-7`)** | Full lifecycle (`ADD DNG`/`DEV +N`/`RE-ROLL`/`REMOVE`/`DELETE ROLL`), 27+1 stocks, 1960s West German UI, darkroom optical fusion, PrintFile 35-6B, 120Hz gesture matrix, borosilicate tank, ISO 1007 SVG strip, 5-family brand rebates & fixed 4× optical loupe | **Completed** |
-| **Stage 2D-2 (Canisters)** | Custom AI-rendered 28-canister set (**14/27 retro canisters live** with `--body-height-ratio 0.85` & darkroom edge-wrap; remaining stocks fall back to `unexposed_black` post-`v1.0.0`) | **14/27 Live · Remainder Deferred** |
-| **Stage 2C** | Final `mac-server` deployment, golden suite & real-device iPhone/iPad QA Gate → **`v1.0.0` Tag** | **Ready** |
-| **Stage 3** | Long-term cold archiving, push notifications, CI & multi-lens calibration | Planned |
+| **Stage 2D (`2D-1`–`2D-9`)** | Full lifecycle, 27+1 stocks, 1960s West German UI, physical cabinet door lock, unified 120Hz ISO 1007 loupe & `DarkroomControls`, physical `CUT` gaps, 24MP drying line & `PAPER` border | **Completed** |
+| **Stage 2E (AI Roll Advisor)** | Whole-roll vision + camera/lens EXIF + shooting time + 27-stock profiles → 1 primary recommendation + 2 alternatives | **Planned (Next)** |
+| **Stage 2D-2 (Canisters)** | Custom AI-rendered 28-canister set (**all 27 retro commercial canisters + brushed raw metallic `unexposed_black` live** with `--body-height-ratio 0.85`, `--tone-normalize` & sidewall straightening) | **Completed (28/28 Live)** |
+| **Stage 2C** | `mac-server` deployment, `immich-prints/` hardlink verification & real-device iPhone/iPad QA → **`v1.0.0` Tag** | **Ready** |
+| **Stage 3** | Long-term cold archiving, push notifications & multi-lens calibration | Planned |

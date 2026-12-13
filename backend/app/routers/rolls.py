@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import re
@@ -20,6 +21,8 @@ from app.config import Settings
 from app.db import get_db
 from app.models import RenderJob, Roll, UploadSession
 from app.schemas import (
+    AiRecommendRollRequest,
+    AiRollRecommendation,
     ApplyStockRequest,
     BorderMode,
     CreateRollRequest,
@@ -34,9 +37,15 @@ from app.schemas import (
 )
 from app.serializers import (
     ensure_utc,
+    parse_ai_recommendation,
     roll_sort_datetime,
     serialize_roll_detail,
     serialize_roll_summary,
+)
+from app.services.ai_advisor import (
+    AiAdvisorError,
+    build_roll_color_contact_sheets,
+    recommend_roll_stocks,
 )
 from app.services.border import expected_paper_path, resolve_print_serving_path
 from app.services.render_queue import RenderQueue
@@ -489,6 +498,55 @@ def download_raw_zip(
         media_type="application/zip",
         headers={"Content-Disposition": f'attachment; filename="{safe_slug}_raw.zip"'},
     )
+
+
+@router.post(
+    "/{roll_id}/ai-recommend",
+    response_model=AiRollRecommendation,
+    dependencies=[Depends(require_auth)],
+)
+async def ai_recommend_roll_stocks(
+    roll_id: str,
+    payload: AiRecommendRollRequest = Body(default_factory=AiRecommendRollRequest),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> AiRollRecommendation:
+    """Analyze all roll frames (1-4 color contact sheets) + EXIF and cache 3 film recommendations."""
+    roll = _load_roll_or_404(db, roll_id)
+    if not roll.frames:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Upload at least one DNG frame before requesting a Printer's Note.",
+        )
+
+    if not payload.force_refresh:
+        cached = parse_ai_recommendation(roll.ai_recommendation_json)
+        if cached is not None:
+            return cached
+
+    ordered_frames = sorted(roll.frames, key=lambda f: f.frame_index)
+    sheets = await asyncio.to_thread(
+        build_roll_color_contact_sheets, ordered_frames, settings.data_root
+    )
+    if not sheets:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Unable to assemble contact sheets for this roll.",
+        )
+
+    try:
+        recommendation, _meta = await recommend_roll_stocks(
+            settings, roll.title, ordered_frames, sheets
+        )
+    except AiAdvisorError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+        ) from exc
+
+    roll.ai_recommendation_json = recommendation.model_dump_json()
+    db.commit()
+    return recommendation
 
 
 @router.delete("/{roll_id}/raw", dependencies=[Depends(require_auth)])

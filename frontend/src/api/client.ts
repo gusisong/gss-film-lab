@@ -4,6 +4,7 @@
  */
 
 import {
+  AiRollRecommendation,
   ArchiveStatsResponse,
   BorderMode,
   DarkroomParams,
@@ -51,6 +52,7 @@ export interface FilmLabApi {
   printRoll(rollId: string): Promise<RollDetail>;
   createPrintsZipTicket(rollId: string, border: BorderMode): Promise<PrintsZipTicketResponse>;
   deleteRollRaw(rollId: string): Promise<{ deleted_files: number; freed_bytes: number }>;
+  recommendRollStocks(rollId: string, forceRefresh?: boolean): Promise<AiRollRecommendation>;
   toggleSelection(frameId: string, selectedForPrint: boolean): Promise<FrameRecord>;
   deleteFrame(frameId: string): Promise<void>;
   reproofFrame(frameId: string, params: DarkroomParams): Promise<FrameRecord>;
@@ -368,6 +370,16 @@ export class HttpFilmLabApi implements FilmLabApi {
 
   getStorageStatus(): Promise<StorageStatusResponse> {
     return jsonFetch<StorageStatusResponse>("/api/v1/system/storage");
+  }
+
+  recommendRollStocks(rollId: string, forceRefresh = false): Promise<AiRollRecommendation> {
+    return jsonFetch<AiRollRecommendation>(
+      `/api/v1/rolls/${encodeURIComponent(rollId)}/ai-recommend`,
+      {
+        method: "POST",
+        body: JSON.stringify({ force_refresh: forceRefresh }),
+      }
+    );
   }
 }
 

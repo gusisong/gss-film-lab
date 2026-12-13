@@ -24,9 +24,9 @@
 ## 2. 标准技术栈与代码目录结构
 
 * **云端算力面（`modal_worker/`）**：Python Modal App + `LibRaw`/`rawpy`（16-bit 线性解码，默认 `as_shot` 白平衡基线与 `80A/80B/85/85B` 物理滤镜覆盖）+ 优先复用 `noahhaasis/negs` 优化渲染基座与官方数字化胶卷库（现行阶段 0 兼容 `turbasvin/spektrafilm-rs` CLI 与 `andreavolpato/spektrafilm` 协议）+ `sRGB.icc` + 27 款官方物理胶卷 Profile（`C-41 · NEG` 11 款、`E-6 · SLIDE` 3 款、`CINE · MOTION` 6 款、`B&W · SILVER` 7 款，全部复用 `noahhaasis/negs`）+ 阶段 0 参数对比评测脚本（`benchmark.py --mode calibrate`）。
-* **本地控制面（`backend/`）**：Python 3.12+ / FastAPI（强制 `uvicorn --workers 1` 单进程，阻塞 I/O 与子进程统一走 `asyncio.to_thread`；生产容器通过 `FRONTEND_DIST_DIR=/app/frontend_dist` 统一托管编译后前端 SPA 与 `/api/v1/*`） / SQLAlchemy + Alembic / SQLite (WAL) / `httpx` / `exiftool` / `pytest` / `ruff`；负责文件名排序入库、36 张自动拆卷与 `MAX+1` 帧号冻结（`REMOVE` 硬删除不重排）、建卷解耦与任意阶段 `ADD DNG`/`DEV +N`、`RE-ROLL` 整卷换卷与能力位滤镜清洗、空盒 `DISCARD` 与非空卷精确核验 `DELETE ROLL`（活跃任务 `409` 拦截、原子删库保账本与 `.deleting_<uuid>` 磁盘清理）及 24h/7d GC、服务端磁盘流式 SHA-256 去重、EXIF 物理旋正 800px 安全灯潜影 + 320px 缩略图提取、`render_generation` 乐观锁防旧图覆盖、`GET /api/v1/stats/archive` 全局档案统计、60s 一次性 ZIP Ticket、`DELETE /raw` 熔断（`409`）、`~/film-lab-data/immich-prints/<roll_slug>/` 零空间 POSIX 硬链接（`IMMICH_EXPORT_BORDER=none|35mm`，默认 `none`），以及精冲后后台 `nice -n 15` + `Semaphore(1)` 预合成 `negs/film35` 齿孔版（并经 `ExifTool` 继承母版 EXIF 与 `sRGB` ICC）。
-* **前端应用（`frontend/`）**：React + TypeScript + Vite（独立 PWA 路线）；全暗房前端严格执行**零汉字与 Leica 字体双层栈**（`tokens.css` 预置 `LeicaSans`/`LG1050` 本地插槽并默认加载 `D-DIN`，仅「Modal 通道与账本」后台抽屉与卷主题名允许中文）；严格通过 `/api/v1/*` RESTful JSON 通信；采用 4 位数字自动解锁 PIN、48px 单顶栏 + 零占位 `Pull-to-Load`、3/5/4-5/6 列 35mm 商业暗盒干燥箱（120Hz 3D 物理引擎、EXIF 年/月吸顶、20° 真圆柱硼硅玻璃显影缸 `BorosilicateTankOverlay`）、单页零滚动暗盒收藏柜（Zero-Scroll Scrub + 底部蚀刻档案铭牌）、三段固定选卷台（`frontend/public/film-tabs/` 27 款机背标墙 + 真拖拽 `EI`/`PUSH` 滚花拨轮）、60px 微缩暗盒停泊栏 + FLIP 物理过渡、PrintFile 35-6B 三级渐进式检视（Level 1 三阶视觉反差 → Level 2 整条连续 ISO 1007 SVG `<mask>` 齿孔轨 + `rebateStyles.ts` 5 大家族动态边字 + `l2-middle-viewport` 垂直切条与 `rAF` 缩图联动 → Level 3 `#1C1A17` 10× 放大镜与静止长按 `A/B` 对比）、Print Box 默认 `FULL` 无齿孔保存（按需单张切换 `35MM`）直存 iOS 相册，以及 4MB 串行上传队列与 `2.5s` 条件轮询。
-* **资产与运维脚本（`scripts/`）**：`ADR-015 v4` 暗盒与机背标工具链（`scripts/specs/canister_palettes.json` 27+1 款配色模板、`validate_canister_palettes.py` 校验器与 AI Prompt/色卡生成器、`normalize_canisters.py` 自动去底 + 主筒身高度归一化 + 底边 `0 px` 齐平 + `660×840` / `160×204` 导出与 28 枚验收拼图、`generate_film_tabs.py` 基于配色表自动生成 27 张 `256×256` `1:1` 机背方块标至 `frontend/public/film-tabs/*.webp`）、iOS/iPadOS PWA PNG 图标生成管线（`generate_pwa_icons.py`），以及阶段 2 每日热备（`backup_db.sh` + `systemd/film-lab-backup.{service,timer}`）、黄金样张回归脚本（`run_golden_suite.py`）与宿主机负载/温度遥测采样脚本（`collect_host_telemetry.py`）。
+* **本地控制面（`backend/`）**：Python 3.12+ / FastAPI（强制 `uvicorn --workers 1` 单进程，阻塞 I/O 与子进程统一走 `asyncio.to_thread`；生产容器通过 `FRONTEND_DIST_DIR=/app/frontend_dist` 统一托管编译后前端 SPA 与 `/api/v1/*`） / SQLAlchemy + Alembic / SQLite (WAL) / `httpx` / `exiftool` / `pytest` / `ruff`；负责文件名排序入库、36 张自动拆卷与 `MAX+1` 帧号冻结（`REMOVE` 硬删除不重排）、建卷解耦与任意阶段 `ADD DNG`/`DEV +N`、`RE-ROLL` 整卷换卷与能力位滤镜清洗、空盒 `DISCARD` 与非空卷精确核验 `DELETE ROLL`（活跃任务 `409` 拦截、原子删库保账本与 `.deleting_<uuid>` 磁盘清理）及 24h/7d GC、服务端磁盘流式 SHA-256 去重、EXIF 物理旋正 800px 安全灯潜影 + 320px 缩略图提取、`render_generation` 乐观锁防旧图覆盖、`GET /api/v1/stats/archive` 全局档案统计、60s 一次性 ZIP Ticket、`DELETE /raw` 熔断（`409`）、`~/film-lab-data/immich-prints/<roll_slug>/` 零空间 POSIX 硬链接（`IMMICH_EXPORT_BORDER=none|35mm`，默认 `none`），以及精冲后后台 `nice -n 15` + `Semaphore(1)` 预合成 `negs/film35` 齿孔版与 `PAPER` 光学相纸边框（均经 `ExifTool` 继承母版 EXIF 与 `sRGB` ICC）。
+* **前端应用（`frontend/`）**：React + TypeScript + Vite（独立 PWA 路线）；全暗房前端严格执行**零汉字与 Leica 字体双层栈**（`tokens.css` 预置 `LeicaSans`/`LG1050` 本地插槽并默认加载 `D-DIN`，仅「Modal 通道与账本」后台抽屉与卷主题名允许中文）；严格通过 `/api/v1/*` RESTful JSON 通信；采用物理防潮柜门锁 4 位 PIN 自动解锁（`DryCabinetDoorOverlay`）、48px 单顶栏 + 零占位 `Pull-to-Load`、3/5/4-5/6 列 35mm 商业暗盒干燥箱（120Hz 3D 物理引擎、EXIF 年/月吸顶、20° 真圆柱硼硅玻璃显影缸 `BorosilicateTankOverlay`）、单页零滚动暗盒收藏柜（Zero-Scroll Scrub + 底部蚀刻档案铭牌）、三段固定选卷台（`frontend/public/film-tabs/` 27 款机背标墙 + 真拖拽 `EI`/`PUSH` 滚花拨轮）、60px 微缩暗盒停泊栏 + FLIP 物理过渡、PrintFile 35-6B 渐进式暗房工作流（Level 1 6×6 底片袋三阶视觉反差与 `CUT` 物理剪片空槽 + 24MP 晾片绳 `PrintLightboxModal` → 统一 120Hz 连续 ISO 1007 观片器 `FilmStripModal` + `DarkroomControls` 光学调参 / 静止长按 `A/B` 对比 / `HoldToEnlargeButton` 24M 精冲）、Print Box 默认 `FULL` 无齿孔保存（按需单张切换 `35MM` 或 `PAPER` 相纸白边）直存 iOS 相册，以及 4MB 串行上传队列与 `2.5s` 条件轮询。
+* **资产与运维脚本（`scripts/`）**：`ADR-015 v4` 暗盒与机背标工具链（`scripts/specs/canister_palettes.json` 27+1 款配色模板、`validate_canister_palettes.py` 校验器与 AI Prompt/色卡生成器、`normalize_canisters.py` 自动去底 + 主筒身高度归一化 + 底边 `0 px` 齐平 + `660×840` / `160×204` 导出与 28 枚验收拼图、`generate_film_tabs.py` 基于配色表自动生成 27 张 `256×256` `1:1` 机背方块标至 `frontend/public/film-tabs/*.webp`）、iOS/iPadOS PWA PNG 图标生成管线（`generate_pwa_icons.py`），以及每日 SQLite 热备（`backup_db.sh` + `systemd/film-lab-backup.{service,timer}`）。
 
 ```text
 gss-film-lab/
@@ -44,7 +44,7 @@ gss-film-lab/
 ├── backend/                         # 控制面、Alembic、Tests、多阶段 Dockerfile
 ├── frontend/                        # React + TS + Vite 暗房 PWA
 │   └── src/tokens/tokens.css        # 独立 Design Tokens 视觉层
-└── scripts/                         # 暗盒与 PWA 图标管线、热备 + systemd 定时器、黄金样张回归、宿主机遥测
+└── scripts/                         # 暗盒与 PWA 图标管线、SQLite 热备 + systemd 定时器
 ```
 
 ---
@@ -56,9 +56,9 @@ gss-film-lab/
 3. **Proxy Auth 与对称 Volume v2 零空转传图**：Modal 渲染端点必须启用 `requires_proxy_auth=True` 边缘鉴权；`mac-server` 必须采用**对称中转卷数据面**（使用 **Modal Volume v2** 将 `<= 60MB` DNG 写入 `gss-film-lab-staging` 隔离路径 `jobs/{job_id}/input.DNG`，再携带 `job_id` 幂等键发送轻量 JSON 触发渲染；容器删输入写输出后 `commit()`，客户端拉取成片后立即清理 `/jobs/{job_id}` 并搭便车清理 `mtime > 2h` 残留孤儿目录），**严禁将 DNG 转 Base64 塞入 JSON**。
 4. **禁止定时心跳探活**：严禁写任何后台定时任务去 ping 或唤醒 Modal 容器（会白烧免费额度）。健康状态只能根据配置与最近真实任务推断，或由用户手动点击「测试通道」触发一次无 GPU 极轻探活。
 5. **严禁自动触发重算、引擎外魔改与重复造轮子（`ADR-014`）**：前端参数调整**绝不**自动发起渲染请求，必须由用户显式点击「重新出样」；严禁在底层引擎原生参数之外自创颗粒、暗部偏色、滤色等像素级后处理函数或手工篡改胶卷 Profile 曲线；**所有涉及光谱渲染、RAW 解码、胶卷档案、物理滤镜与齿孔边条的开发，必须优先在 `noahhaasis/negs`、`andreavolpato/spektrafilm`、`turbasvin/spektrafilm-rs` 项目库中寻找已有解决方案并直接复用，严禁从头造轮子**。
-6. **严禁范围膨胀（Scope Creep）**：严格遵守 P0 -> P1 -> P2 顺序。未获用户明确指令，不得实现 P2 功能（如 AI 暗房技师、放大镜 6 卷试条、`archived` 清理流程、Bark/ntfy/Telegram 推送、GitHub Actions CI、多镜头统计）或任何 `Out-of-Scope` 通用修图功能（包括花哨装饰边框/贴纸；仅允许按 `ADR-013` 在本地解耦合成 `negs/film35` ISO 1007 真实 135 齿孔边条），亦不得重新引入已移除的颗粒/光晕/相纸/扫描校色开关或非 `36.0mm` 画幅切换。
+6. **严禁范围膨胀（Scope Creep）**：严格遵守阶段边界。除已提升为下一规划里程碑（**阶段 2E：AI 阅卷选卷**——结合整卷画面内容、机身/镜头 EXIF、拍摄时间与 27 款胶卷特性给出 1 最佳 + 2 备选推荐）外，未获用户明确指令，不得实现 P2 功能（如放大镜 6 卷试条、`archived` 清理流程、Bark/ntfy/Telegram 推送、GitHub Actions CI、多镜头统计）或任何 `Out-of-Scope` 通用修图功能（包括花哨装饰边框/贴纸；仅允许按 `ADR-013` / Stage 2D-9 在本地解耦合成 `negs/film35` ISO 1007 真实 135 齿孔边条与 `PAPER` 光学相纸边框），亦不得重新引入已移除的颗粒/光晕/相纸/扫描校色开关或非 `36.0mm` 画幅切换。
 7. **数据库演进与热备铁律**：所有 SQLite 表结构变更必须通过 **Alembic Migration** 完成，严禁删库重建；WAL 模式下备份必须使用 `sqlite3 ... "VACUUM INTO '...'"` 或 `.backup`，**严禁直接 `cp` 数据库文件**。
-8. **宿主机保护与负载遥测红线（`ADR-010`）**：入库前必须检查可用磁盘 `>= 20 GiB`（否则返回 `507`）；Docker Compose 必须配置日志轮转（`max-size: 10m`, `max-file: 3`）；启动时必须自动重置僵尸任务并按 24 小时周期清理孤儿分片。**凡涉及 `mac-server` 的实机测试或运行任务，必须全程密切监测其 CPU 负载（loadavg / CPU%）、内存与 Swap 占用、CPU 温度（°C），并将采样记录持久化追加至 `~/film-lab-data/benchmarks/mac-server-telemetry.jsonl` 以便后续 Benchmark 分析；一旦发现负载过高、持续高热或内存逼近瓶颈，必须立即中断并向用户报告数据，共同讨论优化开发策略后再推进。**
+8. **宿主机保护红线（`ADR-010`）**：入库前必须检查可用磁盘 `>= 20 GiB`（否则返回 `507`）；Docker Compose 必须配置日志轮转（`max-size: 10m`, `max-file: 3`）；启动时必须自动重置僵尸任务并按 24 小时周期清理孤儿分片（`mac-server` 仅作轻量控制面与存储，注意礼貌运行避免干扰同机 Immich/Jellyfin/qBittorrent）。
 9. **Safari 低内存上传与防脏读铁律**：前端按文件名排序后严格串行读取单个 `4 MiB` 文件切片（零前端 SHA-256 计算、任意时刻内存仅持有一个 `4 MiB` 分片），图片请求统一附带 `?v={render_generation}` 配合 `immutable` 缓存头杜绝旧缓存图。
 10. **零泄密、版权字体隔离与即时同步红线**：严禁向 Git 提交 `.env`、Modal Token/Proxy Secret、登录 PIN 哈希、Tailscale 密钥、`frontend/public/fonts/` 中的私有版权字体（`LeicaSans` / `LG1050` `.woff2`）、任何 `.DNG`/成片或 `.sqlite` 文件。每次完成独立模块或文档更新，须使用 Conventional Commits 提交并立即 `git push`。
 
@@ -96,7 +96,7 @@ python modal_worker/benchmark.py --mode stocks --dng /path/to/sample.DNG
 python modal_worker/benchmark.py --mode calibrate --suite all --dng /path/to/sample.DNG
 ```
 
-### 4.4 生产发布与黄金样张（阶段 2 起）
+### 4.4 生产发布与备份（阶段 2 起）
 ```bash
 # 本地构建统一镜像并流式零编译部署至 mac-server（注：mac-server 默认登录 shell 为 fish，SSH 须包裹 bash）
 docker compose build
@@ -106,16 +106,10 @@ ssh mac-server 'bash -s' <<'EOF'
 cd ~/gss-film-lab && docker compose up -d --no-build
 EOF
 
-# 宿主机 CPU/内存/温度遥测采样与持久化（exit code 2 表示过载/过热，须立即停机并汇报）
-python3 ~/gss-film-lab/scripts/collect_host_telemetry.py --data-root ~/film-lab-data --phase <stage>
-
-# 黄金样张回归（每次升级渲染镜像或修改曲线前必跑）
-python scripts/run_golden_suite.py
-
 # 宿主机热备
 ./scripts/backup_db.sh
 
-# 不可变 Git Tag 发布（行前 72 小时冻结变更）
+# 语义化 Git Tag 发布
 git tag -a v1.0.0 -m "release: v1.0.0"
 git push origin v1.0.0
 ```

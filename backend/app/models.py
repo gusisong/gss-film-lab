@@ -42,6 +42,7 @@ class Roll(Base):
     process_mode: Mapped[str] = mapped_column(String(32), nullable=False, default="normal")
     auto_created: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     raw_purged: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    ai_recommendation_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False

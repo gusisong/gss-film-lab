@@ -317,3 +317,25 @@ export function IconDarkroomSliders({ size = 17, className, ...rest }: EtchedIco
     </svg>
   );
 }
+
+/** Tier 2: Darkroom Printer's Note / fountain-pen slip */
+export function IconPrinterNote({ size = 16, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <path d="M3.5 2.75 H11 L14.5 6.25 V15.25 H3.5 Z" />
+      <polyline points="11 2.75 11 6.25 14.5 6.25" />
+      <line x1="6" y1="9" x2="12" y2="9" />
+      <line x1="6" y1="12" x2="10.5" y2="12" />
+    </svg>
+  );
+}
+
+/** Tier 1: Re-read / circular refresh arrow */
+export function IconRefresh({ size = 14, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <path d="M14.25 8.5 A5.5 5.5 0 1 1 12.6 4.6" />
+      <polyline points="10.5 2.75 13.75 3.25 13.25 6.5" />
+    </svg>
+  );
+}

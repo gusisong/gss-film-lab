@@ -22,9 +22,13 @@ CAMERA_DNG_RULES: dict[str, set[tuple[int, int]]] = {
 # TIFF Tag IDs
 _TAG_IMAGE_WIDTH = 0x0100
 _TAG_IMAGE_LENGTH = 0x0101
+_TAG_COMPRESSION = 0x0103
+_TAG_PHOTOMETRIC = 0x0106
 _TAG_MAKE = 0x010F
 _TAG_MODEL = 0x0110
+_TAG_STRIP_OFFSETS = 0x0111
 _TAG_ORIENTATION = 0x0112
+_TAG_STRIP_BYTE_COUNTS = 0x0117
 _TAG_SUB_IFDS = 0x014A
 _TAG_JPEG_INTERCHANGE_FORMAT = 0x0201
 _TAG_JPEG_INTERCHANGE_LENGTH = 0x0202
@@ -137,15 +141,41 @@ def _format_aperture(val: Any) -> str:
 
 
 def _extract_jpeg_from_ifds(data: bytes, ifd_list: list[dict[int, Any]]) -> bytes | None:
-    best_jpeg: bytes | None = None
+    candidates: list[tuple[int, bytes]] = []
     for tags in ifd_list:
+        w = tags.get(_TAG_IMAGE_WIDTH)
+        width = int(w) if isinstance(w, int) and w > 0 else 0
+
         off = tags.get(_TAG_JPEG_INTERCHANGE_FORMAT)
         length = tags.get(_TAG_JPEG_INTERCHANGE_LENGTH)
         if isinstance(off, int) and isinstance(length, int) and off > 0 and length > 100 and off + length <= len(data):
             candidate = data[off : off + length]
-            if candidate[:2] == b"\xff\xd8" and (best_jpeg is None or len(candidate) > len(best_jpeg)):
-                best_jpeg = candidate
-    return best_jpeg
+            if candidate[:2] == b"\xff\xd8":
+                candidates.append((width, candidate))
+
+        # Leica M10 / TIFF-EP DNGs store embedded RGB JPEG previews in SubIFDs via StripOffsets/StripByteCounts
+        strip_off = tags.get(_TAG_STRIP_OFFSETS)
+        strip_len = tags.get(_TAG_STRIP_BYTE_COUNTS)
+        compression = tags.get(_TAG_COMPRESSION)
+        photometric = tags.get(_TAG_PHOTOMETRIC)
+        if (
+            isinstance(strip_off, int)
+            and isinstance(strip_len, int)
+            and strip_off > 0
+            and strip_len > 100
+            and strip_off + strip_len <= len(data)
+            and photometric != 32803
+            and compression in (6, 7)
+        ):
+            candidate = data[strip_off : strip_off + strip_len]
+            if candidate[:2] == b"\xff\xd8":
+                candidates.append((width, candidate))
+
+    if not candidates:
+        return None
+    mid_res = [c for c in candidates if 800 <= c[0] <= 2500]
+    pool = mid_res if mid_res else candidates
+    return max(pool, key=lambda item: len(item[1]))[1]
 
 
 def validate_and_inspect_dng(dng_path: Path) -> DngMetadata:
@@ -309,6 +339,27 @@ def generate_safelight_latent_jpeg(
     # Save with no EXIF Orientation tag (implicitly Orientation = 1)
     tinted.save(buf, format="JPEG", quality=82, optimize=True)
     return buf.getvalue()
+
+
+def extract_color_preview_image(dng_path: Path) -> Image.Image | None:
+    """Extract physically oriented full-color embedded preview from a DNG without Modal."""
+    try:
+        meta = validate_and_inspect_dng(dng_path)
+    except Exception:
+        return None
+    if not meta.embedded_preview_jpeg:
+        return None
+    try:
+        with Image.open(io.BytesIO(meta.embedded_preview_jpeg)) as src:
+            exif_obj = src.getexif()
+            had_exif_orient = 0x0112 in exif_obj and exif_obj[0x0112] != 1
+            transposed = ImageOps.exif_transpose(src)
+            oriented = _apply_ifd_orientation_if_needed(
+                transposed, meta.orientation, had_exif_orient
+            )
+            return oriented.convert("RGB")
+    except Exception:
+        return None
 
 
 def generate_thumb_jpeg(

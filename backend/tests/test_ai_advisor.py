@@ -1,0 +1,320 @@
+"""Tests for Stage 2E AI Darkroom Printer's Note advisor service and API."""
+
+from __future__ import annotations
+
+import asyncio
+import io
+import json
+import struct
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
+
+import httpx
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from app.config import Settings
+from app.services.ai_advisor import (
+    _build_gemini_payload,
+    _build_system_and_user_prompts,
+    build_roll_color_contact_sheets,
+    build_roll_exif_summary,
+    recommend_roll_stocks,
+)
+from app.services.dng_validator import extract_color_preview_image
+from tests.conftest import build_synthetic_m10_dng, upload_dng_via_api
+
+
+def test_color_contact_sheets_chunking_up_to_36_frames(tmp_path: Path) -> None:
+    dng_bytes = build_synthetic_m10_dng(captured_at="2026:12:12 16:30:00")
+    raw_dir = tmp_path / "raw"
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    dng_file = raw_dir / "L1000001.DNG"
+    dng_file.write_bytes(dng_bytes)
+
+    def make_frames(n: int) -> list[SimpleNamespace]:
+        return [
+            SimpleNamespace(
+                frame_index=i,
+                frame_number=f"{i:02d}A",
+                raw_relpath="raw/L1000001.DNG",
+                latent_relpath=None,
+                camera_model="LEICA M10",
+                lens_model="Summicron-M 1:2/35 ASPH.",
+                lens_code_6bit="11879",
+                captured_at="2026:12:12 16:30:00",
+                aperture="f/2",
+                shutter_speed="1/500s",
+                iso=200,
+            )
+            for i in range(1, n + 1)
+        ]
+
+    for count, expected_sheets in ((1, 1), (10, 2), (36, 4)):
+        sheets = build_roll_color_contact_sheets(make_frames(count), tmp_path)  # type: ignore[arg-type]
+        assert len(sheets) == expected_sheets
+        for sheet_bytes in sheets:
+            with Image.open(io.BytesIO(sheet_bytes)) as img:
+                assert img.size == (1260, 840)
+                assert img.mode == "RGB"
+
+    summary = build_roll_exif_summary("Kyoto Dusk", make_frames(3))  # type: ignore[arg-type]
+    assert "Total Frames: 3" in summary
+    assert "Golden Hour" in summary
+    assert "Per-Day Shooting Timeline:" in summary
+    assert "2026-12-12: 3 frames (01A @ 16:30 -> 03A @ 16:30)" in summary
+
+    sys_prompt, usr_prompt = _build_system_and_user_prompts(
+        "Kyoto Dusk", make_frames(3), 1  # type: ignore[arg-type]
+    )
+    assert "exposure_ev" in sys_prompt
+    assert "diffusion" in sys_prompt
+    assert "color_temp" in sys_prompt
+    assert "master_journal" in sys_prompt
+    # Blind catalog: no preset trait hints
+    assert "Luminous natural skin tones" not in usr_prompt
+    assert "kodak_aerocolor_iv_2460 | Kodak Aerocolor 100 | C-41 Color Negative" in usr_prompt
+
+
+def test_gemini_thinking_config_version_aware() -> None:
+    p3 = _build_gemini_payload(
+        [b"jpeg"], "sys", "usr", "gemini-4-hydrogen", "high"
+    )
+    tc3 = p3["generationConfig"]["thinkingConfig"]
+    assert tc3 == {"thinkingLevel": "high"}
+    assert "includeThoughts" not in tc3
+    assert "thinkingBudget" not in tc3
+
+    p25 = _build_gemini_payload([b"jpeg"], "sys", "usr", "gemini-2.5-flash", "low")
+    tc25 = p25["generationConfig"]["thinkingConfig"]
+    assert tc25 == {"thinkingBudget": 1024}
+    assert "thinkingLevel" not in tc25
+
+
+def test_ai_advisor_failover_gemini_to_deepseek_and_e6_sanitization(
+    tmp_path: Path, monkeypatch
+) -> None:
+    settings = replace(
+        Settings.from_env(),
+        data_root=tmp_path,
+        ai_advisor_primary="gemini",
+        gemini_api_key="test-gemini-key",
+        gemini_models=("gemini-4-hydrogen", "gemini-3.8-flash"),
+        deepseek_api_key="test-deepseek-key",
+        deepseek_model="deepseek-flash",
+    )
+
+    calls: list[str] = []
+    deepseek_bodies: list[dict[str, object]] = []
+    orig_async_client = httpx.AsyncClient
+
+    valid_json = json.dumps(
+        {
+            "master_journal": {
+                "itinerary_and_light": "跨日行程光影记录。",
+                "visual_notes": "镜头与画面观察。",
+                "selection_logic": "选用 **Fujifilm Provia 100F** 等三卷。",
+                "frame_notes": [
+                    {
+                        "frame_number": "01a",
+                        "exposure_ev": 3.5,
+                        "diffusion": "bpm_1_8",
+                        "color_temp": "invalid_wb",
+                        "reason_zh": "桥洞欠曝需提亮并柔化高光。",
+                    }
+                ],
+            },
+            "recommendations": [
+                {
+                    "tier": "primary",
+                    "stock_id": "fuji_provia_100f",
+                    "exposure_rating": "over_1",
+                    "process_mode": "push_2",
+                    "note_en": "Crisp noon contrast fits **Fujifilm Provia 100F** cleanly.",
+                    "note_zh": "正午反差明快，**Fujifilm Provia 100F** 表现极佳。",
+                },
+                {
+                    "tier": "character",
+                    "stock_id": "kodak_aerocolor_iv_2460",
+                    "exposure_rating": "box",
+                    "process_mode": "normal",
+                    "note_en": "Fresh palette with Kodak Aerocolor 100 across streets.",
+                    "note_zh": "街景尝试 Kodak Aerocolor 100 会有惊喜。",
+                },
+                {
+                    "tier": "alternate",
+                    "stock_id": "ilford_hp5_plus",
+                    "exposure_rating": "over_2_3",
+                    "process_mode": "push_1",
+                    "note_en": "Graphic shadows suit **Ilford HP5 Plus** pushed one stop.",
+                    "note_zh": "光影几何感强，可用 **Ilford HP5 Plus** 迫冲一档。",
+                },
+            ]
+        }
+    )
+
+    class _MockClient(orig_async_client):
+        def __init__(self, *args, **kwargs):
+            def _handler(request: httpx.Request) -> httpx.Response:
+                url = str(request.url)
+                calls.append(url)
+                if "gemini-4-hydrogen" in url:
+                    return httpx.Response(429, json={"error": {"message": "quota exceeded"}})
+                if "gemini-3.8-flash" in url:
+                    raise httpx.ReadTimeout("timeout", request=request)
+                deepseek_bodies.append(json.loads(request.content.decode("utf-8")))
+                return httpx.Response(
+                    200,
+                    json={"choices": [{"message": {"content": valid_json}}], "usage": {"total_tokens": 900}},
+                )
+
+            kwargs["transport"] = httpx.MockTransport(_handler)
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", _MockClient)
+
+    fake_frame = SimpleNamespace(
+        frame_index=1,
+        frame_number="01A",
+        raw_relpath=None,
+        latent_relpath=None,
+        camera_model="LEICA M10",
+        lens_model="35mm",
+        lens_code_6bit="11879",
+        captured_at="2026:12:12 12:00:00",
+        aperture="f/4",
+        shutter_speed="1/500s",
+        iso=100,
+    )
+
+    rec, meta = asyncio.run(
+        recommend_roll_stocks(
+            settings,
+            "Test Failover",
+            [fake_frame],  # type: ignore[list-item]
+            [b"fake-sheet-jpeg"],
+        )
+    )
+
+    assert len(calls) == 3
+    assert rec.provider_used == "deepseek"
+    assert rec.model_used == "deepseek-flash"
+    assert rec.fallback_used is True
+    assert len(meta["attempts"]) == 3
+    assert deepseek_bodies[0]["thinking"] == {"type": "enabled"}
+    assert deepseek_bodies[0]["reasoning_effort"] == "high"
+    assert deepseek_bodies[0]["stream"] is False
+    assert rec.master_journal is not None
+    assert len(rec.master_journal.frame_notes) == 1
+    rx = rec.master_journal.frame_notes[0]
+    assert rx.frame_number == "01A"
+    assert rx.exposure_ev == 2.0
+    assert rx.diffusion == "bpm_1_8"
+    assert rx.color_temp == "none"
+
+    # E-6 slide film must be sanitized to box / normal
+    provia = rec.recommendations[0]
+    assert provia.stock_id == "fuji_provia_100f"
+    assert provia.exposure_rating == "box"
+    assert provia.process_mode == "normal"
+    # Auto-wrapped highlight when model omitted **...**
+    assert "**Kodak Aerocolor 100**" in rec.recommendations[1].note_en
+
+
+def test_ai_recommend_endpoint_caches_and_refreshes(
+    client: TestClient, monkeypatch
+) -> None:
+    roll = client.post("/api/v1/rolls", json={"title": "Printer Note Roll"}).json()
+
+    empty_resp = client.post(f"/api/v1/rolls/{roll['id']}/ai-recommend")
+    assert empty_resp.status_code == 400
+
+    upload_dng_via_api(
+        client,
+        roll["id"],
+        "L1009001.DNG",
+        build_synthetic_m10_dng(captured_at="2026:12:12 17:10:00"),
+    )
+
+    monkeypatch.setattr(client.app.state.settings, "ai_advisor_primary", "mock")
+
+    first = client.post(f"/api/v1/rolls/{roll['id']}/ai-recommend")
+    assert first.status_code == 200
+    body1 = first.json()
+    assert body1["provider_used"] == "mock"
+    assert body1["frame_count"] == 1
+    assert body1["sheet_count"] == 1
+    assert len(body1["recommendations"]) == 3
+
+    # Cached response returns identical timestamp without re-running
+    second = client.post(f"/api/v1/rolls/{roll['id']}/ai-recommend")
+    assert second.status_code == 200
+    assert second.json()["generated_at"] == body1["generated_at"]
+
+    # RollDetail includes persisted ai_recommendation
+    detail = client.get(f"/api/v1/rolls/{roll['id']}").json()
+    assert detail["ai_recommendation"]["recommendations"][0]["stock_id"] == body1["recommendations"][0]["stock_id"]
+
+    # Force refresh regenerates
+    refreshed = client.post(
+        f"/api/v1/rolls/{roll['id']}/ai-recommend", json={"force_refresh": True}
+    )
+    assert refreshed.status_code == 200
+    assert refreshed.json()["generated_at"] != body1["generated_at"]
+
+
+def test_extract_color_preview_from_subifd_strip_offsets(tmp_path: Path) -> None:
+    """Verify Leica M10-style SubIFD JPEG previews via StripOffsets/StripByteCounts."""
+    preview_img = Image.new("RGB", (1440, 960), color=(210, 130, 80))
+    buf = io.BytesIO()
+    preview_img.save(buf, format="JPEG", quality=80)
+    jpeg_bytes = buf.getvalue()
+
+    def entry(tag: int, typ: int, count: int, val: int | bytes) -> bytes:
+        if isinstance(val, bytes):
+            return struct.pack("<HHI4s", tag, typ, count, val.ljust(4, b"\x00")[:4])
+        return struct.pack("<HHII", tag, typ, count, val)
+
+    # IFD0 at 8 (6 entries -> 2 + 72 + 4 = 78 -> ends at 86)
+    # SubIFD at 96 (6 entries -> 78 -> ends at 174)
+    subifd_off = 96
+    jpeg_off = 200
+    ifd0_entries = sorted(
+        [
+            entry(0x0100, 4, 1, 5984),
+            entry(0x0101, 4, 1, 3992),
+            entry(0x0103, 3, 1, 7),
+            entry(0x0106, 3, 1, 32803),
+            entry(0x014A, 4, 1, subifd_off),
+            entry(0xC612, 1, 4, bytes([1, 4, 0, 0])),
+        ],
+        key=lambda b: struct.unpack("<H", b[:2])[0],
+    )
+    ifd0_blob = (struct.pack("<H", len(ifd0_entries)) + b"".join(ifd0_entries) + struct.pack("<I", 0)).ljust(
+        subifd_off - 8, b"\x00"
+    )
+
+    sub_entries = sorted(
+        [
+            entry(0x0100, 4, 1, 1440),
+            entry(0x0101, 4, 1, 960),
+            entry(0x0103, 3, 1, 7),
+            entry(0x0106, 3, 1, 6),
+            entry(0x0111, 4, 1, jpeg_off),
+            entry(0x0117, 4, 1, len(jpeg_bytes)),
+        ],
+        key=lambda b: struct.unpack("<H", b[:2])[0],
+    )
+    sub_blob = (struct.pack("<H", len(sub_entries)) + b"".join(sub_entries) + struct.pack("<I", 0)).ljust(
+        jpeg_off - subifd_off, b"\x00"
+    )
+
+    dng_path = tmp_path / "M10_SUBIFD.DNG"
+    dng_path.write_bytes(b"II\x2a\x00" + struct.pack("<I", 8) + ifd0_blob + sub_blob + jpeg_bytes)
+
+    extracted = extract_color_preview_image(dng_path)
+    assert extracted is not None
+    assert extracted.size == (1440, 960)
+    assert extracted.mode == "RGB"
+
