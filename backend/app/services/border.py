@@ -16,6 +16,11 @@ logger = logging.getLogger(__name__)
 
 _PAPER_BG_RGB = (246, 244, 238)  # #F6F4EE warm archival cotton paper
 _PAPER_HAIRLINE_RGB = (226, 222, 213)  # #E2DED5 subtle inner easel crease
+_BORDER_35MM_BG_RGB = (20, 16, 13)  # #14100d film strip base
+_GATE_X = 0.026316
+_GATE_Y = 0.157143
+_GATE_W = 0.947368
+_GATE_H = 0.685714
 
 BorderRunner = Callable[[list[str]], subprocess.CompletedProcess[str]]
 
@@ -24,9 +29,30 @@ def _default_runner(cmd: list[str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(cmd, check=False, capture_output=True, text=True, timeout=45)
 
 
+def resolve_border_35mm_assets_dir(frontend_dist_dir: Path | None = None) -> Path | None:
+    """Locate the bundled ISO 1007 35mm border WebP overlay directory."""
+    candidates: list[Path] = []
+    if frontend_dist_dir is not None:
+        candidates.append(frontend_dist_dir / "borders" / "35mm")
+    candidates.append(
+        Path(__file__).resolve().parents[3] / "frontend" / "public" / "borders" / "35mm"
+    )
+    for candidate in candidates:
+        if candidate.is_dir():
+            return candidate
+    return None
+
+
 def expected_35mm_path(print_master_path: Path, frame_number: str) -> Path:
     return print_master_path.with_name(
         f"{print_master_path.stem}_35mm_{frame_number}{print_master_path.suffix}"
+    )
+
+
+def expected_pillow_35mm_path(print_master_path: Path, stock_id: str | None) -> Path:
+    safe_stock = (stock_id or "generic").strip() or "generic"
+    return print_master_path.with_name(
+        f"{print_master_path.stem}_35mm_{safe_stock}{print_master_path.suffix}"
     )
 
 
@@ -34,6 +60,15 @@ def expected_paper_path(print_master_path: Path) -> Path:
     return print_master_path.with_name(
         f"{print_master_path.stem}_paper{print_master_path.suffix}"
     )
+
+
+def unlink_cached_borders(print_master_path: Path) -> None:
+    """Remove cached *_paper and *_35mm_* derivatives belonging to a master print."""
+    expected_paper_path(print_master_path).unlink(missing_ok=True)
+    for cached in print_master_path.parent.glob(
+        f"{print_master_path.stem}_35mm_*{print_master_path.suffix}"
+    ):
+        cached.unlink(missing_ok=True)
 
 
 def ensure_paper_border(
@@ -152,18 +187,107 @@ def precomposite_35mm_border(
     return "ready"
 
 
+def ensure_35mm_border(
+    print_master_path: Path,
+    *,
+    stock_id: str | None = None,
+    border_assets_dir: Path | None = None,
+    exif_runner: ExifRunner | None = None,
+) -> tuple[Path, str]:
+    """Composite and cache full-res 24MP JPEG with ISO 1007 35mm sprocket strip overlay."""
+    if border_assets_dir is None or not border_assets_dir.is_dir():
+        return print_master_path, "fallback-master"
+
+    safe_stock = (stock_id or "generic").strip() or "generic"
+    overlay_path = border_assets_dir / f"{safe_stock}.webp"
+    if not overlay_path.exists():
+        overlay_path = border_assets_dir / "generic.webp"
+    if not overlay_path.exists():
+        return print_master_path, "fallback-master"
+
+    out_path = expected_pillow_35mm_path(print_master_path, safe_stock)
+    try:
+        if (
+            out_path.exists()
+            and out_path.stat().st_mtime >= print_master_path.stat().st_mtime
+        ):
+            return out_path, "pillow-35mm-cached"
+    except OSError:
+        pass
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_out = out_path.with_name(f".tmp_{out_path.name}")
+    try:
+        with Image.open(print_master_path) as src_img, Image.open(overlay_path) as raw_overlay:
+            icc_profile = src_img.info.get("icc_profile")
+            rgb_img = src_img.convert("RGB") if src_img.mode != "RGB" else src_img
+            w, h = rgb_img.size
+
+            overlay_rgba = raw_overlay.convert("RGBA")
+            if h > w:
+                overlay_rgba = overlay_rgba.transpose(Image.Transpose.ROTATE_90)
+                gx, gy, gw, gh = _GATE_Y, _GATE_X, _GATE_H, _GATE_W
+            else:
+                gx, gy, gw, gh = _GATE_X, _GATE_Y, _GATE_W, _GATE_H
+
+            canvas_w = max(w + 2, round(w / gw))
+            canvas_h = max(h + 2, round(h / gh))
+            paste_x = round(canvas_w * gx)
+            paste_y = round(canvas_h * gy)
+
+            canvas = Image.new("RGB", (canvas_w, canvas_h), _BORDER_35MM_BG_RGB)
+            canvas.paste(rgb_img, (paste_x, paste_y))
+
+            resized_overlay = overlay_rgba.resize(
+                (canvas_w, canvas_h), Image.Resampling.LANCZOS
+            )
+            overlay_rgb = resized_overlay.convert("RGB")
+            overlay_alpha = resized_overlay.getchannel("A")
+            canvas.paste(overlay_rgb, (0, 0), mask=overlay_alpha)
+
+            save_kwargs: dict[str, object] = {
+                "format": "JPEG",
+                "quality": 96,
+                "subsampling": 0,
+            }
+            if icc_profile:
+                save_kwargs["icc_profile"] = icc_profile
+            canvas.save(tmp_out, **save_kwargs)
+
+        copy_exif_and_icc_from_master(
+            print_master_path,
+            tmp_out,
+            runner=exif_runner,
+        )
+        tmp_out.replace(out_path)
+        return out_path, "pillow-35mm-composited"
+    except Exception:
+        logger.exception("Failed to composite 35mm border for %s", print_master_path.name)
+        tmp_out.unlink(missing_ok=True)
+        return print_master_path, "fallback-master"
+
+
 def resolve_print_serving_path(
     print_master_path: Path,
     bordered_35mm_path: Path | None,
     border_mode: BorderMode,
     *,
+    stock_id: str | None = None,
+    border_assets_dir: Path | None = None,
     exif_runner: ExifRunner | None = None,
 ) -> tuple[Path, str]:
-    """Static file lookup / cached paper composition for single-frame download & ZIP streaming."""
+    """Static file lookup / cached border composition for single-frame download & ZIP streaming."""
     if border_mode == "none":
         return print_master_path, "none"
     if border_mode == "paper":
         return ensure_paper_border(print_master_path, exif_runner=exif_runner)
     if bordered_35mm_path is not None and bordered_35mm_path.exists():
         return bordered_35mm_path, "film35-precomposited"
+    if border_assets_dir is not None:
+        return ensure_35mm_border(
+            print_master_path,
+            stock_id=stock_id,
+            border_assets_dir=border_assets_dir,
+            exif_runner=exif_runner,
+        )
     return print_master_path, "fallback-master"

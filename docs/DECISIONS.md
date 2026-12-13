@@ -209,3 +209,20 @@
   4. **WAAPI 原子 FLIP 与快捷菜单防折行**：`App.tsx` 采用 `ghost.animate().onfinish` 原子恢复目标 `visibility` 并销毁飞行层（配合 `loading="eager"`），彻底清零返回干燥箱重影与空架闪烁；`.canister-quick-btn` 锁定单行 `white-space: nowrap`。
   5. **Stage 2D-7B 真机实测精修（2026-12-11）**：显影缸同心对齐 + 液压/微气泡动效与 `1200ms` 活跃轮询；Level 2 双层 `0.78× / 1.28×` 同步放大与 3D 外扩锥形镜身；PrintFile 35-6B 固定 `100dvh` 零竖滚 + 7 孔装订边距 + `Print File®` 备忘顶栏；干燥箱固定底座/左右内壁/`Kalam` 本地手写体/落地透视修正；移除 `LOADED` 提示条、修复未选卷误显边字，并前后端协同适度提亮潜影可见度。
 * **影响**：纯前端闭环（含 `dng_validator.py` 潜影温和提亮）解决所有光学拟真与实机交互瑕疵，详细规格见 [`docs/STAGE_2D7_SPEC.md`](./STAGE_2D7_SPEC.md)。
+
+## ADR-021：Stage 2D-8 / 2D-9 物理防潮柜门锁、统一 120Hz 观片器、物理 `CUT` 空槽与 `PAPER` 光学白边
+* **状态**：Accepted（2026-12-12）
+* **背景**：此前 PIN 锁屏与暗房柜体视觉割裂、Level 2 与 Level 3 弹窗割裂带来额外切层、单帧删除后缺少底片袋物理空槽感，且 Print Box 需要与 `FULL` / `35MM` 并列的光学相纸白边交付选项。
+* **决策**：
+  1. 以 `DryCabinetDoorOverlay` 3D 防潮柜门锁替代独立 PIN 锁屏（4 位 PIN 自动触发 880ms 3D 左开柜门物理动画）。
+  2. 将 Level 2 连续底片带与原 Level 3 独立暗房弹窗合并为统一 120Hz 光学观片器（`FilmStripModal` + `DarkroomControls`），集成 `EV` / `BPM` / `WB`、`A/B` 对比、四态主机械键与 `HoldToEnlargeButton`（800ms 长按触发 24MP 放大精冲），切帧调整为 1.7× 恒定步调并自动跳过 `CUT` 空槽。
+  3. Level 1 保留可识别物理 `CUT` 剪片空槽；Print Box 升级为 24MP 晾片绳与单帧灯箱（`PrintLightboxModal`），后端 `border.py` / `frames.py` 新增 `PAPER` 光学相纸白边支持。
+* **影响**：交互路径大幅收束，暗房工作流从解锁、挑片、光学调参到晾片导出实现完整物理闭环。
+
+## ADR-022：Stage 2E AI 暗房阅卷手记盲测路由与 iPhone 实测 7 项核心修复
+* **状态**：Accepted（2026-12-13）
+* **背景**：全卷 27 款胶卷选卷门槛较高，需要借助多模态 LLM 对整卷联系表与 EXIF 进行客观建议；同时首轮 iPhone 真机联调暴露出并发上传慢、WebKit `<picture>` 换图不重绘、`will-change: transform` 锁死低清纹理、缺失全分辨率 35mm 齿孔合成及旧版暗盒图标问题。
+* **决策**：
+  1. **整卷盲测 AI 阅卷手记（`backend/app/services/ai_advisor.py` + Alembic `0004_stage2e_ai_advisor`）**：从本地嵌入式 DNG 预览直接拼装最多 4 张 `1260×840` 3×3 联系表（零 Modal 成本，叠加帧号与拍摄时间角标），使用完全中性、无诱导偏置的提示词经 `gemini-4-hydrogen` → `gemini-3.8-flash` → `deepseek-flash` 容灾生成 3 款推荐与长篇手记并落库缓存；前端 PrintFile 底部常驻 `PRINTER'S NOTE` 机械键，呈现三卡横向吸附牌组、自托管 `KingHwaOldSong` 395 分片 `240gsm` 三折痕棉纸手记与三态一键套用配方（`DEV RECIPE` / `RE-ROLL` / `APPLIED`）。
+  2. **iPhone 实测关键修复**：`client.ts` + `uploads.py` 升级为每文件 3 分片并发流水线 + 磁盘 `.part` 扫描防竞态；`CanisterCard` / `RollWorkspacePage` 为 `<picture>` 绑定 `key={resolvedWebp}` 修复 iOS WebKit 不重绘；`PrintLightboxModal` 移除 `will-change: transform`，改为手势中 GPU 缩放、停稳后写入真实布局宽高触发 24MP Retina 重采样；`border.py` 新增 Pillow 全分辨率 24MP 35mm ISO 1007 齿孔合成（与前端预览 1:1 一致）；PWA 图标更新为平视视角 35mm 黑铬暗盒（`icon-canister.svg` / `canister-{180,192,512}.png?v=2`）。
+* **影响**：Stage 2E 与首轮真机 QA 全部闭环并上线 `mac-server`；同步识别出 `house_calibration.json` 中 `halation` 与 `PUSH` 颗粒基线、Fuji Pro 400H 相纸反差等问题，转入 Stage 2F 专项标定（见 [`docs/FILM_STOCK_BASELINE_AUDIT.md`](./FILM_STOCK_BASELINE_AUDIT.md)）。

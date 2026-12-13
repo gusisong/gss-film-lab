@@ -1,35 +1,209 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
-    <linearGradient id="bg-can" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#19191D" />
-      <stop offset="100%" stop-color="#0D0D0F" />
-    </linearGradient>
-    <radialGradient id="gunmetal-cap" cx="42%" cy="38%" r="60%">
-      <stop offset="0%" stop-color="#4A4B54" />
-      <stop offset="62%" stop-color="#282930" />
-      <stop offset="100%" stop-color="#18181D" />
+    <!-- Deep obsidian darkroom backdrop with subtle warm overhead spotlight -->
+    <radialGradient id="bg-obsidian" cx="38%" cy="32%" r="78%">
+      <stop offset="0%" stop-color="#1E1C18" />
+      <stop offset="55%" stop-color="#131210" />
+      <stop offset="100%" stop-color="#0B0A09" />
     </radialGradient>
-    <linearGradient id="amber-leader" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#E89E3F" />
-      <stop offset="100%" stop-color="#B86E1A" />
+
+    <!-- Machined black-chrome cylindrical barrel shading (front elevation) -->
+    <linearGradient id="barrel-chrome" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#171614" />
+      <stop offset="14%" stop-color="#2E2B26" />
+      <stop offset="28%" stop-color="#3C3831" />
+      <stop offset="48%" stop-color="#22201C" />
+      <stop offset="76%" stop-color="#131210" />
+      <stop offset="92%" stop-color="#1D1B18" />
+      <stop offset="100%" stop-color="#0F0E0C" />
     </linearGradient>
+
+    <!-- Anodized top & bottom crimped caps -->
+    <linearGradient id="cap-chrome" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#1A1816" />
+      <stop offset="24%" stop-color="#3E3A33" />
+      <stop offset="55%" stop-color="#211F1B" />
+      <stop offset="86%" stop-color="#131210" />
+      <stop offset="100%" stop-color="#1C1A17" />
+    </linearGradient>
+
+    <!-- Top spool hub gradient -->
+    <linearGradient id="spool-chrome" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#191715" />
+      <stop offset="28%" stop-color="#4A453D" />
+      <stop offset="60%" stop-color="#23211D" />
+      <stop offset="100%" stop-color="#11100E" />
+    </linearGradient>
+
+    <!-- Warm tungsten amber 35mm film base -->
+    <linearGradient id="leader-amber" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#E39A3B" />
+      <stop offset="55%" stop-color="#CE7E22" />
+      <stop offset="100%" stop-color="#9E5712" />
+    </linearGradient>
+
+    <!-- Recessed label band -->
+    <linearGradient id="band-matte" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#11100E" stop-opacity="0.72" />
+      <stop offset="30%" stop-color="#1B1916" stop-opacity="0.55" />
+      <stop offset="78%" stop-color="#0E0D0C" stop-opacity="0.78" />
+      <stop offset="100%" stop-color="#141311" stop-opacity="0.72" />
+    </linearGradient>
+
+    <!-- Soft ambient ground shadow -->
+    <radialGradient id="floor-shadow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#000000" stop-opacity="0.72" />
+      <stop offset="100%" stop-color="#000000" stop-opacity="0" />
+    </radialGradient>
   </defs>
-  <!-- Full-bleed pure square background -->
-  <rect width="512" height="512" fill="url(#bg-can)" />
-  <!-- Right light-trap slot & peeking safelight amber 135 film leader tongue (inside 72% safe zone) -->
-  <rect x="358" y="218" width="22" height="92" rx="4" fill="#111114" stroke="#3D3E46" stroke-width="3" />
-  <path d="M372 232 H422 C432 232 436 238 436 248 V292 C436 300 426 306 410 306 H372 Z" fill="url(#amber-leader)" />
-  <rect x="390" y="244" width="12" height="16" rx="2" fill="#0D0D0F" opacity="0.88" />
-  <rect x="412" y="244" width="12" height="16" rx="2" fill="#0D0D0F" opacity="0.88" />
-  <!-- Top-down 135 canister concentric gunmetal cap (centered at 236, 256) -->
-  <circle cx="236" cy="256" r="148" fill="url(#gunmetal-cap)" stroke="#555762" stroke-width="5" />
-  <circle cx="236" cy="256" r="126" fill="none" stroke="#6B6D7A" stroke-width="2" opacity="0.45" />
-  <circle cx="236" cy="256" r="102" fill="none" stroke="#151519" stroke-width="3" opacity="0.7" />
-  <circle cx="236" cy="256" r="80" fill="none" stroke="#5E606B" stroke-width="2" opacity="0.4" />
-  <!-- Center matte black spool core + keyway -->
-  <circle cx="236" cy="256" r="46" fill="#0D0D0F" stroke="#4D4E58" stroke-width="4" />
-  <rect x="228" y="218" width="16" height="22" rx="2" fill="#2A2B32" />
-  <circle cx="236" cy="256" r="16" fill="#18181C" stroke="#3A3B44" stroke-width="2" />
-  <!-- Subtle red wax mark on rim -->
-  <circle cx="136" cy="170" r="8" fill="#E03C31" />
+
+  <!-- Full-bleed square canvas -->
+  <rect width="512" height="512" fill="url(#bg-obsidian)" />
+
+  <!-- Ground shadow under upright canister -->
+  <ellipse cx="222" cy="432" rx="110" ry="14" fill="url(#floor-shadow)" />
+
+  <!-- Emergent 35mm film leader (right side, straight-on profile) -->
+  <path
+    d="M294 252 H350 C360 252 366 257 372 265 L390 290 C394 296 396 302 396 310 V350 C396 357 390 362 383 362 H294 Z"
+    fill="url(#leader-amber)"
+  />
+  <!-- Subtle emulsion edge sheen on film leader -->
+  <path
+    d="M298 254 H349 C358 254 363 258 369 266 L387 291"
+    fill="none"
+    stroke="#F6C378"
+    stroke-opacity="0.45"
+    stroke-width="2"
+    stroke-linecap="round"
+  />
+  <!-- Punched ISO 1007 sprocket holes -->
+  <rect x="320" y="266" width="15" height="22" rx="4" fill="#12110F" />
+  <rect x="348" y="266" width="15" height="22" rx="4" fill="#12110F" />
+  <rect x="320" y="326" width="15" height="22" rx="4" fill="#12110F" />
+  <rect x="348" y="326" width="15" height="22" rx="4" fill="#12110F" />
+
+  <!-- Velvet light-trap exit lip -->
+  <rect
+    x="288"
+    y="150"
+    width="20"
+    height="248"
+    rx="4"
+    fill="#100F0D"
+    stroke="#38342D"
+    stroke-width="2"
+  />
+  <line x1="296" y1="158" x2="296" y2="390" stroke="#080706" stroke-width="4" />
+
+  <!-- Top protruding film spool hub -->
+  <rect
+    x="184"
+    y="86"
+    width="64"
+    height="44"
+    rx="5"
+    fill="url(#spool-chrome)"
+    stroke="#3E3A33"
+    stroke-width="2"
+  />
+  <!-- Spool top chamfer highlight -->
+  <line
+    x1="191"
+    y1="88"
+    x2="241"
+    y2="88"
+    stroke="#9A9183"
+    stroke-opacity="0.42"
+    stroke-width="2"
+    stroke-linecap="round"
+  />
+  <!-- Spool collar ring -->
+  <rect x="176" y="118" width="80" height="10" rx="3" fill="#171614" stroke="#36322B" stroke-width="1.5" />
+
+  <!-- Main upright canister cylinder barrel -->
+  <rect
+    x="136"
+    y="144"
+    width="160"
+    height="260"
+    rx="4"
+    fill="url(#barrel-chrome)"
+  />
+
+  <!-- Matte recessed center band + Leica index dot -->
+  <rect x="136" y="198" width="160" height="148" fill="url(#band-matte)" />
+  <line x1="136" y1="198" x2="296" y2="198" stroke="#4D473E" stroke-opacity="0.65" stroke-width="1.5" />
+  <line x1="136" y1="346" x2="296" y2="346" stroke="#3B3730" stroke-opacity="0.7" stroke-width="1.5" />
+
+  <!-- Deep amber/titanium minimalist mark inside label band -->
+  <rect x="158" y="256" width="54" height="5" rx="2.5" fill="#D98A2B" fill-opacity="0.88" />
+  <rect x="158" y="272" width="32" height="3" rx="1.5" fill="#8E8679" fill-opacity="0.65" />
+  <rect x="158" y="283" width="44" height="3" rx="1.5" fill="#8E8679" fill-opacity="0.42" />
+
+  <!-- Abstract DX bronze grid accent on lower band -->
+  <g fill="#B9B0A0" fill-opacity="0.28">
+    <rect x="158" y="314" width="10" height="14" rx="1.5" />
+    <rect x="172" y="314" width="10" height="14" rx="1.5" />
+    <rect x="186" y="314" width="10" height="14" rx="1.5" fill="#D98A2B" fill-opacity="0.52" />
+    <rect x="200" y="314" width="10" height="14" rx="1.5" />
+  </g>
+
+  <!-- Signature Leica-inspired crimson safelight dot on upper barrel -->
+  <circle cx="166" cy="172" r="7.5" fill="#C93B2B" />
+  <circle cx="164" cy="170" r="2.2" fill="#F08A7C" fill-opacity="0.6" />
+
+  <!-- Top & bottom crimped black-chrome end caps -->
+  <rect
+    x="130"
+    y="126"
+    width="172"
+    height="22"
+    rx="6"
+    fill="url(#cap-chrome)"
+    stroke="#444038"
+    stroke-width="2"
+  />
+  <line
+    x1="138"
+    y1="128"
+    x2="294"
+    y2="128"
+    stroke="#8A8275"
+    stroke-opacity="0.32"
+    stroke-width="1.5"
+    stroke-linecap="round"
+  />
+
+  <rect
+    x="130"
+    y="398"
+    width="172"
+    height="22"
+    rx="6"
+    fill="url(#cap-chrome)"
+    stroke="#3B3730"
+    stroke-width="2"
+  />
+  <line
+    x1="138"
+    y1="400"
+    x2="294"
+    y2="400"
+    stroke="#756E63"
+    stroke-opacity="0.26"
+    stroke-width="1.5"
+    stroke-linecap="round"
+  />
+
+  <!-- Crisp vertical rim hairline along left barrel highlights -->
+  <line
+    x1="137"
+    y1="150"
+    x2="137"
+    y2="396"
+    stroke="#6E675C"
+    stroke-opacity="0.3"
+    stroke-width="1.5"
+  />
 </svg>

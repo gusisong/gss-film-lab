@@ -290,15 +290,16 @@ async def upload_chunk(
     chunk_dir = settings.tmp_uploads_dir / sess.id
     part_path = chunk_dir / f"{chunk_index:06d}.part"
 
-    def _write_part() -> None:
+    def _write_part_and_scan() -> list[int]:
         chunk_dir.mkdir(parents=True, exist_ok=True)
         part_path.write_bytes(body)
+        return sorted(
+            int(p.stem)
+            for p in chunk_dir.glob("*.part")
+            if p.stem.isdigit()
+        )
 
-    await asyncio.to_thread(_write_part)
-
-    uploaded = set(json.loads(sess.uploaded_chunks_json))
-    uploaded.add(chunk_index)
-    sorted_chunks = sorted(uploaded)
+    sorted_chunks = await asyncio.to_thread(_write_part_and_scan)
     sess.uploaded_chunks_json = json.dumps(sorted_chunks)
     db.commit()
 

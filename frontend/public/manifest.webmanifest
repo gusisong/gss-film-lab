@@ -9,19 +9,19 @@
   "theme_color": "#12110F",
   "icons": [
     {
-      "src": "/icons/rangefinder-192.png",
+      "src": "/icons/canister-192.png?v=2",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/rangefinder-512.png",
+      "src": "/icons/canister-512.png?v=2",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
     },
     {
-      "src": "/icon-rangefinder.svg",
+      "src": "/icon-canister.svg?v=2",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"

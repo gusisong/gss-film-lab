@@ -262,7 +262,7 @@ def _build_system_and_user_prompts(
         '  "master_journal": {\n'
         '    "itinerary_and_light": "中文（约110-150字）：严格按每帧日期与时间轴还原整卷跨日行程与场景转场，分析各天不同时段的光线性质、光比与曝光状态（可引用具体帧号）。",\n'
         '    "visual_notes": "中文（约110-150字）：深入解析画面主体、色彩分布、徕卡镜头微反差与成片气质，提炼整卷摄影叙事主题与情绪基调。",\n'
-        '    "selection_logic": "中文（约130-180字）：横向阐明三款推荐卷（主推/破圈/反差）的选型与互补逻辑，以及对应 EI/PUSH 显影参数如何实际改变色彩/反差/暗部细节与颗粒（胶卷名用**双星号**包裹）。",\n'
+        '    "selection_logic": "中文（约130-180字）：横向阐明三款推荐卷（首选/次选/备选）的选型与互补逻辑，以及对应 EI/PUSH 显影参数如何实际改变色彩/反差/暗部细节与颗粒（胶卷名用**双星号**包裹）。",\n'
         '    "frame_notes": [\n'
         "      {\n"
         '        "frame_number": "e.g. 08A",\n'
@@ -279,7 +279,7 @@ def _build_system_and_user_prompts(
         '    {"tier": "alternate", ...}\n'
         "  ]\n"
         "}\n"
-        "Pick 3 DISTINCT stock_id values (primary = best overall fit, character = creative/distinctive choice beyond obvious defaults, alternate = contrasting aesthetic path such as B&W or E-6), and include 3 to 6 concrete frames in frame_notes that genuinely benefit from EV or filter fine-tuning."
+        "Pick 3 DISTINCT stock_id values (primary = best overall fit, character = second distinct aesthetic direction, alternate = third contrasting aesthetic direction — judge purely from your own photographic knowledge and the roll's light/subject, with zero bias for or against any classic or niche stock), and include 3 to 6 concrete frames in frame_notes that genuinely benefit from EV or filter fine-tuning."
     )
     exif_summary = build_roll_exif_summary(roll_title, frames)
     user_prompt = (

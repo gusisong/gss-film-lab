@@ -72,8 +72,11 @@ def test_color_contact_sheets_chunking_up_to_36_frames(tmp_path: Path) -> None:
     assert "diffusion" in sys_prompt
     assert "color_temp" in sys_prompt
     assert "master_journal" in sys_prompt
-    # Blind catalog: no preset trait hints
+    # Blind catalog: no preset trait hints and zero anti-classic bias
     assert "Luminous natural skin tones" not in usr_prompt
+    assert "beyond obvious defaults" not in sys_prompt
+    assert "破圈" not in sys_prompt
+    assert "zero bias for or against any classic or niche stock" in sys_prompt
     assert "kodak_aerocolor_iv_2460 | Kodak Aerocolor 100 | C-41 Color Negative" in usr_prompt
 
 

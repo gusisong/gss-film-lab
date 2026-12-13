@@ -998,7 +998,10 @@ export function RollWorkspacePage({
         {/* Darkroom Desk Header: Placed Canister + Vintage Handwritten Index Card */}
         <div className="darkroom-desk-header">
           <div className="docked-canister-slot">
-            <picture className={`docked-canister-pic ${hideDockCanister ? "is-hidden" : ""}`}>
+            <picture
+              key={resolvedDockWebp}
+              className={`docked-canister-pic ${hideDockCanister ? "is-hidden" : ""}`}
+            >
               <source srcSet={resolvedDockWebp} type="image/webp" />
               <img
                 ref={dockCanisterRef}

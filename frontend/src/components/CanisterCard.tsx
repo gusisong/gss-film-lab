@@ -189,7 +189,7 @@ export function CanisterCard({
             onError={() => setReflectionHidden(true)}
           />
         )}
-        <picture className="canister-picture">
+        <picture key={resolvedWebp} className="canister-picture">
           <source srcSet={resolvedWebp} type="image/webp" />
           <img
             src={resolvedPng}

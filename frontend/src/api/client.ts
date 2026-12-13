@@ -279,33 +279,76 @@ export class HttpFilmLabApi implements FilmLabApi {
         }
 
         const doneChunks = new Set(initResp.uploaded_chunks);
+        const pendingChunks: number[] = [];
         for (let c = 0; c < initResp.total_chunks; c += 1) {
-          if (doneChunks.has(c)) continue;
+          if (!doneChunks.has(c)) pendingChunks.push(c);
+        }
+
+        let completedCount = doneChunks.size;
+        let bytesSent = 0;
+        const fileStartMs = performance.now();
+        let nextPos = 0;
+        const CHUNK_CONCURRENCY = 3;
+
+        const uploadOneChunk = async (c: number) => {
           const start = c * initResp.chunk_size;
           const end = Math.min(file.size, start + initResp.chunk_size);
-          // Strictly slice & send one 4 MiB chunk at a time (zero whole-DNG memory load or SHA-256)
+          // Strictly slice 4 MiB chunk on demand (bounded concurrency <= 12 MiB peak memory)
           const sliceBlob = file.slice(start, end);
-          const putResp = await fetch(
-            `/api/v1/uploads/${encodeURIComponent(initResp.session_id)}/chunks/${c}`,
-            {
-              method: "PUT",
-              credentials: "include",
-              headers: { "Content-Type": "application/octet-stream" },
-              body: sliceBlob,
+          let lastErr: unknown = null;
+          for (let attempt = 0; attempt < 3; attempt += 1) {
+            try {
+              const putResp = await fetch(
+                `/api/v1/uploads/${encodeURIComponent(initResp.session_id!)}/chunks/${c}`,
+                {
+                  method: "PUT",
+                  credentials: "include",
+                  headers: { "Content-Type": "application/octet-stream" },
+                  body: sliceBlob,
+                }
+              );
+              if (putResp.ok) {
+                bytesSent += end - start;
+                completedCount += 1;
+                const elapsedSec = Math.max(0.15, (performance.now() - fileStartMs) / 1000);
+                const mbPerSec = (bytesSent / (1024 * 1024) / elapsedSec).toFixed(1);
+                onProgress?.({
+                  fileIndex: i,
+                  totalFiles: ordered.length,
+                  filename: file.name,
+                  chunkIndex: completedCount,
+                  totalChunks: initResp.total_chunks,
+                  statusLabel: `UPLOAD ${file.name} (${completedCount}/${initResp.total_chunks} · ${mbPerSec} MB/s)`,
+                });
+                return;
+              }
+              const errText = await putResp.text();
+              if (putResp.status >= 400 && putResp.status < 500) {
+                throw new Error(errText || `Chunk ${c} rejected (${putResp.status})`);
+              }
+              lastErr = new Error(errText || `Chunk ${c} failed (${putResp.status})`);
+            } catch (err) {
+              lastErr = err;
             }
-          );
-          if (!putResp.ok) {
-            throw new Error((await putResp.text()) || `Chunk ${c} failed (${putResp.status})`);
+            if (attempt < 2) {
+              await new Promise((r) => window.setTimeout(r, 600));
+            }
           }
-          onProgress?.({
-            fileIndex: i,
-            totalFiles: ordered.length,
-            filename: file.name,
-            chunkIndex: c + 1,
-            totalChunks: initResp.total_chunks,
-            statusLabel: `UPLOAD ${file.name} (${c + 1}/${initResp.total_chunks})`,
-          });
-        }
+          throw lastErr instanceof Error ? lastErr : new Error(`Chunk ${c} failed`);
+        };
+
+        const workers = Array.from(
+          { length: Math.min(CHUNK_CONCURRENCY, pendingChunks.length) },
+          async () => {
+            while (true) {
+              const idx = nextPos;
+              nextPos += 1;
+              if (idx >= pendingChunks.length) break;
+              await uploadOneChunk(pendingChunks[idx]);
+            }
+          }
+        );
+        await Promise.all(workers);
 
         onProgress?.({
           fileIndex: i,

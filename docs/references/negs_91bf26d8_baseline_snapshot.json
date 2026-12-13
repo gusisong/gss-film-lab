@@ -1,0 +1,2425 @@
+{
+  "upstream_pins": {
+    "negs_commit": "91bf26d8420ce77f8a6cd957af82519fdc088b91",
+    "spektrafilm_commit": "28bf883",
+    "fotufilm_commit": "96623ba",
+    "generated_date": "2026-12-13"
+  },
+  "halation_presets": {
+    "still_strong": {
+      "first_sigma_um": [
+        65.0,
+        65.0,
+        65.0
+      ],
+      "strength": [
+        0.015,
+        0.005,
+        0.0
+      ]
+    },
+    "still_weak": {
+      "first_sigma_um": [
+        65.0,
+        65.0,
+        65.0
+      ],
+      "strength": [
+        0.08,
+        0.02,
+        0.0
+      ]
+    },
+    "still_no": {
+      "first_sigma_um": [
+        65.0,
+        65.0,
+        65.0
+      ],
+      "strength": [
+        0.3,
+        0.1,
+        0.015
+      ]
+    },
+    "cine_strong": {
+      "first_sigma_um": [
+        50.0,
+        50.0,
+        50.0
+      ],
+      "strength": [
+        0.015,
+        0.005,
+        0.0
+      ]
+    },
+    "cine_weak": {
+      "first_sigma_um": [
+        50.0,
+        50.0,
+        50.0
+      ],
+      "strength": [
+        0.08,
+        0.02,
+        0.0
+      ]
+    },
+    "cine_no": {
+      "first_sigma_um": [
+        50.0,
+        50.0,
+        50.0
+      ],
+      "strength": [
+        0.3,
+        0.1,
+        0.015
+      ]
+    },
+    "emulsion_scatter_defaults": {
+      "scatter_amount": 1.0,
+      "scatter_core_um": [
+        2.2,
+        2.0,
+        1.6
+      ],
+      "scatter_tail_um": [
+        9.3,
+        9.7,
+        9.1
+      ],
+      "scatter_tail_weight": [
+        0.78,
+        0.65,
+        0.67
+      ]
+    }
+  },
+  "sidecar_defaults_v3": {
+    "camera": {
+      "auto_exposure": true,
+      "auto_exposure_method": "center_weighted",
+      "color_filter": "none",
+      "diffusion_filter": {
+        "active": false,
+        "bloom_intensity": 1.0,
+        "bloom_size": 1.0,
+        "core_intensity": 1.0,
+        "core_size": 1.0,
+        "filter_family": "black_pro_mist",
+        "halo_intensity": 1.0,
+        "halo_size": 1.0,
+        "halo_warmth": 0.0,
+        "spatial_scale": 1.0,
+        "strength": 0.5
+      },
+      "exposure_compensation_ev": 0.0,
+      "film_format_mm": 35.0,
+      "lens_blur_um": 0.0
+    },
+    "enlarger": {
+      "c_filter_neutral": 0.0,
+      "diffusion_filter": {
+        "active": false,
+        "bloom_intensity": 1.0,
+        "bloom_size": 1.0,
+        "core_intensity": 1.0,
+        "core_size": 1.0,
+        "filter_family": "black_pro_mist",
+        "halo_intensity": 1.0,
+        "halo_size": 1.0,
+        "halo_warmth": 0.0,
+        "spatial_scale": 1.0,
+        "strength": 0.5
+      },
+      "illuminant": "TH-KG3",
+      "lens_blur": 0.0,
+      "m_filter_neutral": 65.0,
+      "m_filter_shift": 0.0,
+      "normalize_print_exposure": true,
+      "preflash_exposure": 0.0,
+      "preflash_m_filter_shift": 0.0,
+      "preflash_y_filter_shift": 0.0,
+      "print_exposure": 1.0,
+      "print_exposure_compensation": true,
+      "y_filter_neutral": 55.0,
+      "y_filter_shift": 0.0
+    },
+    "film_render": {
+      "base": {
+        "active": true,
+        "cyan": 1.0,
+        "magenta": 1.0,
+        "scale": 1.0,
+        "tilt": 0.0,
+        "yellow": 1.0
+      },
+      "convert": {
+        "base_percentile": 99.0,
+        "calibration": "1 0 0  0 1 0  0 0 1",
+        "exposure_compensation_ev": 0.0,
+        "flat_field": "",
+        "scan_illuminant": "D55"
+      },
+      "density_curves_morph": {
+        "active": false,
+        "developer_exhaustion": 0.0,
+        "gamma_factor": 1.0,
+        "gamma_factor_blue": 1.0,
+        "gamma_factor_fast": 1.0,
+        "gamma_factor_green": 1.0,
+        "gamma_factor_red": 1.0,
+        "gamma_factor_slow": 1.0
+      },
+      "development_time": null,
+      "dir_couplers": {
+        "active": true,
+        "amount": 1.0,
+        "diffusion_size_um": 20.0,
+        "diffusion_tail_um": 200.0,
+        "diffusion_tail_weight": 0.03,
+        "gamma_interlayer_b_to_rg": null,
+        "gamma_interlayer_g_to_rb": null,
+        "gamma_interlayer_r_to_gb": null,
+        "gamma_samelayer_rgb": null,
+        "inhibition_interlayer": 1.0,
+        "inhibition_samelayer": 1.0,
+        "langmuir_donor_k_rgb": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "langmuir_receiver_k_rgb": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "glare": {
+        "active": true,
+        "blur": 0.5,
+        "percent": 0.029999999329447746,
+        "roughness": 0.699999988079071
+      },
+      "grain": {
+        "active": true,
+        "blur": 0.89,
+        "blur_dye_clouds_um": 2.0,
+        "density_min": null,
+        "micro_structure": [
+          0.2,
+          30.0
+        ],
+        "monochrome": false,
+        "mult_usm_amount": 1.5,
+        "mult_usm_sigma": 0.7,
+        "particle_scale_sublayers": null,
+        "rms_granularity": null,
+        "uniformity": null
+      },
+      "halation": {
+        "active": true,
+        "boost_ev": 0.0,
+        "boost_range": 0.30000001192092896,
+        "halation_amount": 1.0,
+        "halation_bounce_decay": 0.5,
+        "halation_first_sigma_um": null,
+        "halation_n_bounces": 3,
+        "halation_renormalize": true,
+        "halation_spatial_scale": 1.0,
+        "halation_strength": null,
+        "protect_ev": 4.0,
+        "scatter_amount": 1.0,
+        "scatter_core_um": [
+          2.2,
+          2.0,
+          1.6
+        ],
+        "scatter_spatial_scale": 1.0,
+        "scatter_tail_um": [
+          9.3,
+          9.7,
+          9.1
+        ],
+        "scatter_tail_weight": [
+          0.78,
+          0.65,
+          0.67
+        ]
+      }
+    },
+    "print_render": {
+      "base": {
+        "active": true,
+        "cyan": 1.0,
+        "magenta": 1.0,
+        "scale": 1.0,
+        "yellow": 1.0
+      },
+      "density_curves_morph": {
+        "active": false,
+        "developer_exhaustion": 0.0,
+        "gamma_factor": 1.0,
+        "gamma_factor_blue": 1.0,
+        "gamma_factor_fast": 1.0,
+        "gamma_factor_green": 1.0,
+        "gamma_factor_red": 1.0,
+        "gamma_factor_slow": 1.0
+      },
+      "development_time": null,
+      "glare": {
+        "active": true,
+        "blur": 0.5,
+        "percent": 0.029999999329447746,
+        "roughness": 0.699999988079071
+      }
+    },
+    "scanner": {
+      "black_correction": false,
+      "black_level": 0.009999999776482582,
+      "chroma_noise_radius_um": 40.0,
+      "chroma_noise_reduction": 0.0,
+      "lens_blur": 0.0,
+      "unsharp_mask": [
+        0.699999988079071,
+        0.699999988079071
+      ],
+      "white_correction": false,
+      "white_level": 0.9800000190734863
+    },
+    "settings": {
+      "apply_hanatos2025_adaptation_surface": false,
+      "apply_hanatos2025_adaptation_window": true,
+      "lut_resolution": 17,
+      "neutral_print_filters_from_database": true,
+      "output_adaptation": "via_d65",
+      "preview_max_size": 640,
+      "preview_mode": false,
+      "rgb_to_raw_method": "hanatos2025",
+      "serial_grain": false,
+      "spectral_boundary": "guard",
+      "spectral_gaussian_blur": 0.0,
+      "use_cat16": true,
+      "use_enlarger_lut": false,
+      "use_fast_stats": false,
+      "use_scanner_lut": false
+    }
+  },
+  "papers": {
+    "agfa_print_cp30": {
+      "type": "negative",
+      "name": "Agfa Print CP30",
+      "gamma_rgb": [
+        2.377,
+        1.788,
+        1.785
+      ],
+      "dmin": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "dmax": [
+        3.596,
+        3.099,
+        2.816
+      ]
+    },
+    "fujifilm_crystal_archive_typeii": {
+      "type": "negative",
+      "name": "Fujifilm Crystal Archive Type II",
+      "gamma_rgb": [
+        2.411,
+        2.056,
+        2.07
+      ],
+      "dmin": [
+        -0.001,
+        -0.001,
+        -0.001
+      ],
+      "dmax": [
+        2.435,
+        2.197,
+        1.964
+      ]
+    },
+    "ilford_mgrc_deluxe_grade2": {
+      "type": "negative",
+      "name": "Ilford Multigrade RC Deluxe Grade 2 (experimental)",
+      "gamma_rgb": [
+        2.12
+      ],
+      "dmin": [
+        0.0
+      ],
+      "dmax": [
+        2.045
+      ]
+    },
+    "kodak_2302": {
+      "type": "negative",
+      "name": "Kodak Print Film 2302",
+      "gamma_rgb": [
+        1.443,
+        1.641,
+        1.783
+      ],
+      "dmin": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "dmax": [
+        3.505,
+        3.911,
+        4.615
+      ]
+    },
+    "kodak_2383": {
+      "type": "negative",
+      "name": "Kodak Vision 2383",
+      "gamma_rgb": [
+        2.361,
+        1.974,
+        1.848
+      ],
+      "dmin": [
+        -0.001,
+        -0.001,
+        -0.001
+      ],
+      "dmax": [
+        3.378,
+        3.471,
+        3.198
+      ]
+    },
+    "kodak_2393": {
+      "type": "negative",
+      "name": "Kodak Vision Premier 2393",
+      "gamma_rgb": [
+        2.394,
+        1.924,
+        1.874
+      ],
+      "dmin": [
+        -0.001,
+        -0.001,
+        -0.001
+      ],
+      "dmax": [
+        4.357,
+        4.578,
+        4.381
+      ]
+    },
+    "kodak_ektacolor_edge": {
+      "type": "negative",
+      "name": "Kodak Ektacolor Edge",
+      "gamma_rgb": [
+        2.19,
+        1.877,
+        1.84
+      ],
+      "dmin": [
+        -0.001,
+        -0.001,
+        -0.001
+      ],
+      "dmax": [
+        2.424,
+        1.941,
+        1.769
+      ]
+    },
+    "kodak_endura_premier": {
+      "type": "negative",
+      "name": "Kodak Professional Endura Premier",
+      "gamma_rgb": [
+        2.516,
+        2.03,
+        2.18
+      ],
+      "dmin": [
+        -0.001,
+        -0.001,
+        -0.001
+      ],
+      "dmax": [
+        2.431,
+        1.894,
+        1.915
+      ]
+    },
+    "kodak_portra_endura": {
+      "type": "negative",
+      "name": "Kodak Professional Portra Endura",
+      "gamma_rgb": [
+        2.095,
+        1.729,
+        1.795
+      ],
+      "dmin": [
+        -0.001,
+        -0.001,
+        -0.001
+      ],
+      "dmax": [
+        2.461,
+        2.069,
+        1.822
+      ]
+    },
+    "kodak_supra_endura": {
+      "type": "negative",
+      "name": "Kodak Professional Supra Endura",
+      "gamma_rgb": [
+        2.464,
+        1.875,
+        2.015
+      ],
+      "dmin": [
+        -0.001,
+        -0.001,
+        -0.001
+      ],
+      "dmax": [
+        2.483,
+        2.01,
+        1.926
+      ]
+    },
+    "kodak_ultra_endura": {
+      "type": "negative",
+      "name": "Kodak Professional Ultra Endura",
+      "gamma_rgb": [
+        2.189,
+        1.502,
+        2.186
+      ],
+      "dmin": [
+        -0.001,
+        -0.001,
+        -0.001
+      ],
+      "dmax": [
+        2.506,
+        1.524,
+        2.022
+      ]
+    }
+  },
+  "stocks": {
+    "fuji_provia_100f": {
+      "upstream_name": "fujifilm_provia_100f",
+      "display_name": "Fujifilm Provia 100F",
+      "brand": "fuji",
+      "is_positive": true,
+      "is_bw": false,
+      "metadata": {
+        "manufacturer_data": true,
+        "approximate": false,
+        "source": "This profile was created by processing raw measurement data from data-sheets and/or scientific papers. Original data are property of the respective holders.\n    Film/photo-paper: Kodak and Fujifilm data-sheets, scientific publications, and technical material.\n    Reflectance: Otsu (https://github.com/enneract/otsu2018), Munsell (https://zenodo.org/records/3269912), human skin (https://www.nist.gov/programs-projects/reflectance-measurements-human-skin), forest colors (https://zenodo.org/records/3269920), Japan colors (https://zenodo.org/records/5217752).\n    All data publicly available."
+      },
+      "info": {
+        "use": "still",
+        "antihalation": "strong",
+        "reference_illuminant": "D55",
+        "target_print": null,
+        "densitometer": "status_A"
+      },
+      "data": {
+        "development_time": null,
+        "sub_layers": 3,
+        "gamma_rgb": [
+          -1.033,
+          -0.983,
+          -0.825
+        ],
+        "dmin": [
+          -0.002,
+          -0.001,
+          -0.001
+        ],
+        "dmax": [
+          2.554,
+          2.547,
+          2.074
+        ]
+      },
+      "negs_grain_preset": {
+        "rms_granularity": [
+          8.0,
+          8.0,
+          8.0
+        ],
+        "uniformity": [
+          0.97,
+          0.97,
+          0.97
+        ],
+        "density_min": [
+          0.03,
+          0.03,
+          0.03
+        ],
+        "particle_scale_sublayers": [
+          1.0,
+          0.4,
+          0.25
+        ]
+      },
+      "negs_couplers_override": {
+        "gamma_samelayer_rgb": [
+          0.2786,
+          0.1257,
+          0.348
+        ],
+        "gamma_interlayer_r_to_gb": [
+          0.1448,
+          0.2003
+        ],
+        "gamma_interlayer_g_to_rb": [
+          0.0516,
+          0.125
+        ],
+        "gamma_interlayer_b_to_rg": [
+          0.0518,
+          0.3089
+        ]
+      },
+      "neutral_print_filters_th_kg3": null,
+      "pre_stage2f_house_calibration": {
+        "paper": null,
+        "stock_rms_granularity": 8.0
+      }
+    },
+    "kodak_ektachrome_e100": {
+      "upstream_name": "kodak_ektachrome_100",
+      "display_name": "Kodak E100",
+      "brand": "kodak",
+      "is_positive": true,
+      "is_bw": false,
+      "metadata": {
+        "manufacturer_data": true,
+        "approximate": false,
+        "source": "This profile was created by processing raw measurement data from data-sheets and/or scientific papers. Original data are property of the respective holders.\n    Film/photo-paper: Kodak and Fujifilm data-sheets, scientific publications, and technical material.\n    Reflectance: Otsu (https://github.com/enneract/otsu2018), Munsell (https://zenodo.org/records/3269912), human skin (https://www.nist.gov/programs-projects/reflectance-measurements-human-skin), forest colors (https://zenodo.org/records/3269920), Japan colors (https://zenodo.org/records/5217752).\n    All data publicly available."
+      },
+      "info": {
+        "use": "still",
+        "antihalation": "strong",
+        "reference_illuminant": "D55",
+        "target_print": null,
+        "densitometer": "status_A"
+      },
+      "data": {
+        "development_time": null,
+        "sub_layers": 3,
+        "gamma_rgb": [
+          -0.925,
+          -0.986,
+          -0.954
+        ],
+        "dmin": [
+          -0.002,
+          -0.001,
+          -0.001
+        ],
+        "dmax": [
+          2.513,
+          2.804,
+          2.811
+        ]
+      },
+      "negs_grain_preset": {
+        "rms_granularity": [
+          8.0,
+          8.0,
+          8.0
+        ],
+        "uniformity": [
+          0.97,
+          0.97,
+          0.97
+        ],
+        "density_min": [
+          0.03,
+          0.03,
+          0.03
+        ],
+        "particle_scale_sublayers": [
+          1.0,
+          0.4,
+          0.25
+        ]
+      },
+      "negs_couplers_override": {
+        "gamma_samelayer_rgb": [
+          0.2291,
+          0.1029,
+          0.2651
+        ],
+        "gamma_interlayer_r_to_gb": [
+          0.1449,
+          0.156
+        ],
+        "gamma_interlayer_g_to_rb": [
+          0.0496,
+          0.0874
+        ],
+        "gamma_interlayer_b_to_rg": [
+          0.0571,
+          0.2462
+        ]
+      },
+      "neutral_print_filters_th_kg3": null,
+      "pre_stage2f_house_calibration": {
+        "paper": null,
+        "stock_rms_granularity": 8.0
+      }
+    },
+    "fuji_velvia_50": {
+      "upstream_name": "fujifilm_velvia_50",
+      "display_name": "Fujifilm Velvia 50",
+      "brand": "fuji",
+      "is_positive": true,
+      "is_bw": false,
+      "metadata": {
+        "manufacturer_data": true,
+        "approximate": false,
+        "source": "Fotufilm runtime film profile by MUAStudio Inc.; released under CC BY-SA 4.0. Sampled characteristic curves preserve digitized Fujifilm AF3-0221E2 density records with C1 interpolation. The first and last 12 points of each record provide monotonic extrapolation outside the published range. Runtime rendering data only. See licenses/FILM-PROFILES.txt. Edge inscriptions and approximate physical placement follow the manufacturer references in edgePrinting.sources; see docs/print-frame-model.md."
+      },
+      "info": {
+        "use": "still",
+        "antihalation": "weak",
+        "reference_illuminant": "D55",
+        "target_print": null,
+        "densitometer": "status_A"
+      },
+      "data": {
+        "development_time": null,
+        "sub_layers": 3,
+        "gamma_rgb": [
+          -1.25,
+          -1.046,
+          -1.114
+        ],
+        "dmin": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "dmax": [
+          3.246,
+          3.733,
+          3.615
+        ]
+      },
+      "negs_grain_preset": {
+        "rms_granularity": [
+          9.0,
+          9.0,
+          9.0
+        ],
+        "uniformity": [
+          0.97,
+          0.97,
+          0.97
+        ],
+        "density_min": [
+          0.03,
+          0.03,
+          0.03
+        ],
+        "particle_scale_sublayers": [
+          1.0,
+          0.4,
+          0.25
+        ]
+      },
+      "negs_couplers_override": {
+        "gamma_samelayer_rgb": [
+          0.1596,
+          0.0717,
+          0.1846
+        ],
+        "gamma_interlayer_r_to_gb": [
+          0.1009,
+          0.1087
+        ],
+        "gamma_interlayer_g_to_rb": [
+          0.0345,
+          0.0609
+        ],
+        "gamma_interlayer_b_to_rg": [
+          0.0398,
+          0.1715
+        ]
+      },
+      "neutral_print_filters_th_kg3": null,
+      "pre_stage2f_house_calibration": {
+        "paper": null,
+        "stock_rms_granularity": 9.0
+      }
+    },
+    "kodak_portra_160": {
+      "upstream_name": "kodak_portra_160",
+      "display_name": "Kodak Portra 160",
+      "brand": "kodak",
+      "is_positive": false,
+      "is_bw": false,
+      "metadata": {
+        "manufacturer_data": true,
+        "approximate": false,
+        "source": "This profile was created by processing raw measurement data from data-sheets and/or scientific papers. Original data are property of the respective holders.\n    Film/photo-paper: Kodak and Fujifilm data-sheets, scientific publications, and technical material.\n    Reflectance: Otsu (https://github.com/enneract/otsu2018), Munsell (https://zenodo.org/records/3269912), human skin (https://www.nist.gov/programs-projects/reflectance-measurements-human-skin), forest colors (https://zenodo.org/records/3269920), Japan colors (https://zenodo.org/records/5217752).\n    All data publicly available."
+      },
+      "info": {
+        "use": "still",
+        "antihalation": "strong",
+        "reference_illuminant": "D55",
+        "target_print": "kodak_portra_endura",
+        "densitometer": "status_M"
+      },
+      "data": {
+        "development_time": null,
+        "sub_layers": 3,
+        "gamma_rgb": [
+          0.535,
+          0.486,
+          0.548
+        ],
+        "dmin": [
+          -0.001,
+          -0.001,
+          -0.001
+        ],
+        "dmax": [
+          1.673,
+          1.741,
+          2.024
+        ]
+      },
+      "negs_grain_preset": {
+        "rms_granularity": [
+          3.5,
+          3.5,
+          3.5
+        ],
+        "uniformity": [
+          0.97,
+          0.97,
+          0.97
+        ],
+        "density_min": [
+          0.03,
+          0.03,
+          0.03
+        ],
+        "particle_scale_sublayers": [
+          1.0,
+          0.4,
+          0.25
+        ]
+      },
+      "negs_couplers_override": null,
+      "neutral_print_filters_th_kg3": [
+        0.0,
+        60.2273,
+        53.2982
+      ],
+      "pre_stage2f_house_calibration": {
+        "paper": "kodak_portra_endura",
+        "stock_rms_granularity": 3.5
+      }
+    },
+    "kodak_portra_400": {
+      "upstream_name": "kodak_portra_400",
+      "display_name": "Kodak Portra 400",
+      "brand": "kodak",
+      "is_positive": false,
+      "is_bw": false,
+      "metadata": {
+        "manufacturer_data": true,
+        "approximate": false,
+        "source": "This profile was created by processing raw measurement data from data-sheets and/or scientific papers. Original data are property of the respective holders.\n    Film/photo-paper: Kodak and Fujifilm data-sheets, scientific publications, and technical material.\n    Reflectance: Otsu (https://github.com/enneract/otsu2018), Munsell (https://zenodo.org/records/3269912), human skin (https://www.nist.gov/programs-projects/reflectance-measurements-human-skin), forest colors (https://zenodo.org/records/3269920), Japan colors (https://zenodo.org/records/5217752).\n    All data publicly available."
+      },
+      "info": {
+        "use": "still",
+        "antihalation": "strong",
+        "reference_illuminant": "D55",
+        "target_print": "kodak_portra_endura",
+        "densitometer": "status_M"
+      },
+      "data": {
+        "development_time": null,
+        "sub_layers": 3,
+        "gamma_rgb": [
+          0.528,
+          0.489,
+          0.571
+        ],
+        "dmin": [
+          -0.001,
+          -0.001,
+          -0.001
+        ],
+        "dmax": [
+          1.991,
+          1.797,
+          2.165
+        ]
+      },
+      "negs_grain_preset": {
+        "rms_granularity": [
+          4.5,
+          4.5,
+          4.5
+        ],
+        "uniformity": [
+          0.97,
+          0.97,
+          0.97
+        ],
+        "density_min": [
+          0.03,
+          0.03,
+          0.03
+        ],
+        "particle_scale_sublayers": [
+          1.0,
+          0.4,
+          0.25
+        ]
+      },
+      "negs_couplers_override": null,
+      "neutral_print_filters_th_kg3": [
+        0.0,
+        51.8405,
+        51.2543
+      ],
+      "pre_stage2f_house_calibration": {
+        "paper": "kodak_portra_endura",
+        "stock_rms_granularity": 4.5
+      }
+    },
+    "kodak_portra_800": {
+      "upstream_name": "kodak_portra_800",
+      "display_name": "Kodak Portra 800",
+      "brand": "kodak",
+      "is_positive": false,
+      "is_bw": false,
+      "metadata": {
+        "manufacturer_data": true,
+        "approximate": false,
+        "source": "This profile was created by processing raw measurement data from data-sheets and/or scientific papers. Original data are property of the respective holders.\n    Film/photo-paper: Kodak and Fujifilm data-sheets, scientific publications, and technical material.\n    Reflectance: Otsu (https://github.com/enneract/otsu2018), Munsell (https://zenodo.org/records/3269912), human skin (https://www.nist.gov/programs-projects/reflectance-measurements-human-skin), forest colors (https://zenodo.org/records/3269920), Japan colors (https://zenodo.org/records/5217752).\n    All data publicly available."
+      },
+      "info": {
+        "use": "still",
+        "antihalation": "strong",
+        "reference_illuminant": "D55",
+        "target_print": "kodak_portra_endura",
+        "densitometer": "status_M"
+      },
+      "data": {
+        "development_time": null,
+        "sub_layers": 3,
+        "gamma_rgb": [
+          0.517,
+          0.484,
+          0.529
+        ],
+        "dmin": [
+          -0.001,
+          -0.001,
+          -0.001
+        ],
+        "dmax": [
+          1.898,
+          1.729,
+          2.027
+        ]
+      },
+      "negs_grain_preset": {
+        "rms_granularity": [
+          6.0,
+          6.0,
+          6.0
+        ],
+        "uniformity": [
+          0.97,
+          0.97,
+          0.97
+        ],
+        "density_min": [
+          0.03,
+          0.03,
+          0.03
+        ],
+        "particle_scale_sublayers": [
+          1.0,
+          0.4,
+          0.25
+        ]
+      },
+      "negs_couplers_override": null,
+      "neutral_print_filters_th_kg3": [
+        0.0,
+        65.6427,
+        65.5862
+      ],
+      "pre_stage2f_house_calibration": {
+        "paper": "kodak_portra_endura",
+        "stock_rms_granularity": 5.5
+      }
+    },
+    "kodak_ektar_100": {
+      "upstream_name": "kodak_ektar_100",
+      "display_name": "Kodak Ektar 100",
+      "brand": "kodak",
+      "is_positive": false,
+      "is_bw": false,
+      "metadata": {
+        "manufacturer_data": true,
+        "approximate": false,
+        "source": "This profile was created by processing raw measurement data from data-sheets and/or scientific papers. Original data are property of the respective holders.\n    Film/photo-paper: Kodak and Fujifilm data-sheets, scientific publications, and technical material.\n    Reflectance: Otsu (https://github.com/enneract/otsu2018), Munsell (https://zenodo.org/records/3269912), human skin (https://www.nist.gov/programs-projects/reflectance-measurements-human-skin), forest colors (https://zenodo.org/records/3269920), Japan colors (https://zenodo.org/records/5217752).\n    All data publicly available."
+      },
+      "info": {
+        "use": "still",
+        "antihalation": "strong",
+        "reference_illuminant": "D55",
+        "target_print": "kodak_portra_endura",
+        "densitometer": "status_M"
+      },
+      "data": {
+        "development_time": null,
+        "sub_layers": 3,
+        "gamma_rgb": [
+          0.608,
+          0.53,
+          0.591
+        ],
+        "dmin": [
+          -0.001,
+          -0.001,
+          -0.001
+        ],
+        "dmax": [
+          1.891,
+          1.781,
+          2.269
+        ]
+      },
+      "negs_grain_preset": {
+        "rms_granularity": [
+          4.0,
+          4.0,
+          4.0
+        ],
+        "uniformity": [
+          0.97,
+          0.97,
+          0.97
+        ],
+        "density_min": [
+          0.03,
+          0.03,
+          0.03
+        ],
+        "particle_scale_sublayers": [
+          1.0,
+          0.4,
+          0.25
+        ]
+      },
+      "negs_couplers_override": null,
+      "neutral_print_filters_th_kg3": [
+        0.0,
+        73.6153,
+        59.8118
+      ],
+      "pre_stage2f_house_calibration": {
+        "paper": "kodak_portra_endura",
+        "stock_rms_granularity": 4.0
+      }
+    },
+    "kodak_gold_200": {
+      "upstream_name": "kodak_gold_200",
+      "display_name": "Kodak Gold 200",
+      "brand": "kodak",
+      "is_positive": false,
+      "is_bw": false,
+      "metadata": {
+        "manufacturer_data": true,
+        "approximate": false,
+        "source": "This profile was created by processing raw measurement data from data-sheets and/or scientific papers. Original data are property of the respective holders.\n    Film/photo-paper: Kodak and Fujifilm data-sheets, scientific publications, and technical material.\n    Reflectance: Otsu (https://github.com/enneract/otsu2018), Munsell (https://zenodo.org/records/3269912), human skin (https://www.nist.gov/programs-projects/reflectance-measurements-human-skin), forest colors (https://zenodo.org/records/3269920), Japan colors (https://zenodo.org/records/5217752).\n    All data publicly available."
+      },
+      "info": {
+        "use": "still",
+        "antihalation": "weak",
+        "reference_illuminant": "D55",
+        "target_print": "kodak_portra_endura",
+        "densitometer": "status_M"
+      },
+      "data": {
+        "development_time": null,
+        "sub_layers": 3,
+        "gamma_rgb": [
+          0.54,
+          0.499,
+          0.568
+        ],
+        "dmin": [
+          -0.001,
+          -0.001,
+          -0.001
+        ],
+        "dmax": [
+          1.625,
+          1.516,
+          1.687
+        ]
+      },
+      "negs_grain_preset": {
+        "rms_granularity": [
+          5.0,
+          5.0,
+          5.0
+        ],
+        "uniformity": [
+          0.97,
+          0.97,
+          0.97
+        ],
+        "density_min": [
+          0.03,
+          0.03,
+          0.03
+        ],
+        "particle_scale_sublayers": [
+          1.0,
+          0.4,
+          0.25
+        ]
+      },
+      "negs_couplers_override": null,
+      "neutral_print_filters_th_kg3": [
+        0.0,
+        58.4153,
+        55.5983
+      ],
+      "pre_stage2f_house_calibration": {
+        "paper": "kodak_portra_endura",
+        "stock_rms_granularity": 4.5
+      }
+    },
+    "kodak_ultramax_400": {
+      "upstream_name": "kodak_ultramax_400",
+      "display_name": "Kodak Ultramax 400",
+      "brand": "kodak",
+      "is_positive": false,
+      "is_bw": false,
+      "metadata": {
+        "manufacturer_data": true,
+        "approximate": false,
+        "source": "This profile was created by processing raw measurement data from data-sheets and/or scientific papers. Original data are property of the respective holders.\n    Film/photo-paper: Kodak and Fujifilm data-sheets, scientific publications, and technical material.\n    Reflectance: Otsu (https://github.com/enneract/otsu2018), Munsell (https://zenodo.org/records/3269912), human skin (https://www.nist.gov/programs-projects/reflectance-measurements-human-skin), forest colors (https://zenodo.org/records/3269920), Japan colors (https://zenodo.org/records/5217752).\n    All data publicly available."
+      },
+      "info": {
+        "use": "still",
+        "antihalation": "weak",
+        "reference_illuminant": "D55",
+        "target_print": "kodak_portra_endura",
+        "densitometer": "status_M"
+      },
+      "data": {
+        "development_time": null,
+        "sub_layers": 3,
+        "gamma_rgb": [
+          0.511,
+          0.482,
+          0.535
+        ],
+        "dmin": [
+          -0.001,
+          -0.001,
+          -0.001
+        ],
+        "dmax": [
+          1.803,
+          1.703,
+          2.057
+        ]
+      },
+      "negs_grain_preset": {
+        "rms_granularity": [
+          6.0,
+          6.0,
+          6.0
+        ],
+        "uniformity": [
+          0.97,
+          0.97,
+          0.97
+        ],
+        "density_min": [
+          0.03,
+          0.03,
+          0.03
+        ],
+        "particle_scale_sublayers": [
+          1.0,
+          0.4,
+          0.25
+        ]
+      },
+      "negs_couplers_override": null,
+      "neutral_print_filters_th_kg3": [
+        0.0,
+        58.4962,
+        58.7485
+      ],
+      "pre_stage2f_house_calibration": {
+        "paper": "kodak_portra_endura",
+        "stock_rms_granularity": 5.2
+      }
+    },
+    "kodak_aerocolor_iv_2460": {
+      "upstream_name": "kodak_aerocolor_2460",
+      "display_name": "Kodak Aerocolor 100",
+      "brand": "kodak",
+      "is_positive": false,
+      "is_bw": false,
+      "metadata": {
+        "manufacturer_data": true,
+        "approximate": false,
+        "source": "Fotufilm runtime film profile by MUAStudio Inc.; released under CC BY-SA 4.0. Sampled characteristic curves preserve digitized Kodak AS-2652 density records with C1 interpolation. The first and last 12 points of each record provide monotonic extrapolation outside the published range. Runtime rendering data only. See licenses/FILM-PROFILES.txt."
+      },
+      "info": {
+        "use": "still",
+        "antihalation": "weak",
+        "reference_illuminant": "D55",
+        "target_print": "kodak_portra_endura",
+        "densitometer": "status_M"
+      },
+      "data": {
+        "development_time": null,
+        "sub_layers": 3,
+        "gamma_rgb": [
+          0.504,
+          0.457,
+          0.619
+        ],
+        "dmin": [
+          0.004,
+          0.0,
+          -0.0
+        ],
+        "dmax": [
+          1.753,
+          1.623,
+          2.159
+        ]
+      },
+      "negs_grain_preset": {
+        "rms_granularity": [
+          8.5,
+          8.5,
+          8.5
+        ],
+        "uniformity": [
+          0.97,
+          0.97,
+          0.97
+        ],
+        "density_min": [
+          0.03,
+          0.03,
+          0.03
+        ],
+        "particle_scale_sublayers": [
+          1.0,
+          0.4,
+          0.25
+        ]
+      },
+      "negs_couplers_override": null,
+      "neutral_print_filters_th_kg3": [
+        0,
+        82.892961,
+        89.500007
+      ],
+      "pre_stage2f_house_calibration": {
+        "paper": "kodak_portra_endura",
+        "stock_rms_granularity": 3.2
+      }
+    },
+    "fuji_pro_400h": {
+      "upstream_name": "fujifilm_pro_400h",
+      "display_name": "Fujifilm Pro 400H",
+      "brand": "fuji",
+      "is_positive": false,
+      "is_bw": false,
+      "metadata": {
+        "manufacturer_data": true,
+        "approximate": false,
+        "source": "This profile was created by processing raw measurement data from data-sheets and/or scientific papers. Original data are property of the respective holders.\n    Film/photo-paper: Kodak and Fujifilm data-sheets, scientific publications, and technical material.\n    Reflectance: Otsu (https://github.com/enneract/otsu2018), Munsell (https://zenodo.org/records/3269912), human skin (https://www.nist.gov/programs-projects/reflectance-measurements-human-skin), forest colors (https://zenodo.org/records/3269920), Japan colors (https://zenodo.org/records/5217752).\n    All data publicly available."
+      },
+      "info": {
+        "use": "still",
+        "antihalation": "strong",
+        "reference_illuminant": "D55",
+        "target_print": "fujifilm_crystal_archive_typeii",
+        "densitometer": "status_M"
+      },
+      "data": {
+        "development_time": null,
+        "sub_layers": 3,
+        "gamma_rgb": [
+          0.481,
+          0.467,
+          0.582
+        ],
+        "dmin": [
+          -0.001,
+          -0.001,
+          -0.001
+        ],
+        "dmax": [
+          1.58,
+          1.605,
+          2.126
+        ]
+      },
+      "negs_grain_preset": {
+        "rms_granularity": [
+          4.0,
+          4.0,
+          4.0
+        ],
+        "uniformity": [
+          0.97,
+          0.97,
+          0.97
+        ],
+        "density_min": [
+          0.03,
+          0.03,
+          0.03
+        ],
+        "particle_scale_sublayers": [
+          1.0,
+          0.4,
+          0.25
+        ]
+      },
+      "negs_couplers_override": null,
+      "neutral_print_filters_th_kg3": [
+        0.0,
+        50.7651,
+        50.0422
+      ],
+      "pre_stage2f_house_calibration": {
+        "paper": "fujifilm_crystal_archive_typeii",
+        "stock_rms_granularity": 4.5
+      }
+    },
+    "fuji_superia_xtra_400": {
+      "upstream_name": "fujifilm_xtra_400",
+      "display_name": "Fujifilm Superia 400",
+      "brand": "fuji",
+      "is_positive": false,
+      "is_bw": false,
+      "metadata": {
+        "manufacturer_data": true,
+        "approximate": false,
+        "source": "This profile was created by processing raw measurement data from data-sheets and/or scientific papers. Original data are property of the respective holders.\n    Film/photo-paper: Kodak and Fujifilm data-sheets, scientific publications, and technical material.\n    Reflectance: Otsu (https://github.com/enneract/otsu2018), Munsell (https://zenodo.org/records/3269912), human skin (https://www.nist.gov/programs-projects/reflectance-measurements-human-skin), forest colors (https://zenodo.org/records/3269920), Japan colors (https://zenodo.org/records/5217752).\n    All data publicly available."
+      },
+      "info": {
+        "use": "still",
+        "antihalation": "weak",
+        "reference_illuminant": "D55",
+        "target_print": "fujifilm_crystal_archive_typeii",
+        "densitometer": "status_M"
+      },
+      "data": {
+        "development_time": null,
+        "sub_layers": 3,
+        "gamma_rgb": [
+          0.573,
+          0.584,
+          0.742
+        ],
+        "dmin": [
+          -0.001,
+          -0.001,
+          -0.001
+        ],
+        "dmax": [
+          2.127,
+          2.25,
+          2.868
+        ]
+      },
+      "negs_grain_preset": {
+        "rms_granularity": [
+          4.0,
+          4.0,
+          4.0
+        ],
+        "uniformity": [
+          0.97,
+          0.97,
+          0.97
+        ],
+        "density_min": [
+          0.03,
+          0.03,
+          0.03
+        ],
+        "particle_scale_sublayers": [
+          1.0,
+          0.4,
+          0.25
+        ]
+      },
+      "negs_couplers_override": null,
+      "neutral_print_filters_th_kg3": [
+        0.0,
+        88.2956,
+        108.0905
+      ],
+      "pre_stage2f_house_calibration": {
+        "paper": "fujifilm_crystal_archive_typeii",
+        "stock_rms_granularity": 5.0
+      }
+    },
+    "fuji_c200": {
+      "upstream_name": "fujifilm_c200",
+      "display_name": "Fujifilm C200",
+      "brand": "fuji",
+      "is_positive": false,
+      "is_bw": false,
+      "metadata": {
+        "manufacturer_data": true,
+        "approximate": false,
+        "source": "This profile was created by processing raw measurement data from data-sheets and/or scientific papers. Original data are property of the respective holders.\n    Film/photo-paper: Kodak and Fujifilm data-sheets, scientific publications, and technical material.\n    Reflectance: Otsu (https://github.com/enneract/otsu2018), Munsell (https://zenodo.org/records/3269912), human skin (https://www.nist.gov/programs-projects/reflectance-measurements-human-skin), forest colors (https://zenodo.org/records/3269920), Japan colors (https://zenodo.org/records/5217752).\n    All data publicly available."
+      },
+      "info": {
+        "use": "still",
+        "antihalation": "weak",
+        "reference_illuminant": "D55",
+        "target_print": "fujifilm_crystal_archive_typeii",
+        "densitometer": "status_M"
+      },
+      "data": {
+        "development_time": null,
+        "sub_layers": 3,
+        "gamma_rgb": [
+          0.544,
+          0.549,
+          0.683
+        ],
+        "dmin": [
+          -0.0,
+          -0.001,
+          -0.001
+        ],
+        "dmax": [
+          1.7,
+          2.045,
+          2.641
+        ]
+      },
+      "negs_grain_preset": {
+        "rms_granularity": [
+          4.0,
+          4.0,
+          4.0
+        ],
+        "uniformity": [
+          0.97,
+          0.97,
+          0.97
+        ],
+        "density_min": [
+          0.03,
+          0.03,
+          0.03
+        ],
+        "particle_scale_sublayers": [
+          1.0,
+          0.4,
+          0.25
+        ]
+      },
+      "negs_couplers_override": null,
+      "neutral_print_filters_th_kg3": [
+        0.0,
+        88.428,
+        105.3677
+      ],
+      "pre_stage2f_house_calibration": {
+        "paper": "fujifilm_crystal_archive_typeii",
+        "stock_rms_granularity": 4.5
+      }
+    },
+    "harman_phoenix_200": {
+      "upstream_name": "harman_phoenix_200",
+      "display_name": "Harman Phoenix 200",
+      "brand": "harman",
+      "is_positive": false,
+      "is_bw": false,
+      "metadata": {
+        "manufacturer_data": false,
+        "approximate": true,
+        "source": "Fotufilm runtime film profile by MUAStudio Inc.; released under CC BY-SA 4.0. Contains rendering parameters and spectral samples only. See licenses/FILM-PROFILES.txt. Edge inscriptions and approximate physical placement follow the manufacturer documents and developed-film photographs in edgePrinting.sources; see docs/print-frame-model.md. The DX edge barcode encodes the DX number cited in edgePrinting.dx.source."
+      },
+      "info": {
+        "use": "still",
+        "antihalation": "weak",
+        "reference_illuminant": "D55",
+        "target_print": "kodak_portra_endura",
+        "densitometer": "status_M"
+      },
+      "data": {
+        "development_time": null,
+        "sub_layers": 3,
+        "gamma_rgb": [
+          1.083,
+          1.149,
+          1.252
+        ],
+        "dmin": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "dmax": [
+          1.763,
+          1.98,
+          2.095
+        ]
+      },
+      "negs_grain_preset": {
+        "rms_granularity": [
+          9.5,
+          9.5,
+          9.5
+        ],
+        "uniformity": [
+          0.97,
+          0.97,
+          0.97
+        ],
+        "density_min": [
+          0.03,
+          0.03,
+          0.03
+        ],
+        "particle_scale_sublayers": [
+          1.0,
+          0.4,
+          0.25
+        ]
+      },
+      "negs_couplers_override": {
+        "gamma_samelayer_rgb": [
+          0.2695,
+          0.31,
+          0.1478
+        ],
+        "gamma_interlayer_r_to_gb": [
+          0.2107,
+          0.13
+        ],
+        "gamma_interlayer_g_to_rb": [
+          0.1163,
+          0.2267
+        ],
+        "gamma_interlayer_b_to_rg": [
+          0.0956,
+          0.094
+        ]
+      },
+      "neutral_print_filters_th_kg3": [
+        0,
+        48.921479,
+        77.093027
+      ],
+      "pre_stage2f_house_calibration": {
+        "paper": "kodak_portra_endura",
+        "stock_rms_granularity": 6.0
+      }
+    },
+    "cinestill_400d": {
+      "upstream_name": "cinestill_400d",
+      "display_name": "CineStill 400D",
+      "brand": "cinestill",
+      "is_positive": false,
+      "is_bw": false,
+      "metadata": {
+        "manufacturer_data": false,
+        "approximate": true,
+        "source": "Fotufilm runtime film profile by MUAStudio Inc.; released under CC BY-SA 4.0. Its characteristic curves are fitted to Kodak H-1-5207's (Vision3 250D) Status M records as a stated proxy: no sensitometry is published for this film. Contains rendering parameters and spectral samples only. See licenses/FILM-PROFILES.txt."
+      },
+      "info": {
+        "use": "still",
+        "antihalation": "no",
+        "reference_illuminant": "D55",
+        "target_print": "kodak_portra_endura",
+        "densitometer": "status_M"
+      },
+      "data": {
+        "development_time": null,
+        "sub_layers": 3,
+        "gamma_rgb": [
+          0.475,
+          0.556,
+          0.538
+        ],
+        "dmin": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "dmax": [
+          1.71,
+          2.058,
+          1.943
+        ]
+      },
+      "negs_grain_preset": {
+        "rms_granularity": [
+          4.0,
+          4.0,
+          4.0
+        ],
+        "uniformity": [
+          0.97,
+          0.97,
+          0.97
+        ],
+        "density_min": [
+          0.03,
+          0.03,
+          0.03
+        ],
+        "particle_scale_sublayers": [
+          1.0,
+          0.4,
+          0.25
+        ]
+      },
+      "negs_couplers_override": null,
+      "neutral_print_filters_th_kg3": [
+        0,
+        37.879434,
+        35.848515
+      ],
+      "pre_stage2f_house_calibration": {
+        "paper": "kodak_portra_endura",
+        "stock_rms_granularity": 4.5
+      }
+    },
+    "cinestill_800t": {
+      "upstream_name": "cinestill_800t",
+      "display_name": "CineStill 800T",
+      "brand": "cinestill",
+      "is_positive": false,
+      "is_bw": false,
+      "metadata": {
+        "manufacturer_data": false,
+        "approximate": false,
+        "source": "Fotufilm runtime film profile by MUAStudio Inc.; released under CC BY-SA 4.0. Contains rendering parameters and spectral samples only. See licenses/FILM-PROFILES.txt. Edge inscriptions and approximate physical placement follow the manufacturer documents and developed-film photographs in edgePrinting.sources; see docs/print-frame-model.md."
+      },
+      "info": {
+        "use": "still",
+        "antihalation": "no",
+        "reference_illuminant": "BB3200",
+        "target_print": "kodak_portra_endura",
+        "densitometer": "status_M"
+      },
+      "data": {
+        "development_time": null,
+        "sub_layers": 3,
+        "gamma_rgb": [
+          0.465,
+          0.568,
+          0.551
+        ],
+        "dmin": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "dmax": [
+          1.658,
+          2.134,
+          2.058
+        ]
+      },
+      "negs_grain_preset": {
+        "rms_granularity": [
+          9.0,
+          13.0,
+          30.0
+        ],
+        "uniformity": [
+          0.93,
+          0.97,
+          0.99
+        ],
+        "density_min": [
+          0.03,
+          0.03,
+          0.03
+        ],
+        "particle_scale_sublayers": [
+          1.0,
+          0.3,
+          0.25
+        ]
+      },
+      "negs_couplers_override": null,
+      "neutral_print_filters_th_kg3": [
+        0,
+        29.811806,
+        32.148913
+      ],
+      "pre_stage2f_house_calibration": {
+        "paper": "kodak_portra_endura",
+        "stock_rms_granularity": 5.0
+      }
+    },
+    "kodak_vision3_50d": {
+      "upstream_name": "kodak_vision3_50d",
+      "display_name": "Kodak Vision3 50D",
+      "brand": "kodak",
+      "is_positive": false,
+      "is_bw": false,
+      "metadata": {
+        "manufacturer_data": true,
+        "approximate": false,
+        "source": "This profile was created by processing raw measurement data from data-sheets and/or scientific papers. Original data are property of the respective holders.\n    Film/photo-paper: Kodak and Fujifilm data-sheets, scientific publications, and technical material.\n    Reflectance: Otsu (https://github.com/enneract/otsu2018), Munsell (https://zenodo.org/records/3269912), human skin (https://www.nist.gov/programs-projects/reflectance-measurements-human-skin), forest colors (https://zenodo.org/records/3269920), Japan colors (https://zenodo.org/records/5217752).\n    All data publicly available."
+      },
+      "info": {
+        "use": "cine",
+        "antihalation": "strong",
+        "reference_illuminant": "D55",
+        "target_print": "kodak_2383",
+        "densitometer": "status_M"
+      },
+      "data": {
+        "development_time": null,
+        "sub_layers": 3,
+        "gamma_rgb": [
+          0.452,
+          0.456,
+          0.523
+        ],
+        "dmin": [
+          -0.001,
+          -0.001,
+          -0.001
+        ],
+        "dmax": [
+          1.624,
+          1.695,
+          1.913
+        ]
+      },
+      "negs_grain_preset": {
+        "rms_granularity": [
+          7.0,
+          7.0,
+          12.0
+        ],
+        "uniformity": [
+          0.97,
+          0.95,
+          0.97
+        ],
+        "density_min": [
+          0.03,
+          0.03,
+          0.03
+        ],
+        "particle_scale_sublayers": [
+          1.0,
+          0.4,
+          0.25
+        ]
+      },
+      "negs_couplers_override": null,
+      "neutral_print_filters_th_kg3": [
+        0.0,
+        51.3433,
+        56.5457
+      ],
+      "pre_stage2f_house_calibration": {
+        "paper": "kodak_2383",
+        "stock_rms_granularity": 3.0
+      }
+    },
+    "kodak_vision3_250d": {
+      "upstream_name": "kodak_vision3_250d",
+      "display_name": "Kodak Vision3 250D",
+      "brand": "kodak",
+      "is_positive": false,
+      "is_bw": false,
+      "metadata": {
+        "manufacturer_data": true,
+        "approximate": false,
+        "source": "This profile was created by processing raw measurement data from data-sheets and/or scientific papers. Original data are property of the respective holders.\n    Film/photo-paper: Kodak and Fujifilm data-sheets, scientific publications, and technical material.\n    Reflectance: Otsu (https://github.com/enneract/otsu2018), Munsell (https://zenodo.org/records/3269912), human skin (https://www.nist.gov/programs-projects/reflectance-measurements-human-skin), forest colors (https://zenodo.org/records/3269920), Japan colors (https://zenodo.org/records/5217752).\n    All data publicly available."
+      },
+      "info": {
+        "use": "cine",
+        "antihalation": "strong",
+        "reference_illuminant": "D55",
+        "target_print": "kodak_2383",
+        "densitometer": "status_M"
+      },
+      "data": {
+        "development_time": null,
+        "sub_layers": 3,
+        "gamma_rgb": [
+          0.457,
+          0.442,
+          0.513
+        ],
+        "dmin": [
+          -0.0,
+          -0.0,
+          -0.0
+        ],
+        "dmax": [
+          1.693,
+          1.778,
+          1.907
+        ]
+      },
+      "negs_grain_preset": {
+        "rms_granularity": [
+          10.0,
+          11.0,
+          18.0
+        ],
+        "uniformity": [
+          0.97,
+          0.94,
+          0.97
+        ],
+        "density_min": [
+          0.1,
+          0.11,
+          0.12
+        ],
+        "particle_scale_sublayers": [
+          1.0,
+          0.4,
+          0.25
+        ]
+      },
+      "negs_couplers_override": null,
+      "neutral_print_filters_th_kg3": [
+        0.0,
+        51.2685,
+        52.1506
+      ],
+      "pre_stage2f_house_calibration": {
+        "paper": "kodak_2383",
+        "stock_rms_granularity": 4.0
+      }
+    },
+    "kodak_vision3_200t": {
+      "upstream_name": "kodak_vision3_200t",
+      "display_name": "Kodak Vision3 200T",
+      "brand": "kodak",
+      "is_positive": false,
+      "is_bw": false,
+      "metadata": {
+        "manufacturer_data": true,
+        "approximate": false,
+        "source": "This profile was created by processing raw measurement data from data-sheets and/or scientific papers. Original data are property of the respective holders.\n    Film/photo-paper: Kodak and Fujifilm data-sheets, scientific publications, and technical material.\n    Reflectance: Otsu (https://github.com/enneract/otsu2018), Munsell (https://zenodo.org/records/3269912), human skin (https://www.nist.gov/programs-projects/reflectance-measurements-human-skin), forest colors (https://zenodo.org/records/3269920), Japan colors (https://zenodo.org/records/5217752).\n    All data publicly available."
+      },
+      "info": {
+        "use": "cine",
+        "antihalation": "strong",
+        "reference_illuminant": "T",
+        "target_print": "kodak_2383",
+        "densitometer": "status_M"
+      },
+      "data": {
+        "development_time": null,
+        "sub_layers": 3,
+        "gamma_rgb": [
+          0.461,
+          0.421,
+          0.5
+        ],
+        "dmin": [
+          -0.001,
+          -0.001,
+          -0.001
+        ],
+        "dmax": [
+          1.664,
+          1.636,
+          1.849
+        ]
+      },
+      "negs_grain_preset": {
+        "rms_granularity": [
+          7.0,
+          8.0,
+          17.0
+        ],
+        "uniformity": [
+          0.97,
+          0.97,
+          0.97
+        ],
+        "density_min": [
+          0.03,
+          0.03,
+          0.12
+        ],
+        "particle_scale_sublayers": [
+          1.0,
+          0.4,
+          0.25
+        ]
+      },
+      "negs_couplers_override": null,
+      "neutral_print_filters_th_kg3": [
+        0.0,
+        46.2579,
+        53.8606
+      ],
+      "pre_stage2f_house_calibration": {
+        "paper": "kodak_2383",
+        "stock_rms_granularity": 3.8
+      }
+    },
+    "kodak_vision3_500t": {
+      "upstream_name": "kodak_vision3_500t",
+      "display_name": "Kodak Vision3 500T",
+      "brand": "kodak",
+      "is_positive": false,
+      "is_bw": false,
+      "metadata": {
+        "manufacturer_data": true,
+        "approximate": false,
+        "source": "This profile was created by processing raw measurement data from data-sheets and/or scientific papers. Original data are property of the respective holders.\n    Film/photo-paper: Kodak and Fujifilm data-sheets, scientific publications, and technical material.\n    Reflectance: Otsu (https://github.com/enneract/otsu2018), Munsell (https://zenodo.org/records/3269912), human skin (https://www.nist.gov/programs-projects/reflectance-measurements-human-skin), forest colors (https://zenodo.org/records/3269920), Japan colors (https://zenodo.org/records/5217752).\n    All data publicly available."
+      },
+      "info": {
+        "use": "cine",
+        "antihalation": "strong",
+        "reference_illuminant": "T",
+        "target_print": "kodak_2383",
+        "densitometer": "status_M"
+      },
+      "data": {
+        "development_time": null,
+        "sub_layers": 3,
+        "gamma_rgb": [
+          0.466,
+          0.402,
+          0.515
+        ],
+        "dmin": [
+          -0.0,
+          -0.0,
+          -0.0
+        ],
+        "dmax": [
+          1.744,
+          1.638,
+          1.923
+        ]
+      },
+      "negs_grain_preset": {
+        "rms_granularity": [
+          9.0,
+          13.0,
+          30.0
+        ],
+        "uniformity": [
+          0.93,
+          0.97,
+          0.99
+        ],
+        "density_min": [
+          0.12,
+          0.1,
+          0.35
+        ],
+        "particle_scale_sublayers": [
+          1.0,
+          0.3,
+          0.25
+        ]
+      },
+      "negs_couplers_override": null,
+      "neutral_print_filters_th_kg3": [
+        0.0,
+        45.7042,
+        54.841
+      ],
+      "pre_stage2f_house_calibration": {
+        "paper": "kodak_2383",
+        "stock_rms_granularity": 5.0
+      }
+    },
+    "ilford_fp4_plus": {
+      "upstream_name": "ilford_fp4_plus",
+      "display_name": "Ilford FP4 Plus",
+      "brand": "ilford",
+      "is_positive": false,
+      "is_bw": true,
+      "metadata": {
+        "manufacturer_data": true,
+        "approximate": false,
+        "source": "Fotufilm runtime film profile by MUAStudio Inc.; released under CC BY-SA 4.0. Contains rendering parameters and spectral samples only. See licenses/FILM-PROFILES.txt. Sheet-notch metadata follows Ilford Notch Codes Guide; see sheetNotches.source. Edge inscriptions and approximate physical placement follow the manufacturer documents and developed-film photographs in edgePrinting.sources; see docs/print-frame-model.md. The DX edge barcode encodes the DX number cited in edgePrinting.dx.source. Development: ILFORD FP4 PLUS Technical Information (Nov 2018) p3; ILFORD ILFOTEC HC 1+31, 20 C, intermittent agitation. Reference time 8 min from the manufacturer datasheet; its curve was checked against that datasheet's graph (ILFORD FP4 Plus fact sheet, July 2010, p4, ILFOTEC HC 1+31 8 min: max 0.009 D). Development times 6, 9 min are Fotufilm estimates (its process-level rule applied to this film's curve), not manufacturer curves."
+      },
+      "info": {
+        "use": "still",
+        "antihalation": "strong",
+        "reference_illuminant": "D55",
+        "target_print": "ilford_mgrc_deluxe_grade2",
+        "densitometer": "diffuse_visual"
+      },
+      "data": {
+        "development_time": [
+          6.0,
+          8.0,
+          9.0
+        ],
+        "sub_layers": 4,
+        "gamma_rgb": [
+          0.565,
+          0.766,
+          0.847
+        ],
+        "dmin": [
+          0.001,
+          0.001,
+          0.0
+        ],
+        "dmax": [
+          1.772,
+          1.772,
+          1.772
+        ]
+      },
+      "negs_grain_preset": {
+        "rms_granularity": [
+          10.0
+        ],
+        "uniformity": [
+          0.6
+        ],
+        "density_min": [
+          0.01
+        ],
+        "particle_scale_sublayers": [
+          1.0,
+          0.4,
+          0.25
+        ]
+      },
+      "negs_couplers_override": null,
+      "neutral_print_filters_th_kg3": null,
+      "pre_stage2f_house_calibration": {
+        "paper": "ilford_mgrc_deluxe_grade2",
+        "stock_rms_granularity": 4.5
+      }
+    },
+    "ilford_hp5_plus": {
+      "upstream_name": "ilford_hp5_plus",
+      "display_name": "Ilford HP5 Plus",
+      "brand": "ilford",
+      "is_positive": false,
+      "is_bw": true,
+      "metadata": {
+        "manufacturer_data": true,
+        "approximate": false,
+        "source": "Fotufilm runtime film profile by MUAStudio Inc.; released under CC BY-SA 4.0. Sampled characteristic curves preserve digitized Ilford HP5 Plus TI (Nov 2018) density records with C1 interpolation. The first and last 12 points of each record provide monotonic extrapolation outside the published range. Runtime rendering data only. See licenses/FILM-PROFILES.txt. Edge inscriptions and approximate physical placement follow the manufacturer references in edgePrinting.sources; see docs/print-frame-model.md. Sheet-notch metadata follows Ilford Notch Codes Guide; see sheetNotches.source. The DX edge barcode encodes the DX number cited in edgePrinting.dx.source. Development: ILFORD HP5 PLUS Technical Information (Nov 2018) p3; ILFORD ILFOTEC HC 1+31, 20 C, intermittent agitation. Reference time 6.5 min from the manufacturer datasheet; its curve was checked against that datasheet's graph (ILFORD HP5 Plus fact sheet, April 2010, p5, ILFOTEC HC 1+31 6.5 min: max 0.016 D). Development times 9.5, 14 min are Fotufilm estimates (its process-level rule applied to this film's curve), not manufacturer curves."
+      },
+      "info": {
+        "use": "still",
+        "antihalation": "strong",
+        "reference_illuminant": "D55",
+        "target_print": "ilford_mgrc_deluxe_grade2",
+        "densitometer": "diffuse_visual"
+      },
+      "data": {
+        "development_time": [
+          6.5,
+          9.5,
+          14.0
+        ],
+        "sub_layers": 4,
+        "gamma_rgb": [
+          0.652,
+          0.849,
+          1.095
+        ],
+        "dmin": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "dmax": [
+          2.49,
+          2.555,
+          2.567
+        ]
+      },
+      "negs_grain_preset": {
+        "rms_granularity": [
+          16.0
+        ],
+        "uniformity": [
+          0.6
+        ],
+        "density_min": [
+          0.01
+        ],
+        "particle_scale_sublayers": [
+          1.0,
+          0.4,
+          0.25
+        ]
+      },
+      "negs_couplers_override": null,
+      "neutral_print_filters_th_kg3": null,
+      "pre_stage2f_house_calibration": {
+        "paper": "ilford_mgrc_deluxe_grade2",
+        "stock_rms_granularity": 6.5
+      }
+    },
+    "ilford_delta_3200": {
+      "upstream_name": "ilford_delta_3200",
+      "display_name": "Ilford Delta 3200",
+      "brand": "ilford",
+      "is_positive": false,
+      "is_bw": true,
+      "metadata": {
+        "manufacturer_data": true,
+        "approximate": false,
+        "source": "Fotufilm runtime film profile by MUAStudio Inc.; released under CC BY-SA 4.0. Sampled characteristic curves preserve digitized Ilford Delta 3200 TI (2002), DD-X 9-minute vector trace density records with C1 interpolation. The first and last 12 points of each record provide monotonic extrapolation outside the published range. Runtime rendering data only. See licenses/FILM-PROFILES.txt. Edge inscriptions and approximate physical placement follow the manufacturer documents and developed-film photographs in edgePrinting.sources; see docs/print-frame-model.md. The DX edge barcode encodes the DX number cited in edgePrinting.dx.source. Development: ILFORD DELTA 3200 Professional fact sheet, September 2002 p6; ILFORD ILFOTEC DD-X, 1+4, 20 C, intermittent agitation in a spiral or deep tank. Reference time 9 min from the manufacturer datasheet; its curve was checked against that datasheet's graph (ILFORD Delta 3200 fact sheet, German edition, October 2002, p7, DD-X 1+4 7/9/12/16 min: all four curves overlay)."
+      },
+      "info": {
+        "use": "still",
+        "antihalation": "strong",
+        "reference_illuminant": "D55",
+        "target_print": "ilford_mgrc_deluxe_grade2",
+        "densitometer": "diffuse_visual"
+      },
+      "data": {
+        "development_time": [
+          7.0,
+          9.0,
+          12.0,
+          16.0
+        ],
+        "sub_layers": 4,
+        "gamma_rgb": [
+          0.527,
+          0.637,
+          0.783,
+          0.898
+        ],
+        "dmin": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "dmax": [
+          1.634,
+          1.849,
+          2.019,
+          2.211
+        ]
+      },
+      "negs_grain_preset": {
+        "rms_granularity": [
+          19.0
+        ],
+        "uniformity": [
+          0.6
+        ],
+        "density_min": [
+          0.01
+        ],
+        "particle_scale_sublayers": [
+          1.0,
+          0.4,
+          0.25
+        ]
+      },
+      "negs_couplers_override": null,
+      "neutral_print_filters_th_kg3": null,
+      "pre_stage2f_house_calibration": {
+        "paper": "ilford_mgrc_deluxe_grade2",
+        "stock_rms_granularity": 8.5
+      }
+    },
+    "kodak_tmax_100": {
+      "upstream_name": "kodak_tmax_100",
+      "display_name": "Kodak T-MAX 100",
+      "brand": "kodak",
+      "is_positive": false,
+      "is_bw": true,
+      "metadata": {
+        "manufacturer_data": true,
+        "approximate": false,
+        "source": "Fotufilm runtime film profile by MUAStudio Inc.; released under CC BY-SA 4.0. Contains rendering parameters and spectral samples only. See licenses/FILM-PROFILES.txt. Edge inscriptions and approximate physical placement follow the manufacturer references in edgePrinting.sources; see docs/print-frame-model.md. Development: KODAK PROFESSIONAL T-MAX 100 Film F-4016 (curve times legible in the 2018 edition) p8; KODAK Developer D-76, 20 C, small tank, agitation at 30-second intervals. Reference time 6 min from the manufacturer datasheet; its curve was checked against that datasheet's graph (Kodak F-4016, p8, D-76 small tank 6/7.5 min: max 0.02 D)."
+      },
+      "info": {
+        "use": "still",
+        "antihalation": "strong",
+        "reference_illuminant": "D55",
+        "target_print": "ilford_mgrc_deluxe_grade2",
+        "densitometer": "diffuse_visual"
+      },
+      "data": {
+        "development_time": [
+          6.0,
+          7.5
+        ],
+        "sub_layers": 4,
+        "gamma_rgb": [
+          0.562,
+          0.708
+        ],
+        "dmin": [
+          0.0,
+          0.0
+        ],
+        "dmax": [
+          2.131,
+          2.51
+        ]
+      },
+      "negs_grain_preset": {
+        "rms_granularity": [
+          8.0
+        ],
+        "uniformity": [
+          0.6
+        ],
+        "density_min": [
+          0.01
+        ],
+        "particle_scale_sublayers": [
+          1.0,
+          0.4,
+          0.25
+        ]
+      },
+      "negs_couplers_override": null,
+      "neutral_print_filters_th_kg3": null,
+      "pre_stage2f_house_calibration": {
+        "paper": "ilford_mgrc_deluxe_grade2",
+        "stock_rms_granularity": 4.0
+      }
+    },
+    "kodak_trix_400": {
+      "upstream_name": "kodak_trix400_d76_8min",
+      "display_name": "Kodak Tri-X 400",
+      "brand": "kodak",
+      "is_positive": false,
+      "is_bw": true,
+      "metadata": {
+        "manufacturer_data": true,
+        "approximate": false,
+        "source": "Kodak F-4017, October 2021; https://kodakprofessional.com/sites/default/files/wysiwyg/film/f4017_trix_320400.pdf; SHA256 1d86b030cf7a8502e6f1414c630fa2cda30b68df53f49bccccce73c9c6562078. Reproduce with scripts/bw_expansion/prepare.py; source points, assumptions and conditions: data/profile-sources/bw-expansion/recipe.json. PCHIP of the labelled solid log-sensitivity trace; engine covers 380-780 nm. Truncate beyond 665 nm because the plot reaches its lower limit near 668 nm. This is an explicit unmeasured-tail approximation, not proof of zero red sensitivity."
+      },
+      "info": {
+        "use": "still",
+        "antihalation": "strong",
+        "reference_illuminant": "D55",
+        "target_print": "ilford_mgrc_deluxe_grade2",
+        "densitometer": "diffuse_visual"
+      },
+      "data": {
+        "development_time": [
+          8
+        ],
+        "sub_layers": 4,
+        "gamma_rgb": [
+          0.621
+        ],
+        "dmin": [
+          0.001
+        ],
+        "dmax": [
+          2.475
+        ]
+      },
+      "negs_grain_preset": {
+        "rms_granularity": [
+          17.0
+        ],
+        "uniformity": [
+          0.6
+        ],
+        "density_min": [
+          0.01
+        ],
+        "particle_scale_sublayers": [
+          1.0,
+          0.4,
+          0.25
+        ]
+      },
+      "negs_couplers_override": null,
+      "neutral_print_filters_th_kg3": null,
+      "pre_stage2f_house_calibration": {
+        "paper": "ilford_mgrc_deluxe_grade2",
+        "stock_rms_granularity": 6.5
+      }
+    },
+    "kodak_double_x_5222": {
+      "upstream_name": "kodak_doublex",
+      "display_name": "Kodak Double-X 5222",
+      "brand": "kodak",
+      "is_positive": false,
+      "is_bw": true,
+      "metadata": {
+        "manufacturer_data": true,
+        "approximate": false,
+        "source": "This profile was created by processing raw measurement data from data-sheets and/or scientific papers. Original data are property of the respective holders.\n    Film/photo-paper: Kodak and Fujifilm data-sheets, scientific publications, and technical material.\n    Reflectance: Otsu (https://github.com/enneract/otsu2018), Munsell (https://zenodo.org/records/3269912), human skin (https://www.nist.gov/programs-projects/reflectance-measurements-human-skin), forest colors (https://zenodo.org/records/3269920), Japan colors (https://zenodo.org/records/5217752).\n    All data publicly available."
+      },
+      "info": {
+        "use": "cine",
+        "antihalation": "strong",
+        "reference_illuminant": "D55",
+        "target_print": null,
+        "densitometer": "diffuse_visual"
+      },
+      "data": {
+        "development_time": [
+          4.0,
+          5.0,
+          6.5,
+          9.0,
+          12.0
+        ],
+        "sub_layers": 3,
+        "gamma_rgb": [
+          0.499,
+          0.561,
+          0.655,
+          0.775,
+          1.026
+        ],
+        "dmin": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "dmax": [
+          1.201,
+          1.353,
+          1.644,
+          2.018,
+          2.565
+        ]
+      },
+      "negs_grain_preset": {
+        "rms_granularity": [
+          14.0
+        ],
+        "uniformity": [
+          0.6
+        ],
+        "density_min": [
+          0.01
+        ],
+        "particle_scale_sublayers": [
+          1.0,
+          0.4,
+          0.25
+        ]
+      },
+      "negs_couplers_override": null,
+      "neutral_print_filters_th_kg3": null,
+      "pre_stage2f_house_calibration": {
+        "paper": "ilford_mgrc_deluxe_grade2",
+        "stock_rms_granularity": 6.0
+      }
+    },
+    "fuji_acros_100_ii": {
+      "upstream_name": "fujifilm_acros_100_ii",
+      "display_name": "Fujifilm Acros 100 II",
+      "brand": "fuji",
+      "is_positive": false,
+      "is_bw": true,
+      "metadata": {
+        "manufacturer_data": true,
+        "approximate": false,
+        "source": "Fotufilm runtime film profile by MUAStudio Inc.; released under CC BY-SA 4.0. Sampled characteristic curves preserve digitized Fujifilm AF3-0258E density records with C1 interpolation. The first and last 12 points of each record provide monotonic extrapolation outside the published range. Runtime rendering data only. See licenses/FILM-PROFILES.txt. Development: FUJIFILM NEOPAN 100 ACROS II data sheet AF3-0258E p3; D-76, 20 C, small tank. Reference time 7 min from the manufacturer datasheet; its curve was checked against that datasheet's graph (Fujifilm AF3-0259E (120 edition), p3, D-76 4/7/10 min: within 0.06 D, line-trace precision)."
+      },
+      "info": {
+        "use": "still",
+        "antihalation": "strong",
+        "reference_illuminant": "D55",
+        "target_print": "ilford_mgrc_deluxe_grade2",
+        "densitometer": "diffuse_visual"
+      },
+      "data": {
+        "development_time": [
+          4.0,
+          7.0,
+          10.0
+        ],
+        "sub_layers": 4,
+        "gamma_rgb": [
+          0.546,
+          0.623,
+          0.772
+        ],
+        "dmin": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "dmax": [
+          1.92,
+          2.442,
+          3.154
+        ]
+      },
+      "negs_grain_preset": {
+        "rms_granularity": [
+          7.0
+        ],
+        "uniformity": [
+          0.6
+        ],
+        "density_min": [
+          0.01
+        ],
+        "particle_scale_sublayers": [
+          1.0,
+          0.4,
+          0.25
+        ]
+      },
+      "negs_couplers_override": null,
+      "neutral_print_filters_th_kg3": null,
+      "pre_stage2f_house_calibration": {
+        "paper": "ilford_mgrc_deluxe_grade2",
+        "stock_rms_granularity": 3.5
+      }
+    }
+  }
+}

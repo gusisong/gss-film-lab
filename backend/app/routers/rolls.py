@@ -47,7 +47,11 @@ from app.services.ai_advisor import (
     build_roll_color_contact_sheets,
     recommend_roll_stocks,
 )
-from app.services.border import expected_paper_path, resolve_print_serving_path
+from app.services.border import (
+    resolve_border_35mm_assets_dir,
+    resolve_print_serving_path,
+    unlink_cached_borders,
+)
 from app.services.render_queue import RenderQueue
 from app.services.storage import (
     create_roll_dirs,
@@ -309,8 +313,7 @@ def apply_stock_to_roll(
                 with contextlib.suppress(FileNotFoundError):
                     (settings.data_root / rel).unlink()
         if frame.print_relpath:
-            with contextlib.suppress(FileNotFoundError):
-                expected_paper_path(settings.data_root / frame.print_relpath).unlink()
+            unlink_cached_borders(settings.data_root / frame.print_relpath)
         remove_immich_print_hardlink(settings, roll.slug, frame.frame_number)
         frame.print_relpath = None
         frame.print_35mm_relpath = None
@@ -428,6 +431,11 @@ def download_prints_zip(
         )
 
     roll = _load_roll_or_404(db, roll_id)
+    border_assets_dir = (
+        resolve_border_35mm_assets_dir(settings.frontend_dist_dir)
+        if border == "35mm"
+        else None
+    )
     entries: list[tuple[str, bytes | Path]] = []
     for frame in sorted(roll.frames, key=lambda x: x.frame_index):
         if not frame.print_relpath:
@@ -440,10 +448,22 @@ def download_prints_zip(
             if frame.print_35mm_relpath
             else None
         )
-        serving_path, _ = resolve_print_serving_path(master_path, bordered_path, border)
+        stock_id: str | None = None
+        if border == "35mm" and frame.params_json:
+            try:
+                stock_id = str(json.loads(frame.params_json).get("stock") or "") or None
+            except Exception:
+                stock_id = None
+        serving_path, _ = resolve_print_serving_path(
+            master_path,
+            bordered_path,
+            border,
+            stock_id=stock_id,
+            border_assets_dir=border_assets_dir,
+        )
         if border == "paper" and serving_path != master_path:
             suffix = "_paper"
-        elif border == "35mm" and serving_path == bordered_path:
+        elif border == "35mm" and serving_path != master_path:
             suffix = "_35mm"
         else:
             suffix = ""

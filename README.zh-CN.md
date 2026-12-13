@@ -114,9 +114,10 @@ PYTHONPATH=. .venv/bin/pytest modal_worker/tests/ -q
 ## 治理文档导航
 
 * [`docs/PRD.md`](./docs/PRD.md) — 产品需求规格、严格裁剪边界、REST v1 契约与验收标准
-* [`docs/DECISIONS.md`](./docs/DECISIONS.md) — 关键架构决策记录（`ADR-001` 至 `ADR-020`）
+* [`docs/DECISIONS.md`](./docs/DECISIONS.md) — 关键架构决策记录（`ADR-001` 至 `ADR-022`）
 * [`docs/PWA_UX_AND_QA_GUIDE.md`](./docs/PWA_UX_AND_QA_GUIDE.md) — PWA 零汉字光学器材美学、手势交互规范与 QA Gate 清单
 * [`docs/STAGE_2D7_SPEC.md`](./docs/STAGE_2D7_SPEC.md) — Stage 2D-7 暗房光学融合、PrintFile 35-6B、ISO 1007 纠偏与 4× 观片器规格说明书
+* [`docs/FILM_STOCK_BASELINE_AUDIT.md`](./docs/FILM_STOCK_BASELINE_AUDIT.md) — 27 款胶卷 `noahhaasis/negs` 基线审计、官方手册交叉检验与 Stage 2F 标定基准
 * [`docs/REAL_DEVICE_TEST_MANUAL.md`](./docs/REAL_DEVICE_TEST_MANUAL.md) — 摄影师视角 iPhone / iPad 实机暗房验收手册
 * [`agent.md`](./agent.md) — AI Agent 与工程开发操作手册及不可逾越红线
 
@@ -126,7 +127,8 @@ PYTHONPATH=. .venv/bin/pytest modal_worker/tests/ -q
 | :--- | :--- | :--- |
 | **阶段 -1 – 1** | 仓库治理、`noahhaasis/negs` 光谱定标、本地控制面、Modal Volume v2 与账本熔断 | **已完成** |
 | **阶段 2D（`2D-1`–`2D-9`）** | 完整卷/帧生命周期、27+1 款胶卷、60s 西德图录 UI、物理防潮柜门锁、统一 120Hz ISO 1007 观片器与 `DarkroomControls`、物理 `CUT` 空槽、24MP 晾片绳与 `PAPER` 相纸白边 | **已完成** |
-| **阶段 2E（AI 阅卷选卷）** | 结合整卷画面内容、机身/镜头 EXIF、拍摄时间与 27 款胶卷特性，输出 1 款最佳推荐 + 2 款备选推荐 | **规划中（Next）** |
 | **阶段 2D-2（暗盒资产）** | 28 枚 AI 定制商业暗盒（**全量 27 款复古胶卷 + 拉丝素钢 `unexposed_black` 初始暗盒已实装**，`--body-height-ratio 0.85 --tone-normalize` + 垂直腰线校准） | **已完成（28/28 全量上线）** |
+| **阶段 2E（AI 阅卷手记与实测 QA）** | 整卷 `1260×840` 彩色联系表 + 中性盲测多模型容灾推荐（`PRINTER'S NOTE` + 自托管 `KingHwaOldSong` 棉纸手记）、3 分片并发上传、24MP Retina 灯箱重采样、Pillow 全分辨率 35mm 齿孔合成与平视暗盒 PWA 图标 | **已完成** |
+| **阶段 2F（核心胶卷横向标定）** | 对齐 `negs` 原生基线（修复 `PUSH` 颗粒倒挂与真实物理光晕/散射）、改善 Pro 400H 相纸反差、C-41 颗粒标度与多组 Modal 对比矩阵目视定版 | **进行中（Next）** |
 | **阶段 2C** | `mac-server` 部署、`immich-prints/` 硬链接验证与 iPhone / iPad 真机验收 → 发布 **`v1.0.0`** Tag | **就绪待检** |
 | **阶段 3** | 长周期冷热归档、推送通知与多镜头标定 | 规划预留 |

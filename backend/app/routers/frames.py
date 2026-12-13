@@ -16,7 +16,11 @@ from app.db import get_db
 from app.models import Frame, Roll
 from app.schemas import BorderMode, DarkroomParams, FrameRecord, SelectionPatchRequest
 from app.serializers import serialize_frame
-from app.services.border import expected_paper_path, resolve_print_serving_path
+from app.services.border import (
+    resolve_border_35mm_assets_dir,
+    resolve_print_serving_path,
+    unlink_cached_borders,
+)
 from app.services.render_queue import RenderQueue
 from app.services.storage import remove_immich_print_hardlink, safe_unlink
 
@@ -93,20 +97,17 @@ def remove_frame(
         if rel
     ]
 
-    if frame.print_relpath:
-        relpaths.append(
-            str(
-                expected_paper_path(settings.data_root / frame.print_relpath).relative_to(
-                    settings.data_root
-                )
-            )
-        )
+    print_master_abs = (
+        settings.data_root / frame.print_relpath if frame.print_relpath else None
+    )
 
     db.delete(frame)
     db.commit()
 
     for rel in relpaths:
         safe_unlink(settings.data_root / rel)
+    if print_master_abs is not None:
+        unlink_cached_borders(print_master_abs)
     if roll_slug:
         remove_immich_print_hardlink(settings, roll_slug, frame_number)
 
@@ -241,16 +242,29 @@ async def get_print_jpeg(
     bordered_path: Path | None = (
         settings.data_root / frame.print_35mm_relpath if frame.print_35mm_relpath else None
     )
+    stock_id: str | None = None
+    if border == "35mm" and frame.params_json:
+        try:
+            stock_id = str(json.loads(frame.params_json).get("stock") or "") or None
+        except Exception:
+            stock_id = None
+    border_assets_dir = (
+        resolve_border_35mm_assets_dir(settings.frontend_dist_dir)
+        if border == "35mm"
+        else None
+    )
     serving_path, border_status = await asyncio.to_thread(
         resolve_print_serving_path,
         master_path,
         bordered_path,
         border,
+        stock_id=stock_id,
+        border_assets_dir=border_assets_dir,
     )
     jpg_bytes = await asyncio.to_thread(serving_path.read_bytes)
     if border == "paper" and serving_path != master_path:
         suffix = "_paper"
-    elif border == "35mm" and serving_path == bordered_path:
+    elif border == "35mm" and serving_path != master_path:
         suffix = "_35mm"
     else:
         suffix = ""

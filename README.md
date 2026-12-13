@@ -114,9 +114,10 @@ PYTHONPATH=. .venv/bin/pytest modal_worker/tests/ -q
 ## Governance & Documentation
 
 * [`docs/PRD.md`](./docs/PRD.md) — Product requirements, scope boundaries, REST v1 contracts & acceptance criteria
-* [`docs/DECISIONS.md`](./docs/DECISIONS.md) — Architecture Decision Records (`ADR-001` through `ADR-020`)
+* [`docs/DECISIONS.md`](./docs/DECISIONS.md) — Architecture Decision Records (`ADR-001` through `ADR-022`)
 * [`docs/PWA_UX_AND_QA_GUIDE.md`](./docs/PWA_UX_AND_QA_GUIDE.md) — Optical UI aesthetics, gesture matrix & QA gate checklist
 * [`docs/STAGE_2D7_SPEC.md`](./docs/STAGE_2D7_SPEC.md) — Stage 2D-7 optical fusion, PrintFile 35-6B, ISO 1007 & 4× West German loupe spec
+* [`docs/FILM_STOCK_BASELINE_AUDIT.md`](./docs/FILM_STOCK_BASELINE_AUDIT.md) — 27-stock `noahhaasis/negs` baseline audit, datasheet cross-check & Stage 2F calibration baseline
 * [`docs/REAL_DEVICE_TEST_MANUAL.md`](./docs/REAL_DEVICE_TEST_MANUAL.md) — Photographer-perspective iPhone / iPad field verification manual
 * [`agent.md`](./agent.md) — Engineering handbook and operational guardrails
 
@@ -126,7 +127,8 @@ PYTHONPATH=. .venv/bin/pytest modal_worker/tests/ -q
 | :--- | :--- | :--- |
 | **Stage -1 – 1** | Repo governance, `noahhaasis/negs` calibration, control plane, Modal Volume v2 & ledger circuit breakers | **Completed** |
 | **Stage 2D (`2D-1`–`2D-9`)** | Full lifecycle, 27+1 stocks, 1960s West German UI, physical cabinet door lock, unified 120Hz ISO 1007 loupe & `DarkroomControls`, physical `CUT` gaps, 24MP drying line & `PAPER` border | **Completed** |
-| **Stage 2E (AI Roll Advisor)** | Whole-roll vision + camera/lens EXIF + shooting time + 27-stock profiles → 1 primary recommendation + 2 alternatives | **Planned (Next)** |
 | **Stage 2D-2 (Canisters)** | Custom AI-rendered 28-canister set (**all 27 retro commercial canisters + brushed raw metallic `unexposed_black` live** with `--body-height-ratio 0.85`, `--tone-normalize` & sidewall straightening) | **Completed (28/28 Live)** |
+| **Stage 2E (AI Roll Advisor & QA)** | Whole-roll `1260×840` contact sheets + neutral blind multi-model advisor (`PRINTER'S NOTE` + self-hosted `KingHwaOldSong` log), 3-chunk parallel upload, 24MP Retina lightbox resampling, Pillow full-res 35mm perforation borders & flat canister PWA icons | **Completed** |
+| **Stage 2F (Core Stock Calibration)** | Cross-stock physical baseline alignment (`house_calibration.json` / `negs`), authentic halation & grain calibration, Fuji Pro 400H paper pairing & visual comparison matrix | **In Progress (Next)** |
 | **Stage 2C** | `mac-server` deployment, `immich-prints/` hardlink verification & real-device iPhone/iPad QA → **`v1.0.0` Tag** | **Ready** |
 | **Stage 3** | Long-term cold archiving, push notifications & multi-lens calibration | Planned |

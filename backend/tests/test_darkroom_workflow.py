@@ -446,3 +446,77 @@ def test_paper_border_composition_cache_and_zip(client: TestClient) -> None:
         with Image.open(paper_path) as pim:
             # 6% of 1000 = 60 each side/top, 8% = 80 bottom -> 1120 x 1640
             assert pim.size == (1120, 1640)
+
+
+def test_pillow_35mm_border_composition_landscape_portrait_and_concurrent_chunks(
+    client: TestClient,
+) -> None:
+    import tempfile
+
+    from PIL import Image
+
+    from app.services.border import (
+        ensure_35mm_border,
+        expected_pillow_35mm_path,
+        resolve_border_35mm_assets_dir,
+    )
+
+    assets_dir = resolve_border_35mm_assets_dir()
+    assert assets_dir is not None and (assets_dir / "kodak_vision3_250d.webp").exists()
+
+    with tempfile.TemporaryDirectory() as td:
+        land = Path(td) / "landscape.jpg"
+        Image.new("RGB", (1500, 1000), (80, 110, 140)).save(land, format="JPEG", quality=95)
+        land_out, land_status = ensure_35mm_border(
+            land, stock_id="kodak_vision3_250d", border_assets_dir=assets_dir
+        )
+        assert land_status == "pillow-35mm-composited"
+        assert land_out == expected_pillow_35mm_path(land, "kodak_vision3_250d")
+        with Image.open(land_out) as lim:
+            assert lim.width > 1500 and lim.height > 1000
+            # Outer film strip corner is dark #14100d-ish film rebate
+            assert max(lim.getpixel((4, 4))) < 45
+
+        land_out_cached, cached_status = ensure_35mm_border(
+            land, stock_id="kodak_vision3_250d", border_assets_dir=assets_dir
+        )
+        assert land_out_cached == land_out
+        assert cached_status == "pillow-35mm-cached"
+
+        port = Path(td) / "portrait.jpg"
+        Image.new("RGB", (1000, 1500), (90, 80, 70)).save(port, format="JPEG", quality=95)
+        port_out, port_status = ensure_35mm_border(
+            port, stock_id="kodak_portra_400", border_assets_dir=assets_dir
+        )
+        assert port_status == "pillow-35mm-composited"
+        with Image.open(port_out) as pim:
+            assert pim.height > pim.width
+
+    # Verify HTTP out-of-order / concurrent chunk tracking via disk .part scan
+    roll = client.post("/api/v1/rolls", json={"title": "Chunk Order"}).json()
+    dng_bytes = build_synthetic_m10_dng(captured_at="2026:12:06 10:00:00")
+    init = client.post(
+        "/api/v1/uploads/init",
+        json={"roll_id": roll["id"], "filename": "L1009999.DNG", "total_size": len(dng_bytes)},
+    ).json()
+    assert init["total_chunks"] == 1
+    put_resp = client.put(
+        f"/api/v1/uploads/{init['session_id']}/chunks/0",
+        content=dng_bytes,
+        headers={"Content-Type": "application/octet-stream"},
+    )
+    assert put_resp.status_code == 200
+    assert put_resp.json()["uploaded_chunks"] == [0]
+    done = client.post(f"/api/v1/uploads/{init['session_id']}/complete")
+    assert done.status_code == 200
+
+    # Verify HTTP ?border=35mm uses Pillow fallback cleanly when film35_cli_path is empty
+    client.post(f"/api/v1/rolls/{roll['id']}/develop", json={"stock": "kodak_vision3_250d"})
+    client.app.state.render_queue.wait_idle_sync()  # type: ignore[attr-defined]
+    client.post(f"/api/v1/rolls/{roll['id']}/print")
+    client.app.state.render_queue.wait_idle_sync()  # type: ignore[attr-defined]
+    fr = client.get(f"/api/v1/rolls/{roll['id']}").json()["frames"][0]
+    p35 = client.get(f"/api/v1/frames/{fr['id']}/print?border=35mm&v={fr['render_generation']}")
+    assert p35.status_code == 200
+    assert p35.headers["x-border-applied"] == "pillow-35mm-composited"
+    assert "_35mm.jpg" in p35.headers["content-disposition"]

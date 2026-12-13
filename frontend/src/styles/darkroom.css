@@ -3201,8 +3201,17 @@ body::-webkit-scrollbar {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  will-change: transform;
   transform-origin: center center;
+}
+
+.print-lb-sheet.is-zoomed {
+  max-width: none;
+  max-height: none;
+}
+
+.print-lb-sheet.is-zoomed .print-lb-photo-frame {
+  max-width: none;
+  max-height: none;
 }
 
 .print-lb-sheet.is-mode-paper {
@@ -3224,31 +3233,35 @@ body::-webkit-scrollbar {
 }
 
 .print-lb-sheet.is-mode-35mm {
-  padding: 18px 10px;
+  padding: 0;
   background: #14100d;
   border-radius: 2px;
-  border-top: 3px dashed rgba(242, 236, 224, 0.3);
-  border-bottom: 3px dashed rgba(242, 236, 224, 0.3);
   box-shadow: 0 22px 48px rgba(0, 0, 0, 0.88);
 }
 
-.print-lb-35mm-rebate-top,
-.print-lb-35mm-rebate-bottom {
-  width: 100%;
-  display: flex;
-  justify-content: space-between;
-  font-size: 9px;
-  letter-spacing: 0.14em;
-  color: rgba(212, 136, 50, 0.88);
-  padding: 0 2px;
+.print-lb-35mm-stage {
+  position: relative;
+  overflow: hidden;
+  background: #14100d;
+  border-radius: 2px;
 }
 
-.print-lb-35mm-rebate-top {
-  margin-bottom: 6px;
+.print-lb-35mm-stage.is-landscape {
+  width: min(88vw, 640px, calc((100dvh - 208px - var(--safe-top) - var(--safe-bottom)) * 38 / 35));
+  aspect-ratio: 38 / 35;
 }
 
-.print-lb-35mm-rebate-bottom {
-  margin-top: 6px;
+.print-lb-35mm-stage.is-portrait {
+  width: min(88vw, 640px, calc((100dvh - 208px - var(--safe-top) - var(--safe-bottom)) * 35 / 38));
+  aspect-ratio: 35 / 38;
+}
+
+.print-lb-backdrop.is-clean .print-lb-35mm-stage.is-landscape {
+  width: min(92vw, 720px, calc((100dvh - 64px - var(--safe-top) - var(--safe-bottom)) * 38 / 35));
+}
+
+.print-lb-backdrop.is-clean .print-lb-35mm-stage.is-portrait {
+  width: min(92vw, 720px, calc((100dvh - 64px - var(--safe-top) - var(--safe-bottom)) * 35 / 38));
 }
 
 .print-lb-photo-frame {
@@ -3262,6 +3275,26 @@ body::-webkit-scrollbar {
   background: #0d0c0a;
 }
 
+.print-lb-35mm-stage.is-landscape .print-lb-photo-frame.is-35mm-gate {
+  position: absolute;
+  left: 2.6316%;
+  top: 15.7143%;
+  width: 94.7368%;
+  height: 68.5714%;
+  max-width: none;
+  max-height: none;
+}
+
+.print-lb-35mm-stage.is-portrait .print-lb-photo-frame.is-35mm-gate {
+  position: absolute;
+  left: 15.7143%;
+  top: 2.6316%;
+  width: 68.5714%;
+  height: 94.7368%;
+  max-width: none;
+  max-height: none;
+}
+
 .print-lb-img {
   display: block;
   max-width: min(84vw, 620px);
@@ -3271,8 +3304,49 @@ body::-webkit-scrollbar {
   object-fit: contain;
 }
 
+.print-lb-img.is-35mm-img {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  object-fit: cover;
+}
+
+.print-lb-img-placeholder {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.print-lb-35mm-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.print-lb-35mm-overlay.is-portrait {
+  inset: auto;
+  left: 50%;
+  top: 50%;
+  width: calc(100% * 38 / 35);
+  height: calc(100% * 35 / 38);
+  max-width: none;
+  transform: translate(-50%, -50%) rotate(-90deg);
+  transform-origin: center center;
+}
+
 .print-lb-backdrop.is-clean .print-lb-img {
   max-height: calc(100dvh - 64px - var(--safe-top) - var(--safe-bottom));
+}
+
+.print-lb-backdrop.is-clean .print-lb-img.is-35mm-img {
+  max-height: none;
 }
 
 .print-lb-loading {

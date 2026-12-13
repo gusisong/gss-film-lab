@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { BorderMode, FrameRecord, getStockMeta } from "../types/api";
+import { BorderMode, FrameRecord, getBorder35mmImage, getStockMeta } from "../types/api";
 import { SegmentedDetentControl } from "./DarkroomControls";
 import { IconBack, IconExportTray } from "./icons/EtchedIcons";
 import { formatExifSummary } from "../utils/dateFormat";
@@ -46,17 +46,24 @@ export function PrintLightboxModal({
   const frame = frames[activeIndex] ?? frames[0] ?? null;
   const [cleanMode, setCleanMode] = useState(false);
   const [zoom, setZoom] = useState(1);
+  const [settledZoom, setSettledZoom] = useState(1);
   const [imgLoadedId, setImgLoadedId] = useState<string | null>(null);
+  const [border35mmFallback, setBorder35mmFallback] = useState(false);
 
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const sheetRef = useRef<HTMLDivElement | null>(null);
+  const contentBoxRef = useRef<HTMLDivElement | null>(null);
+  const imgRef = useRef<HTMLImageElement | null>(null);
   const isClosingRef = useRef(false);
   const closeTimerRef = useRef<number | null>(null);
 
   const scaleRef = useRef(1);
+  const settledZoomRef = useRef(1);
   const panXRef = useRef(0);
   const panYRef = useRef(0);
+  const baseSheetSizeRef = useRef<{ w: number; h: number } | null>(null);
+  const baseContentSizeRef = useRef<{ w: number; h: number } | null>(null);
   const activeIndexRef = useRef(activeIndex);
   activeIndexRef.current = activeIndex;
   const framesLengthRef = useRef(frames.length);
@@ -72,27 +79,51 @@ export function PrintLightboxModal({
     moved: boolean;
   } | null>(null);
 
+  const currentBorder = frame ? (printBorders[frame.id] ?? defaultBorder) : defaultBorder;
+
+  const captureBaseSizes = useCallback(() => {
+    const sheet = sheetRef.current;
+    if (!sheet) return;
+    if (settledZoomRef.current <= 1.02) {
+      const sheetW = sheet.offsetWidth;
+      const sheetH = sheet.offsetHeight;
+      if (sheetW > 0 && sheetH > 0) {
+        baseSheetSizeRef.current = { w: sheetW, h: sheetH };
+      }
+      const box =
+        currentBorder === "35mm" ? contentBoxRef.current : imgRef.current;
+      if (box && box.offsetWidth > 0 && box.offsetHeight > 0) {
+        baseContentSizeRef.current = { w: box.offsetWidth, h: box.offsetHeight };
+      }
+    }
+  }, [currentBorder]);
+
   const writeSheetTransform = useCallback(
-    (x: number, y: number, s: number, animate: boolean) => {
+    (x: number, y: number, totalScale: number, animate: boolean) => {
       const el = sheetRef.current;
       if (!el) return;
+      const relScale = totalScale / Math.max(1, settledZoomRef.current);
       el.style.transition = animate
-        ? "transform 360ms cubic-bezier(0.22, 1, 0.36, 1)"
+        ? "transform 280ms cubic-bezier(0.22, 1, 0.36, 1)"
         : "none";
-      el.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0) scale(${s.toFixed(4)})`;
+      el.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0) scale(${relScale.toFixed(4)})`;
     },
     []
   );
 
-  const clampPan = useCallback((x: number, y: number, s: number) => {
+  const clampPan = useCallback((x: number, y: number, totalScale: number) => {
     const vp = viewportRef.current;
     const sheet = sheetRef.current;
-    if (!vp || !sheet || s <= 1.001) return { x: 0, y: 0 };
+    if (!vp || !sheet || totalScale <= 1.001) return { x: 0, y: 0 };
     const vpRect = vp.getBoundingClientRect();
-    const baseW = sheet.offsetWidth;
-    const baseH = sheet.offsetHeight;
-    const maxX = Math.max(0, (baseW * s - vpRect.width) / 2 + 24);
-    const maxY = Math.max(0, (baseH * s - vpRect.height) / 2 + 24);
+    const baseW =
+      baseSheetSizeRef.current?.w ??
+      sheet.offsetWidth / Math.max(1, settledZoomRef.current);
+    const baseH =
+      baseSheetSizeRef.current?.h ??
+      sheet.offsetHeight / Math.max(1, settledZoomRef.current);
+    const maxX = Math.max(0, (baseW * totalScale - vpRect.width) / 2 + 24);
+    const maxY = Math.max(0, (baseH * totalScale - vpRect.height) / 2 + 24);
     return {
       x: Math.max(-maxX, Math.min(maxX, x)),
       y: Math.max(-maxY, Math.min(maxY, y)),
@@ -175,11 +206,20 @@ export function PrintLightboxModal({
 
   useEffect(() => {
     scaleRef.current = 1;
+    settledZoomRef.current = 1;
     panXRef.current = 0;
     panYRef.current = 0;
+    baseSheetSizeRef.current = null;
+    baseContentSizeRef.current = null;
     setZoom(1);
+    setSettledZoom(1);
+    setBorder35mmFallback(false);
     writeSheetTransform(0, 0, 1, false);
-  }, [frame?.id, writeSheetTransform]);
+  }, [frame?.id, currentBorder, cleanMode, writeSheetTransform]);
+
+  useLayoutEffect(() => {
+    writeSheetTransform(panXRef.current, panYRef.current, scaleRef.current, false);
+  }, [settledZoom, writeSheetTransform]);
 
   useEffect(() => {
     return () => {
@@ -211,24 +251,28 @@ export function PrintLightboxModal({
       if (!vp) return;
       if (scaleRef.current > 1.05) {
         scaleRef.current = 1;
+        settledZoomRef.current = 1;
         panXRef.current = 0;
         panYRef.current = 0;
         setZoom(1);
-        writeSheetTransform(0, 0, 1, true);
+        setSettledZoom(1);
+        writeSheetTransform(0, 0, 1, false);
         return;
       }
+      captureBaseSizes();
       const nextS = 2.6;
       const r = vp.getBoundingClientRect();
       const cx = clientX - (r.left + r.width / 2);
       const cy = clientY - (r.top + r.height / 2);
       const clamped = clampPan(-cx * (nextS - 1), -cy * (nextS - 1), nextS);
       scaleRef.current = nextS;
+      settledZoomRef.current = nextS;
       panXRef.current = clamped.x;
       panYRef.current = clamped.y;
       setZoom(nextS);
-      writeSheetTransform(clamped.x, clamped.y, nextS, true);
+      setSettledZoom(nextS);
     },
-    [clampPan, writeSheetTransform]
+    [captureBaseSizes, clampPan, writeSheetTransform]
   );
 
   useEffect(() => {
@@ -269,6 +313,7 @@ export function PrintLightboxModal({
     const onTouchStart = (e: TouchEvent) => {
       if (e.touches.length === 2) {
         clearSingleTap();
+        captureBaseSizes();
         mode = "pinch";
         const [t0, t1] = [e.touches[0], e.touches[1]];
         startPinchDist = Math.max(10, Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY));
@@ -358,12 +403,18 @@ export function PrintLightboxModal({
         if (e.touches.length === 0) {
           const finalScale = scaleRef.current <= 1.03 ? 1 : scaleRef.current;
           scaleRef.current = finalScale;
+          settledZoomRef.current = finalScale;
           if (finalScale === 1) {
             panXRef.current = 0;
             panYRef.current = 0;
-            writeSheetTransform(0, 0, 1, true);
+            writeSheetTransform(0, 0, 1, false);
+          } else {
+            const clamped = clampPan(panXRef.current, panYRef.current, finalScale);
+            panXRef.current = clamped.x;
+            panYRef.current = clamped.y;
           }
           setZoom(finalScale);
+          setSettledZoom(finalScale);
           mode = "none";
         }
         return;
@@ -466,14 +517,15 @@ export function PrintLightboxModal({
       vp.removeEventListener("touchend", onTouchEnd);
       vp.removeEventListener("touchcancel", onTouchEnd);
     };
-  }, [clampPan, toggleDoubleTapZoom, writeSheetTransform]);
+  }, [captureBaseSizes, clampPan, toggleDoubleTapZoom, writeSheetTransform]);
 
   if (!frame) return null;
 
-  const currentBorder = printBorders[frame.id] ?? defaultBorder;
   const fullResUrl = !isDemoMode
     ? `/api/v1/frames/${encodeURIComponent(frame.id)}/print?border=none&v=${frame.render_generation}`
     : frame.print_url ?? frame.contact_url ?? "";
+  const placeholderUrl = frame.contact_url ?? frame.contact_thumb_url ?? "";
+  const isFullLoaded = imgLoadedId === frame.id;
   const stockMeta = getStockMeta(frame.params.stock);
   const exifText = formatExifSummary([
     frame.aperture,
@@ -481,6 +533,26 @@ export function PrintLightboxModal({
     frame.iso ? `ISO ${frame.iso}` : null,
   ]);
   const isPortrait = frame.height > frame.width;
+  const border35mmSrc = border35mmFallback
+    ? "/borders/35mm/generic.webp"
+    : getBorder35mmImage(frame.params.stock);
+
+  const isLayoutZoomed = settledZoom > 1.05 && baseContentSizeRef.current !== null;
+  const zoomedContentStyle = isLayoutZoomed
+    ? {
+        width: `${Math.round(baseContentSizeRef.current!.w * settledZoom)}px`,
+        height: `${Math.round(baseContentSizeRef.current!.h * settledZoom)}px`,
+        maxWidth: "none",
+        maxHeight: "none",
+      }
+    : undefined;
+
+  const dimsLabel =
+    frame.width > 0 && frame.height > 0
+      ? isPortrait
+        ? `${Math.min(frame.width, frame.height)}×${Math.max(frame.width, frame.height)}`
+        : `${Math.max(frame.width, frame.height)}×${Math.min(frame.width, frame.height)}`
+      : "";
 
   return (
     <div
@@ -512,7 +584,7 @@ export function PrintLightboxModal({
               </>
             )}
             <span>·</span>
-            <span>24MP</span>
+            <span>{isFullLoaded ? (dimsLabel ? `24MP · ${dimsLabel}` : "24MP") : "24MP · LOADING"}</span>
           </div>
 
           <span className="print-lb-counter mono">
@@ -570,36 +642,81 @@ export function PrintLightboxModal({
           ref={sheetRef}
           className={`print-lb-sheet is-mode-${currentBorder} ${
             isPortrait ? "is-portrait" : "is-landscape"
-          }`}
+          } ${isLayoutZoomed ? "is-zoomed" : ""}`}
           style={{ cursor: zoom > 1 ? "grab" : "zoom-in" }}
         >
-          {currentBorder === "35mm" && (
-            <div className="print-lb-35mm-rebate-top mono" aria-hidden="true">
-              <span>{stockMeta.edgeMark}</span>
-              <span>{frame.frame_number}</span>
-            </div>
-          )}
-          <div className="print-lb-photo-frame">
-            {fullResUrl && (
-              <img
-                src={fullResUrl}
-                alt={frame.original_filename}
-                className="print-lb-img"
-                decoding="async"
-                draggable={false}
-                onLoad={() => setImgLoadedId(frame.id)}
-              />
-            )}
-            {imgLoadedId !== frame.id && (
-              <div className="print-lb-loading mono" aria-hidden="true">
-                <span className="safelight-orb" />
+          {currentBorder === "35mm" ? (
+            <div
+              ref={contentBoxRef}
+              className={`print-lb-35mm-stage ${isPortrait ? "is-portrait" : "is-landscape"}`}
+              style={zoomedContentStyle}
+            >
+              <div className="print-lb-photo-frame is-35mm-gate">
+                {placeholderUrl && !isFullLoaded && (
+                  <img
+                    src={placeholderUrl}
+                    alt=""
+                    aria-hidden="true"
+                    className="print-lb-img-placeholder"
+                    draggable={false}
+                  />
+                )}
+                {fullResUrl && (
+                  <img
+                    ref={imgRef}
+                    src={fullResUrl}
+                    alt={frame.original_filename}
+                    className="print-lb-img is-35mm-img"
+                    decoding="async"
+                    draggable={false}
+                    onLoad={() => setImgLoadedId(frame.id)}
+                  />
+                )}
+                {!isFullLoaded && !placeholderUrl && (
+                  <div className="print-lb-loading mono" aria-hidden="true">
+                    <span className="safelight-orb" />
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-          {currentBorder === "35mm" && (
-            <div className="print-lb-35mm-rebate-bottom mono" aria-hidden="true">
-              <span>{frame.frame_number}</span>
-              <span>{stockMeta.processLabel}</span>
+              <img
+                src={border35mmSrc}
+                alt=""
+                aria-hidden="true"
+                className={`print-lb-35mm-overlay ${isPortrait ? "is-portrait" : ""}`}
+                draggable={false}
+                onError={() => {
+                  if (!border35mmFallback) setBorder35mmFallback(true);
+                }}
+              />
+            </div>
+          ) : (
+            <div className="print-lb-photo-frame">
+              {placeholderUrl && !isFullLoaded && (
+                <img
+                  src={placeholderUrl}
+                  alt=""
+                  aria-hidden="true"
+                  className="print-lb-img-placeholder"
+                  draggable={false}
+                />
+              )}
+              {fullResUrl && (
+                <img
+                  ref={imgRef}
+                  src={fullResUrl}
+                  alt={frame.original_filename}
+                  className="print-lb-img"
+                  style={zoomedContentStyle}
+                  decoding="async"
+                  draggable={false}
+                  onLoad={() => setImgLoadedId(frame.id)}
+                />
+              )}
+              {!isFullLoaded && !placeholderUrl && (
+                <div className="print-lb-loading mono" aria-hidden="true">
+                  <span className="safelight-orb" />
+                </div>
+              )}
             </div>
           )}
         </div>

@@ -1,0 +1,165 @@
+# GSS Film Lab — 27 款在编胶卷物理基线审计、官方手册交叉检验与 Stage 2F 标定基准
+
+> **文档性质**：本项目胶片渲染基线核心技术资产（Stage 2F 及后续所有乳剂/相纸/颗粒/光晕标定的唯一基准）。  
+> **上游锁定版本**：`noahhaasis/negs` commit `91bf26d8420ce77f8a6cd957af82519fdc088b91`（含上游 `spektrafilm` experimental `28bf883` 与 `fotufilm-engine` `96623ba`）。  
+> **机器可读快照**：[`docs/references/negs_91bf26d8_baseline_snapshot.json`](./references/negs_91bf26d8_baseline_snapshot.json)（完整记录 27 款胶卷与 11 款相纸的实测密度斜率、Dmax、颗粒、DIR 偶联剂、中性滤镜与历史差异）。  
+> **审计日期**：2026-12-13
+
+---
+
+## 1. 上游依赖锁定与 27 款胶卷数据血统
+
+`gss-film-lab` 在编共计 **27 款胶卷**（E-6 反转片 3 款 + C-41 彩负 11 款 + 电影/去碳层电影卷 6 款 + 黑白银盐 7 款），底层全部调用 `noahhaasis/negs`（Rust 重写的物理光谱渲染管线 `spektrafilm-cli`）。经逐一核查 `data/profiles/*.json` 的 `metadata` 与 `data/CHANGELOG.txt`，27 款胶卷的真实数据来源分为三类：
+
+1. **原生 `spektrafilm`（16 款 · 均源自官方技术手册/实测光谱数据，`manufacturer_data: true`）**：
+   - E-6（2 款）：`fuji_provia_100f`、`kodak_ektachrome_e100`
+   - C-41（9 款）：`kodak_portra_160`、`kodak_portra_400`、`kodak_portra_800`、`kodak_ektar_100`、`kodak_gold_200`、`kodak_ultramax_400`、`fuji_pro_400h`、`fuji_superia_xtra_400`、`fuji_c200`
+   - 电影（4 款）：`kodak_vision3_50d`、`kodak_vision3_250d`、`kodak_vision3_200t`、`kodak_vision3_500t`
+   - 黑白（1 款）：`kodak_double_x_5222`（`kodak_doublex`）
+2. **经 `Fotufilm` 移植或 `negs` 自建并核对官方手册（8 款，`manufacturer_data: true`, `approximate: false`）**：
+   - E-6（1 款）：`fuji_velvia_50`（Fotufilm 移植，官方手册曲线）
+   - C-41（1 款）：`kodak_aerocolor_iv_2460`（Fotufilm 移植，官方 Kodak AS-2652 手册）
+   - 黑白（6 款）：`ilford_fp4_plus`、`ilford_hp5_plus`、`ilford_delta_3200`、`kodak_tmax_100`（Kodak F-4016）、`fuji_acros_100_ii`（Fujifilm AF3-0259E）、`kodak_trix_400`（`negs` 依据 Kodak F-4017 自建 `kodak_trix400_d76_8min`）
+3. **无官方手册、由实拍样张反推建模（3 款，`manufacturer_data: false`）**：
+   - `harman_phoenix_200`（`approximate: true`）
+   - `cinestill_400d`（`approximate: true`）
+   - `cinestill_800t`（`approximate: false`，颗粒/部分参数借用 Vision3 500T）
+
+---
+
+## 2. Stage 2F 标定前 `gss-film-lab` vs `negs` 原生默认配置逐项审计
+
+对照 `modal_worker/pipeline.py`、`modal_worker/profiles/house_calibration.json`（`0.6.0-stage0-negs-as-shot`）与 `negs` 原生默认配置（`data/sidecar-defaults/v3.json`、`crates/spektrafilm-core/src/params.rs`、`pipeline.rs`）：
+
+| 物理模块 | `negs` 原生默认行为 | Stage 2F 之前我方实际传参 | 审计结论与物理影响 |
+|---|---|---|---|
+| **光晕 & 乳剂散射** (`film_render.halation`) | **`active: true`**；同时执行 Pass 1 乳剂内光学散射（`scatter_amount: 1.0`, `scatter_core_um: [2.2, 2.0, 1.6]`, `scatter_tail_um: [9.3, 9.7, 9.1]`）与 Pass 2 背反射光晕（按 `(use, antihalation)` 分三档） | `negative_defaults` 与 `positive_defaults` 均硬编码 **`"halation": {"active": false}`** | 🔴 **严重偏离**：不仅阉割了 CineStill 400D/800T 与 Phoenix 200 的真实无/弱防光晕红晕，还一并关闭了全部 27 款胶卷的乳剂内部光学散射（MTF 光学柔化），加剧“数码锐利感”。 |
+| **迫冲颗粒表** (`stock_rms_granularity`) | `NORMAL` 留空由 `grain.toml` 解析；支持电影卷**三通道非对称颗粒**（如 Vision3 250D `[10, 11, 18]`、500T `[9, 13, 30]`）与黑白高 RMS（`7–19`） | `NORMAL` 正常继承 `grain.toml`；但 **`PUSH +1/+2` 时读取 `house_calibration.json` 标量表强行覆盖 `[s, s, s]`** | 🔴 **严重 Bug（颗粒倒挂）**：旧表沿用低估标量，导致 `PUSH +1`（×1.25）后 Tri-X 400（`17 → 8.125`）、HP5（`16 → 8.125`）、Delta 3200（`19 → 10.625`）、Vision3 250D（`[10,11,18] → [5,5,5]`）、500T/800T（`[9,13,30] → [6.25,6.25,6.25]`）**迫冲颗粒反而比正常冲洗细 2–5 倍**。 |
+| **相纸配对** (`--paper`) | 读取胶卷 `info.target_print`（26/27 有定义，`Double-X` 无） | 26/27 与 `target_print` 一致；`Double-X` 配 `ilford_mgrc_deluxe_grade2`（`negs` 黑白电影印片为 `kodak_2302`） | 🟡 **解释了 Fuji Pro 400H 口味偏重**：`fujifilm_crystal_archive_typeii` 中调斜率（`gamma_rgb = [2.41, 2.06, 2.07]`）比 `kodak_portra_endura`（`[2.09, 1.73, 1.79]`）**陡峭约 16–19%**，而 Pro 400H 底片自身斜率仅 `[0.48, 0.47, 0.58]`（比 Portra 400 更柔和）。 |
+| **相机曝光 & 放大机补偿** | `camera.auto_exposure: true`；`enlarger.print_exposure_compensation: true` + `normalize_print_exposure: true` | `camera.auto_exposure: false`（ADR-006 锁定保留 Leica M10 手动曝光）；放大机两项保持 `true` | 🟡 **物理正确但影响预期**：两项补偿全开时，卷级 `EI (+2/3 / +1 EV)` 会把高光/暗部拉入肩部或线性区，但放大机自动测光会把中灰亮度拉回同一中灰基准；单帧明暗由放大机 `exposure_ev`（`2 ** (-ev)`）控制。 |
+| **DIR 偶联剂 & 片基** | `dir_couplers.active: true`，自动加载 `couplers.toml`（含 11 款陡曲线缩放防折叠） | 未覆盖，100% 透传 `negs` 原生 | ✅ **完全一致**。 |
+| **眩光 / 白场 / LUT** | `glare.active: true` (`3%`)；`scanner.white_correction: false`；`use_enlarger_lut: false` / `use_scanner_lut: false` | 反转片关 `glare`、开 `white_correction: true`；全卷开 `use_luts: true`（`17³` LUT）；负片保留 `print_render.glare` | 🟡 **待矩阵校验**：`white_correction: true` 会把暗调反转片最亮点强行拉到 0.98；`17³` LUT 加速渲染但对高饱和色调的精度需与全光谱对比。 |
+
+---
+
+## 3. 全部 27 款胶卷参数与官方手册交叉检验总表
+
+> **说明**：`negs` `RMS` 为 ISO 6328 弥散颗粒度（48 µm 孔径、净密度 D=1.0 时 $\sigma_D \times 1000$）。现代 Kodak 静态彩负（Portra/Ektar）官方手册仅发布 **Print Grain Index (PGI)**（8×10" 放印目视指数，25 为刚可见阈值，每差 4 为 1 个 JND），官方声明不能直接与 RMS 线性换算。`Gamma (RGB)` 为基于 `density_curves` `log_exposure ∈ [-0.6, +0.6]` 区间测算的中调斜率（反转片为负斜率）。
+
+### 3.1 E-6 彩色反转片（3 款 · `--scan-film` 直接透射扫描）
+
+| Stock ID | 血统 | 防光晕 | `negs` Gamma (RGB) | `negs` Dmax | `negs` RMS | Stage 2F 前 `hc` RMS | 官方手册对照与交叉判断 |
+|---|---|---|---|---|---|---|---|
+| `fuji_provia_100f` | 原生（官方） | `strong` | `[-1.03, -0.98, -0.82]` | `[2.55, 2.55, 2.07]` | `[8.0, 8.0, 8.0]` | `8.0` | ✅ 富士官方手册 RMS **8**、中性线性色调，高度吻合。 |
+| `kodak_ektachrome_e100` | 原生（官方） | `strong` | `[-0.93, -0.99, -0.95]` | `[2.51, 2.80, 2.81]` | `[8.0, 8.0, 8.0]` | `8.0` | ✅ 柯达 E-4000 手册 RMS **8**、低反差高宽容反转片，高度吻合。 |
+| `fuji_velvia_50` | 移植（官方） | `weak` | `[-1.25, -1.05, -1.11]` | `[3.25, 3.73, 3.61]` | `[9.0, 9.0, 9.0]` | `9.0` | ✅ 富士官方手册 RMS **9**、高反差高饱和（`couplers.toml` 已做 `0.696×` 防折叠缩放），高度吻合。 |
+
+### 3.2 C-41 彩色负片（11 款）
+
+| Stock ID | 血统 | 默认相纸 | 防光晕 | `negs` Gamma (RGB) | `negs` RMS | Stage 2F 前 `hc` | 官方手册对照与交叉判断 |
+|---|---|---|---|---|---|---|---|
+| `kodak_portra_160` | 原生（官方） | `kodak_portra_endura` | `strong` | `[0.54, 0.49, 0.55]` | `[3.5, 3.5, 3.5]` | `3.5` | 🟡 官方 PGI **~9**（极细），低反差自然肤色；24MP 颗粒极微弱。 |
+| `kodak_portra_400` | 原生（官方） | `kodak_portra_endura` | `strong` | `[0.53, 0.49, 0.57]` | `[4.5, 4.5, 4.5]` | `4.5` | 🟡 官方 PGI **~14**（细腻 T-Grain），曲线极佳；24MP 颗粒偏轻。 |
+| `kodak_portra_800` | 原生（官方） | `kodak_portra_endura` | `strong` | `[0.52, 0.48, 0.53]` | `[6.0, 6.0, 6.0]` | `5.5` ⚠️ | 🟡 官方 PGI **~18**（高感可控颗粒）；旧 `hc` 5.5 偏低。 |
+| `kodak_ektar_100` | 原生（官方） | `kodak_portra_endura` | `strong` | `[0.61, 0.53, 0.59]` | `[4.0, 4.0, 4.0]` | `4.0` | ✅ 官方 PGI **~8**（全系最细之一）、高反差高饱和（注：`negs` 4.0 略高于 Portra 160 的 3.5）。 |
+| `kodak_gold_200` | 原生（官方） | `kodak_portra_endura` | `weak` | `[0.54, 0.50, 0.57]` | `[5.0, 5.0, 5.0]` | `4.5` ⚠️ | 🟡 经典暖调消费卷；旧 `hc` 4.5 偏低。 |
+| `kodak_ultramax_400` | 原生（官方） | `kodak_portra_endura` | `weak` | `[0.51, 0.48, 0.53]` | `[6.0, 6.0, 6.0]` | `5.2` ⚠️ | 🟡 消费级 400 度卷；旧 `hc` 5.2 偏低；24MP 下 6.0 仍较干净。 |
+| `kodak_aerocolor_iv_2460` | 移植（AS-2652） | `kodak_portra_endura` | `weak` | `[0.50, 0.46, 0.62]` | `[8.5, 8.5, 8.5]` | `3.2` 🔴 | ✅ `negs` 8.5 严格吻合 Kodak AS-2652（C-41 3:15 显影 RMS **8.5**）；🔴 旧 `hc` `3.2` 严重错误；透明 Estar 片基有轻微漏光晕特性。 |
+| `fuji_pro_400h` | 原生（官方） | `fujifilm_crystal_archive_typeii` | `strong` | `[0.48, 0.47, 0.58]` | `[4.0, 4.0, 4.0]` | `4.5` ⚠️ | 🟡 富士官方 RMS **4**、底片极其柔和（0.48）；**反差偏硬源自配对相纸过陡**，须矩阵对比 `kodak_portra_endura`。 |
+| `fuji_superia_xtra_400` | 原生（官方） | `fujifilm_crystal_archive_typeii` | `weak` | `[0.57, 0.58, 0.74]` | `[4.0, 4.0, 4.0]` | `5.0` ⚠️ | 🟡 富士官方 RMS **4**，蓝层陡峭（`0.74`，冷绿阴影）；配富士相纸偏硬。 |
+| `fuji_c200` | 原生（官方） | `fujifilm_crystal_archive_typeii` | `weak` | `[0.54, 0.55, 0.68]` | `[4.0, 4.0, 4.0]` | `4.5` ⚠️ | 🟡 富士官方 RMS **4**，消费级高反差色彩。 |
+| `harman_phoenix_200` | 移植（**样张反推**） | `kodak_portra_endura` | `weak` | `[1.08, 1.15, 1.25]` | `[9.5, 9.5, 9.5]` | `6.0` 🔴 | 🟡 高反差（gamma > 1.0）与明显颗粒（9.5）非常传神；🔴 需启用 `halation` 还原其无防碳层高光红/橙晕，并修正 `hc`。 |
+
+### 3.3 电影卷 & 去碳层电影卷（6 款）
+
+| Stock ID | 血统 | 默认相纸 | 防光晕 | `negs` Gamma (RGB) | `negs` RMS | Stage 2F 前 `hc` | 官方手册对照与交叉判断 |
+|---|---|---|---|---|---|---|---|
+| `cinestill_400d` | 移植（**样张反推**） | `kodak_portra_endura` | **`no`** | `[0.48, 0.56, 0.54]` | **`[4.0, 4.0, 4.0]`** 🔴 | `4.5` | 🔴 **双重失真**：① 必须开启 `halation` 还原去碳层招牌红晕；② `negs` 给 `[4,4,4]` 远细于同源 Vision3 250D（`[10,11,18]`），导致实测成片几乎无颗粒。 |
+| `cinestill_800t` | 移植（**无手册**） | `kodak_portra_endura` | **`no`** | `[0.47, 0.57, 0.55]` | `[9.0, 13.0, 30.0]` | `5.0` 🔴 | 🟡 `negs` 正确沿用 Vision3 500T 三通道颗粒与 `BB3200`；🔴 必须开启 `halation` 还原去碳层红晕，并修复 `hc` 迫冲倒挂。 |
+| `kodak_vision3_50d` | 原生（官方） | `kodak_2383` | `strong` | `[0.45, 0.46, 0.52]` | `[7.0, 7.0, 12.0]` | `3.0` 🔴 | ✅ 电影级极细低反差，配 2383 正宗；🔴 修复 `hc` 倒挂。 |
+| `kodak_vision3_250d` | 原生（官方） | `kodak_2383` | `strong` | `[0.46, 0.44, 0.51]` | `[10.0, 11.0, 18.0]` | `4.0` 🔴 | ✅ 1:1 真实颗粒与电影色彩俱佳；🔴 修复 `hc` 倒挂。 |
+| `kodak_vision3_200t` | 原生（官方） | `kodak_2383` | `strong` | `[0.46, 0.42, 0.50]` | `[7.0, 8.0, 17.0]` | `3.8` 🔴 | ✅ 吻合柯达官方“200T 拥有 100 速胶片颗粒结构”；🔴 修复 `hc` 倒挂。 |
+| `kodak_vision3_500t` | 原生（官方） | `kodak_2383` | `strong` | `[0.47, 0.40, 0.52]` | `[9.0, 13.0, 30.0]` | `5.0` 🔴 | ✅ 高感电影颗粒（蓝层 30 还原暗部彩色颗粒）；🔴 修复 `hc` 倒挂。 |
+
+### 3.4 黑白银盐负片（7 款）
+
+| Stock ID | 血统 | 默认相纸 | 防光晕 | `negs` 默认显影时间 | `negs` RMS | Stage 2F 前 `hc` | 官方手册对照与交叉判断 |
+|---|---|---|---|---|---|---|---|
+| `ilford_fp4_plus` | 移植（官方核对） | `ilford_mgrc_deluxe_grade2` | `strong` | `[6, 8, 9]` | `[10.0]` | `4.5` 🔴 | ✅ 吻合官方/电影同源 RMS **10**；🔴 修复 `hc` 倒挂。 |
+| `ilford_hp5_plus` | 移植（官方核对） | `ilford_mgrc_deluxe_grade2` | `strong` | `[6.5, 9.5, 14]` | `[16.0]` | `6.5` 🔴 | ✅ 吻合官方经典立方银盐 RMS **16**；🔴 修复 `hc` 倒挂。 |
+| `ilford_delta_3200` | 移植（官方核对） | `ilford_mgrc_deluxe_grade2` | `strong` | `[7, 9, 12, 16]` | `[19.0]` | `8.5` 🔴 | ✅ 全系最粗黑白核壳晶粒（19）；🔴 修复 `hc` 倒挂。 |
+| `kodak_tmax_100` | 移植（F-4016） | `ilford_mgrc_deluxe_grade2` | `strong` | `[6.0, 7.5]` | `[8.0]` | `4.0` 🔴 | ✅ 吻合 Kodak F-4016 官方 RMS **8**（超细 T-Grain）；🔴 修复 `hc` 倒挂。 |
+| `kodak_trix_400` | `negs` 自建（F-4017） | `ilford_mgrc_deluxe_grade2` | `strong` | `[8]` (D-76) | `[17.0]` | `6.5` 🔴 | ✅ 吻合 Kodak F-4017 官方 RMS **17**；🔴 修复 `hc` 倒挂。 |
+| `kodak_double_x_5222` | 原生（官方） | `ilford_mgrc_deluxe_grade2` (`negs`: 无) | `strong` | `[4, 5, 6.5, 9, 12]` | `[14.0]` | `6.0` 🔴 | ✅ 吻合柯达 5222 官方 RMS **14**；可对比 `kodak_2302` 电影黑白正片；🔴 修复 `hc` 倒挂。 |
+| `fuji_acros_100_ii` | 移植（AF3-0259E） | `ilford_mgrc_deluxe_grade2` | `strong` | `[4, 7, 10]` | `[7.0]` | `3.5` 🔴 | ✅ 吻合富士 AF3-0259E 官方 RMS **7**（全系最细黑白）；🔴 修复 `hc` 倒挂。 |
+
+---
+
+## 4. `negs` 全部 11 款相纸 Profile 实测光学曲线对比
+
+| Paper ID | 类型 | 中调斜率 `gamma_rgb`（`[-0.4, +0.4]`） | `dmax` (RGB) | 物理特性定位 |
+|---|---|---|---|---|
+| `kodak_portra_endura` | 彩色相纸 | `[2.09, 1.73, 1.79]` | `[2.46, 2.07, 1.82]` | **柔和低反差人像/日常通用相纸**（默认基准） |
+| `kodak_ektacolor_edge` | 彩色相纸 | `[2.19, 1.88, 1.84]` | `[2.42, 1.94, 1.77]` | 中等反差消费冲印相纸，微高于 Portra Endura |
+| `kodak_supra_endura` | 彩色相纸 | `[2.46, 1.87, 2.01]` | `[2.48, 2.01, 1.93]` | 红/蓝反差增强型 |
+| `kodak_endura_premier` | 彩色相纸 | `[2.52, 2.03, 2.18]` | `[2.43, 1.89, 1.91]` | 现代高反差高饱和商业相纸 |
+| `kodak_ultra_endura` | 彩色相纸 | `[2.19, 1.50, 2.19]` | `[2.51, 1.52, 2.02]` | 高饱和商业相纸（绿通道较特殊） |
+| `fujifilm_crystal_archive_typeii` | 彩色相纸 | `[2.41, 2.06, 2.07]` | `[2.43, 2.20, 1.96]` | **反差明显偏陡（比 Portra Endura 陡 16–19%）**，导致富士负片直出偏硬偏浓 |
+| `agfa_print_cp30` | 彩色相纸 | `[2.38, 1.79, 1.78]` | `[3.60, 3.10, 2.82]` | 极高 Dmax 深黑阶调 |
+| `kodak_2383` | 电影印片正片 | `[2.36, 1.97, 1.85]` | `[3.38, 3.47, 3.20]` | Vision3 电影卷标准高密度印片正片 |
+| `kodak_2393` | 电影印片正片 | `[2.39, 1.92, 1.87]` | `[4.36, 4.58, 4.38]` | 超高密度电影正片 |
+| `kodak_2302` | 黑白电影正片 | `[1.44, 1.64, 1.78]` | `[3.51, 3.91, 4.61]` | 电影黑白印片（适合 `Double-X 5222` 对比） |
+| `ilford_mgrc_deluxe_grade2` | 黑白 RC 相纸 | `[2.12]` | `[2.04]` | 标准 2 号反差黑白 RC 相纸 |
+
+---
+
+## 5. 光晕（Halation）与乳剂内散射（Emulsion Scatter）物理把关
+
+深入检查 `crates/spektrafilm-model/src/diffusion.rs`（`apply_halation_um`）与 `crates/spektrafilm-core/src/pipeline.rs`（`halation_preset`）可知，`negs` 的 `halation` 开关实际上包含 **两个彼此独立的物理通道**：
+
+1. **Pass 1：乳剂内部光学散射（`scatter_amount`，微米尺度 `2–9 µm`）**：
+   - `scatter_core_um: [2.2, 2.0, 1.6]` + `scatter_tail_um: [9.3, 9.7, 9.1]`（权重 `[0.78, 0.65, 0.67]`）。
+   - 模拟入射光在多层卤化银乳剂内部发生真实光学散射造成的微米级 MTF 柔化（让 24MP 锐利数字镜头边缘融入乳剂纹理，**绝非戏剧化的红晕**）。
+2. **Pass 2：片基背反射红光晕（`halation_amount`，宏观尺度 `50–65 µm`，多轮反弹衰减）**：
+   - `no`（`[0.30, 0.10, 0.015]`）：强红光晕，适用于**真正缺少防光晕碳层（Remjet）或防光晕涂层**的电影拆卷/实验卷。
+   - `weak`（`[0.08, 0.02, 0.0]`）：消费卷与透明片基卷自带的微弱红色高光溢出。
+   - `strong`（`[0.015, 0.005, 0.0]`）：现代带强力防光晕底层的专业负片/黑白/反转片，在极高点光源下仅有极其微弱的理论漏光。
+
+**Stage 2F 把关策略（杜绝“数码强加戏剧性假红晕”）**：
+* **全系开启 Pass 1 乳剂内散射**：`negative_defaults.halation` 与 `positive_defaults.halation` 设为 `{"active": true, "scatter_amount": 1.0, "halation_amount": 0.0}`，为全部 27 款胶卷恢复真实物理乳剂 MTF。
+* **Pass 2 背反射光晕严格按真实物理构造白名单开启**：
+  * `cinestill_400d` / `cinestill_800t`（无 Remjet 碳层）：`halation_amount: 1.0`（完整激活 `no` 档 `[0.30, 0.10, 0.015]`）；
+  * `harman_phoenix_200`（无常规防光晕层，高光明显红/金溢出）：`halation_amount: 1.0`（激活 `weak` 档 `[0.08, 0.02, 0.0]`）；
+  * `kodak_aerocolor_iv_2460`（透明 Estar 航拍片基，存在一定高光漏光）：暂设 `halation_amount: 0.5` 并纳入矩阵 B 目视校验；
+  * **其余 23 款带正常防光晕层的专业负片、反转片、带碳层 Vision3 电影卷与黑白卷**：默认保持 `halation_amount: 0.0`（先在矩阵 B 检验消费 `weak` 卷是否需要极微弱开启，否则保持克制）。
+
+---
+
+## 6. 24MP 成片“无颗粒感”的实证根因分析
+
+我们对 `mac-server` 线上生产库真实 24MP 原图（`5976×3984`）抽取 `512×512` 1:1 无损切片并测算像素高频噪声标准差（平滑区域 1px 二阶差分 MAD / 3px 颗粒团 MAD，满量程 255）：
+
+| 实测线上 24MP 成片 | 尺寸 | 1px 高频噪声 σ (RGB) | 3px 颗粒团 σ (RGB) | 目视与诊断 |
+|---|---|---|---|---|
+| `L1000089_kodak_vision3_250d.jpg` / `L1000140` | `5976×3984` | `[1.21, 1.21, 1.21]` | `[3.15, 2.10, 2.10]` | **1:1 切片颗粒清晰、锐利、质感极佳**（证明后端 GPU 颗粒引擎完全正常） |
+| `L1000237_cinestill_400d.jpg` / `L1000260` | `3984×5976` | `[0.61–1.21, 0.61, 0.61]` | `[1.05–2.10, 1.05, 1.05]` | **显著偏弱**：受上游错误预设 `[4,4,4]` 拖累，几乎看不出 400 度无碳层电影卷质感 |
+| `03_portra_160_over23_print.jpg` | `5976×3984` | `[0.61, 0.61, 0.61]` | `[1.05, 1.05, 1.05]` | 极度平滑干净，接近无颗粒感 |
+| `05_trix_400_bw_push1_print.jpg` | `5976×3984` | 受旧 `hc` 错砍为 `8.125` | 偏细 | 恢复 `17 × 1.25 = 21.25` 后才符合真实 Tri-X Push+1 |
+
+**三大根因叠加**：
+1. **`negs` 存在“双轨颗粒标度”**：黑白卷（7–19）与 Vision3 电影卷（7–30）在 24MP 上观感真实；但静态 C-41 彩负（3.5–6.0）因 `coarsest_area_from_curves` 将 `rms` 锚定在 Dmax 峰值（中灰处仅剩 `0.85–0.93×`），且叠加 `blur=0.89px` 与 `blur_dye_clouds_um=2.0µm` 染料云柔化，使 18% 灰卡 L* 起伏仅 `0.48–0.69`（远弱于真实 Frontier/Noritsu 扫片颗粒）。
+2. **`cinestill_400d` 上游数据失真**：`grain.toml` 误设为 `[4.0, 4.0, 4.0]`（同源 250D 为 `[10, 11, 18]`）。
+3. **iPhone 17 灯箱缩放未达 1:1 物理像素**：iPhone 17 物理宽度 `1206 px`（402 pt × 3 DPR），5976 px 横图在灯箱 `1×` 呈 `5.4×` 降采样；双击 `2.6×` 仍处于 `2.1×` 降采样，需放大到 **~5.5×** 才达 1:1 原生像素，故连原本已有清晰颗粒的 `Vision3 250D` 在手机双击视图下也被大幅平滑。
+
+---
+
+## 7. Stage 2F 标定样张基线（4 张客观选定的 Leica M10 DNG）
+
+基于 `mac-server` 现有两卷真实 Leica M10 实拍帧的全量直方图与 EXIF 统计，选定以下 4 张典型极端与日常场景 DNG 作为 Stage 2F 横向标定样张：
+
+| 帧文件 | 所在卷 | 维度 | EXIF | 亮度/反差特征 (`meanL` / `lo%` / `rgb_std`) | 标定代表场景 |
+|---|---|---|---|---|---|
+| `L1000284.DNG` | `2026-12-13` | `3992×5984` | ISO 200 · 1/750s | `meanL=101.0`, `lo%=3.7%` | **明亮通透日间/高调场景**（检验 Pro 400H 日系清透感与细腻亮部颗粒） |
+| `L1000237.DNG` | `2026-12-13` | `3992×5984` | ISO 320 · 1/250s | `meanL=99.3`, `rgb_std=[49,56,60]` | **丰富街景色彩/红牌绿叶/细节纹理**（检验色彩还原、相纸反差、LUT vs 全光谱） |
+| `L1000110.DNG` | `2026-12-13-2` | `5984×3992` | ISO 320 · 1/250s | `meanL=80.3`, `lo%=31.5%`, `rgb_std=[69,73,74]` | **全卷最高反差/强光暗部大光比**（检验 `halation` 高光溢出、高光保留与黑白银盐灰阶） |
+| `L1000122.DNG` | `2026-12-13-2` | `5984×3992` | ISO 320 · 1/250s | `meanL=37.1`, `lo%=62.1%` | **暗调/欠曝室内或夜景弱光**（检验 `+2/3 EV` 补偿机制、暗部彩色颗粒与反转片 `white_correction`） |

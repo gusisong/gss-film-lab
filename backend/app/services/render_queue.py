@@ -20,8 +20,8 @@ from app.schemas import STOCK_CATALOG, DarkroomParams
 from app.services.border import (
     BorderRunner,
     expected_35mm_path,
-    expected_paper_path,
     precomposite_35mm_border,
+    unlink_cached_borders,
 )
 from app.services.dng_validator import generate_thumb_jpeg
 from app.services.exif import ExifRunner, copy_exif_with_film_note, write_recipe_json
@@ -439,8 +439,8 @@ class RenderQueue:
                     if old_print is not None and old_print != out_path and old_print.exists():
                         old_print.unlink(missing_ok=True)
                     if old_print is not None:
-                        expected_paper_path(old_print).unlink(missing_ok=True)
-                    expected_paper_path(out_path).unlink(missing_ok=True)
+                        unlink_cached_borders(old_print)
+                    unlink_cached_borders(out_path)
                     if old_print_35mm is not None and old_print_35mm.exists():
                         old_print_35mm.unlink(missing_ok=True)
                     out_path.write_bytes(result.jpeg_bytes)
