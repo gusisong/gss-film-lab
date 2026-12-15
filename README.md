@@ -32,18 +32,75 @@ Most film emulation tools fail in one of two ways: either they apply flat Instag
 
 ---
 
+## Interface Showcase (iPhone 17 · `402×874`)
+
+> Captured directly from `VITE_DEMO_MODE=true` at exact iPhone 17 logical viewport aspect ratio (`402×874 pt` @ `2×` = `804×1748 px`).
+
+<table>
+  <tr>
+    <td width="33%" align="center">
+      <img src="./docs/screenshots/01_door_lock.png" alt="Physical Dry Cabinet Door Lock" width="100%" /><br />
+      <sub><b>01 · Physical Cabinet Door Lock</b><br />4-digit auto-unlock PIN keypad</sub>
+    </td>
+    <td width="33%" align="center">
+      <img src="./docs/screenshots/02_dry_cabinet.png" alt="2.5D Dry Cabinet Shelf" width="100%" /><br />
+      <sub><b>02 · 2.5D Dry Cabinet Shelf</b><br />28 retro canisters &amp; EXIF timeline</sub>
+    </td>
+    <td width="33%" align="center">
+      <img src="./docs/screenshots/03_shadowbox_archive.png" alt="Collector Shadowbox Archive" width="100%" /><br />
+      <sub><b>03 · Collector's Shadowbox</b><br />Zero-scroll grid &amp; emulsion strip</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" align="center">
+      <img src="./docs/screenshots/04_stock_drawer.png" alt="Film Stock Drawer & Knurled Dials" width="100%" /><br />
+      <sub><b>04 · Emulsion Wall &amp; Drum Dials</b><br />27 film tabs &amp; knurled EI / PUSH dials</sub>
+    </td>
+    <td width="33%" align="center">
+      <img src="./docs/screenshots/05_contact_sheet.png" alt="PrintFile 35-6B Contact Sleeve" width="100%" /><br />
+      <sub><b>05 · PrintFile 35-6B Sleeve</b><br />3-tier contrast, CUT gap &amp; 24M punch</sub>
+    </td>
+    <td width="33%" align="center">
+      <img src="./docs/screenshots/06_printers_note_cards.png" alt="Printer's Note AI Cards" width="100%" /><br />
+      <sub><b>06 · AI Printer's Note Deck</b><br />Blind multi-model 3-card advisor</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" align="center">
+      <img src="./docs/screenshots/07_printers_note_log.png" alt="Darkroom Print Log Cotton Paper" width="100%" /><br />
+      <sub><b>07 · 240gsm Cotton Print Log</b><br />Tri-fold log &amp; per-frame optical notes</sub>
+    </td>
+    <td width="33%" align="center">
+      <img src="./docs/screenshots/08_optical_loupe.png" alt="Unified 120Hz ISO 1007 Loupe" width="100%" /><br />
+      <sub><b>08 · 4× ISO 1007 Optical Loupe</b><br />Continuous KS sprockets &amp; EV/BPM/WB</sub>
+    </td>
+    <td width="33%" align="center">
+      <img src="./docs/screenshots/09_print_box_lightbox.png" alt="24MP Print Box Lightbox 35MM" width="100%" /><br />
+      <sub><b>09 · 24MP Print Box Lightbox</b><br />1:1 5.5× grain zoom &amp; PAPER/FULL/35MM</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
 ## Core Highlights
 
-### Spectral Film Physics (`noahhaasis/negs`) — 27 + 1 Stocks
-Powered by [`noahhaasis/negs`](https://github.com/noahhaasis/negs) (`spektrafilm-rs`) 16-bit linear LibRaw decoding and measured film + paper characteristic curves, paired automatically by brand and emulsion:
-- **E-6 · SLIDE (3)**: Fujifilm Provia 100F, Fujifilm Velvia 50, Kodak Ektachrome E100 *(direct transmission `--scan-film` D50 light-table curve)*
-- **C-41 · NEG (11)**: Kodak Portra 160 / 400 / 800, Ektar 100, Gold 200, Ultramax 400, Aerocolor 2460, Fujifilm Pro 400H, Superia X-Tra 400, Fuji C200, Harman Phoenix 200
-- **CINE · MOTION (6)**: CineStill 400D / 800T, Kodak Vision3 50D (5203) / 250D (5207) / 200T (5213) / 500T (5219) *(ECN-2 paired with `kodak_2383`)*
+### Spectral Film Physics (`noahhaasis/negs`) — 27 + 1 Stocks (`v0.8.0-stage2f-calibrated`)
+Powered by [`noahhaasis/negs`](https://github.com/noahhaasis/negs) (`spektrafilm-rs`) 16-bit linear LibRaw decoding and measured film + paper characteristic curves, calibrated across a 78-frame Leica M10 Matrix A–G evaluation:
+- **E-6 · SLIDE (3)**: Fujifilm Provia 100F, Fujifilm Velvia 50, Kodak Ektachrome E100 *(direct transmission `SCAN_FILM` D50 light-table curve)*
+- **C-41 · NEG (11)**: Kodak Portra 160 / 400 / 800, Ektar 100, Gold 200, Ultramax 400, Aerocolor 2460, Fujifilm Pro 400H, Superia X-Tra 400, Fuji C200, Harman Phoenix 200 *(all C-41 color negatives unified on soft-contrast `kodak_portra_endura` RA-4 paper)*
+- **CINE · MOTION (6)**: CineStill 400D / 800T *(paired with `kodak_portra_endura`)*, Kodak Vision3 50D (5203) / 250D (5207) / 200T (5213) / 500T (5219) *(ECN-2 paired with `kodak_2383`)*
 - **B&W · SILVER (7)**: Ilford FP4 Plus / HP5 Plus / Delta 3200, Kodak T-MAX 100 / Tri-X 400 / Double-X 5222, Fujifilm Acros 100 II *(paired with `ilford_mgrc_deluxe_grade2`)*
+- **Stage 2F Calibration Discipline**: Pass 1 emulsion MTF scatter active on all 27 stocks; Pass 2 red halation enabled exclusively on un-remjet / weak-AHU stocks (`CineStill 400D/800T`, `Harman Phoenix 200`, `Kodak Aerocolor 2460`); calibrated 27-stock 35mm grain ladder active across `normal`, `push_1` (`1.25×`), and `push_2` (`1.50×`); and `24MP print`-only chroma noise reduction (`contact` forced to `0.0` to preserve ~2s preview speed).
+
+### AI Darkroom Printer's Note (`PRINTER'S NOTE` · Stage 2E)
+- **Zero-GPU Whole-Roll Visual Inspection**: Extracts embedded DNG previews locally into up to four `1260×840` 3×3 color contact sheets stamped with frame numbers and `MM-DD HH:MM` timestamps—zero Modal GPU spend.
+- **Unbiased Multi-Model Failover & Cache**: Uses neutral, zero-bias darkroom prompts with automatic failover (`gemini-4-hydrogen` → `gemini-3.8-flash` → `deepseek-flash`), cached in SQLite (`Alembic 0004_stage2e_ai_advisor`).
+- **Tactile Card Deck & Tri-Fold Cotton Log**: Presents a snap deck (`CHARACTER` | `★ BEST MATCH` | `CONTRAST`), an unfoldable `240gsm` cotton-paper `DARKROOM PRINT LOG` (self-hosted 395-subset `KingHwaOldSong` with tri-fold crease lighting and per-frame EV/filter notes), and a three-state one-tap recipe apply bar (`DEV RECIPE` / `RE-ROLL` / `APPLIED`).
 
 ### PrintFile 35-6B Progressive Darkroom Workflow & Physical Cabinet Lock
 - **Physical Dry Cabinet Door Lock (`DryCabinetDoorOverlay`)**: 4-digit auto-submit PIN unlock triggers an 880ms 3D swing-open door animation into the 2.5D dry cabinet.
-- **Level 1 — 6×6 Acid-Free Contact Sleeve & 24MP Drying Line**: Physical 36-frame (`01A`–`36A`) layout with immutable frame numbers (`REMOVE` leaves an interactive physical `CUT` gap without renumbering remaining frames). Three-tier visual hierarchy: China-red crayon cull (`opacity: 0.35` + `180ms` slash) → `82%` contact proof → `100%` D50 bright 24MP print with silver corner crop reticles and `24M` punch mark, plus press-and-hold `HoldToEnlargeButton` enlargement. Print Box features a 24MP drying line and lightbox (`PrintLightboxModal`) supporting `FULL`, `35MM`, and `PAPER` borderless/optical-border exports.
+- **Level 1 — 6×6 Acid-Free Contact Sleeve & 24MP Drying Line**: Physical 36-frame (`01A`–`36A`) layout with immutable frame numbers (`REMOVE` leaves an interactive physical `CUT` gap without renumbering remaining frames). Three-tier visual hierarchy: China-red crayon cull (`opacity: 0.35` + `180ms` slash) → `82%` contact proof → `100%` D50 bright 24MP print with silver corner crop reticles and `24M` punch mark, plus press-and-hold `HoldToEnlargeButton` enlargement. Print Box features a 24MP drying line and Retina layout-resampled lightbox (`PrintLightboxModal`) supporting `8×` pinch zoom, `1× → 2.6× → 5.5×` (`~1:1` native iPhone pixel) grain inspection, and `FULL`, `35MM`, and `PAPER` exports.
 - **Unified 120Hz Optical Loupe (ISO 1007 35mm Strip + `DarkroomControls`)**: Strip-level continuous SVG `<mask>` KS sprocket track (`38:35` slot pitch, `36:2 = 18:1` gate-to-gap ratio, `8` perforations per frame / `48` per 6-frame strip with zero drift across frame gaps), `1.7×` pacing, `rAF`-linked `6×6` minimap, and **5 brand-authentic edge rebate templates** (`rebateStyles.ts`) dynamically bound to `frame.frame_number` with subtle optical latent halation (vertical frames preserve 90° horizontal orientation inside the 35mm gate). Integrated `EV` vernier ruler (`-2.0` to `+2.0`), `BPM` / `WB` detent switches, `300ms` stationary press `A/B` comparison (`BEFORE`), and four-state context-aware black-chrome shutter button.
 
 ### 120Hz Tactile Ergonomics & Borosilicate Developing Tank
@@ -52,9 +109,9 @@ Powered by [`noahhaasis/negs`](https://github.com/noahhaasis/negs) (`spektrafilm
 - **Knurled `EI` / `PUSH` Drum Dials**: Pointer-captured `0.90` hydraulic inertia, ball-detent snap, champagne specular parallax, and mechanical `E-6 LOCK` shutter plate for reversal films.
 
 ### Mobile-First Standalone PWA, Lossless Provenance & Zero-Space Immich Export
-- **iPhone / iPad Standalone PWA**: 4-digit auto-unlock PIN (90-day `HttpOnly` cookie), strict serial 4 MiB chunked DNG uploader (zero client-side SHA-256) with Screen Wake Lock and automatic 36-frame roll splitting, plus Tailscale Serve automatic HTTPS.
+- **iPhone / iPad Standalone PWA**: Flat-view 35mm black-chrome canister app icons (`canister-{180,192,512}.png?v=2`), 4-digit auto-unlock PIN (90-day `HttpOnly` cookie), 3-chunk parallel 4 MiB streaming DNG uploader (zero client-side SHA-256, live `MB/s` speed, disk `.part` scan, Screen Wake Lock, and automatic 36-frame roll splitting), plus Tailscale Serve automatic HTTPS.
 - **Lossless EXIF & `recipe.json` Provenance**: 24MP `sRGB` ICC JPEGs inherit complete camera/lens EXIF via `ExifTool` alongside a human-readable `.recipe.json` sidecar recording exact `engine_commit` and `profile_hash`.
-- **On-Demand `35MM` / `PAPER` Borders & Zero-Space Immich Export**: Print Box defaults to `FULL` borderless 24MP delivery straight to Apple Photos via `navigator.share`, with per-frame `35MM` perforation and `PAPER` optical paper border toggles pre-composited in the background (`nice -n 15`, `Semaphore(1)`). `~/film-lab-data/immich-prints/<roll_slug>/` maintains zero-copy POSIX hardlinks for read-only Immich External Library indexing.
+- **On-Demand `35MM` / `PAPER` Borders & Zero-Space Immich Export**: Print Box defaults to `FULL` borderless 24MP delivery straight to Apple Photos via `navigator.share`, with per-frame `35MM` ISO 1007 perforation (Pillow full-res compositing matching live preview 1:1) and `PAPER` optical border toggles pre-composited in the background (`nice -n 15`, `Semaphore(1)`). `~/film-lab-data/immich-prints/<roll_slug>/` maintains zero-copy POSIX hardlinks for read-only Immich External Library indexing.
 
 ### Cost Guardrails & Safe Roll Lifecycle
 - **Modal Usage Ledger & Circuit Breakers**: Tracks compute seconds, cold-start amortization, and monthly USD spend against an adjustable budget (`80%` amber warning, `90%` automatic queue halt with manual unlock, and dashboard calibration).
@@ -67,7 +124,7 @@ Powered by [`noahhaasis/negs`](https://github.com/noahhaasis/negs) (`spektrafilm
 ```text
 ┌───────────────────────────┐      HTTPS (Tailscale Serve)      ┌──────────────────────────────────────┐
 │  iPhone / iPad PWA        │ ◄───────────────────────────────► │  mac-server (Docker Compose)         │
-│  React + TypeScript       │     4 MiB serial chunks & JSON    │  FastAPI (--workers 1) + SQLite WAL  │
+│  React + TypeScript       │    3×4 MiB parallel chunks/JSON │  FastAPI (--workers 1) + SQLite WAL  │
 │  PrintFile 35-6B / Loupe  │                                   │  ExifTool · Latent/Thumb · Hardlinks │
 └───────────────────────────┘                                   └──────────────┬───────────────────────┘
                                                                                │ Two-Stage Volume v2
@@ -130,5 +187,5 @@ PYTHONPATH=. .venv/bin/pytest modal_worker/tests/ -q
 | **Stage 2D-2 (Canisters)** | Custom AI-rendered 28-canister set (**all 27 retro commercial canisters + brushed raw metallic `unexposed_black` live** with `--body-height-ratio 0.85`, `--tone-normalize` & sidewall straightening) | **Completed (28/28 Live)** |
 | **Stage 2E (AI Roll Advisor & QA)** | Whole-roll `1260×840` contact sheets + neutral blind multi-model advisor (`PRINTER'S NOTE` + self-hosted `KingHwaOldSong` log), 3-chunk parallel upload, 24MP Retina lightbox resampling, Pillow full-res 35mm perforation borders & flat canister PWA icons | **Completed** |
 | **Stage 2F (27-Stock Calibration)** | Locked 27-stock 35mm grain ladder (`v0.8.0-stage2f-calibrated`), Fuji C-41 → `kodak_portra_endura`, scatter + 4-stock halation whitelist, print-only `chroma_noise_reduction`, E-6 D50 contrast, `8×`/`5.5×` 1:1 lightbox zoom & synced AI advisor | **Completed** |
-| **Stage 2C** | `mac-server` deployment, `immich-prints/` hardlink verification & real-device iPhone/iPad QA → **`v1.0.0` Tag** | **Ready** |
+| **Stage 2C** | `mac-server` sync, SQLite backup & `immich-prints/` hardlink checks complete; awaiting iPhone/iPad real-device QA → **`v1.0.0` Tag** | **In Progress (QA Ready)** |
 | **Stage 3** | Long-term cold archiving, push notifications & multi-lens calibration | Planned |

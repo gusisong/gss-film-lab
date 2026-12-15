@@ -132,19 +132,19 @@ export class DemoFilmLabApi implements FilmLabApi {
       },
     };
 
-    const kyotoFrames: InternalFrame[] = Array.from({ length: 14 }, (_, idx) => {
-      const i = idx + 1;
+    const kyotoIndices = [1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+    const kyotoFrames: InternalFrame[] = kyotoIndices.map((i, idx) => {
       const scene = SCENES[idx % SCENES.length];
       const portrait = idx === 2 || idx === 7;
       const w = portrait ? 3992 : 5976;
       const h = portrait ? 5976 : 3992;
       const params: DarkroomParams = normalizeDarkroomParams({
-        stock: idx === 5 ? "kodak_vision3_500t" : "kodak_portra_160",
-        exposure_rating: idx % 3 === 0 ? "over_2_3" : "box",
+        stock: "kodak_portra_160",
+        exposure_rating: "over_2_3",
         process_mode: "normal",
         lens_filter: {
           diffusion: idx === 1 ? "bpm_1_8" : "none",
-          color_temp: idx === 5 ? "85" : "none",
+          color_temp: idx === 4 ? "85" : "none",
         },
         exposure_ev: idx === 4 ? 0.3 : 0.0,
       });
@@ -166,7 +166,7 @@ export class DemoFilmLabApi implements FilmLabApi {
         captured_at: `2026-12-01 16:${String(10 + i).padStart(2, "0")}:00`,
         width: w,
         height: h,
-        selected_for_print: idx !== 6 && idx !== 11,
+        selected_for_print: i !== 7 && i !== 12,
         params,
         status,
         render_generation: 2,
@@ -315,11 +315,83 @@ export class DemoFilmLabApi implements FilmLabApi {
       };
     });
 
+    const buildDevelopedRoll = (spec: {
+      id: string;
+      slug: string;
+      title: string;
+      stock: StockId;
+      rating?: ExposureRating;
+      process?: ProcessMode;
+      date: string;
+      count: number;
+      sceneOffset: number;
+      iso?: number;
+    }): InternalRoll => {
+      const rating = spec.rating ?? "box";
+      const processMode = spec.process ?? "normal";
+      const frames: InternalFrame[] = Array.from({ length: spec.count }, (_, idx) => {
+        const i = idx + 1;
+        const scene = SCENES[(idx + spec.sceneOffset) % SCENES.length];
+        const params = normalizeDarkroomParams({
+          stock: spec.stock,
+          exposure_rating: rating,
+          process_mode: processMode,
+          lens_filter: { diffusion: "none", color_temp: "none" },
+          exposure_ev: 0.0,
+        });
+        const assets = renderFrameAssets(scene, params, 5976, 3992, false);
+        const isPrint = idx < 2;
+        return {
+          id: `fr-${spec.id}-${i}`,
+          roll_id: spec.id,
+          frame_index: i,
+          frame_number: `${String(i).padStart(2, "0")}A`,
+          original_filename: `L100${spec.sceneOffset}${String(i).padStart(2, "0")}.DNG`,
+          camera_model: "Leica M10",
+          lens_model: "Summicron-M 35mm f/2 ASPH.",
+          lens_code_6bit: "11879",
+          shutter_speed: idx % 2 === 0 ? "1/500s" : "1/125s",
+          aperture: idx % 2 === 0 ? "f/4" : "f/2",
+          iso: spec.iso ?? 200,
+          captured_at: `${spec.date.slice(0, 10)} ${spec.date.slice(11, 14)}${String(10 + i).padStart(2, "0")}:00`,
+          width: 5976,
+          height: 3992,
+          selected_for_print: true,
+          params,
+          status: isPrint ? "print_ready" : "contact_ready",
+          render_generation: 1,
+          border_35mm_status: isPrint ? "ready" : "none",
+          latent_url: assets.latentUrl,
+          latent_thumb_url: assets.latentThumbUrl,
+          contact_url: assets.contactUrl,
+          contact_thumb_url: assets.contactThumbUrl,
+          print_url: isPrint ? assets.contactUrl : null,
+          print_dirty: false,
+          last_compute_seconds: 3.1,
+          last_error: null,
+          scene,
+        };
+      });
+      return {
+        id: spec.id,
+        slug: spec.slug,
+        title: spec.title,
+        default_stock: spec.stock,
+        stock_locked: true,
+        exposure_rating: rating,
+        process_mode: processMode,
+        auto_created: false,
+        raw_purged: false,
+        created_at: `${spec.date.replace(" ", "T")}Z`,
+        frames,
+      };
+    };
+
     this.rolls = [
       {
         id: "roll-hakone-03",
         slug: "2026-12-03_Hakone-Dawn",
-        title: "Hakone Dawn",
+        title: "Hakone · Dawn",
         default_stock: "fuji_velvia_50",
         stock_locked: false,
         exposure_rating: "box",
@@ -355,6 +427,27 @@ export class DemoFilmLabApi implements FilmLabApi {
         created_at: "2026-12-02T20:10:00Z",
         frames: shinjukuFrames,
       },
+      buildDevelopedRoll({
+        id: "roll-kamogawa-05",
+        slug: "2026-12-05_Kamogawa-Dusk",
+        title: "Kamogawa · Dusk",
+        stock: "fuji_pro_400h",
+        rating: "over_2_3",
+        date: "2026-12-05 17:00:00",
+        count: 6,
+        sceneOffset: 3,
+        iso: 250,
+      }),
+      buildDevelopedRoll({
+        id: "roll-arashiyama-06",
+        slug: "2026-12-04_Arashiyama-Fog",
+        title: "Arashiyama · Fog",
+        stock: "fuji_provia_100f",
+        date: "2026-12-04 07:00:00",
+        count: 5,
+        sceneOffset: 6,
+        iso: 100,
+      }),
       {
         id: "roll-ginza-04",
         slug: "2026-11-28_Ginza-Monochrome",
@@ -371,10 +464,79 @@ export class DemoFilmLabApi implements FilmLabApi {
           captured_at: `2026-11-28 14:${String(10 + idx + 1).padStart(2, "0")}:00`,
         })),
       },
+      buildDevelopedRoll({
+        id: "roll-enoshima-07",
+        slug: "2026-11-21_Enoshima-Noon",
+        title: "Enoshima · Noon",
+        stock: "kodak_portra_400",
+        rating: "over_2_3",
+        date: "2026-11-21 13:00:00",
+        count: 6,
+        sceneOffset: 4,
+        iso: 250,
+      }),
+      buildDevelopedRoll({
+        id: "roll-nara-08",
+        slug: "2026-11-16_Nara-Autumn",
+        title: "Nara · Autumn",
+        stock: "fuji_velvia_50",
+        date: "2026-11-16 15:00:00",
+        count: 5,
+        sceneOffset: 6,
+        iso: 50,
+      }),
+      buildDevelopedRoll({
+        id: "roll-shibuya-09",
+        slug: "2026-11-10_Shibuya-Midnight",
+        title: "Shibuya · Midnight",
+        stock: "cinestill_800t",
+        process: "push_1",
+        date: "2026-11-10 21:00:00",
+        count: 6,
+        sceneOffset: 5,
+        iso: 800,
+      }),
+      buildDevelopedRoll({
+        id: "roll-aoyama-10",
+        slug: "2026-11-04_Aoyama-Alley",
+        title: "Aoyama · Alley",
+        stock: "ilford_hp5_plus",
+        process: "push_1",
+        date: "2026-11-04 16:00:00",
+        count: 4,
+        sceneOffset: 2,
+        iso: 800,
+      }),
+      buildDevelopedRoll({
+        id: "roll-setouchi-11",
+        slug: "2026-10-24_Setouchi-Ferry",
+        title: "Setouchi · Ferry",
+        stock: "kodak_gold_200",
+        date: "2026-10-24 16:00:00",
+        count: 5,
+        sceneOffset: 3,
+        iso: 200,
+      }),
+      buildDevelopedRoll({
+        id: "roll-karuizawa-12",
+        slug: "2026-10-12_Karuizawa-Mist",
+        title: "Karuizawa · Mist",
+        stock: "kodak_ektachrome_e100",
+        date: "2026-10-12 09:00:00",
+        count: 5,
+        sceneOffset: 7,
+        iso: 100,
+      }),
     ];
   }
 
   async getSession(): Promise<boolean> {
+    if (
+      typeof window !== "undefined" &&
+      new URLSearchParams(window.location.search).get("pin") === "1"
+    ) {
+      return false;
+    }
     return true;
   }
 

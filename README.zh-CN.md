@@ -32,18 +32,75 @@
 
 ---
 
+## 暗房界面实景（iPhone 17 · `402×874`）
+
+> 直接抓取自本地 `VITE_DEMO_MODE=true` 测试环境，严格匹配 iPhone 17 逻辑视口比例（`402×874 pt` @ `2×` = `804×1748 px`）。
+
+<table>
+  <tr>
+    <td width="33%" align="center">
+      <img src="./docs/screenshots/01_door_lock.png" alt="物理防潮柜门锁" width="100%" /><br />
+      <sub><b>01 · 物理防潮柜门锁</b><br />4 位自动解锁 PIN 机械键盘</sub>
+    </td>
+    <td width="33%" align="center">
+      <img src="./docs/screenshots/02_dry_cabinet.png" alt="2.5D 立体陈列龛干燥箱" width="100%" /><br />
+      <sub><b>02 · 2.5D 陈列龛干燥箱</b><br />28 枚复古暗盒与 EXIF 年月时间轴</sub>
+    </td>
+    <td width="33%" align="center">
+      <img src="./docs/screenshots/03_shadowbox_archive.png" alt="单页零滚动暗盒收藏柜" width="100%" /><br />
+      <sub><b>03 · 单页零滚动收藏柜</b><br />动态扩格与底部蚀刻档案光谱铭牌</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" align="center">
+      <img src="./docs/screenshots/04_stock_drawer.png" alt="三段式选卷台与滚花拨轮" width="100%" /><br />
+      <sub><b>04 · 机背标墙与滚花拨轮</b><br />27 款胶卷标墙与 EI / PUSH 滚花拨轮</sub>
+    </td>
+    <td width="33%" align="center">
+      <img src="./docs/screenshots/05_contact_sheet.png" alt="PrintFile 35-6B 底片袋" width="100%" /><br />
+      <sub><b>05 · PrintFile 35-6B 底片袋</b><br />三阶反差、CUT 剪片空槽与 24M 冲孔</sub>
+    </td>
+    <td width="33%" align="center">
+      <img src="./docs/screenshots/06_printers_note_cards.png" alt="AI 暗房阅卷推荐牌组" width="100%" /><br />
+      <sub><b>06 · AI 暗房阅卷牌组</b><br />盲测多模型容灾与三态一键套用配方</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" align="center">
+      <img src="./docs/screenshots/07_printers_note_log.png" alt="240gsm 棉纸暗房手记" width="100%" /><br />
+      <sub><b>07 · 240gsm 棉纸暗房手记</b><br />京华老宋体三折痕手记与单帧处方</sub>
+    </td>
+    <td width="33%" align="center">
+      <img src="./docs/screenshots/08_optical_loupe.png" alt="统一 120Hz ISO 1007 观片器" width="100%" /><br />
+      <sub><b>08 · 4× ISO 1007 光学观片器</b><br />连续 KS 齿孔带与 EV/BPM/WB 控制台</sub>
+    </td>
+    <td width="33%" align="center">
+      <img src="./docs/screenshots/09_print_box_lightbox.png" alt="Print Box 24MP 单帧灯箱" width="100%" /><br />
+      <sub><b>09 · 24MP 晾片灯箱（35MM）</b><br />5.5× 1:1 颗粒检视与三种交付格式</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
 ## 核心亮点
 
-### 物理光谱引擎（`noahhaasis/negs`）—— 27 + 1 款真实胶卷
-基于 [`noahhaasis/negs`](https://github.com/noahhaasis/negs)（`spektrafilm-rs`）实现 16-bit LibRaw 线性解码与实测胶卷/相纸特性曲线拟合，按品牌与片种自动配对相纸：
-- **E-6 · 反转片（3 款）**：Fujifilm Provia 100F、Fujifilm Velvia 50、Kodak Ektachrome E100（透射正片 `--scan-film` D50 灯箱质感）
-- **C-41 · 彩负（11 款）**：Kodak Portra 160 / 400 / 800、Ektar 100、Gold 200、Ultramax 400、Aerocolor 2460、Fujifilm Pro 400H、Superia X-Tra 400、Fuji C200、Harman Phoenix 200
-- **CINE · 电影卷（6 款）**：CineStill 400D / 800T、Kodak Vision3 50D (5203) / 250D (5207) / 200T (5213) / 500T (5219)（ECN-2 配 `kodak_2383`）
+### 物理光谱引擎（`noahhaasis/negs`）—— 27 + 1 款真实胶卷（`v0.8.0-stage2f-calibrated`）
+基于 [`noahhaasis/negs`](https://github.com/noahhaasis/negs)（`spektrafilm-rs`）实现 16-bit LibRaw 线性解码与实测胶卷/相纸特性曲线拟合，并完成 78 帧 Leica M10 Matrix A–G 全库横向定标：
+- **E-6 · 反转片（3 款）**：Fujifilm Provia 100F、Fujifilm Velvia 50、Kodak Ektachrome E100（透射正片 `SCAN_FILM` D50 灯箱质感）
+- **C-41 · 彩负（11 款）**：Kodak Portra 160 / 400 / 800、Ektar 100、Gold 200、Ultramax 400、Aerocolor 2460、Fujifilm Pro 400H、Superia X-Tra 400、Fuji C200、Harman Phoenix 200（全系 C-41 彩负统一配对柔和反差 `kodak_portra_endura` 相纸）
+- **CINE · 电影卷（6 款）**：CineStill 400D / 800T（配 `kodak_portra_endura`）、Kodak Vision3 50D (5203) / 250D (5207) / 200T (5213) / 500T (5219)（ECN-2 配 `kodak_2383`）
 - **B&W · 黑白银盐（7 款）**：Ilford FP4 Plus / HP5 Plus / Delta 3200、Kodak T-MAX 100 / Tri-X 400 / Double-X 5222、Fujifilm Acros 100 II（配 `ilford_mgrc_deluxe_grade2`）
+- **Stage 2F 标定纪律**：全库 27 卷启用 Pass 1 乳剂 MTF 散射；Pass 2 背反射红光晕严格限于无碳层 / 弱防光晕白名单（`CineStill 400D/800T`、`Harman Phoenix 200`、`Kodak Aerocolor 2460`）；27 卷 35mm 颗粒阶梯在 `normal`、`push_1`（`1.25×`）与 `push_2`（`1.50×`）全模式生效；仅对 `24MP print` 启用色度噪点收敛（`contact` 强制 `0.0` 维持 ~2s 接触印相速度）。
+
+### AI 暗房阅卷手记（`PRINTER'S NOTE` · Stage 2E）
+- **零 GPU 成本整卷视觉巡检**：直接由本地嵌入式 DNG 预览拼接最多 4 张 `1260×840` 3×3 彩色联系表（叠加帧号与 `MM-DD HH:MM` 拍摄时间角标），零 Modal 算力消耗。
+- **中性盲测多模型容灾与落库缓存**：采用无诱导偏置的客观暗房提示词，通过 `gemini-4-hydrogen` → `gemini-3.8-flash` → `deepseek-flash` 自动容灾路由并缓存于 SQLite（`Alembic 0004_stage2e_ai_advisor`）。
+- **三卡牌组与三折痕棉纸手记**：PrintFile 底部常驻 `PRINTER'S NOTE` 机械键，呈现三张横向吸附推荐卡（`CHARACTER` | `★ BEST MATCH` | `CONTRAST`）、可展开 `240gsm` 温润棉纸 `DARKROOM PRINT LOG`（自托管 395 分片 `KingHwaOldSong` 宋体 + 三折痕顶灯光影与单帧精修建议）及三态一键套用配方（`DEV RECIPE` / `RE-ROLL` / `APPLIED`）。
 
 ### PrintFile 35-6B 渐进式暗房工作流与物理门锁
 - **物理防潮柜门锁（`DryCabinetDoorOverlay`）**：4 位数字 PIN 自动解锁后触发 880ms 3D 柜门左开物理动画，进入 2.5D 陈列龛干燥箱。
-- **Level 1（6×6 无酸底片袋 + 24MP 晾片绳）**：物理 36 格槽位（`01A`–`36A`），`REMOVE` 硬删除绝不重排存留帧号（中间保留可交互物理 `CUT` 剪片空槽）。以三阶介质视觉反差取代冗余角标：红蜡笔划除（`0.35` 透明度 + `180ms` 中国红斜杠）→ `82%` 接触小样 → `100%` D50 全亮 24MP 终稿 + 银色四角裁切准星与 `24M` 冲孔标；长按底部 `HoldToEnlargeButton` 触发 24MP 放大精冲。Print Box 呈现 24MP 晾片绳与单帧灯箱（`PrintLightboxModal`），支持 `FULL` / `35MM` / `PAPER` 相纸白边三种光学交付格式。
+- **Level 1（6×6 无酸底片袋 + 24MP 晾片绳）**：物理 36 格槽位（`01A`–`36A`），`REMOVE` 硬删除绝不重排存留帧号（中间保留可交互物理 `CUT` 剪片空槽）。以三阶介质视觉反差取代冗余角标：红蜡笔划除（`0.35` 透明度 + `180ms` 中国红斜杠）→ `82%` 接触小样 → `100%` D50 全亮 24MP 终稿 + 银色四角裁切准星与 `24M` 冲孔标；长按底部 `HoldToEnlargeButton` 触发 24MP 放大精冲。Print Box 呈现 24MP 晾片绳与 Retina 布局重采样单帧灯箱（`PrintLightboxModal`），支持 `8×` 捏合与 `1× → 2.6× → 5.5×`（iPhone 1:1 原生像素）颗粒检视，以及 `FULL` / `35MM` / `PAPER` 相纸白边三种光学交付格式。
 - **统一 120Hz 光学观片器（ISO 1007 连续 35mm 底片带 + `DarkroomControls`）**：整条底片带采用单张连续 SVG `<mask>` KS 齿孔轨道（`38:35` 槽步距、`36:2 = 18:1` 画幅比、每槽 `8` 孔 / 满 6 格 `48` 孔在帧间黑缝零亚像素漂移），支持 1.7× 恒定步调切帧、`rAF` 联动 `6×6` 缩图琥珀点，以及 `rebateStyles.ts` 驱动的 **5 大品牌边字模板**（动态绑定 `frame_number` 并叠加柔和光学潜影微光晕；竖拍保持 90° 横躺）。底部一体集成 `EV` 惯性游标（`-2.0` 至 `+2.0`）、`BPM` / `WB` 档位、静止长按 `300ms` 原样 `A/B` 对比与上下文感知四态主机械键。
 
 ### 120Hz 触控物理引擎与真圆柱硼硅玻璃显影缸
@@ -52,9 +109,9 @@
 - **可拖拽 `EI` / `PUSH` 滚花拨轮**：`0.90` 油压惯性衰减、滚珠落槽回吸、动态香槟斜向高光与反转片 `E-6 LOCK` 机械锁片。
 
 ### 移动端 Standalone PWA、无损溯源与 Immich 零空间硬链接
-- **iPhone / iPad 独立 PWA**：4 位数字自动解锁 PIN（90 天 `HttpOnly` Cookie）、零前端 SHA-256 的 4 MiB 串行断点续传（含 Screen Wake Lock 与满 36 张自动拆卷），结合 Tailscale Serve 自动 HTTPS。
+- **iPhone / iPad 独立 PWA**：平视视角 35mm 黑铬暗盒桌面图标（`canister-{180,192,512}.png?v=2`）、4 位数字自动解锁 PIN（90 天 `HttpOnly` Cookie）、零前端 SHA-256 的 3 分片并发 `4 MiB` 断点续传（含实时 `MB/s` 速率、磁盘 `.part` 扫描防竞态、Screen Wake Lock 与满 36 张自动拆卷），结合 Tailscale Serve 自动 HTTPS。
 - **EXIF 与 `recipe.json` 完整溯源**：24MP `sRGB` ICC 终稿经 `ExifTool` 完整继承机身/镜头 EXIF，并落盘伴生 `.recipe.json`（含 `engine_commit` 与 `profile_hash`）。
-- **按需 `35MM` / `PAPER` 交付与 Immich 零空间导出**：Print Box 默认直存 `FULL` 无齿孔纯净母版至 Apple 相册，支持单张按需切换后台低优先级预合成的 `35MM` 齿孔版与 `PAPER` 相纸白边版；`~/film-lab-data/immich-prints/<roll_slug>/` 通过同盘 POSIX 硬链接单向对接 Immich External Library。
+- **按需 `35MM` / `PAPER` 交付与 Immich 零空间导出**：Print Box 默认直存 `FULL` 无齿孔纯净母版至 Apple 相册，支持单张按需切换后台低优先级预合成的 `35MM` 齿孔版（Pillow 全分辨率合成与实时预览 1:1 一致）与 `PAPER` 相纸白边版；`~/film-lab-data/immich-prints/<roll_slug>/` 通过同盘 POSIX 硬链接单向对接 Immich External Library。
 
 ### 成本账本熔断与安全删卷闭环
 - **Modal 账本与 80%/90% 熔断**：精确核算计算耗时、冷启动与缩容窗口摊销费用，支持官方账单对齐校准与 `90%` 自动熔断停机保护。
@@ -67,7 +124,7 @@
 ```text
 ┌───────────────────────────┐      HTTPS (Tailscale Serve)      ┌──────────────────────────────────────┐
 │  iPhone / iPad PWA        │ ◄───────────────────────────────► │  mac-server (Docker Compose)         │
-│  React + TypeScript       │     4 MiB 串行分片 & REST JSON     │  FastAPI (--workers 1) + SQLite WAL  │
+│  React + TypeScript       │     3×4 MiB 并发分片 & JSON     │  FastAPI (--workers 1) + SQLite WAL  │
 │  PrintFile 35-6B / Loupe  │                                   │  ExifTool · 潜影缩图 · 硬链接导出       │
 └───────────────────────────┘                                   └──────────────┬───────────────────────┘
                                                                                │ Volume v2 两段式传输
@@ -130,5 +187,5 @@ PYTHONPATH=. .venv/bin/pytest modal_worker/tests/ -q
 | **阶段 2D-2（暗盒资产）** | 28 枚 AI 定制商业暗盒（**全量 27 款复古胶卷 + 拉丝素钢 `unexposed_black` 初始暗盒已实装**，`--body-height-ratio 0.85 --tone-normalize` + 垂直腰线校准） | **已完成（28/28 全量上线）** |
 | **阶段 2E（AI 阅卷手记与实测 QA）** | 整卷 `1260×840` 彩色联系表 + 中性盲测多模型容灾推荐（`PRINTER'S NOTE` + 自托管 `KingHwaOldSong` 棉纸手记）、3 分片并发上传、24MP Retina 灯箱重采样、Pillow 全分辨率 35mm 齿孔合成与平视暗盒 PWA 图标 | **已完成** |
 | **阶段 2F（全库 27 卷横向标定）** | 完成 Matrix A–G 78 帧实拍标定并锁定 `house_calibration.json` v`0.8.0-stage2f-calibrated`：Fuji C-41 统一 `kodak_portra_endura`、散射全开 + 4 卷光晕白名单、27 卷 35mm 颗粒阶梯、`print` 专属色噪收敛（`contact` 强制归零）、E-6 灯箱高反差基线、24MP `8×`/`5.5×` 1:1 放大灯箱与 AI 顾问提示词同步 | **已完成** |
-| **阶段 2C** | `mac-server` 部署、`immich-prints/` 硬链接验证与 iPhone / iPad 真机验收 → 发布 **`v1.0.0`** Tag | **就绪待检** |
+| **阶段 2C** | `mac-server` 同步部署、SQLite 热备、`mock` 清理与 `immich-prints/` 硬链接核验已完成；待 iPhone / iPad 真机验收 → 发布 **`v1.0.0`** Tag | **进行中（待真机 QA）** |
 | **阶段 3** | 长周期冷热归档、推送通知与多镜头标定 | 规划预留 |
