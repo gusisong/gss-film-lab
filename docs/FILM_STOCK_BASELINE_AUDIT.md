@@ -163,3 +163,51 @@
 | `L1000237.DNG` | `2026-12-13` | `3992×5984` | ISO 320 · 1/250s | `meanL=99.3`, `rgb_std=[49,56,60]` | **丰富街景色彩/红牌绿叶/细节纹理**（检验色彩还原、相纸反差、LUT vs 全光谱） |
 | `L1000110.DNG` | `2026-12-13-2` | `5984×3992` | ISO 320 · 1/250s | `meanL=80.3`, `lo%=31.5%`, `rgb_std=[69,73,74]` | **全卷最高反差/强光暗部大光比**（检验 `halation` 高光溢出、高光保留与黑白银盐灰阶） |
 | `L1000122.DNG` | `2026-12-13-2` | `5984×3992` | ISO 320 · 1/250s | `meanL=37.1`, `lo%=62.1%` | **暗调/欠曝室内或夜景弱光**（检验 `+2/3 EV` 补偿机制、暗部彩色颗粒与反转片 `white_correction`） |
+
+---
+
+## 8. Stage 2F 实测定标落盘参数表与 Matrix A–G 验收归档（2026-12-15 锁定）
+
+基于 4 张 Leica M10 实拍 DNG 在 Modal T4 GPU 上完成的 78 张全尺寸横向对比（**Matrix A–D** 56 张 + **Matrix E–G** 22 张），最终锁定 `modal_worker/profiles/house_calibration.json`（`v0.8.0-stage2f-calibrated`，`WORKER_VERSION = 0.4.0`）以下 27 卷生产参数：
+
+### 8.1 全局物理开关（`house_calibration.json` + `modal_worker/pipeline.py`）
+* **C-41 相纸统一**：所有 C-41 彩色负片（含 Fujifilm `pro_400h` / `superia_xtra_400` / `c200`、`cinestill_400d/800t`、`harman_phoenix_200`、`kodak_aerocolor_iv_2460`）统一配对柔和反差 `kodak_portra_endura`（`Kodak Vision3` 保留 `kodak_2383`，黑白 7 卷保留 `ilford_mgrc_deluxe_grade2`，E-6 反转片走 `SCAN_FILM`）。
+* **放大机自动中灰拉回**：保持 `print_exposure_compensation: true` 与 `normalize_print_exposure: true`（还原真实放大机逻辑：`EI` 控制高光/暗部密度曲线与细节，单帧画面提亮/压暗通过 `EV` 标尺调节）。
+* **Pass 1 / Pass 2 光晕门控**：全系开启 `scatter_amount: 1.0`；背反射红光晕 `halation_amount` 仅对 4 卷白名单开启（`cinestill_400d: 1.0`、`cinestill_800t: 1.0`、`harman_phoenix_200: 1.0`、`kodak_aerocolor_iv_2460: 0.5`），其余 23 卷严格保持 `0.0`。
+* **`print` 专属色噪收敛（CNR）**：`output_mode == "contact"` 强制将 `scanner.chroma_noise_reduction` 设为 `0.0`（维持 ~2s 预览）；`output_mode == "print"`（24MP）按工艺启用半径 `40.0 µm` 的色度收敛，剥离彩色噪斑而完整保留暗部 > 亮部的银盐亮度颗粒结构。
+* **E-6 D50 观片台质感**：`glare: false`、`white_correction: true`、`black_correction: false`、`black_level: 0.01`，实测维持 `Dmax ≈ 0–2` 深黑通透与高饱和反差，杜绝扫描发灰。
+* **LUT 等价性**：Matrix 实测 `use_luts=True` 与 `False` 误差 `MAE = 0.000/255`（`PSNR = 99.90 dB`），继续启用 LUT 加速。
+
+### 8.2 全库 27 款胶卷锁定参数总表
+
+| 胶卷 ID | 工艺 | 冲印相纸 / 模式 | Halation (`halation_amount`) | 35mm 颗粒基准 `[R, G, B]` | 24MP `print` CNR | `contact` CNR |
+|---|---|---|---|---|---|---|
+| `kodak_ektar_100` | C-41 | `kodak_portra_endura` | `0.0` | `[5.2, 5.2, 5.2]` | `70.0` | `0.0` |
+| `kodak_portra_160` | C-41 | `kodak_portra_endura` | `0.0` | `[5.6, 5.6, 5.6]` | `70.0` | `0.0` |
+| `fuji_pro_400h` | C-41 | `kodak_portra_endura` | `0.0` | `[6.8, 6.8, 6.8]` | `70.0` | `0.0` |
+| `fuji_c200` | C-41 | `kodak_portra_endura` | `0.0` | `[7.2, 7.2, 7.2]` | `70.0` | `0.0` |
+| `kodak_portra_400` | C-41 | `kodak_portra_endura` | `0.0` | `[7.4, 7.4, 7.4]` | `70.0` | `0.0` |
+| `kodak_gold_200` | C-41 | `kodak_portra_endura` | `0.0` | `[8.2, 8.2, 8.2]` | `70.0` | `0.0` |
+| `fuji_superia_xtra_400` | C-41 | `kodak_portra_endura` | `0.0` | `[8.6, 8.6, 8.6]` | `70.0` | `0.0` |
+| `kodak_aerocolor_iv_2460` | C-41 | `kodak_portra_endura` | `0.5` | `[8.5, 8.5, 8.5]` | `70.0` | `0.0` |
+| `kodak_portra_800` | C-41 | `kodak_portra_endura` | `0.0` | `[9.2, 9.2, 9.2]` | `70.0` | `0.0` |
+| `kodak_ultramax_400` | C-41 | `kodak_portra_endura` | `0.0` | `[10.2, 10.2, 10.2]` | `70.0` | `0.0` |
+| `harman_phoenix_200` | C-41 | `kodak_portra_endura` | `1.0` | `[11.5, 11.5, 11.5]` | `60.0` | `0.0` |
+| `fuji_provia_100f` | E-6 | `SCAN_FILM` | `0.0` | `[8.0, 8.0, 8.0]` | `40.0` | `0.0` |
+| `kodak_ektachrome_e100` | E-6 | `SCAN_FILM` | `0.0` | `[8.0, 8.0, 8.0]` | `40.0` | `0.0` |
+| `fuji_velvia_50` | E-6 | `SCAN_FILM` | `0.0` | `[9.0, 9.0, 9.0]` | `40.0` | `0.0` |
+| `cinestill_400d` | Cine | `kodak_portra_endura` | `1.0` | `[9.5, 10.5, 15.0]` | `70.0` | `0.0` |
+| `cinestill_800t` | Cine | `kodak_portra_endura` | `1.0` | `[9.0, 13.0, 30.0]` | `65.0` | `0.0` |
+| `kodak_vision3_50d` | ECN-2 | `kodak_2383` | `0.0` | `[7.0, 7.0, 12.0]` | `65.0` | `0.0` |
+| `kodak_vision3_200t` | ECN-2 | `kodak_2383` | `0.0` | `[7.0, 8.0, 17.0]` | `65.0` | `0.0` |
+| `kodak_vision3_250d` | ECN-2 | `kodak_2383` | `0.0` | `[10.0, 11.0, 18.0]` | `65.0` | `0.0` |
+| `kodak_vision3_500t` | ECN-2 | `kodak_2383` | `0.0` | `[9.0, 13.0, 30.0]` | `65.0` | `0.0` |
+| `fuji_acros_100_ii` | B&W | `ilford_mgrc_deluxe_grade2` | `0.0` | `[7.0, 7.0, 7.0]` | `0.0` | `0.0` |
+| `kodak_tmax_100` | B&W | `ilford_mgrc_deluxe_grade2` | `0.0` | `[8.0, 8.0, 8.0]` | `0.0` | `0.0` |
+| `ilford_fp4_plus` | B&W | `ilford_mgrc_deluxe_grade2` | `0.0` | `[10.0, 10.0, 10.0]` | `0.0` | `0.0` |
+| `kodak_double_x_5222` | B&W | `ilford_mgrc_deluxe_grade2` | `0.0` | `[14.0, 14.0, 14.0]` | `0.0` | `0.0` |
+| `ilford_hp5_plus` | B&W | `ilford_mgrc_deluxe_grade2` | `0.0` | `[16.0, 16.0, 16.0]` | `0.0` | `0.0` |
+| `kodak_trix_400` | B&W | `ilford_mgrc_deluxe_grade2` | `0.0` | `[17.0, 17.0, 17.0]` | `0.0` | `0.0` |
+| `ilford_delta_3200` | B&W | `ilford_mgrc_deluxe_grade2` | `0.0` | `[19.0, 19.0, 19.0]` | `0.0` | `0.0` |
+
+> 注：以上负片颗粒基准在 `push_1` 统一乘以 `1.25×`、在 `push_2` 统一乘以 `1.50×`。前端 `PrintLightboxModal.tsx` 同步升级至 `8×` 捏合缩放、双击三级循环（`1× → 2.6× → 5.5× ≈ iPhone 1:1 物理像素 → 1×`）与顶栏实时倍率读数，方便真机随时查验 24MP 银盐质感。

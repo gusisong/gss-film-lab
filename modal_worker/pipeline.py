@@ -271,13 +271,24 @@ def build_spektrafilm_runtime_params(
             ),
         }
 
+        enlarger_overrides = calibration.get("stock_enlarger_overrides", {}).get(params.stock)
+        if isinstance(enlarger_overrides, dict):
+            enlarger_params = _deep_merge(enlarger_params, enlarger_overrides)
+
         grain_cfg: dict[str, Any] = {"active": True}
-        if bool(process_cfg.get("morph_active", False)):
-            base_rms = float(
-                calibration.get("stock_rms_granularity", {}).get(params.stock, 4.5)
+        raw_rms = calibration.get("stock_rms_granularity", {}).get(params.stock)
+        rms_scale = float(process_cfg.get("rms_scale", 1.0))
+        if raw_rms is not None:
+            base_rms_rgb = (
+                [float(v) for v in raw_rms]
+                if isinstance(raw_rms, list) and len(raw_rms) == 3
+                else [float(raw_rms)] * 3
             )
-            scaled_rms = round(base_rms * float(process_cfg.get("rms_scale", 1.0)), 3)
-            grain_cfg["rms_granularity"] = [scaled_rms, scaled_rms, scaled_rms]
+            grain_cfg["rms_granularity"] = [
+                round(v * rms_scale, 3) for v in base_rms_rgb
+            ]
+        elif bool(process_cfg.get("morph_active", False)):
+            grain_cfg["rms_granularity"] = [round(4.5 * rms_scale, 3)] * 3
 
         morph_cfg: dict[str, Any] = (
             {
@@ -293,7 +304,7 @@ def build_spektrafilm_runtime_params(
             "density_curves_morph": morph_cfg,
             "halation": dict(neg_defaults.get("halation", {"active": False})),
         }
-        scanner_params: dict[str, Any] = {}
+        scanner_params: dict[str, Any] = dict(neg_defaults.get("scanner", {}))
     else:
         pos_defaults = calibration["positive_defaults"]
         camera_params = {
@@ -305,8 +316,17 @@ def build_spektrafilm_runtime_params(
             "diffusion_filter": diffusion_cfg,
         }
         enlarger_params = {}
+        pos_grain_cfg: dict[str, Any] = {"active": True}
+        raw_rms = calibration.get("stock_rms_granularity", {}).get(params.stock)
+        if raw_rms is not None:
+            base_rms_rgb = (
+                [float(v) for v in raw_rms]
+                if isinstance(raw_rms, list) and len(raw_rms) == 3
+                else [float(raw_rms)] * 3
+            )
+            pos_grain_cfg["rms_granularity"] = [round(v, 3) for v in base_rms_rgb]
         film_render = {
-            "grain": {"active": True},
+            "grain": pos_grain_cfg,
             "density_curves_morph": {"active": False},
             "halation": dict(pos_defaults.get("halation", {"active": False})),
             "glare": dict(pos_defaults.get("glare", {"active": False})),
@@ -322,6 +342,13 @@ def build_spektrafilm_runtime_params(
                 film_render[key] = dict(value)
             else:
                 film_render[key] = value
+
+    scanner_overrides = calibration.get("stock_scanner_overrides", {}).get(params.stock)
+    if isinstance(scanner_overrides, dict):
+        scanner_params = _deep_merge(scanner_params, scanner_overrides)
+
+    if params.output_mode == "contact":
+        scanner_params["chroma_noise_reduction"] = 0.0
 
     io_params: dict[str, Any] = {
         "raw_white_balance": raw_wb,

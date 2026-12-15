@@ -240,8 +240,9 @@
 - [x] PrintFile 底部常驻 `PRINTER'S NOTE` 机械按键，展开 3 张横向吸附推荐卡（`CHARACTER` | `★ BEST MATCH` | `CONTRAST`）、可折叠 `240gsm` 温润棉纸 `PRINT LOG`（自托管 **京华老宋体 `KingHwaOldSong`** + 三折痕光影）与三态一键套用配方（`DEV RECIPE` / `RE-ROLL` / `APPLIED`）。
 - [x] 完成 iPhone 实测 7 项 QA 修复：每文件 3 分片并发流水线 + 磁盘 `.part` 扫描、`<picture key>` 修复第 2 卷暗盒不重绘、`PrintLightboxModal` 停稳写入布局宽高触发 24MP Retina 重采样、前端真实 `borders/35mm/*.webp` 叠加 + 后端 Pillow 全分辨率 35mm 齿孔合成、中性 Prompt 清洗及平视暗盒 PWA 图标（`?v=2`）。
 
-### 阶段 2F：核心胶卷渲染质感横向标定（进行中 · Next）
-- [ ] 依据 [`docs/FILM_STOCK_BASELINE_AUDIT.md`](./FILM_STOCK_BASELINE_AUDIT.md) 修复 `PUSH` 颗粒倒挂与物理光晕/散射基线，完成 Pro 400H 相纸、C-41 彩负颗粒标度与 CineStill 400D 对比矩阵目视拍板与 `house_calibration.json` 固化。
+### 阶段 2F：全库 27 款胶卷横向物理标定与 24MP 1:1 灯箱升级（已完成）
+- [x] 依据 [`docs/FILM_STOCK_BASELINE_AUDIT.md`](./FILM_STOCK_BASELINE_AUDIT.md) 完成 Matrix A–G 78 帧 Leica M10 实拍横向标定并固化 `house_calibration.json` v`0.8.0-stage2f-calibrated`（`WORKER_VERSION = 0.4.0`）：Fuji C-41 统一 `kodak_portra_endura`、散射全开 + 4 卷红光晕白名单、全库 27 卷 35mm 颗粒阶梯全模式生效、`print` 专属色噪收敛（`contact` 强制 `0.0` 维持 ~2s）与 E-6 D50 观片台高反差基线，同步升级 `ai_advisor.py` 暗房物理说明。
+- [x] Print Box `PrintLightboxModal.tsx` 升级：支持最高 `8×` 双指捏合缩放、双击三级循环（`1× → 2.6× → 5.5× ≈ iPhone 1:1 原生像素颗粒检视 → 1×`）以及顶栏实时倍率读数（`24MP · W×H · 5.5×`）。
 
 ### 阶段 2C：`mac-server` 部署、真机 QA Gate 与 `v1.0.0` 发布
 - [ ] 完成 `mac-server` 最新容器部署与 `immich-prints/` 硬链接验证。

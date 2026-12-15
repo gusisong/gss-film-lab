@@ -249,7 +249,8 @@ export function PrintLightboxModal({
     (clientX: number, clientY: number) => {
       const vp = viewportRef.current;
       if (!vp) return;
-      if (scaleRef.current > 1.05) {
+      const curS = scaleRef.current;
+      if (curS >= 4.5) {
         scaleRef.current = 1;
         settledZoomRef.current = 1;
         panXRef.current = 0;
@@ -260,11 +261,14 @@ export function PrintLightboxModal({
         return;
       }
       captureBaseSizes();
-      const nextS = 2.6;
+      const nextS = curS <= 1.05 ? 2.6 : 5.5;
       const r = vp.getBoundingClientRect();
       const cx = clientX - (r.left + r.width / 2);
       const cy = clientY - (r.top + r.height / 2);
-      const clamped = clampPan(-cx * (nextS - 1), -cy * (nextS - 1), nextS);
+      const k = nextS / Math.max(1, curS);
+      const rawX = cx - (cx - panXRef.current) * k;
+      const rawY = cy - (cy - panYRef.current) * k;
+      const clamped = clampPan(rawX, rawY, nextS);
       scaleRef.current = nextS;
       settledZoomRef.current = nextS;
       panXRef.current = clamped.x;
@@ -343,7 +347,7 @@ export function PrintLightboxModal({
         e.preventDefault();
         const [t0, t1] = [e.touches[0], e.touches[1]];
         const dist = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY);
-        const nextScale = Math.max(1, Math.min(6, startScale * (dist / startPinchDist)));
+        const nextScale = Math.max(1, Math.min(8, startScale * (dist / startPinchDist)));
         const k = nextScale / startScale;
         const rawX = pinchMidX - (pinchMidX - startPanX) * k;
         const rawY = pinchMidY - (pinchMidY - startPanY) * k;
@@ -584,7 +588,10 @@ export function PrintLightboxModal({
               </>
             )}
             <span>·</span>
-            <span>{isFullLoaded ? (dimsLabel ? `24MP · ${dimsLabel}` : "24MP") : "24MP · LOADING"}</span>
+            <span>
+              {isFullLoaded ? (dimsLabel ? `24MP · ${dimsLabel}` : "24MP") : "24MP · LOADING"}
+              {zoom > 1.05 ? ` · ${zoom.toFixed(1)}×` : ""}
+            </span>
           </div>
 
           <span className="print-lb-counter mono">

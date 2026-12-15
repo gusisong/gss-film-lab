@@ -114,7 +114,7 @@ PYTHONPATH=. .venv/bin/pytest modal_worker/tests/ -q
 ## 治理文档导航
 
 * [`docs/PRD.md`](./docs/PRD.md) — 产品需求规格、严格裁剪边界、REST v1 契约与验收标准
-* [`docs/DECISIONS.md`](./docs/DECISIONS.md) — 关键架构决策记录（`ADR-001` 至 `ADR-022`）
+* [`docs/DECISIONS.md`](./docs/DECISIONS.md) — 关键架构决策记录（`ADR-001` 至 `ADR-023`）
 * [`docs/PWA_UX_AND_QA_GUIDE.md`](./docs/PWA_UX_AND_QA_GUIDE.md) — PWA 零汉字光学器材美学、手势交互规范与 QA Gate 清单
 * [`docs/STAGE_2D7_SPEC.md`](./docs/STAGE_2D7_SPEC.md) — Stage 2D-7 暗房光学融合、PrintFile 35-6B、ISO 1007 纠偏与 4× 观片器规格说明书
 * [`docs/FILM_STOCK_BASELINE_AUDIT.md`](./docs/FILM_STOCK_BASELINE_AUDIT.md) — 27 款胶卷 `noahhaasis/negs` 基线审计、官方手册交叉检验与 Stage 2F 标定基准
@@ -129,6 +129,6 @@ PYTHONPATH=. .venv/bin/pytest modal_worker/tests/ -q
 | **阶段 2D（`2D-1`–`2D-9`）** | 完整卷/帧生命周期、27+1 款胶卷、60s 西德图录 UI、物理防潮柜门锁、统一 120Hz ISO 1007 观片器与 `DarkroomControls`、物理 `CUT` 空槽、24MP 晾片绳与 `PAPER` 相纸白边 | **已完成** |
 | **阶段 2D-2（暗盒资产）** | 28 枚 AI 定制商业暗盒（**全量 27 款复古胶卷 + 拉丝素钢 `unexposed_black` 初始暗盒已实装**，`--body-height-ratio 0.85 --tone-normalize` + 垂直腰线校准） | **已完成（28/28 全量上线）** |
 | **阶段 2E（AI 阅卷手记与实测 QA）** | 整卷 `1260×840` 彩色联系表 + 中性盲测多模型容灾推荐（`PRINTER'S NOTE` + 自托管 `KingHwaOldSong` 棉纸手记）、3 分片并发上传、24MP Retina 灯箱重采样、Pillow 全分辨率 35mm 齿孔合成与平视暗盒 PWA 图标 | **已完成** |
-| **阶段 2F（核心胶卷横向标定）** | 对齐 `negs` 原生基线（修复 `PUSH` 颗粒倒挂与真实物理光晕/散射）、改善 Pro 400H 相纸反差、C-41 颗粒标度与多组 Modal 对比矩阵目视定版 | **进行中（Next）** |
+| **阶段 2F（全库 27 卷横向标定）** | 完成 Matrix A–G 78 帧实拍标定并锁定 `house_calibration.json` v`0.8.0-stage2f-calibrated`：Fuji C-41 统一 `kodak_portra_endura`、散射全开 + 4 卷光晕白名单、27 卷 35mm 颗粒阶梯、`print` 专属色噪收敛（`contact` 强制归零）、E-6 灯箱高反差基线、24MP `8×`/`5.5×` 1:1 放大灯箱与 AI 顾问提示词同步 | **已完成** |
 | **阶段 2C** | `mac-server` 部署、`immich-prints/` 硬链接验证与 iPhone / iPad 真机验收 → 发布 **`v1.0.0`** Tag | **就绪待检** |
 | **阶段 3** | 长周期冷热归档、推送通知与多镜头标定 | 规划预留 |

@@ -77,6 +77,8 @@ def test_color_contact_sheets_chunking_up_to_36_frames(tmp_path: Path) -> None:
     assert "beyond obvious defaults" not in sys_prompt
     assert "破圈" not in sys_prompt
     assert "zero bias for or against any classic or niche stock" in sys_prompt
+    assert "Kodak Portra Endura" in sys_prompt
+    assert "harman_phoenix_200" in sys_prompt
     assert "kodak_aerocolor_iv_2460 | Kodak Aerocolor 100 | C-41 Color Negative" in usr_prompt
 
 
