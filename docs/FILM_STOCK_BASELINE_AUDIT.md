@@ -211,3 +211,18 @@
 | `ilford_delta_3200` | B&W | `ilford_mgrc_deluxe_grade2` | `0.0` | `[19.0, 19.0, 19.0]` | `0.0` | `0.0` |
 
 > 注：以上负片颗粒基准在 `push_1` 统一乘以 `1.25×`、在 `push_2` 统一乘以 `1.50×`。前端 `PrintLightboxModal.tsx` 同步升级至 `8×` 捏合缩放、双击三级循环（`1× → 2.6× → 5.5× ≈ iPhone 1:1 物理像素 → 1×`）与顶栏实时倍率读数，方便真机随时查验 24MP 银盐质感。
+
+---
+
+## 9. Stage 2G 日光卷横向曝光定标与 Portra 饱和度核验归档（2026-12-16 锁定）
+
+* **背景与问题定位**：Stage 2F 上线后首轮真机 24MP 实冲发现 `Portra 400 (+2/3)` 整体偏暗发脏、暖区泛暗棕红且颗粒对比弱，`Provia 100F` 暗部略欠曝。经 `negs` 源码与像素审计，确认系 Leica M10 RAW 入口低 `~1.0 EV`、漏关负片 `print_render.glare`（3% 灰雾）与未开负片 `scanner.white_correction` 叠加所致。
+* **61 帧 Modal T4 横向标定结论（`house_calibration.json` v`0.9.0-stage2g-daylight-calibrated`，`WORKER_VERSION = 0.5.0`）**：
+  1. 接入 `prep.exposure_ev`：负片统一 **`+0.85 EV`**、E-6 反转片统一 **`+0.65 EV`**，横向覆盖 `Portra 400`、`Portra 160`、`Ektar 100`、`Vision3 250D (5207)`、`Vision3 50D (5203)`、`Provia 100F`、`Ektachrome E100`；
+  2. 负片全面注入 `print_render.glare.active = false` 与 `scanner.white_correction = true`（`black_correction = false`）；
+  3. 过曝评级透传 `exposure_rating_print_lift_ev`: `{"box": 0.0, "over_2_3": 0.15, "over_1": 0.25}`；
+  4. 保留原生 `grain.blur = 0.89` 与 Stage 2F 27 卷 RMS 阶梯，并在 CIELAB 空间完成 Portra 饱和度量化核验。
+* **完整评测报告归档**：
+  * Stage 2F Matrices A–D：[`docs/references/STAGE2F_CALIBRATION_MATRIX_A_TO_D.md`](./references/STAGE2F_CALIBRATION_MATRIX_A_TO_D.md)
+  * Stage 2F Matrices E–G：[`docs/references/STAGE2F_GRAIN_AND_SLIDE_CHECK_E_TO_G.md`](./references/STAGE2F_GRAIN_AND_SLIDE_CHECK_E_TO_G.md)
+  * Stage 2G Matrices H1–H4 与 Portra Chroma 核验：[`docs/references/STAGE2G_DAYLIGHT_CALIBRATION_H1_TO_H4.md`](./references/STAGE2G_DAYLIGHT_CALIBRATION_H1_TO_H4.md)

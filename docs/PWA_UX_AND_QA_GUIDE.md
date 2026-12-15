@@ -244,6 +244,9 @@
 - [x] 依据 [`docs/FILM_STOCK_BASELINE_AUDIT.md`](./FILM_STOCK_BASELINE_AUDIT.md) 完成 Matrix A–G 78 帧 Leica M10 实拍横向标定并固化 `house_calibration.json` v`0.8.0-stage2f-calibrated`（`WORKER_VERSION = 0.4.0`）：Fuji C-41 统一 `kodak_portra_endura`、散射全开 + 4 卷红光晕白名单、全库 27 卷 35mm 颗粒阶梯全模式生效、`print` 专属色噪收敛（`contact` 强制 `0.0` 维持 ~2s）与 E-6 D50 观片台高反差基线，同步升级 `ai_advisor.py` 暗房物理说明。
 - [x] Print Box `PrintLightboxModal.tsx` 升级：支持最高 `8×` 双指捏合缩放、双击三级循环（`1× → 2.6× → 5.5× ≈ iPhone 1:1 原生像素颗粒检视 → 1×`）以及顶栏实时倍率读数（`24MP · W×H · 5.5×`）。
 
+### 阶段 2G：日光卷曝光对齐、去灰雾修复与评测文档归档（已完成）
+- [x] 完成 Matrix H1–H4 61 帧日光卷横向标定并固化 `house_calibration.json` v`0.9.0-stage2g-daylight-calibrated`（`WORKER_VERSION = 0.5.0`）：接入 `prep.exposure_ev`（负片 `+0.85 EV` / 反转片 `+0.65 EV`）、关闭负片 `print_render.glare` 并开启 `scanner.white_correction`、配置 `exposure_rating_print_lift_ev`（`+0.15 / +0.25 EV`）及保留 `grain.blur = 0.89` 有机颗粒形态，同步更新 `ai_advisor.py` 并将全部评测报告归档至 `docs/references/`。
+
 ### 阶段 2C：`mac-server` 部署、真机 QA Gate 与 `v1.0.0` 发布
 - [ ] 完成 `mac-server` 最新容器部署与 `immich-prints/` 硬链接验证。
 - [ ] 完成第 5 节 iPhone / iPad 真机实测（配合 [`docs/REAL_DEVICE_TEST_MANUAL.md`](./REAL_DEVICE_TEST_MANUAL.md)），打下 `v1.0.0` Git Tag。

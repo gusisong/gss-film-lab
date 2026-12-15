@@ -237,3 +237,14 @@
   4. **仅 24MP `print` 启用 `scanner.chroma_noise_reduction`，`contact` 强制归零**：`modal_worker/pipeline.py` 在 `output_mode == "print"` 时按工艺应用真实色噪收敛（C-41 & `400d` 设为 `70.0`、`harman_phoenix_200` 设为 `60.0`、Vision3 & `800t` 设为 `65.0`、E-6 设为 `40.0`、黑白设为 `0.0`，半径 `40.0 µm`），剥离彩色颗粒斑点同时 100% 保留暗部偏多亮部偏少的银盐亮度颗粒；`output_mode == "contact"` 强制将 `chroma_noise_reduction` 压为 `0.0`，兼顾 ~2s 接触印相出图速度与 24MP 极致银盐质感。
   5. **保留物理放大机中灰拉回与 24MP 1:1 灯箱放大检视**：维持 `print_exposure_compensation: true` 与 `normalize_print_exposure: true`（单张亮度改由 `EV` 标尺调节）；升级 `PrintLightboxModal.tsx` 支持 `8×` 最大捏合缩放、双击三级循环（`1× → 2.6× → 5.5× ≈ iPhone 1:1 物理像素 → 1×`）与顶栏实时倍率读数，并同步更新 `backend/app/services/ai_advisor.py` 暗房物理提示词。
 * **影响**：全部 27 款胶卷完成 Modal T4 横向矩阵（Matrix A–G）实测拍板与本地/云端双端固化，`WORKER_VERSION` 升级为 `0.4.0`。
+
+## ADR-024：Stage 2G Leica M10 `prep.exposure_ev` 入口标定、负片 `print_render.glare` 与纸白修复及过曝清亮透传
+* **状态**：Accepted（2026-12-16）
+* **背景**：Stage 2F 上线后首轮用户真实 24MP `Portra 400 (+2/3 EV)` 与 `Provia 100F` 成片对比暴露三项真实物理问题：（1）Leica M10 线性 RAW（`BaselineExposure = 0.0`）天然比 `negs` 中灰基准 `0.184` 低约 `-1.0 EV`，直接输入引擎导致负片未进入过曝甜区、反转片观片台暗部死黑；（2）负片路径漏传 `print_render.glare = {"active": false}`（默认开启 `3%` 观看眩光灰雾）且未开启 `scanner.white_correction = true`，压低白场并导致暖砖与肤色低亮度区呈现发脏暗棕红；（3）`print_exposure_compensation: true` 全额拉回导致 `ISO 320 (+2/3)` / `ISO 200 (+1)` 缺乏实拍过曝冲扫的轻盈清亮感。此外通过 61 帧 Modal T4 横向实验（[`docs/references/STAGE2G_DAYLIGHT_CALIBRATION_H1_TO_H4.md`](./references/STAGE2G_DAYLIGHT_CALIBRATION_H1_TO_H4.md)）验证了 7 款日光卷与 `grain.blur` 物理形态。
+* **决策**：
+  1. **Leica M10 原生入口暴露校准（`prep.exposure_ev`）**：在 `modal_worker/pipeline.py` 接入 `negs` 原生 `prep.exposure_ev`（豁免放大机补偿且单曝光 GPU 零开销），在 `house_calibration.json` v`0.9.0-stage2g-daylight-calibrated` 中锁定负片默认 `+0.85 EV`、E-6 反转片默认 `+0.65 EV`（横向对齐 Portra 400 / Portra 160 / Ektar 100 / Vision3 250D / Vision3 50D / Provia 100F / E100）。
+  2. **彻底消除负片灰雾与纸白压暗**：所有负片显式注入 `print_render: {"glare": {"active": false}}` 并开启 `scanner.white_correction: true`、`black_correction: false`，恢复干净白场与通透反差。
+  3. **`EI +2/3` / `+1` 温和放印透传（`exposure_rating_print_lift_ev`）**：在保留物理放大机补偿逻辑的前提下，设置 `{"box": 0.0, "over_2_3": 0.15, "over_1": 0.25}`，使过曝负片既呈现柔和肩部滚降与丰盈暗部，又呈现 Frontier/Noritsu 冲扫风格的轻盈清亮观感。
+  4. **维持有机 24MP 银盐颗粒物理（保留 `grain.blur = 0.89`）**：实证降 `blur` 至 `0.55` 会破坏 `2px > 1px` 有机染料云团聚，退化为生硬数码锐噪；严格保留 `negs` 原生 `blur = 0.89` 与 Stage 2F 27 卷 RMS 阶梯。
+  5. **完整评测资产入库**：将 Stage 2F/2G 三份横向标定报告归档至 `docs/references/`，并记录 CIELAB Chroma 核验基线供后续灯光卷（`5219`/`800T`）与可选 `dir_couplers` 微调复用。
+* **影响**：全部日光彩负与日光 E-6 反转片实现 M10 对齐、零灰雾、清透反差与真实过曝层级，`WORKER_VERSION` 升级至 `0.5.0`。

@@ -1,5 +1,5 @@
 {
-  "version": "0.8.0-stage2f-calibrated",
+  "version": "0.9.0-stage2g-daylight-calibrated",
   "camera_baseline": "Leica M10",
   "lens_baseline": "Summicron-M 35mm f/2 ASPH (11879)",
   "film_format_mm": 36.0,
@@ -76,20 +76,29 @@
   },
   "negative_defaults": {
     "auto_exposure": false,
+    "prep_exposure_ev": 0.85,
     "print_exposure_compensation": true,
     "normalize_print_exposure": true,
+    "print_render": {
+      "glare": {
+        "active": false
+      }
+    },
     "halation": {
       "active": true,
       "scatter_amount": 1.0,
       "halation_amount": 0.0
     },
     "scanner": {
+      "white_correction": true,
+      "black_correction": false,
       "chroma_noise_reduction": 70.0,
       "chroma_noise_radius_um": 40.0
     }
   },
   "positive_defaults": {
     "auto_exposure": false,
+    "prep_exposure_ev": 0.65,
     "halation": {
       "active": true,
       "scatter_amount": 1.0,
@@ -139,6 +148,11 @@
     "box": 0.0,
     "over_2_3": 0.67,
     "over_1": 1.0
+  },
+  "exposure_rating_print_lift_ev": {
+    "box": 0.0,
+    "over_2_3": 0.15,
+    "over_1": 0.25
   },
   "process_mode_presets": {
     "normal": {

@@ -163,19 +163,29 @@ def test_authentic_velvia_50_profile_and_no_custom_builder() -> None:
 
 def test_house_calibration_negs_stage0_baseline() -> None:
     cal = load_calibration()
-    assert cal["version"] == "0.8.0-stage2f-calibrated"
+    assert cal["version"] == "0.9.0-stage2g-daylight-calibrated"
     assert cal["film_format_mm"] == 36.0
     assert cal["raw_decode"]["wb_mode"] == "as_shot"
     assert cal["raw_decode"]["lens_correction_enabled"] is False
     assert cal["default_negative_paper"] == "kodak_portra_endura"
     assert cal["brand_default_papers"]["fuji"] == "kodak_portra_endura"
+    assert cal["negative_defaults"]["prep_exposure_ev"] == 0.85
+    assert cal["negative_defaults"]["print_render"] == {"glare": {"active": False}}
     assert cal["negative_defaults"]["halation"] == {
         "active": True,
         "scatter_amount": 1.0,
         "halation_amount": 0.0,
     }
+    assert cal["negative_defaults"]["scanner"]["white_correction"] is True
+    assert cal["negative_defaults"]["scanner"]["black_correction"] is False
     assert cal["negative_defaults"]["scanner"]["chroma_noise_reduction"] == 70.0
     assert cal["negative_defaults"]["auto_exposure"] is False
+    assert cal["positive_defaults"]["prep_exposure_ev"] == 0.65
+    assert cal["exposure_rating_print_lift_ev"] == {
+        "box": 0.0,
+        "over_2_3": 0.15,
+        "over_1": 0.25,
+    }
     assert cal["positive_defaults"]["halation"] == {
         "active": True,
         "scatter_amount": 1.0,
@@ -258,9 +268,11 @@ def test_pipeline_purity_ast_audit() -> None:
 def test_build_spektrafilm_runtime_params_negs_mapping() -> None:
     cal = load_calibration()
 
-    # Normal negative applies calibrated Stage 2F rms_granularity and forces contact CNR=0.0
+    # Normal negative applies calibrated Stage 2G prep_exposure_ev, print_render.glare=False, white_correction=True, and contact CNR=0.0
     neg_norm = RenderParams(stock="kodak_portra_160", output_mode="contact")
     rt_norm = build_spektrafilm_runtime_params(neg_norm, cal)
+    assert rt_norm["prep"] == {"exposure_ev": 0.85}
+    assert rt_norm["print_render"] == {"glare": {"active": False}}
     assert rt_norm["io"]["raw_white_balance"]["mode"] == "as_shot"
     assert rt_norm["io"]["lens_correction"]["enabled"] is False
     assert rt_norm["io"]["photo_long_side_px"] == CONTACT_MAX_LONG_EDGE
@@ -271,11 +283,13 @@ def test_build_spektrafilm_runtime_params_negs_mapping() -> None:
     }
     assert rt_norm["film_render"]["density_curves_morph"] == {"active": False}
     assert rt_norm["scanner"] == {
+        "white_correction": True,
+        "black_correction": False,
         "chroma_noise_reduction": 0.0,
         "chroma_noise_radius_um": 40.0,
     }
 
-    # Negative overexposed +1 stop, +1 EV print brightness, push_2, BPM 1/8, 80A filter, 24MP print
+    # Negative overexposed +1 stop (+0.25 EV gentle airy print lift), +1 EV frame brightness, push_2, BPM 1/8, 80A filter, 24MP print
     neg_push = RenderParams(
         stock="kodak_portra_400",
         exposure_rating="over_1",
@@ -285,6 +299,8 @@ def test_build_spektrafilm_runtime_params_negs_mapping() -> None:
         output_mode="print",
     )
     rt_push = build_spektrafilm_runtime_params(neg_push, cal)
+    assert rt_push["prep"] == {"exposure_ev": 0.85}
+    assert rt_push["print_render"] == {"glare": {"active": False}}
     assert rt_push["camera"]["film_format_mm"] == LOCKED_FILM_FORMAT_MM
     assert rt_push["camera"]["exposure_compensation_ev"] == 1.0
     assert rt_push["camera"]["auto_exposure"] is False
@@ -293,7 +309,7 @@ def test_build_spektrafilm_runtime_params_negs_mapping() -> None:
         "filter_family": "black_pro_mist",
         "strength": 0.25,
     }
-    assert rt_push["enlarger"]["print_exposure"] == pytest.approx(0.5)
+    assert rt_push["enlarger"]["print_exposure"] == pytest.approx(round(2.0 ** (-1.25), 6))
     assert rt_push["enlarger"]["print_exposure_compensation"] is True
     assert rt_push["enlarger"]["normalize_print_exposure"] is True
     assert rt_push["film_render"]["density_curves_morph"] == {
@@ -315,6 +331,8 @@ def test_build_spektrafilm_runtime_params_negs_mapping() -> None:
     assert rt_push["io"]["raw_white_balance"]["tint"] == 1.0
     assert "photo_long_side_px" not in rt_push["io"]
     assert rt_push["scanner"] == {
+        "white_correction": True,
+        "black_correction": False,
         "chroma_noise_reduction": 70.0,
         "chroma_noise_radius_um": 40.0,
     }
@@ -329,6 +347,8 @@ def test_build_spektrafilm_runtime_params_negs_mapping() -> None:
         output_mode="contact",
     )
     rt_provia = build_spektrafilm_runtime_params(provia, cal, as_shot_kelvin=3200.0)
+    assert rt_provia["prep"] == {"exposure_ev": 0.65}
+    assert rt_provia["print_render"] == {}
     assert rt_provia["io"]["scan_film"] is True
     # Relative Mired shift from 3200K tungsten: -131 mireds -> ~5509K (warmer than 3200K)
     assert rt_provia["io"]["raw_white_balance"]["mode"] == "custom"
@@ -631,3 +651,55 @@ def test_render_job_request_validation() -> None:
                 output_key=bad_out,
                 params=RenderParams(stock="kodak_portra_160"),
             )
+
+
+def test_stage2g_prep_print_render_and_rating_lift_hooks() -> None:
+    cal_default = load_calibration()
+    rt_def = build_spektrafilm_runtime_params(
+        RenderParams(stock="kodak_portra_400", exposure_rating="over_2_3"),
+        cal_default,
+    )
+    assert rt_def["prep"] == {"exposure_ev": 0.85}
+    assert rt_def["print_render"] == {"glare": {"active": False}}
+    assert rt_def["scanner"]["white_correction"] is True
+    assert rt_def["scanner"]["black_correction"] is False
+    assert rt_def["enlarger"]["print_exposure"] == pytest.approx(round(2.0 ** (-0.15), 6))
+
+    rt_pos_def = build_spektrafilm_runtime_params(RenderParams(stock="fuji_provia_100f"), cal_default)
+    assert rt_pos_def["prep"] == {"exposure_ev": 0.65}
+    assert rt_pos_def["print_render"] == {}
+
+    cal_over = load_calibration(
+        overrides={
+            "negative_defaults": {
+                "prep_exposure_ev": 1.05,
+                "grain_blur": 0.55,
+                "print_render": {"glare": {"active": True}},
+                "scanner": {"white_correction": False},
+            },
+            "positive_defaults": {
+                "prep_exposure_ev": 0.45,
+            },
+            "exposure_rating_print_lift_ev": {"over_2_3": 0.30},
+        }
+    )
+    rt_neg = build_spektrafilm_runtime_params(
+        RenderParams(
+            stock="kodak_portra_400",
+            exposure_rating="over_2_3",
+            output_mode="print",
+        ),
+        cal_over,
+    )
+    assert rt_neg["prep"] == {"exposure_ev": 1.05}
+    assert rt_neg["print_render"] == {"glare": {"active": True}}
+    assert rt_neg["scanner"]["white_correction"] is False
+    assert rt_neg["film_render"]["grain"]["blur"] == 0.55
+    assert rt_neg["enlarger"]["print_exposure"] == pytest.approx(round(2.0 ** (-0.30), 6))
+
+    rt_pos = build_spektrafilm_runtime_params(
+        RenderParams(stock="fuji_provia_100f", output_mode="contact"),
+        cal_over,
+    )
+    assert rt_pos["prep"] == {"exposure_ev": 0.45}
+    assert rt_pos["print_render"] == {}

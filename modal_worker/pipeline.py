@@ -253,6 +253,15 @@ def build_spektrafilm_runtime_params(
         rating_ev = float(
             calibration["exposure_rating_ev"][params.effective_exposure_rating()]
         )
+        rating_print_lift = float(
+            calibration.get("exposure_rating_print_lift_ev", {}).get(
+                params.effective_exposure_rating(), 0.0
+            )
+        )
+        effective_print_ev = float(params.exposure_ev) + rating_print_lift
+        prep_ev = float(neg_defaults.get("prep_exposure_ev", 0.0)) + float(
+            calibration.get("stock_prep_exposure_offsets_ev", {}).get(params.stock, 0.0)
+        )
         process_cfg = calibration["process_mode_presets"][params.effective_process_mode()]
 
         camera_params: dict[str, Any] = {
@@ -262,7 +271,7 @@ def build_spektrafilm_runtime_params(
             "diffusion_filter": diffusion_cfg,
         }
         enlarger_params: dict[str, Any] = {
-            "print_exposure": round(2.0 ** (-float(params.exposure_ev)), 6),
+            "print_exposure": round(2.0 ** (-effective_print_ev), 6),
             "print_exposure_compensation": bool(
                 neg_defaults.get("print_exposure_compensation", True)
             ),
@@ -276,6 +285,9 @@ def build_spektrafilm_runtime_params(
             enlarger_params = _deep_merge(enlarger_params, enlarger_overrides)
 
         grain_cfg: dict[str, Any] = {"active": True}
+        grain_blur = neg_defaults.get("grain_blur")
+        if grain_blur is not None:
+            grain_cfg["blur"] = float(grain_blur)
         raw_rms = calibration.get("stock_rms_granularity", {}).get(params.stock)
         rms_scale = float(process_cfg.get("rms_scale", 1.0))
         if raw_rms is not None:
@@ -304,9 +316,23 @@ def build_spektrafilm_runtime_params(
             "density_curves_morph": morph_cfg,
             "halation": dict(neg_defaults.get("halation", {"active": False})),
         }
+        raw_print_render = neg_defaults.get("print_render")
+        print_render: dict[str, Any] = (
+            _deep_merge({}, raw_print_render)
+            if isinstance(raw_print_render, dict)
+            else {}
+        )
+        print_render_overrides = calibration.get("stock_print_render_overrides", {}).get(
+            params.stock
+        )
+        if isinstance(print_render_overrides, dict):
+            print_render = _deep_merge(print_render, print_render_overrides)
         scanner_params: dict[str, Any] = dict(neg_defaults.get("scanner", {}))
     else:
         pos_defaults = calibration["positive_defaults"]
+        prep_ev = float(pos_defaults.get("prep_exposure_ev", 0.0)) + float(
+            calibration.get("stock_prep_exposure_offsets_ev", {}).get(params.stock, 0.0)
+        )
         camera_params = {
             "exposure_compensation_ev": round(
                 float(params.exposure_ev) + stock_offset, 4
@@ -317,6 +343,9 @@ def build_spektrafilm_runtime_params(
         }
         enlarger_params = {}
         pos_grain_cfg: dict[str, Any] = {"active": True}
+        grain_blur = pos_defaults.get("grain_blur")
+        if grain_blur is not None:
+            pos_grain_cfg["blur"] = float(grain_blur)
         raw_rms = calibration.get("stock_rms_granularity", {}).get(params.stock)
         if raw_rms is not None:
             base_rms_rgb = (
@@ -331,6 +360,7 @@ def build_spektrafilm_runtime_params(
             "halation": dict(pos_defaults.get("halation", {"active": False})),
             "glare": dict(pos_defaults.get("glare", {"active": False})),
         }
+        print_render = {}
         scanner_params = dict(pos_defaults.get("scanner", {}))
 
     overrides = calibration.get("stock_film_render_overrides", {}).get(params.stock)
@@ -361,10 +391,12 @@ def build_spektrafilm_runtime_params(
         io_params["photo_long_side_px"] = CONTACT_MAX_LONG_EDGE
 
     return {
+        "prep": {"exposure_ev": round(prep_ev, 4)},
         "camera": camera_params,
         "enlarger": enlarger_params,
         "scanner": scanner_params,
         "film_render": film_render,
+        "print_render": print_render,
         "io": io_params,
         "settings": {
             "use_enlarger_lut": bool(params.use_luts),
