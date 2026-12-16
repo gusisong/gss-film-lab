@@ -17,6 +17,7 @@ from app.schemas import (
 )
 
 _EXIF_DATE_PREFIX_RE = re.compile(r"^(\d{4}):(\d{2}):(\d{2})(.*)$")
+_PRINT_URL_EXIF_REV = "o1"
 
 
 def parse_exif_datetime(raw: str | None) -> datetime | None:
@@ -91,7 +92,11 @@ def serialize_frame(frame: Frame) -> FrameRecord:
         if frame.contact_relpath
         else None
     )
-    print_url = f"/api/v1/frames/{frame.id}/print?v={print_v}" if frame.print_relpath else None
+    print_url = (
+        f"/api/v1/frames/{frame.id}/print?v={print_v}-{_PRINT_URL_EXIF_REV}"
+        if frame.print_relpath
+        else None
+    )
     return FrameRecord(
         id=frame.id,
         roll_id=frame.roll_id,

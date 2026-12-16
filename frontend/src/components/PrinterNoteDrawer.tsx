@@ -670,6 +670,7 @@ export function PrinterNoteDrawer({
 
         <div className="printer-note-footer">
           <button
+            key={`dev-cta-${activeItem?.tier ?? "none"}-${isCurrentRecipeApplied ? "applied" : "ready"}`}
             type="button"
             className={`btn btn-primary mono printer-note-dev-btn${
               isCurrentRecipeApplied ? " is-applied" : ""

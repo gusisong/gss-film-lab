@@ -5,7 +5,6 @@ import {
   UNEXPOSED_CANISTER_THUMB,
   getStockMeta,
 } from "../types/api";
-import { BorosilicateTankOverlay } from "./BorosilicateTankOverlay";
 import { formatRollMonthDay } from "../utils/dateFormat";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
 
@@ -21,27 +20,35 @@ export function isRollUndeveloped(roll: RollSummary): boolean {
   return !roll.stock_locked || (roll.total_frames === 0 && !roll.raw_purged);
 }
 
-function getTankState(roll: RollSummary): {
+function getActivityState(roll: RollSummary): {
   mode: "developing" | "printing";
+  done: number;
+  total: number;
   fillPct: number;
   stepRoom: number;
 } | null {
   if (roll.printing_count > 0) {
-    const denom = Math.max(1, roll.selected_count || roll.total_frames);
-    const ratio = roll.print_ready_count / denom;
+    const total = Math.max(1, roll.selected_count || roll.total_frames);
+    const done = Math.min(total, roll.print_ready_count);
+    const ratio = done / total;
     return {
       mode: "printing",
-      fillPct: Math.round(Math.min(92, Math.max(22, 22 + ratio * 70))),
-      stepRoom: Math.max(6, Math.round(70 / denom)),
+      done,
+      total,
+      fillPct: Math.round(Math.min(92, Math.max(14, 14 + ratio * 78))),
+      stepRoom: Math.max(6, Math.round(78 / total)),
     };
   }
   if (roll.developing_count > 0) {
-    const denom = Math.max(1, roll.total_frames);
-    const ratio = roll.contact_ready_count / denom;
+    const total = Math.max(1, roll.total_frames);
+    const done = Math.min(total, roll.contact_ready_count);
+    const ratio = done / total;
     return {
       mode: "developing",
-      fillPct: Math.round(Math.min(92, Math.max(22, 22 + ratio * 70))),
-      stepRoom: Math.max(6, Math.round(70 / denom)),
+      done,
+      total,
+      fillPct: Math.round(Math.min(92, Math.max(14, 14 + ratio * 78))),
+      stepRoom: Math.max(6, Math.round(78 / total)),
     };
   }
   return null;
@@ -96,29 +103,29 @@ export function CanisterCard({
         : edgeSide === "right"
           ? "is-edge-right"
           : "";
-  const tank = getTankState(roll);
-  const [creepPct, setCreepPct] = useState<number>(tank?.fillPct ?? 0);
-  const tankMode = tank?.mode ?? null;
-  const tankFillPct = tank?.fillPct ?? 0;
-  const tankStepRoom = tank?.stepRoom ?? 0;
+  const activity = getActivityState(roll);
+  const [creepPct, setCreepPct] = useState<number>(activity?.fillPct ?? 0);
+  const activityMode = activity?.mode ?? null;
+  const activityFillPct = activity?.fillPct ?? 0;
+  const activityStepRoom = activity?.stepRoom ?? 0;
 
   useEffect(() => {
-    if (!tankMode) {
+    if (!activityMode) {
       setCreepPct(0);
       return;
     }
-    setCreepPct((prev) => Math.max(prev, tankFillPct));
-    const ceiling = Math.min(94, tankFillPct + tankStepRoom);
+    setCreepPct((prev) => Math.max(prev, activityFillPct));
+    const ceiling = Math.min(94, activityFillPct + activityStepRoom);
     const id = window.setInterval(() => {
       setCreepPct((prev) => {
-        const base = Math.max(prev, tankFillPct);
+        const base = Math.max(prev, activityFillPct);
         if (base >= ceiling) return base;
         const delta = Math.max(0.4, (ceiling - base) * 0.14);
         return Math.min(ceiling, Number((base + delta).toFixed(2)));
       });
     }, 400);
     return () => window.clearInterval(id);
-  }, [tankMode, tankFillPct, tankStepRoom]);
+  }, [activityMode, activityFillPct, activityStepRoom]);
 
   const dateLabel = formatRollMonthDay(roll.captured_at, roll.created_at);
 
@@ -126,7 +133,9 @@ export function CanisterCard({
     <button
       ref={btnRef}
       type="button"
-      className={`canister-card ${isPressingLong || isQuickMenuOpen ? "is-long-pressed" : ""}`}
+      className={`canister-card ${activity ? `is-${activity.mode}` : ""} ${
+        isPressingLong || isQuickMenuOpen ? "is-long-pressed" : ""
+      }`}
       onContextMenu={(e) => e.preventDefault()}
       onTouchStart={(e) => {
         if (!onLongPress || e.touches.length !== 1) {
@@ -178,6 +187,12 @@ export function CanisterCard({
       <div className="canister-stage">
         <span className="canister-cast-shadow" aria-hidden="true" />
         <span className="canister-contact-ao" aria-hidden="true" />
+        {activity && (
+          <span
+            className={`canister-optical-spill is-${activity.mode}`}
+            aria-hidden="true"
+          />
+        )}
         {!reflectionHidden && (
           <img
             src={resolvedThumbWebp}
@@ -207,12 +222,6 @@ export function CanisterCard({
             style={{ "--canister-mask-url": `url("${resolvedWebp}")` } as CSSProperties}
             aria-hidden="true"
           />
-          {tank && (
-            <BorosilicateTankOverlay
-              mode={tank.mode}
-              fillPct={Math.max(tank.fillPct, creepPct)}
-            />
-          )}
         </picture>
       </div>
 
@@ -220,17 +229,41 @@ export function CanisterCard({
         <div className="canister-line-title" title={roll.title}>
           {roll.title}
         </div>
-        <div className={`canister-line-meta ${unexposed ? "is-unexposed" : ""}`}>
-          {unexposed ? (
-            <span>
-              UNEXPOSED · {roll.total_frames}/{roll.max_frames}
-            </span>
-          ) : (
-            <span>
-              {dateLabel} · {roll.total_frames}/{roll.max_frames}
-            </span>
-          )}
-        </div>
+        {activity ? (
+          <div
+            className={`canister-telemetry-strip is-${activity.mode}`}
+            aria-live="polite"
+          >
+            <div className="canister-telemetry-row mono">
+              <span className="canister-telemetry-dot" aria-hidden="true" />
+              <span className="canister-telemetry-label">
+                {activity.mode === "developing" ? "DEV" : "24M"} · {activity.done}/{activity.total}
+              </span>
+            </div>
+            <div className="canister-telemetry-track" aria-hidden="true">
+              <span
+                className="canister-telemetry-fill"
+                style={{
+                  transform: `scaleX(${(
+                    Math.min(100, Math.max(8, Math.max(activity.fillPct, creepPct))) / 100
+                  ).toFixed(4)})`,
+                }}
+              />
+            </div>
+          </div>
+        ) : (
+          <div className={`canister-line-meta ${unexposed ? "is-unexposed" : ""}`}>
+            {unexposed ? (
+              <span>
+                UNEXPOSED · {roll.total_frames}/{roll.max_frames}
+              </span>
+            ) : (
+              <span>
+                {dateLabel} · {roll.total_frames}/{roll.max_frames}
+              </span>
+            )}
+          </div>
+        )}
       </div>
     </button>
   );

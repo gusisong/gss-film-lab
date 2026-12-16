@@ -44,6 +44,12 @@ def copy_exif_with_film_note(
         "-TagsFromFile",
         str(raw_dng_path),
         "-all:all",
+        "--Orientation",
+        "--ImageWidth",
+        "--ImageHeight",
+        "--ExifImageWidth",
+        "--ExifImageHeight",
+        "-Orientation#=1",
         f"-ImageDescription=Film Lab · {stock_display_name}",
         f"-UserComment=GSS Personal Film Lab · {stock_display_name}",
         str(print_jpg_path),
@@ -84,6 +90,7 @@ def copy_exif_and_icc_from_master(
         "--ExifImageWidth",
         "--ExifImageHeight",
         "--Orientation",
+        "-Orientation#=1",
         str(bordered_jpg_path),
     ]
     exec_fn = runner or _default_runner

@@ -339,11 +339,14 @@ body::-webkit-scrollbar {
   filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.65));
 }
 
-.btn .etched-icon,
 .topbar-icon-btn .etched-icon {
   filter:
     drop-shadow(0 1px 0 rgba(0, 0, 0, 0.65))
     drop-shadow(0 -0.5px 0 rgba(234, 227, 210, 0.18));
+}
+
+.btn .etched-icon {
+  filter: none;
 }
 
 /* Unified 36x3.5px Warm Champagne Bottom-Drawer Handle Bar */
@@ -1908,76 +1911,166 @@ body::-webkit-scrollbar {
   mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.9), transparent 80%);
 }
 
-/* Plan A 20-deg Cylindrical Borosilicate Glass Developing Tank (Pure SVG, zero backdrop-filter) */
-/* Centered over the actual cylinder body axis (45.1% across 660x840 canister asset) */
-.borosilicate-tank-svg {
+/* Proposal A: Darkroom Optical Light Spill + Shelf Telemetry Strip (GPU-only, zero backdrop-filter) */
+.canister-optical-spill {
   position: absolute;
-  left: 45.1%;
-  bottom: 0;
-  width: 82%;
-  height: 100%;
-  transform: translateX(-50%);
-  z-index: 4;
+  inset: -10% -14% 0;
   pointer-events: none;
-  overflow: visible;
+  z-index: 1;
+  will-change: opacity;
 }
 
-.tank-fluid-group {
-  transition: transform 650ms var(--ease-hydraulic);
+.canister-optical-spill.is-developing {
+  background:
+    radial-gradient(
+      56% 52% at 50% 60%,
+      rgba(217, 138, 43, 0.44) 0%,
+      rgba(186, 94, 22, 0.16) 52%,
+      transparent 78%
+    ),
+    radial-gradient(
+      76% 18% at 50% 99%,
+      rgba(217, 138, 43, 0.34) 0%,
+      transparent 76%
+    );
+  animation: canisterSafelightPulse 2.6s ease-in-out infinite;
+}
+
+.canister-optical-spill.is-printing {
+  background:
+    radial-gradient(
+      54% 48% at 50% 56%,
+      rgba(234, 227, 210, 0.24) 0%,
+      rgba(234, 227, 210, 0.08) 54%,
+      transparent 80%
+    ),
+    radial-gradient(
+      68% 16% at 50% 99%,
+      rgba(234, 227, 210, 0.26) 0%,
+      transparent 76%
+    );
+  animation: canisterEnlargerPulse 2.2s ease-in-out infinite;
+}
+
+.canister-optical-spill.is-printing::before {
+  content: "";
+  position: absolute;
+  inset: -2% 4% 0;
+  clip-path: polygon(32% 0%, 68% 0%, 96% 100%, 4% 100%);
+  background: linear-gradient(
+    180deg,
+    rgba(244, 240, 232, 0.36) 0%,
+    rgba(234, 227, 210, 0.13) 48%,
+    rgba(234, 227, 210, 0.02) 86%,
+    transparent 100%
+  );
+}
+
+.canister-card.is-developing .canister-asset {
+  filter: brightness(0.92) contrast(1.04) saturate(0.95) sepia(0.08);
+}
+
+.canister-card.is-printing .canister-asset {
+  filter: brightness(0.98) contrast(1.06) saturate(0.92);
+}
+
+@keyframes canisterSafelightPulse {
+  0%,
+  100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes canisterEnlargerPulse {
+  0%,
+  100% {
+    opacity: 0.68;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.canister-telemetry-strip {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding-top: 1px;
+}
+
+.canister-telemetry-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  max-width: 100%;
+  line-height: 1;
+}
+
+.canister-telemetry-dot {
+  width: 4.5px;
+  height: 4.5px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.canister-telemetry-strip.is-developing .canister-telemetry-dot {
+  background: #f3b562;
+  box-shadow: 0 0 6px rgba(217, 138, 43, 0.85);
+}
+
+.canister-telemetry-strip.is-printing .canister-telemetry-dot {
+  background: #f4f0e8;
+  box-shadow: 0 0 6px rgba(234, 227, 210, 0.78);
+}
+
+.canister-telemetry-label {
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.canister-telemetry-strip.is-developing .canister-telemetry-label {
+  color: var(--accent-safelight-bright, #f3b562);
+}
+
+.canister-telemetry-strip.is-printing .canister-telemetry-label {
+  color: #eae3d2;
+}
+
+.canister-telemetry-track {
+  position: relative;
+  width: min(86%, 78px);
+  height: 2px;
+  border-radius: 999px;
+  background: rgba(234, 227, 210, 0.14);
+  overflow: hidden;
+}
+
+.canister-telemetry-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  transform-origin: left center;
+  transition: transform 420ms var(--ease-mechanical);
   will-change: transform;
 }
 
-.tank-meniscus-wave {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: tank-wave 3.4s ease-in-out infinite;
+.canister-telemetry-strip.is-developing .canister-telemetry-fill {
+  background: linear-gradient(90deg, #b86a17 0%, #f3b562 100%);
 }
 
-@keyframes tank-wave {
-  0%,
-  100% {
-    transform: translateX(0) rotate(0deg);
-  }
-  50% {
-    transform: translateX(-1.8px) rotate(-0.8deg);
-  }
-}
-
-.tank-bubble {
-  opacity: 0;
-  animation: tank-bubble-rise 3.6s ease-in infinite;
-}
-
-.tank-bubble.b2 {
-  animation-duration: 4.3s;
-  animation-delay: 0.9s;
-}
-
-.tank-bubble.b3 {
-  animation-duration: 3.1s;
-  animation-delay: 1.7s;
-}
-
-.tank-bubble.b4 {
-  animation-duration: 4.8s;
-  animation-delay: 2.3s;
-}
-
-@keyframes tank-bubble-rise {
-  0% {
-    transform: translateY(0);
-    opacity: 0;
-  }
-  18% {
-    opacity: 0.42;
-  }
-  82% {
-    opacity: 0.28;
-  }
-  100% {
-    transform: translateY(-76px);
-    opacity: 0;
-  }
+.canister-telemetry-strip.is-printing .canister-telemetry-fill {
+  background: linear-gradient(90deg, #b6b0a3 0%, #f5f1e8 100%);
 }
 
 .canister-caption {
@@ -3089,7 +3182,7 @@ body::-webkit-scrollbar {
 
 .drying-paper-sheet {
   width: 100%;
-  padding: 6% 6% 8.5%;
+  padding: clamp(7px, 2.2vw, 10px) clamp(7px, 2.2vw, 10px) clamp(10px, 3vw, 14px);
   background: linear-gradient(175deg, #f6f3eb 0%, #ebe6da 100%);
   border-radius: 1.5px;
   border: 1px solid rgba(255, 252, 245, 0.7);
@@ -3097,6 +3190,10 @@ body::-webkit-scrollbar {
     inset 0 0 12px rgba(145, 130, 108, 0.14),
     0 12px 26px rgba(0, 0, 0, 0.72),
     0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
+.drying-print-card.is-portrait .drying-paper-sheet {
+  width: 70.5%;
 }
 
 .drying-paper-photo-well {
@@ -5983,6 +6080,22 @@ body::-webkit-scrollbar {
 .printer-note-dev-btn {
   width: 100%;
   height: 44px;
+  padding: 0 12px;
+  gap: 6px;
+  font-size: clamp(11.5px, 3.1vw, 13px);
+  isolation: isolate;
+  overflow: hidden;
+}
+
+.printer-note-dev-btn .etched-icon {
+  filter: none;
+}
+
+.printer-note-dev-btn > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .printer-note-dev-btn.is-applied,

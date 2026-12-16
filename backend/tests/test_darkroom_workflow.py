@@ -137,15 +137,24 @@ def test_full_three_stage_darkroom_workflow(
     assert fr1["status"] == "print_ready"
     assert fr1["print_dirty"] is False
     assert fr1["border_35mm_status"] == "ready"
+    assert fr1["print_url"].endswith("-o1")
     assert fr2["status"] == "contact_ready"
     assert fr2["print_url"] is None
 
     # ExifTool ran twice: 1) master DNG -> print, 2) print master -> 35mm precomposite (with ICC & preserving dims)
     assert len(exif_calls) == 2
     assert "-TagsFromFile" in exif_calls[0]
+    assert "--Orientation" in exif_calls[0]
+    assert "--ImageWidth" in exif_calls[0]
+    assert "--ImageHeight" in exif_calls[0]
+    assert "--ExifImageWidth" in exif_calls[0]
+    assert "--ExifImageHeight" in exif_calls[0]
+    assert "-Orientation#=1" in exif_calls[0]
     assert "-ICC_Profile" in exif_calls[1]
     assert "--ImageWidth" in exif_calls[1]
     assert "--ImageHeight" in exif_calls[1]
+    assert "--Orientation" in exif_calls[1]
+    assert "-Orientation#=1" in exif_calls[1]
     assert len(border_calls) == 1
     assert border_calls[0][:3] == ["nice", "-n", "15"]
 

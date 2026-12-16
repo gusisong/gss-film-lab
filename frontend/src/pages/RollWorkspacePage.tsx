@@ -673,7 +673,7 @@ export function RollWorkspacePage({
   const fetchPrintFile = async (frame: FrameRecord, border: BorderMode): Promise<File | null> => {
     const targetUrl =
       !isDemoMode && frame.print_url
-        ? `/api/v1/frames/${encodeURIComponent(frame.id)}/print?border=${border}&v=${frame.render_generation}`
+        ? `${frame.print_url}${frame.print_url.includes("?") ? "&" : "?"}border=${border}`
         : frame.print_url ?? frame.contact_url ?? "";
     if (!targetUrl) return null;
     const resp = await fetch(targetUrl, { credentials: "include" });
