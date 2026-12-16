@@ -7,12 +7,10 @@ import {
   AiRollRecommendation,
   ArchiveStockStat,
   ArchiveStatsResponse,
-  BorderMode,
   DarkroomParams,
   ExposureRating,
   FrameRecord,
   ModalStatusResponse,
-  PrintsZipTicketResponse,
   ProcessMode,
   RollDetail,
   RollSummary,
@@ -582,7 +580,9 @@ export class DemoFilmLabApi implements FilmLabApi {
       selected_count: r.frames.filter((f) => f.selected_for_print).length,
       latent_count: r.frames.filter((f) => f.status === "latent_ready").length,
       developing_count: r.frames.filter((f) => f.status === "contact_queued").length,
-      contact_ready_count: r.frames.filter((f) => !!f.contact_url).length,
+      contact_ready_count: r.frames.filter(
+        (f) => !!f.contact_url && f.status !== "uploading" && f.status !== "contact_queued"
+      ).length,
       printing_count: r.frames.filter((f) => f.status === "print_queued").length,
       print_ready_count: r.frames.filter((f) => f.status === "print_ready" && !f.print_dirty).length,
       preview_urls: r.frames
@@ -821,17 +821,6 @@ export class DemoFilmLabApi implements FilmLabApi {
     this.modalStatus.active_containers = 0;
     this.modalStatus.health_state = "ready";
     return this.toDetail(roll);
-  }
-
-  async createPrintsZipTicket(
-    rollId: string,
-    border: BorderMode
-  ): Promise<PrintsZipTicketResponse> {
-    return {
-      ticket: `demo-ticket-${Date.now().toString(36)}`,
-      expires_in: 60,
-      download_url: `/api/v1/rolls/${encodeURIComponent(rollId)}/prints.zip?border=${border}&ticket=demo`,
-    };
   }
 
   async deleteRollRaw(rollId: string): Promise<{ deleted_files: number; freed_bytes: number }> {

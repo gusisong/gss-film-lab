@@ -116,12 +116,12 @@ export function IconCrayonSlash({ size = 18, className, ...rest }: EtchedIconPro
   );
 }
 
-/** Tier 1: Export tray with upward arrow (Save to Photos) */
+/** Tier 1: Export tray with downward arrow (Save to Photos) */
 export function IconExportTray({ size = 18, className, ...rest }: EtchedIconProps) {
   return (
     <svg {...baseProps(size, className, rest)}>
-      <polyline points="5.5 6.5 9 3 12.5 6.5" />
-      <line x1="9" y1="3.5" x2="9" y2="11.5" />
+      <line x1="9" y1="2.75" x2="9" y2="11" />
+      <polyline points="5.5 7.75 9 11.25 12.5 7.75" />
       <polyline points="3 11.5 3 15 15 15 15 11.5" />
     </svg>
   );

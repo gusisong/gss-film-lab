@@ -6,12 +6,10 @@
 import {
   AiRollRecommendation,
   ArchiveStatsResponse,
-  BorderMode,
   DarkroomParams,
   ExposureRating,
   FrameRecord,
   ModalStatusResponse,
-  PrintsZipTicketResponse,
   ProcessMode,
   RollDetail,
   RollSummary,
@@ -50,7 +48,6 @@ export interface FilmLabApi {
     opts?: Omit<DevelopRollOptions, "stock">
   ): Promise<RollDetail>;
   printRoll(rollId: string): Promise<RollDetail>;
-  createPrintsZipTicket(rollId: string, border: BorderMode): Promise<PrintsZipTicketResponse>;
   deleteRollRaw(rollId: string): Promise<{ deleted_files: number; freed_bytes: number }>;
   recommendRollStocks(rollId: string, forceRefresh?: boolean): Promise<AiRollRecommendation>;
   toggleSelection(frameId: string, selectedForPrint: boolean): Promise<FrameRecord>;
@@ -183,13 +180,6 @@ export class HttpFilmLabApi implements FilmLabApi {
     return jsonFetch<RollDetail>(`/api/v1/rolls/${encodeURIComponent(rollId)}/print`, {
       method: "POST",
     });
-  }
-
-  createPrintsZipTicket(rollId: string, border: BorderMode): Promise<PrintsZipTicketResponse> {
-    return jsonFetch<PrintsZipTicketResponse>(
-      `/api/v1/rolls/${encodeURIComponent(rollId)}/prints-zip-ticket?border=${encodeURIComponent(border)}`,
-      { method: "POST" }
-    );
   }
 
   deleteRollRaw(rollId: string): Promise<{ deleted_files: number; freed_bytes: number }> {

@@ -165,9 +165,19 @@ def serialize_roll_summary(roll: Roll) -> RollSummary:
         selected_count=sum(1 for f in frames if f.selected_for_print),
         latent_count=sum(1 for f in frames if f.status == "latent_ready"),
         developing_count=sum(1 for f in frames if f.status == "contact_queued"),
-        contact_ready_count=sum(1 for f in frames if f.contact_relpath is not None),
+        contact_ready_count=sum(
+            1
+            for f in frames
+            if f.contact_relpath is not None and f.status not in ("uploading", "contact_queued")
+        ),
         printing_count=sum(1 for f in frames if f.status == "print_queued"),
-        print_ready_count=sum(1 for f in frames if f.print_relpath is not None and not f.print_dirty),
+        print_ready_count=sum(
+            1
+            for f in frames
+            if f.print_relpath is not None
+            and not f.print_dirty
+            and f.status not in ("uploading", "print_queued")
+        ),
         preview_urls=_preview_urls(frames),
     )
 

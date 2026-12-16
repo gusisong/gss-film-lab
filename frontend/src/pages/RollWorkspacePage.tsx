@@ -1,4 +1,4 @@
-import { ChangeEvent, FormEvent, RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePinchHierarchy } from "../hooks/usePinchHierarchy";
 import {
   IconBack,
@@ -25,7 +25,6 @@ import {
   ProcessMode,
   RollDetail,
   StockId,
-  UNEXPOSED_CANISTER_IMAGE,
   UploadProgress,
   getStockMeta,
 } from "../types/api";
@@ -43,8 +42,6 @@ import { playMechanicalSound } from "../utils/mechanicalAudio";
 interface RollWorkspacePageProps {
   roll: RollDetail;
   isDemoMode: boolean;
-  dockCanisterRef?: RefObject<HTMLImageElement | null>;
-  hideDockCanister?: boolean;
   onBack: () => void;
   onRenameRoll: (title: string) => Promise<void>;
   onToggleSelection: (frame: FrameRecord) => Promise<void>;
@@ -66,6 +63,75 @@ interface RollWorkspacePageProps {
 }
 
 type WorkspaceTab = "contact" | "prints";
+type ShareFilesOutcome =
+  | { status: "shared" | "cancelled" | "needs_gesture" | "fallback_download" }
+  | { status: "failed"; message: string };
+
+const MAX_CACHED_PRINT_FILES = 3;
+const BATCH_EXPORT_CHUNK_SIZE = 8;
+const BATCH_FETCH_CONCURRENCY = 4;
+
+function triggerBrowserDownload(file: File): void {
+  const url = URL.createObjectURL(file);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = file.name;
+  a.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 2500);
+}
+
+function getPrintFileCacheKey(frame: FrameRecord, border: BorderMode): string {
+  return `${frame.id}:${border}:${frame.print_url ?? ""}`;
+}
+
+function buildBatchExportSignature(
+  frames: FrameRecord[],
+  printBorders: Record<string, BorderMode>,
+  defaultBorder: BorderMode
+): string {
+  return frames
+    .map((f) => `${f.id}:${printBorders[f.id] ?? defaultBorder}:${f.print_url ?? ""}`)
+    .join("|");
+}
+
+function chunkArray<T>(items: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    out.push(items.slice(i, i + size));
+  }
+  return out;
+}
+
+function tryShareFilesSyncStart(files: File[], title: string): Promise<ShareFilesOutcome> {
+  const nav = navigator as Navigator & { canShare?: (data: ShareData) => boolean };
+  const canUseShare =
+    typeof navigator.share === "function" && (!nav.canShare || nav.canShare({ files }));
+  if (!canUseShare) {
+    for (const file of files) triggerBrowserDownload(file);
+    return Promise.resolve({ status: "fallback_download" });
+  }
+  try {
+    return navigator
+      .share({ files, title })
+      .then((): ShareFilesOutcome => ({ status: "shared" }))
+      .catch((err: unknown): ShareFilesOutcome => {
+        if (err instanceof Error) {
+          if (err.name === "AbortError") return { status: "cancelled" };
+          if (err.name === "NotAllowedError") return { status: "needs_gesture" };
+          return { status: "failed", message: err.message };
+        }
+        return { status: "failed", message: String(err) };
+      });
+  } catch (err) {
+    if (err instanceof Error && err.name === "NotAllowedError") {
+      return Promise.resolve({ status: "needs_gesture" });
+    }
+    return Promise.resolve({
+      status: "failed",
+      message: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
 
 function getProcessTelemetry(processLabel: string): string {
   if (processLabel === "E-6") return "E-6 · 38.0°C";
@@ -77,8 +143,6 @@ function getProcessTelemetry(processLabel: string): string {
 export function RollWorkspacePage({
   roll,
   isDemoMode,
-  dockCanisterRef,
-  hideDockCanister = false,
   onBack,
   onRenameRoll,
   onToggleSelection,
@@ -123,6 +187,17 @@ export function RollWorkspacePage({
 
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ kind: "warn" | "info"; text: string } | null>(null);
+  const [singleSaveReadyKey, setSingleSaveReadyKey] = useState<string | null>(null);
+  const [lightboxNotice, setLightboxNotice] = useState<{
+    kind: "warn" | "info";
+    text: string;
+  } | null>(null);
+  const [batchReady, setBatchReady] = useState<{
+    signature: string;
+    chunks: File[][];
+    nextIndex: number;
+    totalFiles: number;
+  } | null>(null);
   const [emergingIds, setEmergingIds] = useState<Record<string, boolean>>({});
   const prevStatusRef = useRef<Record<string, string>>({});
   const lastStripPosRef = useRef<{ stripIdx: number; frameId: string | null; slotNumber: number | null }>({
@@ -135,6 +210,9 @@ export function RollWorkspacePage({
   const sliderRef = useRef<HTMLSpanElement | null>(null);
   const lightboxPlateRef = useRef<HTMLDivElement | null>(null);
   const printBoxPanelRef = useRef<HTMLDivElement | null>(null);
+  const dryingLinesRef = useRef<HTMLDivElement | null>(null);
+  const printFileCacheRef = useRef<Map<string, File>>(new Map());
+  const printFileInflightRef = useRef<Map<string, Promise<File | null>>>(new Map());
 
   const anyOverlayOpen =
     stripIndex !== null ||
@@ -469,15 +547,6 @@ export function RollWorkspacePage({
 
   const isUnexposed = !roll.stock_locked || (roll.total_frames === 0 && !roll.raw_purged);
   const defaultMeta = getStockMeta(roll.default_stock);
-  const dockPng = isUnexposed ? UNEXPOSED_CANISTER_IMAGE : defaultMeta.canisterImage;
-  const [dockImgFallback, setDockImgFallback] = useState(false);
-
-  useEffect(() => {
-    setDockImgFallback(false);
-  }, [dockPng]);
-
-  const resolvedDockPng = dockImgFallback ? UNEXPOSED_CANISTER_IMAGE : dockPng;
-  const resolvedDockWebp = resolvedDockPng.replace(/\.png$/i, ".webp");
 
   const selectedPendingPrintCount = roll.frames.filter(
     (f) => f.selected_for_print && (f.status !== "print_ready" || f.print_dirty)
@@ -536,14 +605,120 @@ export function RollWorkspacePage({
     }
   }, [populatedStrips.length, stripIndex]);
 
-  const rollProcessSuffix =
-    roll.process_mode === "push_1"
-      ? " +1"
-      : roll.process_mode === "push_2"
-        ? " +2"
-        : "";
-  const rollProcessLabel = `${defaultMeta.processLabel}${rollProcessSuffix}`;
+  const rollRecipeSummary = useMemo(() => {
+    const ratingLabel =
+      roll.exposure_rating === "over_2_3"
+        ? "+⅔ EI"
+        : roll.exposure_rating === "over_1"
+          ? "+1 EI"
+          : "BOX";
+    const pushLabel =
+      roll.process_mode === "push_1"
+        ? "PUSH +1"
+        : roll.process_mode === "push_2"
+          ? "PUSH +2"
+          : "STD";
+    if (!defaultMeta.supportsOverexposureRating && !defaultMeta.supportsPushProcess) {
+      return `${defaultMeta.shortName} · ${defaultMeta.processLabel} · BOX`;
+    }
+    return `${defaultMeta.shortName} · ${defaultMeta.processLabel} · ${ratingLabel} · ${pushLabel}`;
+  }, [defaultMeta, roll.exposure_rating, roll.process_mode]);
   const processTelemetry = getProcessTelemetry(defaultMeta.processLabel);
+
+  const batchSignature = useMemo(
+    () => buildBatchExportSignature(printFrames, printBorders, defaultPrintBorder),
+    [printFrames, printBorders, defaultPrintBorder]
+  );
+
+  useEffect(() => {
+    setBatchReady((prev) => (prev && prev.signature !== batchSignature ? null : prev));
+  }, [batchSignature]);
+
+  useEffect(() => {
+    const el = dryingLinesRef.current;
+    if (activeTab !== "prints" || printFrames.length === 0 || !el) return;
+    if (
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      return;
+    }
+
+    let angle = 0;
+    let vel = 0;
+    let sag = 0;
+    let sagVel = 0;
+    let lastScrollY = window.scrollY;
+    let lastEventT = performance.now();
+    let lastFrameT = 0;
+    let rafId: number | null = null;
+
+    const writeVars = (a: number, s: number) => {
+      el.style.setProperty("--sway-deg", `${a.toFixed(3)}deg`);
+      el.style.setProperty("--cord-sag-y", `${s.toFixed(2)}px`);
+      el.style.setProperty("--cord-sag-abs", Math.abs(s).toFixed(2));
+    };
+
+    const tick = (now: number) => {
+      if (lastFrameT === 0) lastFrameT = now;
+      const dtSec = Math.min(0.032, Math.max(0.004, (now - lastFrameT) / 1000));
+      lastFrameT = now;
+
+      const acc = -95 * angle - 7.5 * vel;
+      vel += acc * dtSec;
+      angle = Math.max(-3.5, Math.min(3.5, angle + vel * dtSec));
+
+      const sagAcc = -130 * sag - 10 * sagVel;
+      sagVel += sagAcc * dtSec;
+      sag = Math.max(-2.2, Math.min(2.2, sag + sagVel * dtSec));
+
+      writeVars(angle, sag);
+
+      if (
+        Math.abs(angle) < 0.02 &&
+        Math.abs(vel) < 0.02 &&
+        Math.abs(sag) < 0.02 &&
+        Math.abs(sagVel) < 0.02
+      ) {
+        angle = 0;
+        vel = 0;
+        sag = 0;
+        sagVel = 0;
+        writeVars(0, 0);
+        rafId = null;
+        lastFrameT = 0;
+        return;
+      }
+
+      rafId = requestAnimationFrame(tick);
+    };
+
+    const onScroll = () => {
+      const now = performance.now();
+      const y = window.scrollY;
+      const dy = y - lastScrollY;
+      const dt = Math.max(8, Math.min(50, now - lastEventT));
+      lastScrollY = y;
+      lastEventT = now;
+      if (Math.abs(dy) < 0.5) return;
+
+      const rate = dy / dt;
+      vel = Math.max(-28, Math.min(28, vel + Math.max(-14, Math.min(14, -rate * 3.8))));
+      sagVel = Math.max(-18, Math.min(18, sagVel + Math.max(-10, Math.min(10, -rate * 2.1))));
+
+      if (rafId === null) {
+        lastFrameT = now;
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      writeVars(0, 0);
+    };
+  }, [activeTab, printFrames.length]);
 
   const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files ? Array.from(e.target.files) : [];
@@ -670,44 +845,101 @@ export function RollWorkspacePage({
     }
   };
 
-  const fetchPrintFile = async (frame: FrameRecord, border: BorderMode): Promise<File | null> => {
-    const targetUrl =
-      !isDemoMode && frame.print_url
-        ? `${frame.print_url}${frame.print_url.includes("?") ? "&" : "?"}border=${border}`
-        : frame.print_url ?? frame.contact_url ?? "";
-    if (!targetUrl) return null;
-    const resp = await fetch(targetUrl, { credentials: "include" });
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    const blob = await resp.blob();
-    const stem = frame.original_filename.replace(/\.dng$/i, "");
-    const suffix = border === "35mm" ? "_35mm" : border === "paper" ? "_paper" : "";
-    return new File([blob], `${stem}_${frame.params.stock}${suffix}.jpg`, {
-      type: "image/jpeg",
-    });
-  };
+  const storeCachedPrintFile = useCallback((key: string, file: File) => {
+    const cache = printFileCacheRef.current;
+    if (cache.has(key)) cache.delete(key);
+    cache.set(key, file);
+    while (cache.size > MAX_CACHED_PRINT_FILES) {
+      const oldest = cache.keys().next().value;
+      if (!oldest) break;
+      cache.delete(oldest);
+    }
+  }, []);
+
+  const fetchPrintFile = useCallback(
+    async (frame: FrameRecord, border: BorderMode, useLruCache = true): Promise<File | null> => {
+      const key = getPrintFileCacheKey(frame, border);
+      if (useLruCache) {
+        const cached = printFileCacheRef.current.get(key);
+        if (cached) return cached;
+      }
+      const existing = printFileInflightRef.current.get(key);
+      if (existing) return existing;
+
+      const targetUrl =
+        !isDemoMode && frame.print_url
+          ? `${frame.print_url}${frame.print_url.includes("?") ? "&" : "?"}border=${border}`
+          : frame.print_url ?? frame.contact_url ?? "";
+      if (!targetUrl) return null;
+
+      const req = (async () => {
+        const resp = await fetch(targetUrl, { credentials: "include" });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const blob = await resp.blob();
+        const stem = frame.original_filename.replace(/\.dng$/i, "");
+        const suffix = border === "35mm" ? "_35mm" : border === "paper" ? "_paper" : "";
+        const file = new File([blob], `${stem}_${frame.params.stock}${suffix}.jpg`, {
+          type: "image/jpeg",
+        });
+        if (useLruCache) storeCachedPrintFile(key, file);
+        return file;
+      })();
+
+      printFileInflightRef.current.set(key, req);
+      try {
+        return await req;
+      } finally {
+        printFileInflightRef.current.delete(key);
+      }
+    },
+    [isDemoMode, storeCachedPrintFile]
+  );
+
+  const handlePrefetchPrint = useCallback(
+    (frame: FrameRecord, border: BorderMode) => {
+      const key = getPrintFileCacheKey(frame, border);
+      if (printFileCacheRef.current.has(key)) return;
+      void fetchPrintFile(frame, border, true).catch(() => undefined);
+    },
+    [fetchPrintFile]
+  );
 
   const handleSaveSinglePrint = async (
     frame: FrameRecord,
     border: BorderMode = defaultPrintBorder
   ) => {
-    setBusyLabel(`SAVE ${frame.frame_number}`);
-    try {
-      const file = await fetchPrintFile(frame, border);
-      if (!file) return;
-      const nav = navigator as Navigator & { canShare?: (data: ShareData) => boolean };
-      if (typeof navigator.share === "function" && (!nav.canShare || nav.canShare({ files: [file] }))) {
-        await navigator.share({ files: [file], title: file.name });
-        return;
+    const cacheKey = getPrintFileCacheKey(frame, border);
+    const readyKey = `${frame.id}:${border}`;
+    const cached = printFileCacheRef.current.get(cacheKey);
+    if (cached) {
+      const sharePromise = tryShareFilesSyncStart([cached], cached.name);
+      const outcome = await sharePromise;
+      setSingleSaveReadyKey(null);
+      if (outcome.status === "shared" || outcome.status === "fallback_download") {
+        setLightboxNotice({ kind: "info", text: `SAVED ${frame.frame_number}` });
+      } else if (outcome.status === "failed") {
+        setLightboxNotice({ kind: "warn", text: outcome.message });
       }
-      const url = URL.createObjectURL(file);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = file.name;
-      a.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 2500);
+      return;
+    }
+
+    setBusyLabel("PREP");
+    setLightboxNotice(null);
+    try {
+      const file = await fetchPrintFile(frame, border, true);
+      if (!file) return;
+      const outcome = await tryShareFilesSyncStart([file], file.name);
+      if (outcome.status === "needs_gesture") {
+        setSingleSaveReadyKey(readyKey);
+        setLightboxNotice({ kind: "info", text: "READY · TAP SHARE TO SAVE" });
+      } else if (outcome.status === "shared" || outcome.status === "fallback_download") {
+        setSingleSaveReadyKey(null);
+        setLightboxNotice({ kind: "info", text: `SAVED ${frame.frame_number}` });
+      } else if (outcome.status === "failed") {
+        setLightboxNotice({ kind: "warn", text: outcome.message });
+      }
     } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") return;
-      setNotice({ kind: "warn", text: err instanceof Error ? err.message : String(err) });
+      setLightboxNotice({ kind: "warn", text: err instanceof Error ? err.message : String(err) });
     } finally {
       setBusyLabel(null);
     }
@@ -715,31 +947,105 @@ export function RollWorkspacePage({
 
   const handleSaveAllPrints = async () => {
     if (printFrames.length === 0) return;
-    setBusyLabel(`SAVE ${printFrames.length}`);
-    try {
-      const files: File[] = [];
-      for (const f of printFrames) {
-        const border = printBorders[f.id] ?? defaultPrintBorder;
-        const file = await fetchPrintFile(f, border);
-        if (file) files.push(file);
-      }
-      if (files.length === 0) return;
-      const nav = navigator as Navigator & { canShare?: (data: ShareData) => boolean };
-      if (typeof navigator.share === "function" && (!nav.canShare || nav.canShare({ files }))) {
-        await navigator.share({ files, title: roll.title });
+
+    if (batchReady && batchReady.signature === batchSignature) {
+      const currentChunk = batchReady.chunks[batchReady.nextIndex];
+      if (currentChunk && currentChunk.length > 0) {
+        const chunkPromise = tryShareFilesSyncStart(currentChunk, roll.title);
+        const outcome = await chunkPromise;
+        if (outcome.status === "shared" || outcome.status === "fallback_download") {
+          const nextIdx = batchReady.nextIndex + 1;
+          if (nextIdx < batchReady.chunks.length) {
+            setBatchReady({ ...batchReady, nextIndex: nextIdx });
+            const nextCount = batchReady.chunks[nextIdx].length;
+            setNotice({
+              kind: "info",
+              text: `SAVED PART ${nextIdx}/${batchReady.chunks.length} · TAP SAVE FOR NEXT ${nextCount}`,
+            });
+          } else {
+            const total = batchReady.totalFiles;
+            setBatchReady(null);
+            setNotice({ kind: "info", text: `SAVED ${total} PRINTS` });
+          }
+        } else if (outcome.status === "failed") {
+          if (currentChunk.length > BATCH_EXPORT_CHUNK_SIZE) {
+            const flat = batchReady.chunks.slice(batchReady.nextIndex).flat();
+            const splitChunks = chunkArray(flat, BATCH_EXPORT_CHUNK_SIZE);
+            setBatchReady({
+              ...batchReady,
+              chunks: splitChunks,
+              nextIndex: 0,
+            });
+            setNotice({
+              kind: "info",
+              text: `SPLIT INTO ${splitChunks.length} BATCHES · TAP SAVE ${splitChunks[0].length}`,
+            });
+          } else {
+            setNotice({ kind: "warn", text: outcome.message });
+          }
+        }
         return;
       }
-      for (const file of files) {
-        const url = URL.createObjectURL(file);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = file.name;
-        a.click();
-        window.setTimeout(() => URL.revokeObjectURL(url), 2500);
+    }
+
+    const total = printFrames.length;
+    setBusyLabel(`PREP 0/${total}`);
+    setNotice(null);
+    try {
+      const results: Array<File | null> = new Array(total).fill(null);
+      let cursor = 0;
+      let done = 0;
+      const workerCount = Math.min(BATCH_FETCH_CONCURRENCY, total);
+      await Promise.all(
+        Array.from({ length: workerCount }, async () => {
+          while (cursor < total) {
+            const idx = cursor;
+            cursor += 1;
+            const f = printFrames[idx];
+            const border = printBorders[f.id] ?? defaultPrintBorder;
+            results[idx] = await fetchPrintFile(f, border, false);
+            done += 1;
+            setBusyLabel(`PREP ${done}/${total}`);
+          }
+        })
+      );
+
+      const files = results.filter((f): f is File => f !== null);
+      if (files.length === 0) return;
+
+      const outcome = await tryShareFilesSyncStart(files, roll.title);
+      if (outcome.status === "needs_gesture") {
+        setBatchReady({
+          signature: batchSignature,
+          chunks: [files],
+          nextIndex: 0,
+          totalFiles: files.length,
+        });
+        setNotice({
+          kind: "info",
+          text: `${files.length} PRINTS READY · TAP SAVE ${files.length} TO PHOTOS`,
+        });
+      } else if (outcome.status === "shared" || outcome.status === "fallback_download") {
+        setBatchReady(null);
+        setNotice({ kind: "info", text: `SAVED ${files.length} PRINTS` });
+      } else if (outcome.status === "failed") {
+        if (files.length > BATCH_EXPORT_CHUNK_SIZE) {
+          const splitChunks = chunkArray(files, BATCH_EXPORT_CHUNK_SIZE);
+          setBatchReady({
+            signature: batchSignature,
+            chunks: splitChunks,
+            nextIndex: 0,
+            totalFiles: files.length,
+          });
+          setNotice({
+            kind: "info",
+            text: `SPLIT INTO ${splitChunks.length} BATCHES · TAP SAVE ${splitChunks[0].length}`,
+          });
+        } else {
+          setNotice({ kind: "warn", text: outcome.message });
+        }
       }
-      setNotice({ kind: "info", text: `SAVED ${files.length} PRINTS` });
     } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") return;
       setNotice({ kind: "warn", text: err instanceof Error ? err.message : String(err) });
     } finally {
       setBusyLabel(null);
@@ -860,7 +1166,7 @@ export function RollWorkspacePage({
   return (
     <section
       ref={workspaceRef}
-      className={`roll-workspace ${activeTab === "contact" ? "is-contact-locked" : ""}`}
+      className={`roll-workspace workspace-enter ${activeTab === "contact" ? "is-contact-locked" : ""}`}
     >
       <input
         ref={fileInputRef}
@@ -995,27 +1301,8 @@ export function RollWorkspacePage({
           </div>
         </header>
 
-        {/* Darkroom Desk Header: Placed Canister + Vintage Handwritten Index Card */}
+        {/* Darkroom Desk Header: Centered Handwritten Index Card */}
         <div className="darkroom-desk-header">
-          <div className="docked-canister-slot">
-            <picture
-              key={resolvedDockWebp}
-              className={`docked-canister-pic ${hideDockCanister ? "is-hidden" : ""}`}
-            >
-              <source srcSet={resolvedDockWebp} type="image/webp" />
-              <img
-                ref={dockCanisterRef}
-                src={resolvedDockPng}
-                alt={isUnexposed ? "UNEXPOSED" : defaultMeta.shortName}
-                className="docked-canister-img"
-                draggable={false}
-                onError={() => {
-                  if (!isUnexposed && !dockImgFallback) setDockImgFallback(true);
-                }}
-              />
-            </picture>
-          </div>
-
           <button
             type="button"
             className={`handwritten-index-card ${isUnexposed ? "is-unexposed" : ""}`}
@@ -1044,9 +1331,7 @@ export function RollWorkspacePage({
                 </span>
               ) : (
                 <span className="index-card-formula">
-                  {isUnexposed
-                    ? "UNEXPOSED · TAP TO LOAD"
-                    : `${defaultMeta.shortName} · ${rollProcessLabel}`}
+                  {isUnexposed ? "UNEXPOSED · TAP TO LOAD" : rollRecipeSummary}
                 </span>
               )}
             </div>
@@ -1461,18 +1746,26 @@ export function RollWorkspacePage({
                   </div>
                   <button
                     type="button"
-                    className="btn btn-sm drying-save-all-btn mono"
+                    className={`btn btn-sm drying-save-all-btn mono ${
+                      batchReady && batchReady.signature === batchSignature ? "is-share-ready" : ""
+                    }`}
                     disabled={!!busyLabel}
                     aria-label={`Save All ${printFrames.length} Prints`}
                     onClick={() => void handleSaveAllPrints()}
                   >
                     <IconExportTray size={15} />
-                    <span>{printFrames.length}</span>
+                    <span>
+                      {busyLabel && busyLabel.startsWith("PREP")
+                        ? busyLabel.replace("PREP ", "")
+                        : batchReady && batchReady.signature === batchSignature
+                          ? `SAVE ${batchReady.chunks[batchReady.nextIndex]?.length ?? printFrames.length}`
+                          : printFrames.length}
+                    </span>
                   </button>
                 </div>
               </div>
 
-              <div className="drying-lines-wrap">
+              <div ref={dryingLinesRef} className="drying-lines-wrap">
                 {printLines.map((line, lineIdx) => (
                   <div key={`line-${lineIdx}`} className="drying-line-row">
                     <svg
@@ -1502,9 +1795,13 @@ export function RollWorkspacePage({
                         const isPortrait = frame.height > frame.width;
                         const dropVariants = [1, 4, 2, 3];
                         const tiltVariants = [-1.8, 1.5, 1.2, -1.9];
+                        const swayFactors = [0.92, -1.08, 1.12, -0.88];
+                        const sagFactors = [1.0, 0.86, 0.94, 1.08];
                         const variantIdx = (lineIdx * 2 + colIdx) % 4;
                         const dropPx = dropVariants[variantIdx];
                         const tiltDeg = tiltVariants[variantIdx];
+                        const swayFactor = swayFactors[variantIdx];
+                        const sagFactor = sagFactors[variantIdx];
                         return (
                           <button
                             key={frame.id}
@@ -1516,10 +1813,14 @@ export function RollWorkspacePage({
                               {
                                 "--hang-drop": `${dropPx}px`,
                                 "--hang-tilt": `${tiltDeg}deg`,
+                                "--sway-factor": swayFactor,
+                                "--sag-factor": sagFactor,
                               } as React.CSSProperties
                             }
                             onClick={() => {
                               playMechanicalSound("switch");
+                              setSingleSaveReadyKey(null);
+                              setLightboxNotice(null);
                               setPrintLightboxIndex(printIdx);
                             }}
                             aria-label={`Inspect 24MP Print ${frame.frame_number}`}
@@ -1580,12 +1881,26 @@ export function RollWorkspacePage({
           defaultBorder={defaultPrintBorder}
           isDemoMode={isDemoMode}
           busyLabel={busyLabel}
-          onSelectIndex={setPrintLightboxIndex}
-          onChangeBorder={(frameId, mode) =>
-            setPrintBorders((prev) => ({ ...prev, [frameId]: mode }))
-          }
+          saveReadyKey={singleSaveReadyKey}
+          saveNotice={lightboxNotice}
+          onPrefetchPrint={handlePrefetchPrint}
+          onDismissSaveNotice={() => setLightboxNotice(null)}
+          onSelectIndex={(idx) => {
+            setSingleSaveReadyKey(null);
+            setLightboxNotice(null);
+            setPrintLightboxIndex(idx);
+          }}
+          onChangeBorder={(frameId, mode) => {
+            setSingleSaveReadyKey(null);
+            setLightboxNotice(null);
+            setPrintBorders((prev) => ({ ...prev, [frameId]: mode }));
+          }}
           onSavePrint={handleSaveSinglePrint}
-          onClose={() => setPrintLightboxIndex(null)}
+          onClose={() => {
+            setSingleSaveReadyKey(null);
+            setLightboxNotice(null);
+            setPrintLightboxIndex(null);
+          }}
         />
       )}
 

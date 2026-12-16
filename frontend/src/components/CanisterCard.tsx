@@ -30,25 +30,25 @@ function getActivityState(roll: RollSummary): {
   if (roll.printing_count > 0) {
     const total = Math.max(1, roll.selected_count || roll.total_frames);
     const done = Math.min(total, roll.print_ready_count);
-    const ratio = done / total;
+    const rawPct = (done / total) * 100;
     return {
       mode: "printing",
       done,
       total,
-      fillPct: Math.round(Math.min(92, Math.max(14, 14 + ratio * 78))),
-      stepRoom: Math.max(6, Math.round(78 / total)),
+      fillPct: done === 0 ? 4 : Math.round(Math.min(98, Math.max(6, rawPct))),
+      stepRoom: Math.max(2, Math.round((0.82 / total) * 100)),
     };
   }
   if (roll.developing_count > 0) {
     const total = Math.max(1, roll.total_frames);
     const done = Math.min(total, roll.contact_ready_count);
-    const ratio = done / total;
+    const rawPct = (done / total) * 100;
     return {
       mode: "developing",
       done,
       total,
-      fillPct: Math.round(Math.min(92, Math.max(14, 14 + ratio * 78))),
-      stepRoom: Math.max(6, Math.round(78 / total)),
+      fillPct: done === 0 ? 4 : Math.round(Math.min(98, Math.max(6, rawPct))),
+      stepRoom: Math.max(2, Math.round((0.82 / total) * 100)),
     };
   }
   return null;
@@ -114,16 +114,16 @@ export function CanisterCard({
       setCreepPct(0);
       return;
     }
-    setCreepPct((prev) => Math.max(prev, activityFillPct));
-    const ceiling = Math.min(94, activityFillPct + activityStepRoom);
+    setCreepPct((prev) => (prev > activityFillPct + activityStepRoom || prev < activityFillPct ? activityFillPct : prev));
+    const ceiling = Math.min(96, activityFillPct + activityStepRoom);
     const id = window.setInterval(() => {
       setCreepPct((prev) => {
         const base = Math.max(prev, activityFillPct);
         if (base >= ceiling) return base;
-        const delta = Math.max(0.4, (ceiling - base) * 0.14);
+        const delta = Math.max(0.35, (ceiling - base) * 0.14);
         return Math.min(ceiling, Number((base + delta).toFixed(2)));
       });
-    }, 400);
+    }, 450);
     return () => window.clearInterval(id);
   }, [activityMode, activityFillPct, activityStepRoom]);
 
@@ -245,7 +245,7 @@ export function CanisterCard({
                 className="canister-telemetry-fill"
                 style={{
                   transform: `scaleX(${(
-                    Math.min(100, Math.max(8, Math.max(activity.fillPct, creepPct))) / 100
+                    Math.min(100, Math.max(4, Math.max(activity.fillPct, creepPct))) / 100
                   ).toFixed(4)})`,
                 }}
               />

@@ -762,12 +762,6 @@ export interface ArchiveStatsResponse {
   stocks: ArchiveStockStat[];
 }
 
-export interface PrintsZipTicketResponse {
-  ticket: string;
-  expires_in: number;
-  download_url: string;
-}
-
 export interface UploadInitResponse {
   status: "created" | "resumed" | "duplicate";
   session_id: string | null;

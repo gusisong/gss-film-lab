@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { BorderMode, FrameRecord, getBorder35mmImage, getStockMeta } from "../types/api";
 import { SegmentedDetentControl } from "./DarkroomControls";
-import { IconBack, IconExportTray } from "./icons/EtchedIcons";
+import { IconBack, IconDismiss, IconExportTray } from "./icons/EtchedIcons";
 import { formatExifSummary } from "../utils/dateFormat";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
 
@@ -12,6 +12,10 @@ interface PrintLightboxModalProps {
   defaultBorder: BorderMode;
   isDemoMode: boolean;
   busyLabel: string | null;
+  saveReadyKey?: string | null;
+  saveNotice?: { kind: "warn" | "info"; text: string } | null;
+  onPrefetchPrint?: (frame: FrameRecord, border: BorderMode) => void;
+  onDismissSaveNotice?: () => void;
   onSelectIndex: (idx: number) => void;
   onChangeBorder: (frameId: string, mode: BorderMode) => void;
   onSavePrint: (frame: FrameRecord, border: BorderMode) => Promise<void>;
@@ -38,6 +42,10 @@ export function PrintLightboxModal({
   defaultBorder,
   isDemoMode,
   busyLabel,
+  saveReadyKey = null,
+  saveNotice = null,
+  onPrefetchPrint,
+  onDismissSaveNotice,
   onSelectIndex,
   onChangeBorder,
   onSavePrint,
@@ -80,6 +88,14 @@ export function PrintLightboxModal({
   } | null>(null);
 
   const currentBorder = frame ? (printBorders[frame.id] ?? defaultBorder) : defaultBorder;
+
+  useEffect(() => {
+    if (!frame || !onPrefetchPrint) return;
+    const timer = window.setTimeout(() => {
+      onPrefetchPrint(frame, currentBorder);
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [frame, currentBorder, onPrefetchPrint]);
 
   const captureBaseSizes = useCallback(() => {
     const sheet = sheetRef.current;
@@ -525,9 +541,10 @@ export function PrintLightboxModal({
 
   if (!frame) return null;
 
-  const fullResUrl = !isDemoMode
-    ? `/api/v1/frames/${encodeURIComponent(frame.id)}/print?border=none&v=${frame.render_generation}`
-    : frame.print_url ?? frame.contact_url ?? "";
+  const fullResUrl =
+    !isDemoMode && frame.print_url
+      ? `${frame.print_url}${frame.print_url.includes("?") ? "&" : "?"}border=none`
+      : frame.print_url ?? frame.contact_url ?? "";
   const placeholderUrl = frame.contact_url ?? frame.contact_thumb_url ?? "";
   const isFullLoaded = imgLoadedId === frame.id;
   const stockMeta = getStockMeta(frame.params.stock);
@@ -729,6 +746,25 @@ export function PrintLightboxModal({
         </div>
       </div>
 
+      {!cleanMode && saveNotice && (
+        <div
+          className={`print-lb-save-toast mono ${saveNotice.kind === "warn" ? "is-warn" : "is-info"}`}
+          role="status"
+        >
+          <span>{saveNotice.text}</span>
+          {onDismissSaveNotice && (
+            <button
+              type="button"
+              className="topbar-icon-btn"
+              onClick={onDismissSaveNotice}
+              aria-label="Dismiss save notice"
+            >
+              <IconDismiss size={13} />
+            </button>
+          )}
+        </div>
+      )}
+
       {!cleanMode && (
         <footer className="print-lb-dock">
           <div className="print-lb-dock-inner">
@@ -742,7 +778,9 @@ export function PrintLightboxModal({
 
             <button
               type="button"
-              className="btn btn-primary print-lb-save-btn mono"
+              className={`btn btn-primary print-lb-save-btn mono ${
+                saveReadyKey === `${frame.id}:${currentBorder}` ? "is-share-ready" : ""
+              }`}
               disabled={!!busyLabel}
               onClick={() => {
                 playMechanicalSound("switch");
@@ -751,7 +789,13 @@ export function PrintLightboxModal({
               aria-label={`Save ${frame.frame_number} (${currentBorder})`}
             >
               <IconExportTray size={15} />
-              <span>{busyLabel ? "..." : "SAVE"}</span>
+              <span>
+                {busyLabel
+                  ? busyLabel
+                  : saveReadyKey === `${frame.id}:${currentBorder}`
+                    ? "SHARE"
+                    : "SAVE"}
+              </span>
             </button>
           </div>
         </footer>

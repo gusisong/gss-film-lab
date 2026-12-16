@@ -449,12 +449,6 @@ class ArchiveStatsResponse(BaseModel):
     stocks: list[ArchiveStockStat]
 
 
-class PrintsZipTicketResponse(BaseModel):
-    ticket: str
-    expires_in: int
-    download_url: str
-
-
 AiRecommendationTier = Literal["primary", "character", "alternate"]
 
 

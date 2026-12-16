@@ -539,7 +539,7 @@ export function RollsListPage({
   let runningTierIdx = 0;
 
   return (
-    <section ref={rootRef} className="dry-cabinet-root">
+    <section ref={rootRef} className="dry-cabinet-root cabinet-enter">
       {/* 0.65x Parallax Grain Backplate */}
       <div ref={backplateRef} className="dry-cabinet-backplate" aria-hidden="true" />
 

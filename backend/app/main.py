@@ -90,7 +90,6 @@ def create_app(
         app.state.engine = engine
         app.state.session_factory = session_factory
         app.state.render_queue = queue
-        app.state.zip_tickets = {}
 
         with session_factory() as db:
             summary = reset_zombie_tasks_on_startup(db)

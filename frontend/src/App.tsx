@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { CreateRollInput, DevelopRollOptions, filmLabApi } from "./api/client";
 import { DryCabinetDoorOverlay } from "./components/DryCabinetDoorOverlay";
 import { ModalStatusDrawer } from "./components/ModalStatusDrawer";
@@ -32,41 +32,6 @@ function rollHasInFlightTasks(roll: RollDetail | null): boolean {
   );
 }
 
-interface FlipRect {
-  left: number;
-  top: number;
-  width: number;
-  height: number;
-}
-
-function toFlipRect(r: DOMRect): FlipRect {
-  return { left: r.left, top: r.top, width: r.width, height: r.height };
-}
-
-/**
- * Compute FLIP rect using visual center from getBoundingClientRect() paired with
- * layout-space offsetWidth/offsetHeight so 3D rotateX perspective foreshortening
- * does not distort the canister aspect ratio on frame 1 of FLIP flight.
- */
-function getUndistortedFlipRect(el: HTMLElement): FlipRect {
-  const rect = el.getBoundingClientRect();
-  const w = el.offsetWidth;
-  const h = el.offsetHeight;
-  if (w > 0 && h > 0) {
-    const cx = rect.left + rect.width / 2;
-    const cy = rect.top + rect.height / 2;
-    return { left: cx - w / 2, top: cy - h / 2, width: w, height: h };
-  }
-  return toFlipRect(rect);
-}
-
-function prefersReducedMotion(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches
-  );
-}
-
 export function App() {
   const [homeView, setHomeView] = useState<HomeViewMode>("shelf");
   const [statusDrawerOpen, setStatusDrawerOpen] = useState(false);
@@ -78,98 +43,6 @@ export function App() {
   const [modalStatus, setModalStatus] = useState<ModalStatusResponse | null>(null);
   const [storageStatus, setStorageStatus] = useState<StorageStatusResponse | null>(null);
   const [loading, setLoading] = useState(true);
-
-  const dockCanisterRef = useRef<HTMLImageElement | null>(null);
-  const pendingFlipInRef = useRef<{ rollId: string; src: string; from: FlipRect } | null>(null);
-  const pendingFlipOutRef = useRef<{ rollId: string; src: string; from: FlipRect } | null>(null);
-  const activeFlipCleanupRef = useRef<(() => void) | null>(null);
-
-  const clearActiveFlip = useCallback(() => {
-    if (activeFlipCleanupRef.current) {
-      activeFlipCleanupRef.current();
-      activeFlipCleanupRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => () => clearActiveFlip(), [clearActiveFlip]);
-
-  const runCanisterFlip = useCallback(
-    (src: string, from: FlipRect, to: FlipRect, targetToHide: HTMLElement) => {
-      clearActiveFlip();
-
-      targetToHide.style.visibility = "hidden";
-
-      const ghost = document.createElement("img");
-      ghost.src = src;
-      ghost.alt = "";
-      ghost.setAttribute("aria-hidden", "true");
-      ghost.className = "flip-canister-ghost";
-      ghost.style.left = `${from.left}px`;
-      ghost.style.top = `${from.top}px`;
-      ghost.style.width = `${from.width}px`;
-      ghost.style.height = `${from.height}px`;
-      ghost.style.transform = "translate3d(0, 0, 0) scale(1, 1)";
-      ghost.style.opacity = "1";
-      document.body.appendChild(ghost);
-
-      const dx = to.left - from.left;
-      const dy = to.top - from.top;
-      const sx = to.width / from.width;
-      const sy = to.height / from.height;
-
-      let cleaned = false;
-      let anim: Animation | null = null;
-      let fallbackTimer: number | null = null;
-
-      const finish = () => {
-        if (cleaned) return;
-        cleaned = true;
-        if (fallbackTimer !== null) {
-          window.clearTimeout(fallbackTimer);
-          fallbackTimer = null;
-        }
-        targetToHide.style.visibility = "";
-        ghost.remove();
-        if (activeFlipCleanupRef.current === cleanup) {
-          activeFlipCleanupRef.current = null;
-        }
-      };
-
-      const cleanup = () => {
-        if (anim) {
-          anim.onfinish = null;
-          anim.oncancel = null;
-          anim.cancel();
-        }
-        finish();
-      };
-
-      activeFlipCleanupRef.current = cleanup;
-
-      if (typeof ghost.animate === "function") {
-        anim = ghost.animate(
-          [
-            { transform: "translate3d(0, 0, 0) scale(1, 1)", opacity: 1 },
-            {
-              transform: `translate3d(${dx.toFixed(2)}px, ${dy.toFixed(2)}px, 0) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`,
-              opacity: 1,
-            },
-          ],
-          {
-            duration: 540,
-            easing: "cubic-bezier(0.22, 1.03, 0.36, 1)",
-            fill: "forwards",
-          }
-        );
-        anim.onfinish = finish;
-        anim.oncancel = finish;
-        fallbackTimer = window.setTimeout(finish, 600);
-      } else {
-        finish();
-      }
-    },
-    [clearActiveFlip]
-  );
 
   const refreshGlobals = useCallback(async () => {
     const [rollsData, statsData, mStatus, sStatus] = await Promise.all([
@@ -260,37 +133,6 @@ export function App() {
     return () => document.removeEventListener("visibilitychange", onVisibilityChange);
   }, [authenticated, activeRollId, refreshActiveRoll, refreshGlobals]);
 
-  // Trigger inbound FLIP flight into 46px docked canister
-  useLayoutEffect(() => {
-    const pending = pendingFlipInRef.current;
-    if (!pending || !activeRoll || activeRoll.id !== pending.rollId) return;
-    pendingFlipInRef.current = null;
-    const target = dockCanisterRef.current;
-    if (!target || prefersReducedMotion()) return;
-    const to = toFlipRect(target.getBoundingClientRect());
-    if (to.width <= 0 || to.height <= 0) return;
-
-    const targetToHide = target.closest<HTMLElement>(".docked-canister-pic") ?? target;
-    runCanisterFlip(pending.src, pending.from, to, targetToHide);
-  }, [activeRoll, runCanisterFlip]);
-
-  // Trigger outbound FLIP flight back to Dry Cabinet shelf (atomic onfinish, other canisters stay visible)
-  useLayoutEffect(() => {
-    const pending = pendingFlipOutRef.current;
-    if (!pending || activeRoll !== null) return;
-    pendingFlipOutRef.current = null;
-    if (prefersReducedMotion()) return;
-    const target = document.querySelector<HTMLImageElement>(
-      `[data-roll-canister="${CSS.escape(pending.rollId)}"]`
-    );
-    if (!target) return;
-    const to = getUndistortedFlipRect(target);
-    if (to.width <= 0 || to.height <= 0) return;
-
-    const targetToHide = target.closest<HTMLElement>(".canister-picture") ?? target;
-    runCanisterFlip(pending.src, pending.from, to, targetToHide);
-  }, [activeRoll, rolls, runCanisterFlip]);
-
   const handleVerifyPin = useCallback(
     async (pin: string): Promise<boolean> => {
       const ok = await filmLabApi.login(pin);
@@ -308,36 +150,11 @@ export function App() {
   );
 
   const handleOpenRoll = async (rollId: string) => {
-    if (!prefersReducedMotion()) {
-      const img = document.querySelector<HTMLImageElement>(
-        `[data-roll-canister="${CSS.escape(rollId)}"]`
-      );
-      if (img) {
-        const rect = getUndistortedFlipRect(img);
-        if (rect.width > 0 && rect.height > 0) {
-          pendingFlipInRef.current = {
-            rollId,
-            src: img.currentSrc || img.src,
-            from: rect,
-          };
-        }
-      }
-    }
     const detail = await filmLabApi.getRoll(rollId);
     setActiveRoll(detail);
   };
 
   const handleBackFromRoll = () => {
-    if (activeRoll && !prefersReducedMotion() && dockCanisterRef.current) {
-      const rect = dockCanisterRef.current.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) {
-        pendingFlipOutRef.current = {
-          rollId: activeRoll.id,
-          src: dockCanisterRef.current.currentSrc || dockCanisterRef.current.src,
-          from: toFlipRect(rect),
-        };
-      }
-    }
     setActiveRoll(null);
     void refreshGlobals();
   };
@@ -526,9 +343,9 @@ export function App() {
           </div>
         ) : activeRoll ? (
           <RollWorkspacePage
+            key={activeRoll.id}
             roll={activeRoll}
             isDemoMode={filmLabApi.isDemoMode}
-            dockCanisterRef={dockCanisterRef}
             onBack={handleBackFromRoll}
             onRenameRoll={handleRenameRoll}
             onToggleSelection={handleToggleSelection}

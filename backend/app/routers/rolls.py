@@ -1,4 +1,4 @@
-"""Roll management, batch develop/print, ticket-based streaming ZIP delivery, and raw cleanup."""
+"""Roll management, batch develop/print, raw ZIP archival, and raw cleanup."""
 
 from __future__ import annotations
 
@@ -6,17 +6,15 @@ import asyncio
 import contextlib
 import json
 import re
-import secrets
-import time
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import APIRouter, Body, Cookie, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.auth import SESSION_COOKIE_NAME, get_settings, require_auth, verify_session_token
+from app.auth import get_settings, require_auth
 from app.config import Settings
 from app.db import get_db
 from app.models import RenderJob, Roll, UploadSession
@@ -24,13 +22,11 @@ from app.schemas import (
     AiRecommendRollRequest,
     AiRollRecommendation,
     ApplyStockRequest,
-    BorderMode,
     CreateRollRequest,
     DarkroomParams,
     DeleteRawRequest,
     DeleteRollRequest,
     DevelopRollRequest,
-    PrintsZipTicketResponse,
     RollDetail,
     RollSummary,
     UpdateRollRequest,
@@ -47,11 +43,7 @@ from app.services.ai_advisor import (
     build_roll_color_contact_sheets,
     recommend_roll_stocks,
 )
-from app.services.border import (
-    resolve_border_35mm_assets_dir,
-    resolve_print_serving_path,
-    unlink_cached_borders,
-)
+from app.services.border import unlink_cached_borders
 from app.services.render_queue import RenderQueue
 from app.services.storage import (
     create_roll_dirs,
@@ -67,7 +59,6 @@ router = APIRouter(
 )
 
 _SAFE_ARCNAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
-_ZIP_TICKET_TTL_SECONDS = 60
 
 
 def _get_queue(request: Request) -> RenderQueue:
@@ -374,120 +365,6 @@ def print_roll(
 
     db.expire_all()
     return serialize_roll_detail(_load_roll_or_404(db, roll_id))
-
-
-@router.post(
-    "/{roll_id}/prints-zip-ticket",
-    response_model=PrintsZipTicketResponse,
-    dependencies=[Depends(require_auth)],
-)
-def issue_prints_zip_ticket(
-    roll_id: str,
-    request: Request,
-    border: BorderMode = Query(default="none"),
-    db: Session = Depends(get_db),
-) -> PrintsZipTicketResponse:
-    """Issue a 60s single-use download ticket to bypass iOS Standalone PWA Cookie isolation."""
-    _load_roll_or_404(db, roll_id)
-    tickets: dict[str, tuple[str, float]] = getattr(request.app.state, "zip_tickets", {})
-    now = time.monotonic()
-    expired_keys = [k for k, (_, exp) in tickets.items() if exp <= now]
-    for k in expired_keys:
-        tickets.pop(k, None)
-
-    token = secrets.token_urlsafe(32)
-    tickets[token] = (roll_id, now + _ZIP_TICKET_TTL_SECONDS)
-    request.app.state.zip_tickets = tickets
-    return PrintsZipTicketResponse(
-        ticket=token,
-        expires_in=_ZIP_TICKET_TTL_SECONDS,
-        download_url=f"/api/v1/rolls/{roll_id}/prints.zip?border={border}&ticket={token}",
-    )
-
-
-@router.get("/{roll_id}/prints.zip")
-def download_prints_zip(
-    roll_id: str,
-    request: Request,
-    border: BorderMode = Query(default="none"),
-    ticket: str | None = Query(default=None),
-    session_cookie: str | None = Cookie(default=None, alias=SESSION_COOKIE_NAME),
-    db: Session = Depends(get_db),
-    settings: Settings = Depends(get_settings),
-) -> StreamingResponse:
-    """Stream a ZIP of all pre-composited 24MP prints (accepts Cookie or 60s single-use ticket)."""
-    if ticket is not None:
-        tickets: dict[str, tuple[str, float]] = getattr(request.app.state, "zip_tickets", {})
-        entry = tickets.pop(ticket, None)
-        if entry is None or entry[0] != roll_id or entry[1] <= time.monotonic():
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid or expired ZIP download ticket.",
-            )
-    elif not verify_session_token(session_cookie, settings.session_secret):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authentication required.",
-        )
-
-    roll = _load_roll_or_404(db, roll_id)
-    border_assets_dir = (
-        resolve_border_35mm_assets_dir(settings.frontend_dist_dir)
-        if border == "35mm"
-        else None
-    )
-    entries: list[tuple[str, bytes | Path]] = []
-    for frame in sorted(roll.frames, key=lambda x: x.frame_index):
-        if not frame.print_relpath:
-            continue
-        master_path = settings.data_root / frame.print_relpath
-        if not master_path.exists():
-            continue
-        bordered_path = (
-            settings.data_root / frame.print_35mm_relpath
-            if frame.print_35mm_relpath
-            else None
-        )
-        stock_id: str | None = None
-        if border == "35mm" and frame.params_json:
-            try:
-                stock_id = str(json.loads(frame.params_json).get("stock") or "") or None
-            except Exception:
-                stock_id = None
-        serving_path, _ = resolve_print_serving_path(
-            master_path,
-            bordered_path,
-            border,
-            stock_id=stock_id,
-            border_assets_dir=border_assets_dir,
-        )
-        if border == "paper" and serving_path != master_path:
-            suffix = "_paper"
-        elif border == "35mm" and serving_path != master_path:
-            suffix = "_35mm"
-        else:
-            suffix = ""
-        arc_jpg = f"{frame.frame_number}_{master_path.stem}{suffix}{master_path.suffix}"
-        entries.append((arc_jpg, serving_path))
-        if frame.recipe_relpath:
-            recipe_path = settings.data_root / frame.recipe_relpath
-            if recipe_path.exists():
-                entries.append((f"{frame.frame_number}_{recipe_path.name}", recipe_path))
-
-    if not entries:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="No completed 24MP prints available in this roll.",
-        )
-
-    safe_slug = _SAFE_ARCNAME_RE.sub("-", roll.slug)
-    return StreamingResponse(
-        iter_zip_entries_file(entries),
-        media_type="application/zip",
-        headers={
-            "Content-Disposition": f'attachment; filename="{safe_slug}_prints_{border}.zip"'
-        },
-    )
 
 
 @router.get("/{roll_id}/raw.zip", dependencies=[Depends(require_auth)])

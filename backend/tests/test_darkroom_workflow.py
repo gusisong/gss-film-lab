@@ -199,24 +199,6 @@ def test_full_three_stage_darkroom_workflow(
     assert clean_roll["frames"][0]["print_dirty"] is False
     assert clean_roll["frames"][0]["border_35mm_status"] == "ready"
 
-    # Ticket-based streaming prints.zip works without Session Cookie and is strictly single-use
-    ticket_resp = client.post(f"/api/v1/rolls/{roll['id']}/prints-zip-ticket?border=35mm")
-    assert ticket_resp.status_code == 200
-    ticket_data = ticket_resp.json()
-    assert ticket_data["expires_in"] == 60
-
-    anon_client = TestClient(client.app)
-    z_prints = anon_client.get(ticket_data["download_url"])
-    assert z_prints.status_code == 200
-    with zipfile.ZipFile(io.BytesIO(z_prints.content)) as zf:
-        names = zf.namelist()
-        assert any(n.endswith("_35mm.jpg") for n in names)
-        assert any(n.endswith(".recipe.json") for n in names)
-
-    # Reusing single-use ticket fails with 401
-    assert anon_client.get(ticket_data["download_url"]).status_code == 401
-    assert anon_client.get(f"/api/v1/rolls/{roll['id']}/prints.zip?border=none").status_code == 401
-
     z_raw = client.get(f"/api/v1/rolls/{roll['id']}/raw.zip")
     assert z_raw.status_code == 200
     with zipfile.ZipFile(io.BytesIO(z_raw.content)) as zf:
@@ -437,13 +419,6 @@ def test_paper_border_composition_cache_and_zip(client: TestClient) -> None:
     assert p2.status_code == 200
     assert p2.headers["x-border-applied"] == "paper-cached"
 
-    # ZIP ticket with border=paper packs *_paper.jpg
-    ticket = client.post(f"/api/v1/rolls/{roll['id']}/prints-zip-ticket?border=paper").json()
-    z_resp = client.get(ticket["download_url"])
-    assert z_resp.status_code == 200
-    with zipfile.ZipFile(io.BytesIO(z_resp.content)) as zf:
-        assert any(name.endswith("_paper.jpg") for name in zf.namelist())
-
     # Direct service helper sanity on portrait dimensions
     import tempfile
     with tempfile.TemporaryDirectory() as td:
@@ -529,3 +504,81 @@ def test_pillow_35mm_border_composition_landscape_portrait_and_concurrent_chunks
     assert p35.status_code == 200
     assert p35.headers["x-border-applied"] == "pillow-35mm-composited"
     assert "_35mm.jpg" in p35.headers["content-disposition"]
+
+
+def test_roll_summary_progress_counts_exclude_requeued_frames(client: TestClient) -> None:
+    """When RE-ROLL queues frames with existing contact/print artifacts, ready counts stay 0 until re-done."""
+    from datetime import UTC, datetime
+
+    from app.models import Frame, Roll
+    from app.serializers import serialize_roll_summary
+
+    now = datetime.now(UTC)
+    roll = Roll(
+        id="r-progress-test",
+        slug="r-progress-test",
+        title="2026.12.17",
+        default_stock="kodak_portra_400",
+        stock_locked=True,
+        exposure_rating="box",
+        process_mode="normal",
+        auto_created=False,
+        raw_purged=False,
+        created_at=now,
+        updated_at=now,
+    )
+    roll.frames = [
+        Frame(
+            id="f1",
+            roll_id="r-progress-test",
+            frame_index=1,
+            frame_number="01A",
+            original_filename="L1000001.DNG",
+            sha256="a" * 64,
+            file_size_bytes=100,
+            raw_relpath="raw/L1000001.DNG",
+            contact_relpath="contact/L1000001.jpg",
+            print_relpath="prints/L1000001_portra.jpg",
+            status="contact_queued",
+            render_generation=1,
+            print_dirty=True,
+            selected_for_print=True,
+        ),
+        Frame(
+            id="f2",
+            roll_id="r-progress-test",
+            frame_index=2,
+            frame_number="02A",
+            original_filename="L1000002.DNG",
+            sha256="b" * 64,
+            file_size_bytes=100,
+            raw_relpath="raw/L1000002.DNG",
+            contact_relpath="contact/L1000002.jpg",
+            print_relpath="prints/L1000002_portra.jpg",
+            status="contact_ready",
+            render_generation=1,
+            print_dirty=False,
+            selected_for_print=True,
+        ),
+        Frame(
+            id="f3",
+            roll_id="r-progress-test",
+            frame_index=3,
+            frame_number="03A",
+            original_filename="L1000003.DNG",
+            sha256="c" * 64,
+            file_size_bytes=100,
+            raw_relpath="raw/L1000003.DNG",
+            contact_relpath="contact/L1000003.jpg",
+            print_relpath="prints/L1000003_portra.jpg",
+            status="print_queued",
+            render_generation=1,
+            print_dirty=False,
+            selected_for_print=True,
+        ),
+    ]
+    summary = serialize_roll_summary(roll)
+    assert summary.developing_count == 1
+    assert summary.contact_ready_count == 2  # f1 excluded while contact_queued
+    assert summary.printing_count == 1
+    assert summary.print_ready_count == 1  # f1 excluded (contact_queued) & f3 excluded (print_queued)
