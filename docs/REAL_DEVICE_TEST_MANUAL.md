@@ -118,7 +118,9 @@
    - [ ] **拍摄时间**为真实快门时间（非导出时刻）；
    - [ ] **相机与镜头**完整显示 `Leica M10` + 镜头焦段光圈；
    - [ ] **色彩一致**：相册内显示与暗房灯箱内完全一致（内嵌 `sRGB` ICC）。
-4. 在 `mac-server` 核查 `~/film-lab-data/immich-prints/<roll_slug>/`，确认硬链接同步为无齿孔母版（`IMMICH_EXPORT_BORDER=none`）且不占双份磁盘空间，Immich 外部库可正常扫描索引。
+4. 在 `mac-server` 核查 `~/film-lab-data/immich-prints/<roll_slug>/`，确认硬链接同步为无齿孔母版（`IMMICH_EXPORT_BORDER=none`）且不占双份磁盘空间；等待约 5 秒后在 Immich App/Web 核验：
+   - [ ] `Film Lab Prints` 只读外部库（`/usr/src/app/external/film_lab_prints`）通过原生 `inotify` 实时监听自动入库，并经 `Auto-add Film Lab 24MP Prints` 工作流自动归入 **`Film Lab`** 相册；
+   - [ ] 在 Film Lab 执行 `REMOVE` 单帧或 `RE-ROLL` 后，对应资产自动从 Immich 与 **`Film Lab`** 相册中级联移除。
 5. 点击首页右上角状态灯 `●` 滑出「Modal 通道与账本」`88dvh` 底部抽屉（顶部居中暖香槟微凹拉条，点击上方遮罩可关闭），检查通道、月度额度、磁盘水位与 **`机械微声反馈`开关**正常。
 
 ---

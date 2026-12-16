@@ -248,3 +248,12 @@
   4. **维持有机 24MP 银盐颗粒物理（保留 `grain.blur = 0.89`）**：实证降 `blur` 至 `0.55` 会破坏 `2px > 1px` 有机染料云团聚，退化为生硬数码锐噪；严格保留 `negs` 原生 `blur = 0.89` 与 Stage 2F 27 卷 RMS 阶梯。
   5. **完整评测资产入库**：将 Stage 2F/2G 三份横向标定报告归档至 `docs/references/`，并记录 CIELAB Chroma 核验基线供后续灯光卷（`5219`/`800T`）与可选 `dir_couplers` 微调复用。
 * **影响**：全部日光彩负与日光 E-6 反转片实现 M10 对齐、零灰雾、清透反差与真实过曝层级，`WORKER_VERSION` 升级至 `0.5.0`。
+
+## ADR-025：`mac-server` Immich 只读 External Library、原生 `inotify` 实时监听与 `Film Lab` 自动相册工作流
+* **状态**：Accepted（2026-12-16）
+* **背景**：用户希望在 iPhone 提交 24MP 精冲后，能直接在同机运行的 Immich 中自动浏览并集中查阅成片，同时必须严守 `ADR-016` 的只读解耦红线，且不增加老旧 `mac-server`（2C/4T、8GB RAM）的 CPU/IO 负担。
+* **决策**：
+  1. **只读 External Library 挂载**：在 `mac-server` 的 `~/immich-server/docker-compose.yml` 为 `immich-server` 添加只读卷 `/home/gusisong/film-lab-data/immich-prints:/usr/src/app/external/film_lab_prints:ro`；在 Immich 中新建外部库 `Film Lab Prints`，排除模式包含系统默认项及 `**/.deleting_*`、`**/.deleting_*/**`（规避 `ADR-016` 删卷临时目录）。
+  2. **原生 `inotify` 实时监听 + 定时扫描兜底**：因 `immich-prints/` 与 `RawFiles` 均位于本地 `btrfs` 分区且目录数较少，在 Immich 系统配置中开启 `library.watch.enabled = true`（`usePolling: false` + 5 秒写入稳定等待，零轮询极低开销），同时保留 `library.scan.cronExpression = "0 */6 * * *"` 作为兜底（注：监听器采用 `ignoreInitial: true`，既有存量成片需等待下一次定时扫描或手动点击一次 Scan）。
+  3. **原生 Workflow 自动归入 `Film Lab` 相册**：在 Immich 中创建 `Film Lab` 相册，并利用 Immich `v3.3.6` 内置 `immich-plugin-core` 工作流引擎配置 `Auto-add Film Lab 24MP Prints`（触发器 `AssetCreate`；步骤 0 `assetFileFilter` 设置 `usePath: true`、`matchType: "startsWith"`、`pattern: "/usr/src/app/external/film_lab_prints/"`、`caseSensitive: true`；步骤 1 `assetAddToAlbums` 指向 `Film Lab` 相册并开启日志）。删帧或 `RE-ROLL` 清理硬链接后，Immich 移除外部资产并自动级联移出相册。
+* **影响**：彻底打通「iPhone 暗房精冲 → `mac-server` 落盘 EXIF 与硬链接 → Immich 实时入库并自动归入 `Film Lab` 相册」零手工闭环，全程只读且不违背 `PRD §1.1` 与 `ADR-016` 的解耦红线。
