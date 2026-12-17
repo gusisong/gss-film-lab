@@ -1,5 +1,5 @@
 {
-  "version": "0.9.0-stage2g-daylight-calibrated",
+  "version": "0.10.0-stage2h-grain-fuji-calibrated",
   "camera_baseline": "Leica M10",
   "lens_baseline": "Summicron-M 35mm f/2 ASPH (11879)",
   "film_format_mm": 36.0,
@@ -49,9 +49,9 @@
     "kodak_gold_200": "kodak_portra_endura",
     "kodak_ultramax_400": "kodak_portra_endura",
     "kodak_aerocolor_iv_2460": "kodak_portra_endura",
-    "fuji_pro_400h": "kodak_portra_endura",
-    "fuji_superia_xtra_400": "kodak_portra_endura",
-    "fuji_c200": "kodak_portra_endura",
+    "fuji_pro_400h": "fujifilm_crystal_archive_typeii",
+    "fuji_superia_xtra_400": "fujifilm_crystal_archive_typeii",
+    "fuji_c200": "fujifilm_crystal_archive_typeii",
     "harman_phoenix_200": "kodak_portra_endura",
     "cinestill_400d": "kodak_portra_endura",
     "cinestill_800t": "kodak_portra_endura",
@@ -69,7 +69,7 @@
   },
   "brand_default_papers": {
     "kodak": "kodak_portra_endura",
-    "fuji": "kodak_portra_endura",
+    "fuji": "fujifilm_crystal_archive_typeii",
     "cinestill": "kodak_portra_endura",
     "ilford": "ilford_mgrc_deluxe_grade2",
     "harman": "kodak_portra_endura"
@@ -92,9 +92,14 @@
     "scanner": {
       "white_correction": true,
       "black_correction": false,
-      "chroma_noise_reduction": 70.0,
+      "chroma_noise_reduction": 50.0,
       "chroma_noise_radius_um": 40.0
     }
+  },
+  "stock_prep_exposure_offsets_ev": {
+    "fuji_pro_400h": 0.15,
+    "fuji_superia_xtra_400": 0.15,
+    "fuji_c200": 0.15
   },
   "positive_defaults": {
     "auto_exposure": false,
@@ -116,17 +121,17 @@
     }
   },
   "stock_rms_granularity": {
-    "kodak_portra_160": [5.6, 5.6, 5.6],
-    "kodak_portra_400": [7.4, 7.4, 7.4],
-    "kodak_portra_800": [9.2, 9.2, 9.2],
-    "kodak_ektar_100": [5.2, 5.2, 5.2],
-    "kodak_gold_200": [8.2, 8.2, 8.2],
-    "kodak_ultramax_400": [10.2, 10.2, 10.2],
-    "kodak_aerocolor_iv_2460": [8.5, 8.5, 8.5],
-    "fuji_pro_400h": [6.8, 6.8, 6.8],
-    "fuji_superia_xtra_400": [8.6, 8.6, 8.6],
-    "fuji_c200": [7.2, 7.2, 7.2],
-    "harman_phoenix_200": [11.5, 11.5, 11.5],
+    "kodak_portra_160": [7.2, 7.2, 7.2],
+    "kodak_portra_400": [9.8, 9.8, 9.8],
+    "kodak_portra_800": [11.0, 11.0, 11.0],
+    "kodak_ektar_100": [6.2, 6.2, 6.2],
+    "kodak_gold_200": [10.2, 10.2, 10.2],
+    "kodak_ultramax_400": [11.8, 11.8, 11.8],
+    "kodak_aerocolor_iv_2460": [9.5, 9.5, 9.5],
+    "fuji_pro_400h": [8.8, 8.8, 8.8],
+    "fuji_superia_xtra_400": [10.6, 10.6, 10.6],
+    "fuji_c200": [9.2, 9.2, 9.2],
+    "harman_phoenix_200": [13.0, 13.0, 13.0],
     "fuji_provia_100f": [8.0, 8.0, 8.0],
     "kodak_ektachrome_e100": [8.0, 8.0, 8.0],
     "fuji_velvia_50": [9.0, 9.0, 9.0],
@@ -247,7 +252,7 @@
   },
   "stock_scanner_overrides": {
     "harman_phoenix_200": {
-      "chroma_noise_reduction": 60.0
+      "chroma_noise_reduction": 45.0
     },
     "cinestill_800t": {
       "chroma_noise_reduction": 65.0

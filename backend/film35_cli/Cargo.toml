@@ -1,0 +1,13 @@
+[package]
+name = "film35-cli"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "film35"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+spektrafilm-io = { path = "../spektrafilm-io", default-features = false }

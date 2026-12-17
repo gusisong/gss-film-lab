@@ -1,6 +1,6 @@
 """GSS Personal Film Lab — Modal stateless spectral rendering worker (noahhaasis/negs base)."""
 
-WORKER_VERSION = "0.5.0"
+WORKER_VERSION = "0.6.0"
 NEGS_REPO = "https://github.com/noahhaasis/negs.git"
 NEGS_COMMIT = "91bf26d8420ce77f8a6cd957af82519fdc088b91"
 

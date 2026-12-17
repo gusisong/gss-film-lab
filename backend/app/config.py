@@ -143,7 +143,10 @@ class Settings:
             modal_billing_dashboard_url=os.environ.get(
                 "MODAL_BILLING_DASHBOARD_URL", "https://modal.com/settings/usage"
             ).strip(),
-            film35_cli_path=os.environ.get("FILM35_CLI_PATH", "").strip(),
+            film35_cli_path=(
+                os.environ.get("FILM35_CLI_PATH", "").strip()
+                or ("/usr/local/bin/film35" if Path("/usr/local/bin/film35").is_file() else "")
+            ),
             frontend_dist_dir=(
                 Path(raw_dist).resolve()
                 if (raw_dist := os.environ.get("FRONTEND_DIST_DIR", "").strip())

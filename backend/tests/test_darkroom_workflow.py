@@ -582,3 +582,69 @@ def test_roll_summary_progress_counts_exclude_requeued_frames(client: TestClient
     assert summary.contact_ready_count == 2  # f1 excluded while contact_queued
     assert summary.printing_count == 1
     assert summary.print_ready_count == 1  # f1 excluded (contact_queued) & f3 excluded (print_queued)
+
+
+def test_film35_upstream_mapping_and_ondemand_upgrade() -> None:
+    import subprocess
+    import tempfile
+
+    from app.schemas import STOCK_CATALOG
+    from app.services.border import (
+        STOCK_TO_UPSTREAM_FILM,
+        expected_35mm_path,
+        resolve_print_serving_path,
+        resolve_upstream_film_name,
+    )
+
+    assert set(STOCK_TO_UPSTREAM_FILM).issubset(set(STOCK_CATALOG))
+    assert resolve_upstream_film_name("fuji_pro_400h") == "fujifilm_pro_400h"
+    assert resolve_upstream_film_name("kodak_trix_400") == "kodak_trix400_d76_8min"
+    assert resolve_upstream_film_name("kodak_double_x_5222") == "kodak_doublex"
+    assert resolve_upstream_film_name("kodak_portra_400") == "kodak_portra_400"
+    assert resolve_upstream_film_name(None) == "generic"
+
+    with tempfile.TemporaryDirectory() as td:
+        master = Path(td) / "L1000284_fuji_pro_400h.jpg"
+        Image.new("RGB", (1500, 1000), (90, 100, 110)).save(master, format="JPEG", quality=95)
+        cli_calls: list[list[str]] = []
+
+        def fake_border_runner(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+            cli_calls.append(cmd)
+            out_idx = cmd.index("-o") + 1
+            Image.new("RGB", (1584, 1458), (20, 16, 13)).save(
+                Path(cmd[out_idx]), format="JPEG", quality=95
+            )
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        def fake_exif_runner(cmd: list[str]) -> subprocess.CompletedProcess[str]:
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        out1, status1 = resolve_print_serving_path(
+            master,
+            None,
+            "35mm",
+            stock_id="fuji_pro_400h",
+            frame_number="07A",
+            film35_cli_path="/usr/local/bin/film35",
+            border_runner=fake_border_runner,
+            exif_runner=fake_exif_runner,
+        )
+        assert status1 == "film35-ondemand"
+        assert out1 == expected_35mm_path(master, "07A")
+        assert len(cli_calls) == 1
+        assert cli_calls[0][cli_calls[0].index("--stock") + 1] == "fujifilm_pro_400h"
+        assert cli_calls[0][cli_calls[0].index("--frame") + 1] == "07A"
+
+        out2, status2 = resolve_print_serving_path(
+            master,
+            None,
+            "35mm",
+            stock_id="fuji_pro_400h",
+            frame_number="07A",
+            film35_cli_path="/usr/local/bin/film35",
+            border_runner=fake_border_runner,
+            exif_runner=fake_exif_runner,
+        )
+        assert status2 == "film35-cached"
+        assert out2 == out1
+        assert len(cli_calls) == 1

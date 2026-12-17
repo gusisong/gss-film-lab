@@ -22,6 +22,28 @@ _GATE_Y = 0.157143
 _GATE_W = 0.947368
 _GATE_H = 0.685714
 
+# Internal stock_id -> noahhaasis/negs film35 STOCKS identifier (when names differ).
+STOCK_TO_UPSTREAM_FILM: dict[str, str] = {
+    "fuji_provia_100f": "fujifilm_provia_100f",
+    "kodak_ektachrome_e100": "kodak_ektachrome_100",
+    "fuji_velvia_50": "fujifilm_velvia_50",
+    "kodak_aerocolor_iv_2460": "kodak_aerocolor_2460",
+    "fuji_pro_400h": "fujifilm_pro_400h",
+    "fuji_superia_xtra_400": "fujifilm_xtra_400",
+    "fuji_c200": "fujifilm_c200",
+    "kodak_trix_400": "kodak_trix400_d76_8min",
+    "kodak_double_x_5222": "kodak_doublex",
+    "fuji_acros_100_ii": "fujifilm_acros_100_ii",
+}
+
+
+def resolve_upstream_film_name(stock_id: str | None) -> str:
+    """Translate internal StockId into upstream negs film35 stock identifier."""
+    clean = (stock_id or "").strip()
+    if not clean:
+        return "generic"
+    return STOCK_TO_UPSTREAM_FILM.get(clean, clean)
+
 BorderRunner = Callable[[list[str]], subprocess.CompletedProcess[str]]
 
 
@@ -151,6 +173,7 @@ def precomposite_35mm_border(
     if not cli or (border_runner is None and not Path(cli).exists()):
         return "fallback"
 
+    upstream_stock = resolve_upstream_film_name(stock_id)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_out = output_path.with_name(f".tmp_{output_path.name}")
     cmd = [
@@ -164,7 +187,7 @@ def precomposite_35mm_border(
         "--frame",
         frame_number,
         "--stock",
-        stock_id,
+        upstream_stock,
     ]
     exec_fn = border_runner or _default_runner
     proc = exec_fn(cmd)
@@ -273,7 +296,10 @@ def resolve_print_serving_path(
     border_mode: BorderMode,
     *,
     stock_id: str | None = None,
+    frame_number: str | None = None,
+    film35_cli_path: str = "",
     border_assets_dir: Path | None = None,
+    border_runner: BorderRunner | None = None,
     exif_runner: ExifRunner | None = None,
 ) -> tuple[Path, str]:
     """Static file lookup / cached border composition for single-frame download & ZIP streaming."""
@@ -283,6 +309,34 @@ def resolve_print_serving_path(
         return ensure_paper_border(print_master_path, exif_runner=exif_runner)
     if bordered_35mm_path is not None and bordered_35mm_path.exists():
         return bordered_35mm_path, "film35-precomposited"
+
+    cli = film35_cli_path.strip()
+    if (
+        cli
+        and frame_number
+        and (border_runner is not None or Path(cli).exists())
+    ):
+        on_demand_path = expected_35mm_path(print_master_path, frame_number)
+        try:
+            if (
+                on_demand_path.exists()
+                and on_demand_path.stat().st_mtime >= print_master_path.stat().st_mtime
+            ):
+                return on_demand_path, "film35-cached"
+        except OSError:
+            pass
+        status = precomposite_35mm_border(
+            print_master_path,
+            on_demand_path,
+            frame_number=frame_number,
+            stock_id=stock_id or "generic",
+            film35_cli_path=cli,
+            border_runner=border_runner,
+            exif_runner=exif_runner,
+        )
+        if status == "ready" and on_demand_path.exists():
+            return on_demand_path, "film35-ondemand"
+
     if border_assets_dir is not None:
         return ensure_35mm_border(
             print_master_path,

@@ -259,6 +259,8 @@ async def get_print_jpeg(
         bordered_path,
         border,
         stock_id=stock_id,
+        frame_number=frame.frame_number,
+        film35_cli_path=settings.film35_cli_path,
         border_assets_dir=border_assets_dir,
     )
     jpg_bytes = await asyncio.to_thread(serving_path.read_bytes)

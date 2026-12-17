@@ -226,3 +226,13 @@
   * Stage 2F Matrices A–D：[`docs/references/STAGE2F_CALIBRATION_MATRIX_A_TO_D.md`](./references/STAGE2F_CALIBRATION_MATRIX_A_TO_D.md)
   * Stage 2F Matrices E–G：[`docs/references/STAGE2F_GRAIN_AND_SLIDE_CHECK_E_TO_G.md`](./references/STAGE2F_GRAIN_AND_SLIDE_CHECK_E_TO_G.md)
   * Stage 2G Matrices H1–H4 与 Portra Chroma 核验：[`docs/references/STAGE2G_DAYLIGHT_CALIBRATION_H1_TO_H4.md`](./references/STAGE2G_DAYLIGHT_CALIBRATION_H1_TO_H4.md)
+
+---
+
+## 10. Stage 2H 颗粒与富士发色定标 + 原生 `negs` `film35-cli` 升级归档（2026-12-17 锁定）
+
+* **背景与三项专项验证（40 帧 Modal T4 横向对比 + 7 帧复验 + 28 款边框审计）**：
+  1. **C-41 细腻彩负颗粒增强与彩噪收敛微调（`1A`）**：实测确认 `v0.9.0` 在 `24MP print`（`+2/3 EV`）下 `Portra 160`（高光 `2px_Y = 1.12–1.77`）与 `Portra 400`（`1.25–2.42`）颗粒大幅细于 `Vision3 250D / 5207`（`3.33–4.80`），且 `CNR = 70.0` 完全剥离高光 `1px_RG` 色度微粒。Stage 2H 在保留 `grain.blur = 0.89` 有机染料云形态下，将 C-41 专业彩负 RMS 上调一档（`Ektar 100: 6.2`、`Portra 160: 7.2`、`Pro 400H: 8.8`、`Fuji C200: 9.2`、`Aerocolor IV: 9.5`、`Portra 400: 9.8`、`Gold 200: 10.2`、`Superia 400: 10.6`、`Portra 800: 11.0`、`UltraMax 400: 11.8`、`Phoenix 200: 13.0`），并将 C-41 24MP `print` 的 `CNR` 由 `70.0` 调整至 `50.0`（`Phoenix 200: 45.0`）；快测实证 `Portra 400 (+2/3)` 高光 `2px_Y` 提升约 `29%–34%`（`L1000284: 1.52 → 2.03`、`L1000290: 2.42 → 3.11`）。
+  2. **富士彩负恢复原生 `fujifilm_crystal_archive_typeii` + `+0.15 EV` 防沉补偿（`2A`）**：CIELAB 实测 Stage 2F 将富士彩负改配 `kodak_portra_endura` 后，`Pro 400H` 与 `Portra 400` 全图色差仅 `ΔE₀₀ = 2.14–2.65`（且高光微偏品红）。Stage 2H 将 `fuji_pro_400h`、`fuji_superia_xtra_400`、`fuji_c200` 及 `brand_default_papers.fuji` 恢复配对 **`fujifilm_crystal_archive_typeii`**，并新增 `stock_prep_exposure_offsets_ev: +0.15 EV`；快测证实 `Pro 400H` 与 `Portra 400` 色差拉开至 **`ΔE₀₀ = 4.17–4.31`**（阴影保持富士青绿 `da = -2.32 to -2.86`），同时阴影亮度压沉由 `-3.93` 修复至 `-0.13`（`L1000284`）。
+  3. **原生 `negs` `film35-cli` 24MP 边框升级（`3A-2`）**：生产镜像（`backend/Dockerfile`）新增 `rust:1-slim` 编译阶段，链接 `noahhaasis/negs`（`91bf26d8`）`spektrafilm-io` 编译 `2.3 MiB` 独立纯 CPU 二进制 `/usr/local/bin/film35` 并打包 `material.png`，解决此前 `760×700` WebP 放大 `8.3×` 模糊与固定 `12 / 12A` 帧号问题（实测 24MP 合成耗时 `~2.93s`、峰值内存 `249.4 MiB`）；`backend/app/services/border.py` 补全内部 `stock_id → upstream_name` 映射并支持老卷按需合成缓存。
+* **锁定配置版本**：`house_calibration.json` `v0.10.0-stage2h-grain-fuji-calibrated` · `WORKER_VERSION = 0.6.0`。

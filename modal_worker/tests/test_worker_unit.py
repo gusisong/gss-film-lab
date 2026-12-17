@@ -163,13 +163,18 @@ def test_authentic_velvia_50_profile_and_no_custom_builder() -> None:
 
 def test_house_calibration_negs_stage0_baseline() -> None:
     cal = load_calibration()
-    assert cal["version"] == "0.9.0-stage2g-daylight-calibrated"
+    assert cal["version"] == "0.10.0-stage2h-grain-fuji-calibrated"
     assert cal["film_format_mm"] == 36.0
     assert cal["raw_decode"]["wb_mode"] == "as_shot"
     assert cal["raw_decode"]["lens_correction_enabled"] is False
     assert cal["default_negative_paper"] == "kodak_portra_endura"
-    assert cal["brand_default_papers"]["fuji"] == "kodak_portra_endura"
+    assert cal["brand_default_papers"]["fuji"] == "fujifilm_crystal_archive_typeii"
     assert cal["negative_defaults"]["prep_exposure_ev"] == 0.85
+    assert cal["stock_prep_exposure_offsets_ev"] == {
+        "fuji_pro_400h": 0.15,
+        "fuji_superia_xtra_400": 0.15,
+        "fuji_c200": 0.15,
+    }
     assert cal["negative_defaults"]["print_render"] == {"glare": {"active": False}}
     assert cal["negative_defaults"]["halation"] == {
         "active": True,
@@ -178,7 +183,7 @@ def test_house_calibration_negs_stage0_baseline() -> None:
     }
     assert cal["negative_defaults"]["scanner"]["white_correction"] is True
     assert cal["negative_defaults"]["scanner"]["black_correction"] is False
-    assert cal["negative_defaults"]["scanner"]["chroma_noise_reduction"] == 70.0
+    assert cal["negative_defaults"]["scanner"]["chroma_noise_reduction"] == 50.0
     assert cal["negative_defaults"]["auto_exposure"] is False
     assert cal["positive_defaults"]["prep_exposure_ev"] == 0.65
     assert cal["exposure_rating_print_lift_ev"] == {
@@ -196,9 +201,11 @@ def test_house_calibration_negs_stage0_baseline() -> None:
     assert cal["positive_defaults"]["scanner"]["white_correction"] is True
     assert cal["positive_defaults"]["scanner"]["black_correction"] is False
     assert cal["positive_defaults"]["scanner"]["chroma_noise_reduction"] == 40.0
-    assert cal["stock_rms_granularity"]["kodak_ektar_100"] == [5.2, 5.2, 5.2]
-    assert cal["stock_rms_granularity"]["kodak_portra_400"] == [7.4, 7.4, 7.4]
-    assert cal["stock_rms_granularity"]["kodak_ultramax_400"] == [10.2, 10.2, 10.2]
+    assert cal["stock_rms_granularity"]["kodak_ektar_100"] == [6.2, 6.2, 6.2]
+    assert cal["stock_rms_granularity"]["kodak_portra_160"] == [7.2, 7.2, 7.2]
+    assert cal["stock_rms_granularity"]["kodak_portra_400"] == [9.8, 9.8, 9.8]
+    assert cal["stock_rms_granularity"]["fuji_pro_400h"] == [8.8, 8.8, 8.8]
+    assert cal["stock_rms_granularity"]["kodak_ultramax_400"] == [11.8, 11.8, 11.8]
     assert cal["process_mode_presets"]["push_2"]["gamma_factor"] == 1.30
     assert cal["process_mode_presets"]["push_2"]["rms_scale"] == 1.50
     assert set(cal["stock_film_render_overrides"].keys()) == {
@@ -215,9 +222,9 @@ def test_house_calibration_negs_stage0_baseline() -> None:
     assert resolve_paper_name(RenderParams(stock="kodak_portra_800"), cal) == "kodak_portra_endura"
     assert resolve_paper_name(RenderParams(stock="kodak_ultramax_400"), cal) == "kodak_portra_endura"
     assert resolve_paper_name(RenderParams(stock="kodak_aerocolor_iv_2460"), cal) == "kodak_portra_endura"
-    assert resolve_paper_name(RenderParams(stock="fuji_pro_400h"), cal) == "kodak_portra_endura"
-    assert resolve_paper_name(RenderParams(stock="fuji_superia_xtra_400"), cal) == "kodak_portra_endura"
-    assert resolve_paper_name(RenderParams(stock="fuji_c200"), cal) == "kodak_portra_endura"
+    assert resolve_paper_name(RenderParams(stock="fuji_pro_400h"), cal) == "fujifilm_crystal_archive_typeii"
+    assert resolve_paper_name(RenderParams(stock="fuji_superia_xtra_400"), cal) == "fujifilm_crystal_archive_typeii"
+    assert resolve_paper_name(RenderParams(stock="fuji_c200"), cal) == "fujifilm_crystal_archive_typeii"
     assert resolve_paper_name(RenderParams(stock="harman_phoenix_200"), cal) == "kodak_portra_endura"
     assert resolve_paper_name(RenderParams(stock="cinestill_400d"), cal) == "kodak_portra_endura"
     assert resolve_paper_name(RenderParams(stock="cinestill_800t"), cal) == "kodak_portra_endura"
@@ -234,11 +241,11 @@ def test_house_calibration_negs_stage0_baseline() -> None:
     assert resolve_paper_name(RenderParams(stock="fuji_acros_100_ii"), cal) == "ilford_mgrc_deluxe_grade2"
 
     # Brand fallback when stock_default_papers entry is omitted
-    assert cal["brand_default_papers"]["fuji"] == "kodak_portra_endura"
+    assert cal["brand_default_papers"]["fuji"] == "fujifilm_crystal_archive_typeii"
     cal_no_stock_override = load_calibration()
     cal_no_stock_override["stock_default_papers"] = {}
     assert resolve_paper_name(RenderParams(stock="kodak_portra_160"), cal_no_stock_override) == "kodak_portra_endura"
-    assert resolve_paper_name(RenderParams(stock="fuji_pro_400h"), cal_no_stock_override) == "kodak_portra_endura"
+    assert resolve_paper_name(RenderParams(stock="fuji_pro_400h"), cal_no_stock_override) == "fujifilm_crystal_archive_typeii"
     assert resolve_paper_name(RenderParams(stock="ilford_hp5_plus"), cal_no_stock_override) == "ilford_mgrc_deluxe_grade2"
     assert resolve_paper_name(RenderParams(stock="harman_phoenix_200"), cal_no_stock_override) == "kodak_portra_endura"
 
@@ -279,7 +286,7 @@ def test_build_spektrafilm_runtime_params_negs_mapping() -> None:
     assert rt_norm["io"]["scan_film"] is False
     assert rt_norm["film_render"]["grain"] == {
         "active": True,
-        "rms_granularity": [5.6, 5.6, 5.6],
+        "rms_granularity": [7.2, 7.2, 7.2],
     }
     assert rt_norm["film_render"]["density_curves_morph"] == {"active": False}
     assert rt_norm["scanner"] == {
@@ -318,7 +325,7 @@ def test_build_spektrafilm_runtime_params_negs_mapping() -> None:
     }
     assert rt_push["film_render"]["grain"] == {
         "active": True,
-        "rms_granularity": [11.1, 11.1, 11.1],
+        "rms_granularity": [14.7, 14.7, 14.7],
     }
     assert rt_push["film_render"]["halation"] == {
         "active": True,
@@ -333,7 +340,7 @@ def test_build_spektrafilm_runtime_params_negs_mapping() -> None:
     assert rt_push["scanner"] == {
         "white_correction": True,
         "black_correction": False,
-        "chroma_noise_reduction": 70.0,
+        "chroma_noise_reduction": 50.0,
         "chroma_noise_radius_um": 40.0,
     }
 
@@ -466,11 +473,11 @@ def test_scanner_chroma_noise_reduction_defaults_and_stock_overrides() -> None:
 
     # 24MP Print applies calibrated per-stock chroma_noise_reduction
     expected_print_cnr = {
-        "kodak_portra_160": 70.0,
-        "kodak_portra_400": 70.0,
-        "fuji_pro_400h": 70.0,
-        "cinestill_400d": 70.0,
-        "harman_phoenix_200": 60.0,
+        "kodak_portra_160": 50.0,
+        "kodak_portra_400": 50.0,
+        "fuji_pro_400h": 50.0,
+        "cinestill_400d": 50.0,
+        "harman_phoenix_200": 45.0,
         "cinestill_800t": 65.0,
         "kodak_vision3_50d": 65.0,
         "kodak_vision3_200t": 65.0,
@@ -703,3 +710,10 @@ def test_stage2g_prep_print_render_and_rating_lift_hooks() -> None:
     )
     assert rt_pos["prep"] == {"exposure_ev": 0.45}
     assert rt_pos["print_render"] == {}
+
+    for fuji_stock in ("fuji_pro_400h", "fuji_superia_xtra_400", "fuji_c200"):
+        rt_fuji = build_spektrafilm_runtime_params(
+            RenderParams(stock=fuji_stock, output_mode="print"),  # type: ignore[arg-type]
+            cal_default,
+        )
+        assert rt_fuji["prep"] == {"exposure_ev": 1.0}
