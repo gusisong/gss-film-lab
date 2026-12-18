@@ -784,10 +784,14 @@ def test_roll_contact_sheet_export_marks_cutout_and_cache(client: TestClient) ->
         assert img.size == (3200, 4000)
         assert img.mode == "RGB"
         assert img.info.get("icc_profile")
-        # D50 backlit plate should be significantly brighter than flat #141210 matte
-        center_px = img.getpixel((1600, 2000))
-        assert isinstance(center_px, tuple)
-        assert sum(center_px) / 3.0 > 45.0
+        # D50 backlit sheet corridor between rows should be visibly brighter than matte desk
+        corridor_px = img.getpixel((1600, 2000))
+        assert isinstance(corridor_px, tuple)
+        assert sum(corridor_px) / 3.0 > 48.0
+        # Empty row 5 pocket tray (#090909 / recessed #11100e bay) should be dark, not bare sheet grey
+        empty_tray_px = img.getpixel((1600, 3500))
+        assert isinstance(empty_tray_px, tuple)
+        assert sum(empty_tray_px) / 3.0 < 24.0
 
     resp_marked_cached = client.get(f"/api/v1/rolls/{roll['id']}/contact-sheet?marks=true")
     assert resp_marked_cached.status_code == 200

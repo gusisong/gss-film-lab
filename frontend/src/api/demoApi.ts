@@ -22,6 +22,7 @@ import {
   getStockMeta,
   normalizeDarkroomParams,
 } from "../types/api";
+import { getRebateStyle, parseFrameNumberParts } from "../config/rebateStyles";
 import { CreateRollInput, DevelopRollOptions, FilmLabApi, sortFilesNaturally } from "./client";
 import { DemoSceneKey, renderDemoLatent, renderDemoScene } from "./demoRenderer";
 
@@ -1238,36 +1239,37 @@ export class DemoFilmLabApi implements FilmLabApi {
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("Canvas unavailable.");
 
-    ctx.fillStyle = "#12110f";
+    ctx.fillStyle = "#0e0d0c";
     ctx.fillRect(0, 0, W, H);
 
-    // D50 backlit PrintFile sleeve plate
+    // D50 backlit PrintFile sleeve plate matching .lightbox-plate CSS
     const sx0 = 21;
     const sy0 = 21;
     const sw = W - 42;
     const sh = H - 42;
-    const grad = ctx.createRadialGradient(
-      sx0 + sw * 0.54,
-      sy0 + sh * 0.48,
-      20,
-      sx0 + sw * 0.54,
-      sy0 + sh * 0.48,
-      sw * 0.65
-    );
     const meta = getStockMeta(roll.default_stock);
     const isRev = roll.stock_locked && meta.category === "positive";
-    grad.addColorStop(0, isRev ? "#545553" : "#484642");
-    grad.addColorStop(0.6, isRev ? "#3e3f3d" : "#353431");
-    grad.addColorStop(1, isRev ? "#30302e" : "#282724");
-    ctx.fillStyle = grad;
+    ctx.fillStyle = isRev ? "#252422" : "#1e1d1b";
     ctx.fillRect(sx0, sy0, sw, sh);
-    ctx.strokeStyle = "rgba(238, 236, 228, 0.28)";
-    ctx.lineWidth = 2;
+
+    ctx.save();
+    ctx.translate(sx0 + sw * 0.54, sy0 + sh * 0.48);
+    ctx.scale(1, (sh * 0.78) / (sw * 0.86));
+    const grad = ctx.createRadialGradient(0, 0, 10, 0, 0, sw * 0.86);
+    grad.addColorStop(0, isRev ? "rgba(244,245,242,0.28)" : "rgba(232,230,224,0.22)");
+    grad.addColorStop(0.58, isRev ? "rgba(210,212,208,0.18)" : "rgba(196,194,188,0.14)");
+    grad.addColorStop(1, isRev ? "rgba(168,170,166,0.12)" : "rgba(152,150,145,0.09)");
+    ctx.fillStyle = grad;
+    ctx.fillRect(-sw, -sh * 2, sw * 2, sh * 4);
+    ctx.restore();
+
+    ctx.strokeStyle = "rgba(238, 236, 228, 0.26)";
+    ctx.lineWidth = 1.5;
     ctx.strokeRect(sx0, sy0, sw, sh);
 
     // Frosted left 7-hole binder punch strip
-    const marginW = 68;
-    ctx.fillStyle = "rgba(238, 236, 230, 0.05)";
+    const marginW = 66;
+    ctx.fillStyle = "rgba(238, 236, 230, 0.06)";
     ctx.fillRect(sx0, sy0, marginW, sh);
     ctx.strokeStyle = "rgba(234, 227, 210, 0.16)";
     ctx.beginPath();
@@ -1275,50 +1277,76 @@ export class DemoFilmLabApi implements FilmLabApi {
     ctx.lineTo(sx0 + marginW, sy0 + sh);
     ctx.stroke();
 
-    for (const hy of [126, 191, 761, 1000, 1239, 1809, 1874]) {
+    for (const hy of [
+      sy0 + 52,
+      sy0 + 108,
+      sy0 + 525,
+      sy0 + 979,
+      sy0 + 1433,
+      sy0 + sh - 108,
+      sy0 + sh - 52,
+    ]) {
       ctx.beginPath();
-      ctx.arc(sx0 + marginW / 2, hy, 13, 0, Math.PI * 2);
-      ctx.fillStyle = "#12110f";
+      ctx.arc(sx0 + marginW / 2, hy, 11, 0, Math.PI * 2);
+      ctx.fillStyle = "#0e0d0c";
       ctx.fill();
       ctx.strokeStyle = "rgba(238, 236, 230, 0.36)";
-      ctx.lineWidth = 1.5;
+      ctx.lineWidth = 1.25;
       ctx.stroke();
     }
 
-    const bx0 = sx0 + marginW + 18;
-    const bx1 = sx0 + sw - 18;
+    const bx0 = sx0 + marginW + 17;
+    const bx1 = sx0 + sw - 17;
     const bw = bx1 - bx0;
-    ctx.fillStyle = "#e0dbd0";
-    ctx.font = "bold 20px Georgia, serif";
+
+    // Compact 2-row silkscreen memo header (no 3rd optics row)
+    ctx.fillStyle = "#e0ddd6";
+    ctx.font = "bold 22px Georgia, serif";
     ctx.fillText("Print File®", bx0, sy0 + 36);
-    ctx.fillStyle = "#9c968c";
-    ctx.font = "bold 10px monospace";
-    ctx.fillText("ARCHIVAL PRESERVERS", bx0, sy0 + 51);
-    ctx.textAlign = "right";
-    ctx.fillStyle = "#e0dbd0";
-    ctx.font = "bold 12px monospace";
-    ctx.fillText("STYLE NO. 35-6B", bx1, sy0 + 36);
-    ctx.textAlign = "left";
+    ctx.fillStyle = "#a6a196";
+    ctx.font = "bold 9px sans-serif";
+    ctx.fillText("ARCHIVAL PRESERVERS", bx0, sy0 + 50);
 
-    ctx.fillStyle = "#e0dbd0";
-    ctx.font = "bold 13px sans-serif";
-    ctx.fillText(`ASSIGNMENT: ${roll.title}`, bx0, sy0 + 78);
-    ctx.fillStyle = "#b8b2a6";
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#8a867d";
+    ctx.font = "10.5px monospace";
+    ctx.fillText("INSERT EMULSION SIDE DOWN", bx0 + bw / 2, sy0 + 34);
+
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#d0ccc4";
+    ctx.font = "bold 13px monospace";
+    ctx.fillText("STYLE NO. 35-6B", bx1, sy0 + 34);
+
+    const row2Y = sy0 + 73;
+    const rollDate = roll.created_at.slice(0, 10).replace(/-/g, ".");
+    ctx.textAlign = "left";
     ctx.font = "11px monospace";
+    ctx.fillStyle = "#807c73";
+    ctx.fillText("DATE: ", bx0, row2Y);
+    const dateLabelW = ctx.measureText("DATE: ").width;
+    ctx.fillStyle = "#a6a196";
+    ctx.fillText(rollDate, bx0 + dateLabelW, row2Y);
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#e0ddd6";
+    ctx.font = "bold 11.5px sans-serif";
+    ctx.fillText(
+      `ASSIGNMENT: ${roll.title}  ·  ${roll.stock_locked ? `${meta.shortName.toUpperCase()} · ${meta.processLabel}` : "UNEXPOSED"}`,
+      bx0 + bw / 2,
+      row2Y
+    );
+
     ctx.textAlign = "right";
-    ctx.fillText(`FILE NO: ${roll.frames.length}/36`, bx1, sy0 + 78);
+    ctx.fillStyle = "#a6a196";
+    ctx.font = "11px monospace";
+    ctx.fillText(`FILE NO: ${roll.frames.length}/36`, bx1, row2Y);
     ctx.textAlign = "left";
 
-    ctx.fillStyle = "#9c968c";
-    ctx.fillText(
-      roll.stock_locked ? `${meta.shortName.toUpperCase()} · ${meta.processLabel}` : "UNEXPOSED",
-      bx0,
-      sy0 + 98
-    );
-    ctx.strokeStyle = "rgba(234, 227, 210, 0.22)";
+    const headerDivY = sy0 + 89;
+    ctx.strokeStyle = "#5e5b54";
     ctx.beginPath();
-    ctx.moveTo(bx0, sy0 + 110);
-    ctx.lineTo(bx1, sy0 + 110);
+    ctx.moveTo(bx0, headerDivY);
+    ctx.lineTo(bx1, headerDivY);
     ctx.stroke();
 
     const byIdx = new Map<number, InternalFrame>();
@@ -1336,47 +1364,117 @@ export class DemoFilmLabApi implements FilmLabApi {
         img.src = url;
       });
 
-    const slotW = Math.floor(bw / 6);
-    const stripH = 223;
-    const gateW = 229;
-    const gateH = 153;
+    const stripPadX = 6;
+    const slotW = Math.floor((bw - 2 * stripPadX) / 6);
+    const trackW = 6 * slotW + 2 * stripPadX;
+    const stripH = 236;
+    const rowPitch = 297;
+    const startY = headerDivY + 36;
+    const gateW = 228;
+    const gateH = 152;
     const gdx = Math.floor((slotW - gateW) / 2);
     const gdy = Math.floor((stripH - gateH) / 2);
+    const perfW = 11;
+    const perfH = 14;
+    const perfPitch = slotW / 8;
 
     for (let row = 0; row < 6; row += 1) {
-      const sy = sy0 + 132 + row * 297;
+      const sy = startY + row * rowPitch;
+      if (row > 0) {
+        const seamY = sy - (rowPitch - stripH) / 2;
+        ctx.strokeStyle = "rgba(0,0,0,0.56)";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(bx0 - 12, seamY - 1);
+        ctx.lineTo(bx1 + 12, seamY - 1);
+        ctx.stroke();
+        ctx.strokeStyle = "rgba(234,227,210,0.085)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(bx0 - 12, seamY + 0.5);
+        ctx.lineTo(bx1 + 12, seamY + 0.5);
+        ctx.stroke();
+        ctx.strokeStyle = "rgba(0,0,0,0.5)";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(bx0 - 12, seamY + 2);
+        ctx.lineTo(bx1 + 12, seamY + 2);
+        ctx.stroke();
+      }
+
+      // Drop shadow & #090909 tray on ALL 6 rows
+      ctx.fillStyle = "rgba(0,0,0,0.52)";
+      ctx.fillRect(bx0 - 1, sy + 3, trackW + 2, stripH + 4);
+      ctx.fillStyle = "#090909";
+      ctx.fillRect(bx0, sy, trackW, stripH);
+
+      let rowPopulated = false;
       for (let col = 0; col < 6; col += 1) {
         const slot = row * 6 + col + 1;
-        const sx = bx0 + col * slotW;
-        const frame = byIdx.get(slot);
-        const isCut = !frame && slot < maxIdx;
-        if (!frame && !isCut) {
-          ctx.fillStyle = "#181715";
-          ctx.fillRect(sx + 4, sy + 7, slotW - 8, stripH - 14);
-          ctx.strokeStyle = "#2e2c28";
-          ctx.strokeRect(sx + 4, sy + 7, slotW - 8, stripH - 14);
-          continue;
-        }
-        ctx.fillStyle = "#090909";
-        ctx.fillRect(sx, sy, slotW, stripH);
-
-        // Light-passing D50 sprockets
-        ctx.fillStyle = isRev ? "#72757a" : "#54565a";
-        const pitch = slotW / 8;
-        for (let p = 0; p < 8; p += 1) {
-          const px = Math.round(sx + (p + 0.5) * pitch - 6);
-          ctx.fillRect(px, sy + 12, 12, 17);
-          ctx.fillRect(px, sy + stripH - 29, 12, 17);
-        }
-
+        if (slot <= maxIdx) rowPopulated = true;
+        const sx = bx0 + stripPadX + col * slotW;
         const gx = sx + gdx;
         const gy = sy + gdy;
+        const frame = byIdx.get(slot);
+        const isCut = !frame && slot < maxIdx;
+
+        if (!frame && !isCut) {
+          ctx.fillStyle = "#11100e";
+          ctx.fillRect(gx, gy, gateW, gateH);
+          ctx.strokeStyle = "#26231e";
+          ctx.lineWidth = 1;
+          ctx.strokeRect(gx, gy, gateW, gateH);
+          continue;
+        }
+
+        // Sleek translucent ISO 1007 sprockets
+        ctx.fillStyle = isRev ? "#5c5e62" : "#3e3f42";
+        for (let p = 0; p < 8; p += 1) {
+          const px = Math.round(sx + (p + 0.5) * perfPitch - perfW / 2);
+          ctx.fillRect(px, sy + 20, perfW, perfH);
+          ctx.fillRect(px, sy + stripH - 20 - perfH, perfW, perfH);
+        }
+
         if (isCut || !frame) {
           ctx.fillStyle = "#171512";
           ctx.fillRect(gx, gy, gateW, gateH);
-          ctx.strokeStyle = "#34302b";
+          ctx.strokeStyle = "#2c2822";
           ctx.strokeRect(gx, gy, gateW, gateH);
           continue;
+        }
+
+        const rebate = getRebateStyle(roll.stock_locked ? frame.params.stock : null);
+        const parts = parseFrameNumberParts(frame.frame_number, slot);
+        const useSans =
+          rebate.family === "fuji" || rebate.family === "bw" || rebate.family === "harman";
+        ctx.fillStyle = rebate.color;
+        ctx.font = `bold 11px ${useSans ? "sans-serif" : "monospace"}`;
+        ctx.fillText(rebate.topLabel, gx + 2, sy + 14);
+        if (rebate.family === "kodak_still") {
+          ctx.textAlign = "right";
+          ctx.fillText(parts.main, gx + gateW - 2, sy + 14);
+          ctx.textAlign = "left";
+        } else if (rebate.showKeykode) {
+          const kk = `${rebate.keykodePrefix ?? "KJ 27"} ${String(1000 + parts.numeric * 15).padStart(4, "0")}+00`;
+          ctx.textAlign = "right";
+          ctx.fillText(kk, gx + gateW - 2, sy + 14);
+          ctx.textAlign = "left";
+        }
+
+        ctx.font = `bold 12px ${useSans ? "sans-serif" : "monospace"}`;
+        if (rebate.family === "fuji" && rebate.showHalfFrame) {
+          ctx.textAlign = "center";
+          ctx.fillText(parts.plain, gx + gateW * 0.28, sy + stripH - 7);
+          ctx.fillText(`${rebate.arrowSymbol}${parts.half}`, gx + gateW * 0.72, sy + stripH - 7);
+          ctx.textAlign = "left";
+        } else {
+          ctx.textAlign = "center";
+          ctx.fillText(
+            `${rebate.arrowSymbol}${parts.main}`,
+            gx + gateW / 2,
+            sy + stripH - 7
+          );
+          ctx.textAlign = "left";
         }
 
         const src = frame.contact_thumb_url ?? frame.latent_thumb_url ?? "";
@@ -1384,24 +1482,42 @@ export class DemoFilmLabApi implements FilmLabApi {
         if (img) {
           ctx.save();
           if (marks && !frame.selected_for_print) {
-            ctx.globalAlpha = 0.38;
-            ctx.filter = "saturate(0.22)";
+            ctx.globalAlpha = 0.35;
+            ctx.filter = "saturate(0.2)";
           }
           ctx.drawImage(img, gx, gy, gateW, gateH);
           ctx.restore();
         }
         if (marks && !frame.selected_for_print) {
-          ctx.strokeStyle = "#c93b2b";
-          ctx.lineWidth = 4;
+          const mapX = (vx: number) => gx + (vx / 240) * gateW;
+          const mapY = (vy: number) => gy + (vy / 160) * gateH;
+          ctx.save();
           ctx.lineCap = "round";
+          ctx.strokeStyle = "rgba(201, 59, 43, 0.94)";
+          ctx.lineWidth = 9;
           ctx.beginPath();
-          ctx.moveTo(gx + 13, gy + gateH - 12);
-          ctx.lineTo(gx + gateW - 13, gy + 12);
+          ctx.moveTo(mapX(28), mapY(136));
+          ctx.bezierCurveTo(mapX(72), mapY(104), mapX(150), mapY(52), mapX(214), mapY(22));
           ctx.stroke();
+          ctx.strokeStyle = "rgba(229, 106, 92, 0.52)";
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.moveTo(mapX(34), mapY(132));
+          ctx.bezierCurveTo(mapX(84), mapY(96), mapX(152), mapY(54), mapX(208), mapY(28));
+          ctx.stroke();
+          ctx.restore();
         }
-        ctx.fillStyle = "#c2a679";
-        ctx.font = "bold 8px monospace";
-        ctx.fillText(frame.frame_number, sx + slotW / 2 - 9, sy + stripH - 5);
+      }
+
+      if (rowPopulated) {
+        const sheenGrad = ctx.createLinearGradient(0, sy, 0, sy + stripH);
+        sheenGrad.addColorStop(0, "rgba(255,252,245,0.02)");
+        sheenGrad.addColorStop(0.14, "rgba(255,252,245,0.055)");
+        sheenGrad.addColorStop(0.32, "rgba(255,252,245,0)");
+        sheenGrad.addColorStop(0.9, "rgba(0,0,0,0)");
+        sheenGrad.addColorStop(1, "rgba(0,0,0,0.22)");
+        ctx.fillStyle = sheenGrad;
+        ctx.fillRect(bx0, sy, trackW, stripH);
       }
     }
 
