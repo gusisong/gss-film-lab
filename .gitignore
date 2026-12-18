@@ -63,6 +63,8 @@ build/
 node_modules/
 frontend/dist/
 frontend/.vite/
+frontend/test-results/
+frontend/playwright-report/
 *.tsbuildinfo
 
 # Proprietary Leica Fonts (copyrighted local slots)

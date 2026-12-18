@@ -1,0 +1,435 @@
+import { RefObject } from "react";
+import { ChinaRedSlash } from "../ChinaRedSlash";
+import { StripSlot } from "../FilmStripModal";
+import { HoldToEnlargeButton } from "../HoldToEnlargeButton";
+import { IconDevTank, IconPlus, IconPrinterNote } from "../icons/EtchedIcons";
+import { RollDetail, StockMeta } from "../../types/api";
+import { blurActiveElement } from "../../utils/dom";
+import { playMechanicalSound } from "../../utils/mechanicalAudio";
+
+interface PrintFileSleeveViewProps {
+  roll: RollDetail;
+  rollDateStr: string;
+  stockCategory: StockMeta["category"];
+  isUnexposed: boolean;
+  hasAiRecommendation: boolean;
+  busyLabel: string | null;
+  selectedPendingPrintCount: number;
+  sleeveRows: StripSlot[][];
+  stripIndexMap: Record<number, number>;
+  nextLoadSlot: number | null;
+  emergingIds: Record<string, boolean>;
+  lightboxPlateRef: RefObject<HTMLDivElement | null>;
+  onOpenFileInput: () => void;
+  onOpenStripAt: (
+    populatedIdx: number,
+    frameId: string | null,
+    slotNumber?: number | null,
+    originEl?: HTMLElement | null
+  ) => void;
+  onOpenPrinterNote: () => void;
+  onOpenDevStockDrawer: () => void;
+  onDevPlusN: () => void;
+  onPrintRoll: () => void;
+}
+
+/**
+ * Level 1 PrintFile 35-6B D50 light-table sleeve plus the pinned bottom darkroom dock.
+ */
+export function PrintFileSleeveView({
+  roll,
+  rollDateStr,
+  stockCategory,
+  isUnexposed,
+  hasAiRecommendation,
+  busyLabel,
+  selectedPendingPrintCount,
+  sleeveRows,
+  stripIndexMap,
+  nextLoadSlot,
+  emergingIds,
+  lightboxPlateRef,
+  onOpenFileInput,
+  onOpenStripAt,
+  onOpenPrinterNote,
+  onOpenDevStockDrawer,
+  onDevPlusN,
+  onPrintRoll,
+}: PrintFileSleeveViewProps) {
+  const showDock =
+    (roll.total_frames > 0 && (!roll.raw_purged || hasAiRecommendation)) ||
+    (!roll.raw_purged &&
+      (roll.latent_count > 0 || (!isUnexposed && selectedPendingPrintCount > 0)));
+
+  return (
+    <>
+      {/* Level 1: PrintFile 35-6B Acid-Free Sleeve (slides onto lit D50 lightbox) */}
+      <div
+        ref={lightboxPlateRef}
+        className={`lightbox-plate is-entering-desk ${
+          !isUnexposed && stockCategory === "positive" ? "is-reversal" : "is-negative"
+        } ${roll.frames.length === 0 ? "is-blank-sleeve" : ""}`}
+      >
+        {/* Left 7-Hole Binder Punch Margin */}
+        <div className="printfile-punch-margin" aria-hidden="true">
+          <div className="printfile-punch-group">
+            <span className="printfile-punch-hole" />
+            <span className="printfile-punch-hole" />
+          </div>
+          <div className="printfile-punch-group is-middle">
+            <span className="printfile-punch-hole" />
+            <span className="printfile-punch-hole" />
+            <span className="printfile-punch-hole" />
+          </div>
+          <div className="printfile-punch-group">
+            <span className="printfile-punch-hole" />
+            <span className="printfile-punch-hole" />
+          </div>
+        </div>
+
+        <div className="printfile-sheet-body">
+          <div className="printfile-memo-header" aria-hidden="true">
+            <div className="printfile-memo-top">
+              <div className="printfile-logo-stack">
+                <span className="printfile-logo-main">
+                  Print File<sup className="printfile-reg">®</sup>
+                </span>
+                <span className="printfile-logo-sub">ARCHIVAL PRESERVERS</span>
+              </div>
+              <span className="printfile-emulsion-note mono">INSERT EMULSION SIDE DOWN</span>
+              <span className="printfile-style-no mono">STYLE NO. 35-6B</span>
+            </div>
+            <div className="printfile-memo-fields mono">
+              <span className="printfile-memo-field">
+                <em>DATE:</em> {rollDateStr}
+              </span>
+              <span className="printfile-memo-field is-assignment">
+                <em>ASSIGNMENT:</em> {roll.title}
+              </span>
+              <span className="printfile-memo-field">
+                <em>FILE NO:</em> {roll.total_frames}/{roll.max_frames}
+              </span>
+            </div>
+          </div>
+
+          {roll.frames.length === 0 && !roll.raw_purged && (
+            <button
+              type="button"
+              className="sleeve-load-center"
+              onClick={onOpenFileInput}
+              aria-label="LOAD DNG"
+            >
+              <span className="sleeve-load-ring">
+                <IconPlus size={22} />
+              </span>
+              <span className="mono sleeve-load-text">LOAD</span>
+            </button>
+          )}
+
+          <div className="sleeve-strips-list">
+            {sleeveRows.map((rowCells, rIdx) => {
+              const populatedIdx = stripIndexMap[rIdx];
+              const hasAnyFrame = populatedIdx !== undefined;
+              const firstNum = rowCells.find((c) => c.frame)?.frame?.frame_number ?? "";
+              const lastNum =
+                [...rowCells].reverse().find((c) => c.frame)?.frame?.frame_number ?? "";
+              const miniPatId = `mini-perf-pat-${rIdx}`;
+
+              return (
+                <div
+                  key={`strip-${rIdx}`}
+                  role={hasAnyFrame ? "group" : undefined}
+                  className={`lightbox-pocket-row ${hasAnyFrame ? "" : "is-empty-pocket"}`}
+                  onClick={() => {
+                    if (populatedIdx !== undefined) onOpenStripAt(populatedIdx, null);
+                  }}
+                  aria-label={
+                    hasAnyFrame ? `STRIP ${rIdx + 1} (${firstNum}–${lastNum})` : `EMPTY STRIP ${rIdx + 1}`
+                  }
+                >
+                  <div className="mini-film-strip">
+                    <svg
+                      className="mini-sprocket-svg"
+                      viewBox="0 0 228 4.2"
+                      preserveAspectRatio="none"
+                      aria-hidden="true"
+                    >
+                      <defs>
+                        <pattern
+                          id={miniPatId}
+                          width="4.75"
+                          height="4.2"
+                          patternUnits="userSpaceOnUse"
+                        >
+                          <rect
+                            x="1.385"
+                            y="0.7"
+                            width="1.98"
+                            height="2.8"
+                            rx="0.50"
+                            className="mini-perf-hole"
+                          />
+                        </pattern>
+                      </defs>
+                      {rowCells.map((cell, slotIdx) =>
+                        cell.frame !== null || cell.isCutout ? (
+                          <rect
+                            key={`mt-${rIdx}-${slotIdx}`}
+                            x={slotIdx * 38}
+                            y={0}
+                            width={38}
+                            height={4.2}
+                            fill={`url(#${miniPatId})`}
+                          />
+                        ) : null
+                      )}
+                    </svg>
+
+                    <div className="mini-six-cells">
+                      {rowCells.map((cell, slotIdx) => {
+                        const frame = cell.frame;
+                        if (!frame) {
+                          if (cell.isCutout && populatedIdx !== undefined) {
+                            return (
+                              <div
+                                key={`cut-${rIdx}-${slotIdx}`}
+                                role="button"
+                                tabIndex={0}
+                                data-sleeve-slot={cell.slotNumber}
+                                className="sleeve-cell is-cutout"
+                                aria-label={`CUT SLOT ${String(cell.slotNumber).padStart(2, "0")}A`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onOpenStripAt(
+                                    populatedIdx,
+                                    null,
+                                    cell.slotNumber,
+                                    e.currentTarget
+                                  );
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter" || e.key === " ") {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    onOpenStripAt(
+                                      populatedIdx,
+                                      null,
+                                      cell.slotNumber,
+                                      e.currentTarget
+                                    );
+                                  }
+                                }}
+                              />
+                            );
+                          }
+                          if (cell.slotNumber === nextLoadSlot) {
+                            return (
+                              <button
+                                key={`add-${rIdx}-${slotIdx}`}
+                                type="button"
+                                data-sleeve-slot={cell.slotNumber}
+                                className="sleeve-cell empty is-next-load-slot"
+                                aria-label="ADD DNG"
+                                title="ADD DNG"
+                                disabled={!!busyLabel}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  blurActiveElement();
+                                  playMechanicalSound("detent");
+                                  onOpenFileInput();
+                                }}
+                              >
+                                <IconPlus size={14} className="sleeve-next-load-plus" />
+                              </button>
+                            );
+                          }
+                          return (
+                            <div
+                              key={`empty-${rIdx}-${slotIdx}`}
+                              data-sleeve-slot={cell.slotNumber}
+                              className={`sleeve-cell ${cell.isCutout ? "is-cutout" : "empty"}`}
+                            />
+                          );
+                        }
+                        const contactSrc = frame.contact_thumb_url ?? frame.contact_url ?? "";
+                        const latentSrc = frame.latent_thumb_url ?? frame.latent_url ?? "";
+                        const isQueued =
+                          frame.status === "uploading" ||
+                          frame.status === "contact_queued" ||
+                          frame.status === "print_queued";
+                        const isReDeveloping =
+                          frame.status === "uploading" ||
+                          frame.status === "latent_ready" ||
+                          frame.status === "contact_queued";
+                        const thumbSrc = isReDeveloping
+                          ? latentSrc || contactSrc
+                          : contactSrc || latentSrc;
+                        const isCulled = !frame.selected_for_print;
+                        const isPrintReady = frame.status === "print_ready" && !frame.print_dirty;
+                        const isDirty = frame.print_dirty || frame.status === "print_dirty";
+                        const isEmerging = !!emergingIds[frame.id];
+                        const isPortrait = frame.height > frame.width;
+
+                        return (
+                          <div
+                            key={frame.id}
+                            role="button"
+                            tabIndex={0}
+                            data-sleeve-slot={cell.slotNumber}
+                            className={`sleeve-cell ${isCulled ? "culled" : ""} ${
+                              isPrintReady ? "is-print-ready" : ""
+                            } ${isDirty ? "is-print-dirty" : ""} ${
+                              !isPrintReady && !isDirty && !isCulled ? "is-contact-tier" : ""
+                            } ${isQueued ? "is-developing" : ""}`}
+                            data-testid={`sleeve-frame-${frame.frame_number}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (populatedIdx !== undefined) {
+                                onOpenStripAt(
+                                  populatedIdx,
+                                  frame.id,
+                                  cell.slotNumber,
+                                  e.currentTarget
+                                );
+                              }
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                if (populatedIdx !== undefined) {
+                                  onOpenStripAt(
+                                    populatedIdx,
+                                    frame.id,
+                                    cell.slotNumber,
+                                    e.currentTarget
+                                  );
+                                }
+                              }
+                            }}
+                          >
+                            {latentSrc && contactSrc && !isReDeveloping && (
+                              <img
+                                src={latentSrc}
+                                alt=""
+                                className={`sleeve-thumb-img sleeve-latent-underlay ${
+                                  isPortrait ? "is-portrait-ccw" : ""
+                                }`}
+                                loading="lazy"
+                                draggable={false}
+                              />
+                            )}
+                            {thumbSrc && (
+                              <img
+                                src={thumbSrc}
+                                alt=""
+                                className={`sleeve-thumb-img ${isPortrait ? "is-portrait-ccw" : ""} ${
+                                  isReDeveloping ? "is-latent-preview" : ""
+                                } ${isEmerging ? "is-emerging" : ""}`}
+                                loading="lazy"
+                                draggable={false}
+                              />
+                            )}
+                            {isCulled && <ChinaRedSlash />}
+                            {(isPrintReady || isDirty) && (
+                              <>
+                                <span className="crop-reticle tl" aria-hidden="true" />
+                                <span className="crop-reticle tr" aria-hidden="true" />
+                                <span className="crop-reticle bl" aria-hidden="true" />
+                                <span className="crop-reticle br" aria-hidden="true" />
+                                <span className="punch-24m mono" aria-hidden="true">
+                                  24M
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <svg
+                      className="mini-sprocket-svg"
+                      viewBox="0 0 228 4.2"
+                      preserveAspectRatio="none"
+                      aria-hidden="true"
+                    >
+                      {rowCells.map((cell, slotIdx) =>
+                        cell.frame !== null || cell.isCutout ? (
+                          <rect
+                            key={`mb-${rIdx}-${slotIdx}`}
+                            x={slotIdx * 38}
+                            y={0}
+                            width={38}
+                            height={4.2}
+                            fill={`url(#${miniPatId})`}
+                          />
+                        ) : null
+                      )}
+                    </svg>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* Explicit Bottom Action Dock (Never auto-renders) */}
+      {showDock && (
+        <div className="ws-bottom-dock">
+          {roll.total_frames > 0 && (!roll.raw_purged || hasAiRecommendation) && (
+            <button
+              type="button"
+              className="btn btn-primary printer-note-trigger-btn mono"
+              disabled={!!busyLabel}
+              onClick={() => {
+                playMechanicalSound("detent");
+                blurActiveElement();
+                onOpenPrinterNote();
+              }}
+            >
+              <IconPrinterNote size={16} />
+              <span>PRINTER&apos;S NOTE</span>
+            </button>
+          )}
+
+          {!roll.raw_purged && isUnexposed && roll.latent_count > 0 && (
+            <button
+              type="button"
+              className="btn btn-primary dock-dev-btn mono"
+              disabled={!!busyLabel}
+              onClick={() => {
+                playMechanicalSound("switch");
+                blurActiveElement();
+                onOpenDevStockDrawer();
+              }}
+            >
+              <IconDevTank size={16} />
+              <span>DEV · {roll.latent_count}</span>
+            </button>
+          )}
+
+          {!roll.raw_purged && !isUnexposed && roll.latent_count > 0 && (
+            <button
+              type="button"
+              className="btn btn-primary mono"
+              disabled={!!busyLabel}
+              onClick={onDevPlusN}
+            >
+              <IconDevTank size={16} />
+              <span>+{roll.latent_count}</span>
+            </button>
+          )}
+
+          {!roll.raw_purged && !isUnexposed && selectedPendingPrintCount > 0 && (
+            <HoldToEnlargeButton
+              count={selectedPendingPrintCount}
+              disabled={!!busyLabel}
+              onTrigger={onPrintRoll}
+            />
+          )}
+        </div>
+      )}
+    </>
+  );
+}

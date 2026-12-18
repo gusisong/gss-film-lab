@@ -287,3 +287,12 @@
   1. **收藏柜双 Tab 档案年鉴（零库表迁移）**：扩展 `GET /api/v1/stats/archive`（`schemas.py` + `system.py`），在现有乳剂统计中补齐整体与分卷 **Keeper Rate（`24M / TOTAL`）**，并按镜头型号聚合拍摄帧数、出片率、6 档标准光圈直方条（`≤ f/1.4`、`f/2`、`f/2.8`、`f/4`、`f/5.6`、`≥ f/8`）及 Top 3 搭配胶卷；在 `ShadowboxView.tsx` 底部上拉抽屉内通过硬件拨片切换 `EMULSIONS` / `OPTICS`（含 `demoApi.ts` 同步）。
   2. **联系表零空间硬链接同步 Immich 封面（`00_contact_sheet.jpg`）**：缓存生成 35-6B 联系表时顺带调用 `stamp_contact_sheet_exif()` 写入 `DateTimeOriginal`（首帧时间 - 1s，确保在 Immich 卷内排首位）；每次 24MP 成片完成或用户在 `ContactSheetExportModal` 显式点击 `IMMICH`（`POST /api/v1/rolls/{roll_id}/contact-sheet/immich`）时，零空间硬链接至 `immich-prints/<roll_slug>/00_contact_sheet.jpg`；当整卷 `RE-ROLL` 或删空最后一张精冲成片时自动联动清除并剪枝空目录。
 * **影响**：零 SQLite 迁移、零额外磁盘空间、零云端 GPU 成本，将收藏柜升级为 3–5 年私密胶片拍摄年鉴，并打通“35-6B 卷首封面 + 24MP 精选”自动归档至 Immich 相册的最后一环。
+
+## ADR-029：Stage 2L 前端模块化拆分、构建卫生与 iPhone 390×844 Playwright 冒烟守卫（`v1.0.0-rc1`）
+* **状态**：Accepted（2026-12-19）
+* **背景**：进入 `v1.0.0-rc1` 封板前，[darkroom.css](file:///home/gusisong/.gemini/antigravity/worktrees/gss-film-lab/codebase_project_evaluation_ideas/frontend/src/styles/darkroom.css) 已增长至 7,399 行，[RollWorkspacePage.tsx](file:///home/gusisong/.gemini/antigravity/worktrees/gss-film-lab/codebase_project_evaluation_ideas/frontend/src/pages/RollWorkspacePage.tsx) 达 2,255 行，且工作区缺少本地无后端依赖的 iPhone 实机尺寸（`390×844`）端到端回归测试，同时构建上下文缺少根目录 `.dockerignore`。
+* **决策**：
+  1. **零级联漂移的 CSS 按域拆分**：保持 `darkroom.css` 作为严格保序的 `@import` 清单，无损拆分为 9 个领域样式表（`base.css`、`dry-cabinet.css`、`workspace-printfile.css`、`film-stock-drawer.css`、`loupe-level2.css`、`cabinet-door.css`、`shadowbox-archive.css`、`printer-note.css`、`test-strip-and-export.css`），并通过 SHA-256 逐字节拼接校验一致性。
+  2. **`RollWorkspacePage` Hook 与子组件解耦**：抽离导出共享工具 `utils/printExport.ts`、水平手势仲裁 Hook `hooks/useWorkspaceSwipeGestures.ts`、晾片绳物理阻尼 Hook `hooks/useDryingLineSway.ts`，以及 `components/workspace/` 下的 `PrintFileSleeveView.tsx`、`DryingRoomPanel.tsx` 与 `RollDangerModals.tsx`；严格保留全部原有 DOM 结构、ARIA 标签、`data-testid` 与 CSS 类名。
+  3. **iPhone `390×844` Playwright 冒烟测试与构建卫生**：补充根目录 `.dockerignore` 隔离 `.git`/`node_modules`/本地数据卷与测试产物；新增 `@playwright/test` + Demo Mode (`VITE_DEMO_MODE=true`) `390×844` 端到端测试套件（覆盖干燥箱门与收藏柜年鉴 `EMULSIONS`/`OPTICS`、PrintFile 改名与二级看片器、`24M` 晾片室与 Portal 灯箱视口定位、`PRINTER'S NOTE` 居中与 `PRINT LOG`/`TEST STRIP`、以及 35-6B 联系表 `IMMICH` 封面同步 Toast）。
+* **影响**：为合入 `main` 与后续在另一个 worktree 对齐夜光/黑白卷色彩参数奠定可维护的前端结构与自动化守卫；零修改 `modal_worker/` 且零数据库迁移。

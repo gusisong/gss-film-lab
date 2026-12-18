@@ -1,15 +1,12 @@
 import { ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePinchHierarchy } from "../hooks/usePinchHierarchy";
+import { useWorkspaceSwipeGestures, WorkspaceTab } from "../hooks/useWorkspaceSwipeGestures";
 import {
   IconBack,
   IconContactSheet,
-  IconDevTank,
-  IconExportTray,
   IconMore,
   IconPencil,
-  IconPlus,
   IconPrintFrame24M,
-  IconPrinterNote,
   IconShieldAlert,
   IconSleeve6x6,
   IconTrash,
@@ -28,18 +25,28 @@ import {
   getStockMeta,
 } from "../types/api";
 import { ContactSheetExportModal } from "../components/ContactSheetExportModal";
-import { ChinaRedSlash } from "../components/ChinaRedSlash";
-import { SegmentedDetentControl } from "../components/DarkroomControls";
 import { DarkroomToast } from "../components/DarkroomToast";
 import { FilmStockDrawer } from "../components/FilmStockDrawer";
 import { FilmStripModal, StripSlot } from "../components/FilmStripModal";
-import { HoldToEnlargeButton } from "../components/HoldToEnlargeButton";
 import { PrinterNoteDrawer } from "../components/PrinterNoteDrawer";
 import { PrintLightboxModal } from "../components/PrintLightboxModal";
 import { TestStripModal } from "../components/TestStripModal";
+import { DryingRoomPanel } from "../components/workspace/DryingRoomPanel";
+import { PrintFileSleeveView } from "../components/workspace/PrintFileSleeveView";
+import { RollDangerModals } from "../components/workspace/RollDangerModals";
 import { formatRollDateFull } from "../utils/dateFormat";
 import { blurActiveElement } from "../utils/dom";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
+import {
+  BATCH_EXPORT_CHUNK_SIZE,
+  BATCH_FETCH_CONCURRENCY,
+  MAX_CACHED_PRINT_FILES,
+  buildBatchExportSignature,
+  chunkArray,
+  getPrintFileCacheKey,
+  getProcessTelemetry,
+  tryShareFilesSyncStart,
+} from "../utils/printExport";
 
 interface RollWorkspacePageProps {
   roll: RollDetail;
@@ -62,84 +69,6 @@ interface RollWorkspacePageProps {
     files: File[],
     onProgress: (p: UploadProgress) => void
   ) => Promise<{ uploaded: number; skippedDuplicates: number }>;
-}
-
-type WorkspaceTab = "contact" | "prints";
-type ShareFilesOutcome =
-  | { status: "shared" | "cancelled" | "needs_gesture" | "fallback_download" }
-  | { status: "failed"; message: string };
-
-const MAX_CACHED_PRINT_FILES = 3;
-const BATCH_EXPORT_CHUNK_SIZE = 8;
-const BATCH_FETCH_CONCURRENCY = 4;
-
-function triggerBrowserDownload(file: File): void {
-  const url = URL.createObjectURL(file);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = file.name;
-  a.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 2500);
-}
-
-function getPrintFileCacheKey(frame: FrameRecord, border: BorderMode): string {
-  return `${frame.id}:${border}:${frame.print_url ?? ""}`;
-}
-
-function buildBatchExportSignature(
-  frames: FrameRecord[],
-  printBorders: Record<string, BorderMode>,
-  defaultBorder: BorderMode
-): string {
-  return frames
-    .map((f) => `${f.id}:${printBorders[f.id] ?? defaultBorder}:${f.print_url ?? ""}`)
-    .join("|");
-}
-
-function chunkArray<T>(items: T[], size: number): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < items.length; i += size) {
-    out.push(items.slice(i, i + size));
-  }
-  return out;
-}
-
-function tryShareFilesSyncStart(files: File[], title: string): Promise<ShareFilesOutcome> {
-  const nav = navigator as Navigator & { canShare?: (data: ShareData) => boolean };
-  const canUseShare =
-    typeof navigator.share === "function" && (!nav.canShare || nav.canShare({ files }));
-  if (!canUseShare) {
-    for (const file of files) triggerBrowserDownload(file);
-    return Promise.resolve({ status: "fallback_download" });
-  }
-  try {
-    return navigator
-      .share({ files, title })
-      .then((): ShareFilesOutcome => ({ status: "shared" }))
-      .catch((err: unknown): ShareFilesOutcome => {
-        if (err instanceof Error) {
-          if (err.name === "AbortError") return { status: "cancelled" };
-          if (err.name === "NotAllowedError") return { status: "needs_gesture" };
-          return { status: "failed", message: err.message };
-        }
-        return { status: "failed", message: String(err) };
-      });
-  } catch (err) {
-    if (err instanceof Error && err.name === "NotAllowedError") {
-      return Promise.resolve({ status: "needs_gesture" });
-    }
-    return Promise.resolve({
-      status: "failed",
-      message: err instanceof Error ? err.message : String(err),
-    });
-  }
-}
-
-function getProcessTelemetry(processLabel: string): string {
-  if (processLabel === "E-6") return "E-6 · 38.0°C";
-  if (processLabel === "B&W") return "B&W · 20.0°C";
-  if (processLabel === "ECN-2") return "ECN-2 · 41.1°C";
-  return "C-41 · 38.0°C";
 }
 
 export function RollWorkspacePage({
@@ -204,7 +133,11 @@ export function RollWorkspacePage({
   } | null>(null);
   const [emergingIds, setEmergingIds] = useState<Record<string, boolean>>({});
   const prevStatusRef = useRef<Record<string, string>>({});
-  const lastStripPosRef = useRef<{ stripIdx: number; frameId: string | null; slotNumber: number | null }>({
+  const lastStripPosRef = useRef<{
+    stripIdx: number;
+    frameId: string | null;
+    slotNumber: number | null;
+  }>({
     stripIdx: 0,
     frameId: null,
     slotNumber: null,
@@ -214,7 +147,6 @@ export function RollWorkspacePage({
   const sliderRef = useRef<HTMLSpanElement | null>(null);
   const lightboxPlateRef = useRef<HTMLDivElement | null>(null);
   const printBoxPanelRef = useRef<HTMLDivElement | null>(null);
-  const dryingLinesRef = useRef<HTMLDivElement | null>(null);
   const printFileCacheRef = useRef<Map<string, File>>(new Map());
   const printFileInflightRef = useRef<Map<string, Promise<File | null>>>(new Map());
 
@@ -247,6 +179,7 @@ export function RollWorkspacePage({
       document.body.style.overscrollBehaviorY = prevBodyOverscroll;
     };
   }, [activeTab]);
+
   const overlayOpenRef = useRef(anyOverlayOpen);
   overlayOpenRef.current = anyOverlayOpen;
   const onBackRef = useRef(onBack);
@@ -277,233 +210,16 @@ export function RollWorkspacePage({
     },
   });
 
-  // 10px deadzone horizontal swipe arbitration:
-  // - On 24M (right): swipe right (even from <=28px left edge) drives topbar slider 1:1 back to 6x6 (never exits roll).
-  // - On 6x6 (left): startX <= 28px & swipe right -> Edge Swipe Back (FLIP to Dry Cabinet);
-  //                 startX > 28px & swipe left -> drives topbar slider 1:1 to 24M.
-  useEffect(() => {
-    const ws = workspaceRef.current;
-    if (!ws) return;
-
-    let startX = 0;
-    let startY = 0;
-    let mode: "none" | "edge_back" | "tab_to_prints" | "tab_to_contact" | "ignore" = "none";
-    let latestDx = 0;
-    let rafId: number | null = null;
-    let settleTimer: number | null = null;
-    let samples: Array<{ x: number; t: number }> = [];
-
-    const clearSettle = () => {
-      if (settleTimer !== null) {
-        window.clearTimeout(settleTimer);
-        settleTimer = null;
-      }
-    };
-
-    const applyVisual = () => {
-      rafId = null;
-      const wsEl = workspaceRef.current;
-      const sliderEl = sliderRef.current;
-      const plateEl = lightboxPlateRef.current;
-      const printEl = printBoxPanelRef.current;
-
-      if (mode === "edge_back" && wsEl) {
-        wsEl.style.transform = `translate3d(${Math.max(0, latestDx).toFixed(2)}px, 0, 0)`;
-      } else if (mode === "tab_to_prints") {
-        const progress = Math.max(0, Math.min(1, -latestDx / 180));
-        if (sliderEl) sliderEl.style.transform = `translate3d(${(progress * 100).toFixed(2)}%, 0, 0)`;
-        if (plateEl) {
-          plateEl.style.transform = `translate3d(${(-Math.min(72, -latestDx * 0.35)).toFixed(2)}px, 0, 0)`;
-        }
-      } else if (mode === "tab_to_contact") {
-        const progress = Math.max(0, Math.min(1, 1 - latestDx / 180));
-        if (sliderEl) sliderEl.style.transform = `translate3d(${(progress * 100).toFixed(2)}%, 0, 0)`;
-        if (printEl) {
-          printEl.style.transform = `translate3d(${Math.min(72, latestDx * 0.35).toFixed(2)}px, 0, 0)`;
-        }
-      }
-    };
-
-    const onTouchStart = (e: TouchEvent) => {
-      if (overlayOpenRef.current || e.touches.length !== 1) {
-        mode = "ignore";
-        return;
-      }
-      clearSettle();
-      const t = e.touches[0];
-      startX = t.clientX;
-      startY = t.clientY;
-      latestDx = 0;
-      mode = "none";
-      samples = [{ x: t.clientX, t: performance.now() }];
-    };
-
-    const onTouchMove = (e: TouchEvent) => {
-      if (mode === "ignore" || overlayOpenRef.current) return;
-      if (e.touches.length !== 1) {
-        if (mode !== "none") finishSwipe();
-        mode = "ignore";
-        return;
-      }
-
-      const t = e.touches[0];
-      const dx = t.clientX - startX;
-      const dy = t.clientY - startY;
-
-      if (mode === "none") {
-        if (Math.hypot(dx, dy) < 10) return;
-        if (Math.abs(dx) <= 1.4 * Math.abs(dy)) {
-          mode = "ignore";
-          return;
-        }
-        const tab = activeTabRef.current;
-        if (tab === "prints" && dx > 0) {
-          mode = "tab_to_contact";
-        } else if (tab === "contact" && startX <= 28 && dx > 0) {
-          mode = "edge_back";
-        } else if (tab === "contact" && startX > 28 && dx < 0) {
-          mode = "tab_to_prints";
-        } else {
-          mode = "ignore";
-          return;
-        }
-
-        if (sliderRef.current) sliderRef.current.style.transition = "none";
-        if (mode === "edge_back" && workspaceRef.current) {
-          workspaceRef.current.style.transition = "none";
-          workspaceRef.current.style.willChange = "transform";
-        }
-        if (mode === "tab_to_prints" && lightboxPlateRef.current) {
-          lightboxPlateRef.current.style.transition = "none";
-        }
-        if (mode === "tab_to_contact" && printBoxPanelRef.current) {
-          printBoxPanelRef.current.style.transition = "none";
-        }
-      }
-
-      if (e.cancelable) e.preventDefault();
-      latestDx = dx;
-      samples.push({ x: t.clientX, t: performance.now() });
-      if (samples.length > 5) samples.shift();
-
-      if (rafId === null) {
-        rafId = requestAnimationFrame(applyVisual);
-      }
-    };
-
-    const finishSwipe = () => {
-      if (rafId !== null) {
-        cancelAnimationFrame(rafId);
-        rafId = null;
-      }
-      const curMode = mode;
-      mode = "none";
-      if (curMode === "none" || curMode === "ignore") return;
-
-      let vx = 0;
-      if (samples.length >= 2) {
-        const recent = samples.slice(-3);
-        const dt = recent[recent.length - 1].t - recent[0].t;
-        const sinceLast = performance.now() - recent[recent.length - 1].t;
-        if (dt > 0 && sinceLast < 90) {
-          vx = (recent[recent.length - 1].x - recent[0].x) / dt;
-        }
-      }
-
-      const sliderEl = sliderRef.current;
-      const wsEl = workspaceRef.current;
-      const plateEl = lightboxPlateRef.current;
-      const printEl = printBoxPanelRef.current;
-
-      if (sliderEl) sliderEl.style.transition = "";
-
-      if (curMode === "edge_back") {
-        const shouldExit = latestDx > 84 || vx > 0.5;
-        if (shouldExit) {
-          if (wsEl) {
-            wsEl.style.transform = "";
-            wsEl.style.transition = "";
-            wsEl.style.willChange = "";
-          }
-          playMechanicalSound("detent");
-          onBackRef.current();
-          return;
-        }
-        if (wsEl) {
-          wsEl.style.transition = "transform 280ms cubic-bezier(0.22, 1.04, 0.36, 1)";
-          wsEl.style.transform = "translate3d(0, 0, 0)";
-          clearSettle();
-          settleTimer = window.setTimeout(() => {
-            if (workspaceRef.current) {
-              workspaceRef.current.style.transform = "";
-              workspaceRef.current.style.transition = "";
-              workspaceRef.current.style.willChange = "";
-            }
-          }, 300);
-        }
-        return;
-      }
-
-      if (curMode === "tab_to_prints") {
-        const shouldSwitch = -latestDx > 56 || -vx > 0.45;
-        if (plateEl) {
-          plateEl.style.transition = "transform 220ms cubic-bezier(0.2, 0, 0, 1)";
-          plateEl.style.transform = "translate3d(0, 0, 0)";
-        }
-        if (shouldSwitch) {
-          playMechanicalSound("detent");
-          if (sliderEl) sliderEl.style.transform = "translate3d(100%, 0, 0)";
-          setActiveTab("prints");
-        } else if (sliderEl) {
-          sliderEl.style.transform = "translate3d(0%, 0, 0)";
-        }
-        clearSettle();
-        settleTimer = window.setTimeout(() => {
-          if (lightboxPlateRef.current) {
-            lightboxPlateRef.current.style.transform = "";
-            lightboxPlateRef.current.style.transition = "";
-          }
-        }, 240);
-        return;
-      }
-
-      if (curMode === "tab_to_contact") {
-        const shouldSwitch = latestDx > 56 || vx > 0.45;
-        if (printEl) {
-          printEl.style.transition = "transform 220ms cubic-bezier(0.2, 0, 0, 1)";
-          printEl.style.transform = "translate3d(0, 0, 0)";
-        }
-        if (shouldSwitch) {
-          playMechanicalSound("detent");
-          if (sliderEl) sliderEl.style.transform = "translate3d(0%, 0, 0)";
-          setActiveTab("contact");
-        } else if (sliderEl) {
-          sliderEl.style.transform = "translate3d(100%, 0, 0)";
-        }
-        clearSettle();
-        settleTimer = window.setTimeout(() => {
-          if (printBoxPanelRef.current) {
-            printBoxPanelRef.current.style.transform = "";
-            printBoxPanelRef.current.style.transition = "";
-          }
-        }, 240);
-      }
-    };
-
-    ws.addEventListener("touchstart", onTouchStart, { passive: true });
-    ws.addEventListener("touchmove", onTouchMove, { passive: false });
-    ws.addEventListener("touchend", finishSwipe, { passive: true });
-    ws.addEventListener("touchcancel", finishSwipe, { passive: true });
-
-    return () => {
-      if (rafId !== null) cancelAnimationFrame(rafId);
-      clearSettle();
-      ws.removeEventListener("touchstart", onTouchStart);
-      ws.removeEventListener("touchmove", onTouchMove);
-      ws.removeEventListener("touchend", finishSwipe);
-      ws.removeEventListener("touchcancel", finishSwipe);
-    };
-  }, []);
+  useWorkspaceSwipeGestures({
+    workspaceRef,
+    sliderRef,
+    lightboxPlateRef,
+    printBoxPanelRef,
+    activeTabRef,
+    overlayOpenRef,
+    onBackRef,
+    setActiveTab,
+  });
 
   useEffect(() => {
     setRenameValue(roll.title);
@@ -650,92 +366,6 @@ export function RollWorkspacePage({
     setBatchReady((prev) => (prev && prev.signature !== batchSignature ? null : prev));
   }, [batchSignature]);
 
-  useEffect(() => {
-    const el = dryingLinesRef.current;
-    if (activeTab !== "prints" || printFrames.length === 0 || !el) return;
-    if (
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    ) {
-      return;
-    }
-
-    let angle = 0;
-    let vel = 0;
-    let sag = 0;
-    let sagVel = 0;
-    let lastScrollY = window.scrollY;
-    let lastEventT = performance.now();
-    let lastFrameT = 0;
-    let rafId: number | null = null;
-
-    const writeVars = (a: number, s: number) => {
-      el.style.setProperty("--sway-deg", `${a.toFixed(3)}deg`);
-      el.style.setProperty("--cord-sag-y", `${s.toFixed(2)}px`);
-      el.style.setProperty("--cord-sag-abs", Math.abs(s).toFixed(2));
-    };
-
-    const tick = (now: number) => {
-      if (lastFrameT === 0) lastFrameT = now;
-      const dtSec = Math.min(0.032, Math.max(0.004, (now - lastFrameT) / 1000));
-      lastFrameT = now;
-
-      const acc = -95 * angle - 7.5 * vel;
-      vel += acc * dtSec;
-      angle = Math.max(-3.5, Math.min(3.5, angle + vel * dtSec));
-
-      const sagAcc = -130 * sag - 10 * sagVel;
-      sagVel += sagAcc * dtSec;
-      sag = Math.max(-2.2, Math.min(2.2, sag + sagVel * dtSec));
-
-      writeVars(angle, sag);
-
-      if (
-        Math.abs(angle) < 0.02 &&
-        Math.abs(vel) < 0.02 &&
-        Math.abs(sag) < 0.02 &&
-        Math.abs(sagVel) < 0.02
-      ) {
-        angle = 0;
-        vel = 0;
-        sag = 0;
-        sagVel = 0;
-        writeVars(0, 0);
-        rafId = null;
-        lastFrameT = 0;
-        return;
-      }
-
-      rafId = requestAnimationFrame(tick);
-    };
-
-    const onScroll = () => {
-      const now = performance.now();
-      const y = window.scrollY;
-      const dy = y - lastScrollY;
-      const dt = Math.max(8, Math.min(50, now - lastEventT));
-      lastScrollY = y;
-      lastEventT = now;
-      if (Math.abs(dy) < 0.5) return;
-
-      const rate = dy / dt;
-      vel = Math.max(-28, Math.min(28, vel + Math.max(-14, Math.min(14, -rate * 3.8))));
-      sagVel = Math.max(-18, Math.min(18, sagVel + Math.max(-10, Math.min(10, -rate * 2.1))));
-
-      if (rafId === null) {
-        lastFrameT = now;
-        rafId = requestAnimationFrame(tick);
-      }
-    };
-
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => {
-      window.removeEventListener("scroll", onScroll);
-      if (rafId !== null) cancelAnimationFrame(rafId);
-      writeVars(0, 0);
-    };
-  }, [activeTab, printFrames.length]);
-
   const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files ? Array.from(e.target.files) : [];
     e.target.value = "";
@@ -811,7 +441,11 @@ export function RollWorkspacePage({
     process_mode: ProcessMode;
   }) => {
     const mode = stockDrawerMode;
-    setBusyLabel(mode === "dev" ? `DEV · ${getStockMeta(payload.stock).shortName.toUpperCase()}` : `RE-ROLL · ${getStockMeta(payload.stock).shortName.toUpperCase()}`);
+    setBusyLabel(
+      mode === "dev"
+        ? `DEV · ${getStockMeta(payload.stock).shortName.toUpperCase()}`
+        : `RE-ROLL · ${getStockMeta(payload.stock).shortName.toUpperCase()}`
+    );
     setNotice(null);
     try {
       if (mode === "dev") {
@@ -1107,34 +741,12 @@ export function RollWorkspacePage({
     setDeleteRollError(null);
     try {
       await onDeleteRoll(deleteConfirmInput);
-      setShowDeleteRollModal(false);
     } catch (err) {
-      const rawMsg = err instanceof Error ? err.message : String(err);
-      if (rawMsg.includes("ACTIVE_JOBS_RUNNING")) {
-        setDeleteRollError("ACTIVE JOBS RUNNING · WAIT FOR DEV/PRINT TO FINISH");
-      } else if (rawMsg.includes("CONFIRM_TITLE_MISMATCH")) {
-        setDeleteRollError("TITLE MISMATCH · TYPE EXACT ROLL NAME");
-      } else {
-        setDeleteRollError(rawMsg);
-      }
+      setDeleteRollError(err instanceof Error ? err.message : String(err));
     } finally {
       setDeleteSubmitting(false);
     }
   };
-
-  const printLines = useMemo(() => {
-    const lines: Array<Array<{ frame: FrameRecord; printIdx: number }>> = [];
-    for (let i = 0; i < printFrames.length; i += 2) {
-      const pair: Array<{ frame: FrameRecord; printIdx: number }> = [
-        { frame: printFrames[i], printIdx: i },
-      ];
-      if (printFrames[i + 1]) {
-        pair.push({ frame: printFrames[i + 1], printIdx: i + 1 });
-      }
-      lines.push(pair);
-    }
-    return lines;
-  }, [printFrames]);
 
   const openStripAt = (
     populatedIdx: number,
@@ -1387,531 +999,48 @@ export function RollWorkspacePage({
       )}
 
       {activeTab === "contact" ? (
-        <>
-          {/* Level 1: PrintFile 35-6B Acid-Free Sleeve (slides onto lit D50 lightbox) */}
-          <div
-            ref={lightboxPlateRef}
-            className={`lightbox-plate is-entering-desk ${
-              !isUnexposed && defaultMeta.category === "positive" ? "is-reversal" : "is-negative"
-            } ${roll.frames.length === 0 ? "is-blank-sleeve" : ""}`}
-          >
-            {/* Left 7-Hole Binder Punch Margin */}
-            <div className="printfile-punch-margin" aria-hidden="true">
-              <div className="printfile-punch-group">
-                <span className="printfile-punch-hole" />
-                <span className="printfile-punch-hole" />
-              </div>
-              <div className="printfile-punch-group is-middle">
-                <span className="printfile-punch-hole" />
-                <span className="printfile-punch-hole" />
-                <span className="printfile-punch-hole" />
-              </div>
-              <div className="printfile-punch-group">
-                <span className="printfile-punch-hole" />
-                <span className="printfile-punch-hole" />
-              </div>
-            </div>
-
-            <div className="printfile-sheet-body">
-              <div className="printfile-memo-header" aria-hidden="true">
-                <div className="printfile-memo-top">
-                  <div className="printfile-logo-stack">
-                    <span className="printfile-logo-main">
-                      Print File<sup className="printfile-reg">®</sup>
-                    </span>
-                    <span className="printfile-logo-sub">ARCHIVAL PRESERVERS</span>
-                  </div>
-                  <span className="printfile-emulsion-note mono">INSERT EMULSION SIDE DOWN</span>
-                  <span className="printfile-style-no mono">STYLE NO. 35-6B</span>
-                </div>
-                <div className="printfile-memo-fields mono">
-                  <span className="printfile-memo-field">
-                    <em>DATE:</em> {rollDateStr}
-                  </span>
-                  <span className="printfile-memo-field is-assignment">
-                    <em>ASSIGNMENT:</em> {roll.title}
-                  </span>
-                  <span className="printfile-memo-field">
-                    <em>FILE NO:</em> {roll.total_frames}/{roll.max_frames}
-                  </span>
-                </div>
-              </div>
-
-              {roll.frames.length === 0 && !roll.raw_purged && (
-                <button
-                  type="button"
-                  className="sleeve-load-center"
-                  onClick={() => fileInputRef.current?.click()}
-                  aria-label="LOAD DNG"
-                >
-                  <span className="sleeve-load-ring">
-                    <IconPlus size={22} />
-                  </span>
-                  <span className="mono sleeve-load-text">LOAD</span>
-                </button>
-              )}
-
-              <div className="sleeve-strips-list">
-              {sleeveRows.map((rowCells, rIdx) => {
-                const populatedIdx = stripIndexMap[rIdx];
-                const hasAnyFrame = populatedIdx !== undefined;
-                const firstNum = rowCells.find((c) => c.frame)?.frame?.frame_number ?? "";
-                const lastNum =
-                  [...rowCells].reverse().find((c) => c.frame)?.frame?.frame_number ?? "";
-                const miniPatId = `mini-perf-pat-${rIdx}`;
-
-                return (
-                  <div
-                    key={`strip-${rIdx}`}
-                    role={hasAnyFrame ? "group" : undefined}
-                    className={`lightbox-pocket-row ${hasAnyFrame ? "" : "is-empty-pocket"}`}
-                    onClick={() => {
-                      if (populatedIdx !== undefined) openStripAt(populatedIdx, null);
-                    }}
-                    aria-label={
-                      hasAnyFrame ? `STRIP ${rIdx + 1} (${firstNum}–${lastNum})` : `EMPTY STRIP ${rIdx + 1}`
-                    }
-                  >
-                    <div className="mini-film-strip">
-                      <svg
-                        className="mini-sprocket-svg"
-                        viewBox="0 0 228 4.2"
-                        preserveAspectRatio="none"
-                        aria-hidden="true"
-                      >
-                        <defs>
-                          <pattern
-                            id={miniPatId}
-                            width="4.75"
-                            height="4.2"
-                            patternUnits="userSpaceOnUse"
-                          >
-                            <rect
-                              x="1.385"
-                              y="0.7"
-                              width="1.98"
-                              height="2.8"
-                              rx="0.50"
-                              className="mini-perf-hole"
-                            />
-                          </pattern>
-                        </defs>
-                        {rowCells.map((cell, slotIdx) =>
-                          cell.frame !== null || cell.isCutout ? (
-                            <rect
-                              key={`mt-${rIdx}-${slotIdx}`}
-                              x={slotIdx * 38}
-                              y={0}
-                              width={38}
-                              height={4.2}
-                              fill={`url(#${miniPatId})`}
-                            />
-                          ) : null
-                        )}
-                      </svg>
-
-                      <div className="mini-six-cells">
-                        {rowCells.map((cell, slotIdx) => {
-                          const frame = cell.frame;
-                          if (!frame) {
-                            if (cell.isCutout && populatedIdx !== undefined) {
-                              return (
-                                <div
-                                  key={`cut-${rIdx}-${slotIdx}`}
-                                  role="button"
-                                  tabIndex={0}
-                                  data-sleeve-slot={cell.slotNumber}
-                                  className="sleeve-cell is-cutout"
-                                  aria-label={`CUT SLOT ${String(cell.slotNumber).padStart(2, "0")}A`}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    openStripAt(
-                                      populatedIdx,
-                                      null,
-                                      cell.slotNumber,
-                                      e.currentTarget
-                                    );
-                                  }}
-                                  onKeyDown={(e) => {
-                                    if (e.key === "Enter" || e.key === " ") {
-                                      e.preventDefault();
-                                      e.stopPropagation();
-                                      openStripAt(
-                                        populatedIdx,
-                                        null,
-                                        cell.slotNumber,
-                                        e.currentTarget
-                                      );
-                                    }
-                                  }}
-                                />
-                              );
-                            }
-                            if (cell.slotNumber === nextLoadSlot) {
-                              return (
-                                <button
-                                  key={`add-${rIdx}-${slotIdx}`}
-                                  type="button"
-                                  data-sleeve-slot={cell.slotNumber}
-                                  className="sleeve-cell empty is-next-load-slot"
-                                  aria-label="ADD DNG"
-                                  title="ADD DNG"
-                                  disabled={!!busyLabel}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    blurActiveElement();
-                                    playMechanicalSound("detent");
-                                    fileInputRef.current?.click();
-                                  }}
-                                >
-                                  <IconPlus size={14} className="sleeve-next-load-plus" />
-                                </button>
-                              );
-                            }
-                            return (
-                              <div
-                                key={`empty-${rIdx}-${slotIdx}`}
-                                data-sleeve-slot={cell.slotNumber}
-                                className={`sleeve-cell ${cell.isCutout ? "is-cutout" : "empty"}`}
-                              />
-                            );
-                          }
-                          const contactSrc = frame.contact_thumb_url ?? frame.contact_url ?? "";
-                          const latentSrc = frame.latent_thumb_url ?? frame.latent_url ?? "";
-                          const isQueued =
-                            frame.status === "uploading" ||
-                            frame.status === "contact_queued" ||
-                            frame.status === "print_queued";
-                          const isReDeveloping =
-                            frame.status === "uploading" ||
-                            frame.status === "latent_ready" ||
-                            frame.status === "contact_queued";
-                          const thumbSrc = isReDeveloping
-                            ? latentSrc || contactSrc
-                            : contactSrc || latentSrc;
-                          const isCulled = !frame.selected_for_print;
-                          const isPrintReady = frame.status === "print_ready" && !frame.print_dirty;
-                          const isDirty = frame.print_dirty || frame.status === "print_dirty";
-                          const isEmerging = !!emergingIds[frame.id];
-                          const isPortrait = frame.height > frame.width;
-
-                          return (
-                            <div
-                              key={frame.id}
-                              role="button"
-                              tabIndex={0}
-                              data-sleeve-slot={cell.slotNumber}
-                              className={`sleeve-cell ${isCulled ? "culled" : ""} ${
-                                isPrintReady ? "is-print-ready" : ""
-                              } ${isDirty ? "is-print-dirty" : ""} ${
-                                !isPrintReady && !isDirty && !isCulled ? "is-contact-tier" : ""
-                              } ${isQueued ? "is-developing" : ""}`}
-                              data-testid={`sleeve-frame-${frame.frame_number}`}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                if (populatedIdx !== undefined) {
-                                  openStripAt(
-                                    populatedIdx,
-                                    frame.id,
-                                    cell.slotNumber,
-                                    e.currentTarget
-                                  );
-                                }
-                              }}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter" || e.key === " ") {
-                                  e.preventDefault();
-                                  e.stopPropagation();
-                                  if (populatedIdx !== undefined) {
-                                    openStripAt(
-                                      populatedIdx,
-                                      frame.id,
-                                      cell.slotNumber,
-                                      e.currentTarget
-                                    );
-                                  }
-                                }
-                              }}
-                            >
-                              {latentSrc && contactSrc && !isReDeveloping && (
-                                <img
-                                  src={latentSrc}
-                                  alt=""
-                                  className={`sleeve-thumb-img sleeve-latent-underlay ${
-                                    isPortrait ? "is-portrait-ccw" : ""
-                                  }`}
-                                  loading="lazy"
-                                  draggable={false}
-                                />
-                              )}
-                              {thumbSrc && (
-                                <img
-                                  src={thumbSrc}
-                                  alt=""
-                                  className={`sleeve-thumb-img ${isPortrait ? "is-portrait-ccw" : ""} ${
-                                    isReDeveloping ? "is-latent-preview" : ""
-                                  } ${isEmerging ? "is-emerging" : ""}`}
-                                  loading="lazy"
-                                  draggable={false}
-                                />
-                              )}
-                              {isCulled && <ChinaRedSlash />}
-                              {(isPrintReady || isDirty) && (
-                                <>
-                                  <span className="crop-reticle tl" aria-hidden="true" />
-                                  <span className="crop-reticle tr" aria-hidden="true" />
-                                  <span className="crop-reticle bl" aria-hidden="true" />
-                                  <span className="crop-reticle br" aria-hidden="true" />
-                                  <span className="punch-24m mono" aria-hidden="true">
-                                    24M
-                                  </span>
-                                </>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-
-                      <svg
-                        className="mini-sprocket-svg"
-                        viewBox="0 0 228 4.2"
-                        preserveAspectRatio="none"
-                        aria-hidden="true"
-                      >
-                        {rowCells.map((cell, slotIdx) =>
-                          cell.frame !== null || cell.isCutout ? (
-                            <rect
-                              key={`mb-${rIdx}-${slotIdx}`}
-                              x={slotIdx * 38}
-                              y={0}
-                              width={38}
-                              height={4.2}
-                              fill={`url(#${miniPatId})`}
-                            />
-                          ) : null
-                        )}
-                      </svg>
-                    </div>
-                  </div>
-                );
-              })}
-              </div>
-            </div>
-          </div>
-
-          {/* Explicit Bottom Action Dock (Never auto-renders) */}
-          {((roll.total_frames > 0 && (!roll.raw_purged || aiRecommendation !== null)) ||
-            (!roll.raw_purged &&
-              (roll.latent_count > 0 || (!isUnexposed && selectedPendingPrintCount > 0)))) && (
-            <div className="ws-bottom-dock">
-              {roll.total_frames > 0 && (!roll.raw_purged || aiRecommendation !== null) && (
-                <button
-                  type="button"
-                  className="btn btn-primary printer-note-trigger-btn mono"
-                  disabled={!!busyLabel}
-                  onClick={() => {
-                    playMechanicalSound("detent");
-                    blurActiveElement();
-                    setShowPrinterNote(true);
-                  }}
-                >
-                  <IconPrinterNote size={16} />
-                  <span>PRINTER&apos;S NOTE</span>
-                </button>
-              )}
-
-              {!roll.raw_purged && isUnexposed && roll.latent_count > 0 && (
-                <button
-                  type="button"
-                  className="btn btn-primary dock-dev-btn mono"
-                  disabled={!!busyLabel}
-                  onClick={() => {
-                    playMechanicalSound("switch");
-                    blurActiveElement();
-                    setStockDrawerPrefill(null);
-                    setStockDrawerMode("dev");
-                  }}
-                >
-                  <IconDevTank size={16} />
-                  <span>DEV · {roll.latent_count}</span>
-                </button>
-              )}
-
-              {!roll.raw_purged && !isUnexposed && roll.latent_count > 0 && (
-                <button
-                  type="button"
-                  className="btn btn-primary mono"
-                  disabled={!!busyLabel}
-                  onClick={() => void handleDevPlusN()}
-                >
-                  <IconDevTank size={16} />
-                  <span>+{roll.latent_count}</span>
-                </button>
-              )}
-
-              {!roll.raw_purged && !isUnexposed && selectedPendingPrintCount > 0 && (
-                <HoldToEnlargeButton
-                  count={selectedPendingPrintCount}
-                  disabled={!!busyLabel}
-                  onTrigger={() => void handlePrintRoll()}
-                />
-              )}
-            </div>
-          )}
-        </>
+        <PrintFileSleeveView
+          roll={roll}
+          rollDateStr={rollDateStr}
+          stockCategory={defaultMeta.category}
+          isUnexposed={isUnexposed}
+          hasAiRecommendation={aiRecommendation !== null}
+          busyLabel={busyLabel}
+          selectedPendingPrintCount={selectedPendingPrintCount}
+          sleeveRows={sleeveRows}
+          stripIndexMap={stripIndexMap}
+          nextLoadSlot={nextLoadSlot}
+          emergingIds={emergingIds}
+          lightboxPlateRef={lightboxPlateRef}
+          onOpenFileInput={() => fileInputRef.current?.click()}
+          onOpenStripAt={openStripAt}
+          onOpenPrinterNote={() => setShowPrinterNote(true)}
+          onOpenDevStockDrawer={() => {
+            setStockDrawerPrefill(null);
+            setStockDrawerMode("dev");
+          }}
+          onDevPlusN={() => void handleDevPlusN()}
+          onPrintRoll={() => void handlePrintRoll()}
+        />
       ) : (
-        /* 24MP Darkroom Drying Room: Hanging Optical Cotton Paper Prints with Clothespins */
-        <div ref={printBoxPanelRef} className="drying-room-panel">
-          {printFrames.length === 0 ? (
-            <div className="print-box-empty mono">NO 24M PRINTS</div>
-          ) : (
-            <>
-              <div className="drying-toolbar">
-                <span className="mono drying-toolbar-count">
-                  {printFrames.length} {printFrames.length === 1 ? "PRINT" : "PRINTS"} · 24MP
-                </span>
-
-                <div className="drying-toolbar-controls">
-                  <div className="drying-format-switch">
-                    <SegmentedDetentControl<BorderMode>
-                      options={[
-                        { id: "paper", label: "PAPER" },
-                        { id: "none", label: "FULL" },
-                        { id: "35mm", label: "35MM" },
-                      ]}
-                      value={defaultPrintBorder}
-                      onChange={(mode) => {
-                        setDefaultPrintBorder(mode);
-                        setPrintBorders({});
-                      }}
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    className={`btn btn-sm drying-save-all-btn mono ${
-                      batchReady && batchReady.signature === batchSignature ? "is-share-ready" : ""
-                    }`}
-                    disabled={!!busyLabel}
-                    aria-label={`Save All ${printFrames.length} Prints`}
-                    onClick={() => void handleSaveAllPrints()}
-                  >
-                    <IconExportTray size={15} />
-                    <span>
-                      {busyLabel && busyLabel.startsWith("PREP")
-                        ? busyLabel.replace("PREP ", "")
-                        : batchReady && batchReady.signature === batchSignature
-                          ? `SAVE ${batchReady.chunks[batchReady.nextIndex]?.length ?? printFrames.length}`
-                          : printFrames.length}
-                    </span>
-                  </button>
-                </div>
-              </div>
-
-              <div ref={dryingLinesRef} className="drying-lines-wrap">
-                {printLines.map((line, lineIdx) => (
-                  <div key={`line-${lineIdx}`} className="drying-line-row">
-                    <svg
-                      className="drying-cord-svg"
-                      viewBox="0 0 400 22"
-                      preserveAspectRatio="none"
-                      aria-hidden="true"
-                    >
-                      <path
-                        d="M 0,4 Q 200,19 400,4"
-                        fill="none"
-                        stroke="rgba(194, 166, 121, 0.34)"
-                        strokeWidth="1.2"
-                      />
-                      <path
-                        d="M 0,4.6 Q 200,19.6 400,4.6"
-                        fill="none"
-                        stroke="rgba(0, 0, 0, 0.65)"
-                        strokeWidth="1"
-                      />
-                    </svg>
-
-                    <div className="drying-hangers-grid">
-                      {line.map(({ frame, printIdx }, colIdx) => {
-                        const previewSrc =
-                          frame.contact_thumb_url ?? frame.contact_url ?? frame.print_url ?? "";
-                        const isPortrait = frame.height > frame.width;
-                        const dropVariants = [1, 4, 2, 3];
-                        const tiltVariants = [-1.8, 1.5, 1.2, -1.9];
-                        const swayFactors = [0.92, -1.08, 1.12, -0.88];
-                        const sagFactors = [1.0, 0.86, 0.94, 1.08];
-                        const variantIdx = (lineIdx * 2 + colIdx) % 4;
-                        const dropPx = dropVariants[variantIdx];
-                        const tiltDeg = tiltVariants[variantIdx];
-                        const swayFactor = swayFactors[variantIdx];
-                        const sagFactor = sagFactors[variantIdx];
-                        return (
-                          <button
-                            key={frame.id}
-                            type="button"
-                            className={`drying-print-card ${
-                              isPortrait ? "is-portrait" : "is-landscape"
-                            }`}
-                            style={
-                              {
-                                "--hang-drop": `${dropPx}px`,
-                                "--hang-tilt": `${tiltDeg}deg`,
-                                "--sway-factor": swayFactor,
-                                "--sag-factor": sagFactor,
-                              } as React.CSSProperties
-                            }
-                            onClick={() => {
-                              playMechanicalSound("switch");
-                              setSingleSaveReadyKey(null);
-                              setLightboxNotice(null);
-                              setPrintLightboxIndex(printIdx);
-                            }}
-                            aria-label={`Inspect 24MP Print ${frame.frame_number}`}
-                          >
-                            <span className="drying-clip" aria-hidden="true">
-                              <span className="drying-clip-jaw" />
-                              <span className="drying-clip-spring" />
-                            </span>
-
-                            <div className="drying-paper-sheet">
-                              <div
-                                className="drying-paper-photo-well"
-                                style={{
-                                  aspectRatio:
-                                    frame.width > 0 && frame.height > 0
-                                      ? `${frame.width} / ${frame.height}`
-                                      : isPortrait
-                                        ? "2 / 3"
-                                        : "3 / 2",
-                                }}
-                              >
-                                {previewSrc && (
-                                  <img
-                                    src={previewSrc}
-                                    alt={frame.original_filename}
-                                    className="drying-print-img"
-                                    loading="lazy"
-                                    draggable={false}
-                                  />
-                                )}
-                              </div>
-                            </div>
-
-                            <div className="drying-print-caption">
-                              <span className="drying-print-num">{frame.frame_number}</span>
-                              {frame.print_dirty && (
-                                <span className="drying-dirty-dot mono">RE-DEV</span>
-                              )}
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </>
-          )}
-        </div>
+        <DryingRoomPanel
+          printFrames={printFrames}
+          defaultPrintBorder={defaultPrintBorder}
+          busyLabel={busyLabel}
+          batchSaveReady={Boolean(batchReady && batchReady.signature === batchSignature)}
+          batchSaveChunkLen={batchReady?.chunks[batchReady.nextIndex]?.length}
+          printBoxPanelRef={printBoxPanelRef}
+          onChangeDefaultBorder={(mode) => {
+            setDefaultPrintBorder(mode);
+            setPrintBorders({});
+          }}
+          onSaveAllPrints={() => void handleSaveAllPrints()}
+          onOpenPrintLightbox={(printIdx) => {
+            setSingleSaveReadyKey(null);
+            setLightboxNotice(null);
+            setPrintLightboxIndex(printIdx);
+          }}
+        />
       )}
 
       {/* 24MP Full-Resolution Pinch-Zoom Print Lightbox */}
@@ -2051,200 +1180,32 @@ export function RollWorkspacePage({
         />
       )}
 
-      {/* Rename Roll Modal */}
-      {showRenameModal && (
-        <div
-          className="modal-overlay"
-          role="dialog"
-          aria-modal="true"
-          aria-label="RENAME ROLL"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setShowRenameModal(false);
-          }}
-        >
-          <form className="modal-card modal-card-compact" onSubmit={(e) => void handleRenameSubmit(e)}>
-            <div className="modal-head-row">
-              <span className="modal-code-title mono">RENAME ROLL</span>
-            </div>
-            <input
-              type="text"
-              className="text-input mono"
-              maxLength={120}
-              value={renameValue}
-              onChange={(e) => setRenameValue(e.target.value)}
-              placeholder="ROLL LABEL"
-              autoFocus
-            />
-            <div className="modal-actions-row">
-              <button type="button" className="btn mono" onClick={() => setShowRenameModal(false)}>
-                CANCEL
-              </button>
-              <button
-                type="submit"
-                className="btn btn-primary mono"
-                disabled={!!busyLabel || !renameValue.trim()}
-              >
-                SAVE
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+      <RollDangerModals
+        roll={roll}
+        busyLabel={busyLabel}
+        showRenameModal={showRenameModal}
+        renameValue={renameValue}
+        onChangeRenameValue={setRenameValue}
+        onSubmitRename={(e) => void handleRenameSubmit(e)}
+        onCloseRenameModal={() => setShowRenameModal(false)}
+        showPurgeConfirm={showPurgeConfirm}
+        onConfirmPurgeRaw={() => void handleConfirmPurgeRaw()}
+        onClosePurgeConfirm={() => setShowPurgeConfirm(false)}
+        showDiscardConfirm={showDiscardConfirm}
+        onConfirmDiscardRoll={() => void handleConfirmDiscardRoll()}
+        onCloseDiscardConfirm={() => setShowDiscardConfirm(false)}
+        showDeleteRollModal={showDeleteRollModal}
+        deleteConfirmInput={deleteConfirmInput}
+        deleteRollError={deleteRollError}
+        deleteSubmitting={deleteSubmitting}
+        onChangeDeleteConfirmInput={(val) => {
+          setDeleteConfirmInput(val);
+          if (deleteRollError) setDeleteRollError(null);
+        }}
+        onSubmitDeleteRoll={(e) => void handleConfirmDeleteRoll(e)}
+        onCloseDeleteRollModal={() => setShowDeleteRollModal(false)}
+      />
 
-      {/* Purge Raw Confirmation Modal */}
-      {showPurgeConfirm && (
-        <div
-          className="modal-overlay"
-          role="dialog"
-          aria-modal="true"
-          aria-label="PURGE RAW"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setShowPurgeConfirm(false);
-          }}
-        >
-          <div className="modal-card modal-card-compact">
-            <div className="modal-head-row">
-              <span className="modal-code-title mono" style={{ color: "var(--accent-china-red)" }}>
-                PURGE RAW DNG
-              </span>
-            </div>
-            <p className="mono" style={{ margin: 0, fontSize: "12px", color: "var(--text-secondary)", lineHeight: 1.6 }}>
-              DELETE raw/*.DNG · KEEP 1200PX CONTACT, 24M PRINTS & RECIPE.JSON (READ-ONLY)
-            </p>
-            <div className="modal-actions-row">
-              <button type="button" className="btn mono" onClick={() => setShowPurgeConfirm(false)}>
-                CANCEL
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger mono"
-                onClick={() => void handleConfirmPurgeRaw()}
-              >
-                <IconTrash size={14} />
-                <span>PURGE RAW</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Discard Empty Roll Confirmation Modal */}
-      {showDiscardConfirm && (
-        <div
-          className="modal-overlay"
-          role="dialog"
-          aria-modal="true"
-          aria-label="DISCARD ROLL"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setShowDiscardConfirm(false);
-          }}
-        >
-          <div className="modal-card modal-card-compact">
-            <div className="modal-head-row">
-              <span className="modal-code-title mono" style={{ color: "var(--accent-china-red)" }}>
-                DISCARD EMPTY ROLL
-              </span>
-            </div>
-            <p className="mono" style={{ margin: 0, fontSize: "12px", color: "var(--text-secondary)", lineHeight: 1.6 }}>
-              REMOVE EMPTY CANISTER {roll.title}
-            </p>
-              <div className="modal-actions-row">
-                <button type="button" className="btn mono" onClick={() => setShowDiscardConfirm(false)}>
-                  CANCEL
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-danger mono"
-                  onClick={() => void handleConfirmDiscardRoll()}
-                >
-                  <IconTrash size={14} />
-                  <span>DISCARD</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-      {/* Non-Empty Roll GitHub-Style Exact Verification Modal */}
-      {showDeleteRollModal && (
-        <div
-          className="modal-overlay"
-          role="dialog"
-          aria-modal="true"
-          aria-label="DELETE ROLL"
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !deleteSubmitting) {
-              setShowDeleteRollModal(false);
-            }
-          }}
-        >
-          <form
-            className="modal-card modal-card-compact delete-roll-modal"
-            onSubmit={(e) => void handleConfirmDeleteRoll(e)}
-          >
-            <div className="modal-head-row">
-              <span className="modal-code-title mono" style={{ color: "var(--accent-china-red)" }}>
-                DELETE ROLL
-              </span>
-            </div>
-
-            <p className="delete-roll-summary mono">
-              PERMANENTLY DELETE {roll.total_frames}{" "}
-              {roll.total_frames === 1 ? "FRAME" : "FRAMES"} ·{" "}
-              {roll.raw_purged ? "CONTACT / 24M" : "RAW / CONTACT / 24M"}
-            </p>
-
-            <label className="delete-roll-prompt mono" htmlFor="delete-roll-confirm-input">
-              TYPE &ldquo;{roll.title}&rdquo; TO CONFIRM
-            </label>
-
-            <input
-              id="delete-roll-confirm-input"
-              type="text"
-              className="text-input delete-roll-input mono"
-              maxLength={120}
-              value={deleteConfirmInput}
-              onChange={(e) => {
-                setDeleteConfirmInput(e.target.value);
-                if (deleteRollError) setDeleteRollError(null);
-              }}
-              placeholder={roll.title}
-              autoComplete="off"
-              autoCorrect="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              autoFocus
-            />
-
-            {deleteRollError && (
-              <p className="delete-roll-error mono" role="alert">
-                {deleteRollError}
-              </p>
-            )}
-
-            <div className="modal-actions-row">
-              <button
-                type="button"
-                className="btn mono"
-                disabled={deleteSubmitting}
-                onClick={() => setShowDeleteRollModal(false)}
-              >
-                CANCEL
-              </button>
-              <button
-                type="submit"
-                className={`btn btn-danger delete-roll-submit mono ${
-                  deleteConfirmInput !== roll.title || deleteSubmitting ? "is-locked" : ""
-                }`}
-                disabled={deleteConfirmInput !== roll.title || deleteSubmitting}
-              >
-                <IconTrash size={14} />
-                <span>{deleteSubmitting ? "DELETING..." : "DELETE ROLL"}</span>
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
       <DarkroomToast
         message={notice}
         bottomOffset="calc(78px + var(--safe-bottom))"

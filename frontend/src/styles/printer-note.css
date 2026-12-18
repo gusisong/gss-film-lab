@@ -1,0 +1,1110 @@
+/* ==========================================================================
+   Stage 2E: AI Darkroom Printer's Note Drawer & Handwritten Archival Card
+   ========================================================================== */
+
+.printer-note-trigger-btn,
+.dock-dev-btn {
+  min-width: 158px;
+  padding: 0 16px;
+}
+
+.printer-note-sheet {
+  max-height: 88dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.printer-note-head {
+  height: auto;
+  min-height: 50px;
+  padding: 10px 14px 10px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.printer-note-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--accent-champagne, #c2a679);
+}
+
+.printer-note-title {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--text-primary);
+}
+
+.printer-note-sub {
+  font-size: 12px;
+  letter-spacing: 0.05em;
+  color: var(--text-secondary);
+}
+
+.printer-reread-icon-btn {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(194, 166, 121, 0.22);
+  background: rgba(255, 245, 224, 0.03);
+  color: var(--text-secondary);
+  transition:
+    border-color 150ms ease,
+    color 150ms ease,
+    background 150ms ease,
+    transform 120ms var(--ease-detent);
+}
+
+.printer-reread-icon-btn:hover:not(:disabled) {
+  border-color: rgba(194, 166, 121, 0.48);
+  color: var(--text-primary);
+  background: rgba(194, 166, 121, 0.09);
+}
+
+.printer-reread-icon-btn:active:not(:disabled) {
+  transform: scale(0.94) rotate(-22deg);
+}
+
+.printer-fold-icon-btn {
+  color: var(--accent-champagne, #c2a679);
+  border-color: rgba(194, 166, 121, 0.34);
+  background: rgba(194, 166, 121, 0.08);
+}
+
+.printer-fold-icon-btn:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.printer-note-body-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  --paper-top-curl: 0;
+  --paper-bot-curl: 0;
+}
+
+.printer-note-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 4px 16px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.printer-note-body.is-journal-view {
+  padding: 10px 16px 18px;
+  perspective: 1200px;
+}
+
+.printer-journal-roll-shadow {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 28px;
+  z-index: 6;
+  pointer-events: none;
+  transition: opacity 90ms linear;
+}
+
+.printer-journal-roll-shadow--top {
+  top: 0;
+  opacity: var(--paper-top-curl, 0);
+  background:
+    linear-gradient(
+      180deg,
+      rgba(12, 11, 9, 0.72) 0%,
+      rgba(18, 16, 13, 0.34) 44%,
+      transparent 100%
+    );
+}
+
+.printer-journal-roll-shadow--bottom {
+  bottom: 0;
+  opacity: var(--paper-bot-curl, 0);
+  background:
+    linear-gradient(
+      0deg,
+      rgba(12, 11, 9, 0.78) 0%,
+      rgba(18, 16, 13, 0.38) 48%,
+      transparent 100%
+    );
+}
+
+.printer-note-loading,
+.printer-note-error {
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 12px;
+  padding: 20px 12px;
+}
+
+/* Darkroom Contact-Sheet Loupe Inspection Loader */
+.printer-loupe-stage {
+  min-height: 280px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 22px;
+  padding: 22px 12px;
+}
+
+.printer-loupe-lightbox {
+  position: relative;
+  width: min(312px, 100%);
+  height: 82px;
+  border-radius: 6px;
+  border: 1px solid rgba(217, 138, 43, 0.28);
+  background:
+    radial-gradient(ellipse 80% 90% at 50% 50%, rgba(217, 138, 43, 0.14), rgba(16, 14, 12, 0.92)),
+    #110f0d;
+  box-shadow:
+    inset 0 0 22px rgba(217, 138, 43, 0.1),
+    0 10px 26px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+}
+
+.printer-loupe-strip {
+  width: 100%;
+  overflow: hidden;
+}
+
+.printer-loupe-track {
+  display: flex;
+  width: max-content;
+  animation: stripDrift 14s linear infinite;
+}
+
+.printer-loupe-frames {
+  display: flex;
+  gap: 6px;
+  padding-right: 6px;
+}
+
+.printer-loupe-frame {
+  width: 56px;
+  height: 52px;
+  border-radius: 2px;
+  background: #1b1713;
+  border-top: 1px solid rgba(194, 166, 121, 0.22);
+  border-bottom: 1px solid rgba(194, 166, 121, 0.22);
+  padding: 4px 3px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 3px;
+}
+
+.printer-loupe-sprocket {
+  height: 4px;
+  width: 100%;
+  background-image: repeating-linear-gradient(
+    90deg,
+    rgba(217, 138, 43, 0.34) 0 4px,
+    transparent 4px 8px
+  );
+}
+
+.printer-loupe-image {
+  flex: 1;
+  border-radius: 1px;
+  background:
+    radial-gradient(circle at 38% 42%, rgba(235, 165, 70, 0.3), rgba(84, 58, 30, 0.22) 62%, #19140f);
+  border: 1px solid rgba(217, 138, 43, 0.2);
+}
+
+.printer-loupe-ring {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 62px;
+  height: 62px;
+  margin-top: -31px;
+  margin-left: -31px;
+  border-radius: 50%;
+  border: 2px solid rgba(230, 177, 92, 0.78);
+  box-shadow:
+    0 0 0 2px rgba(14, 12, 10, 0.75),
+    0 0 22px rgba(217, 138, 43, 0.38),
+    inset 0 0 14px rgba(255, 224, 172, 0.16);
+  pointer-events: none;
+  animation: loupeSweep 4.6s ease-in-out infinite;
+}
+
+.printer-loupe-glass {
+  position: absolute;
+  inset: 5px;
+  border-radius: 50%;
+  background: linear-gradient(
+    135deg,
+    rgba(255, 240, 210, 0.24) 0%,
+    rgba(255, 220, 156, 0.04) 48%,
+    transparent 70%
+  );
+}
+
+@keyframes stripDrift {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes loupeSweep {
+  0%,
+  100% {
+    transform: translate3d(-86px, 0, 0) scale(0.98);
+  }
+  50% {
+    transform: translate3d(86px, 0, 0) scale(1.03);
+  }
+}
+
+.printer-loupe-status {
+  width: min(312px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: center;
+}
+
+.printer-note-loading-title {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: var(--text-primary);
+}
+
+.printer-loupe-progress {
+  position: relative;
+  height: 2px;
+  width: 100%;
+  border-radius: 999px;
+  background: rgba(194, 166, 121, 0.16);
+  overflow: hidden;
+}
+
+.printer-loupe-progress-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 38%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, #e6b15c, #f4d394);
+  animation: loupeSweepBar 1.8s ease-in-out infinite;
+}
+
+@keyframes loupeSweepBar {
+  0% {
+    transform: translate3d(-110%, 0, 0);
+  }
+  100% {
+    transform: translate3d(280%, 0, 0);
+  }
+}
+
+.printer-loupe-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  letter-spacing: 0.07em;
+  color: var(--text-muted);
+}
+
+.printer-loupe-timer {
+  color: var(--accent-champagne, #c2a679);
+  flex-shrink: 0;
+}
+
+.printer-note-error-msg {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--accent-china-red);
+  max-width: 360px;
+  word-break: break-word;
+}
+
+/* Tactile 3-Card Envelope Deck */
+.printer-deck-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.printer-card-deck {
+  --deck-card-w: min(326px, calc(100vw - 56px));
+  margin: 0 -16px;
+  padding: 6px 0 8px;
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x pan-y;
+}
+
+.printer-card-deck::before,
+.printer-card-deck::after {
+  content: "";
+  flex: 0 0 max(12px, calc(50% - var(--deck-card-w) / 2 - 10px));
+}
+
+.printer-card-deck::-webkit-scrollbar {
+  display: none;
+}
+
+.printer-deck-card {
+  flex: 0 0 var(--deck-card-w);
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
+  position: relative;
+  border-radius: 8px;
+  padding: 14px 15px 12px;
+  border: 1px solid rgba(194, 166, 121, 0.16);
+  background:
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 27px,
+      rgba(194, 166, 121, 0.045) 27px,
+      rgba(194, 166, 121, 0.045) 28px
+    ),
+    linear-gradient(180deg, #211d18 0%, #181512 100%);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 11px;
+  transform: scale(0.94);
+  opacity: 0.56;
+  cursor: pointer;
+  transition:
+    transform 220ms var(--ease-mechanical),
+    opacity 220ms ease,
+    border-color 220ms ease,
+    box-shadow 220ms ease,
+    background 220ms ease;
+}
+
+/* Never flash a bright border on unselected BEST MATCH card */
+.printer-deck-card.is-primary:not(.is-active) {
+  border-color: rgba(194, 166, 121, 0.16);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+}
+
+.printer-deck-card.is-primary:not(.is-active) .printer-deck-tier {
+  color: rgba(242, 196, 114, 0.72);
+}
+
+.printer-deck-card.is-active {
+  transform: scale(1);
+  opacity: 1;
+  cursor: default;
+  border-color: rgba(194, 166, 121, 0.44);
+  background:
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 27px,
+      rgba(194, 166, 121, 0.055) 27px,
+      rgba(194, 166, 121, 0.055) 28px
+    ),
+    radial-gradient(circle at 18% 12%, rgba(194, 166, 121, 0.08), transparent 62%),
+    linear-gradient(180deg, #26211b 0%, #1c1915 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(234, 227, 210, 0.09),
+    0 12px 28px rgba(0, 0, 0, 0.48);
+}
+
+.printer-deck-card.is-primary.is-active {
+  border-color: rgba(230, 177, 92, 0.65);
+  background:
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 27px,
+      rgba(217, 158, 67, 0.06) 27px,
+      rgba(217, 158, 67, 0.06) 28px
+    ),
+    radial-gradient(circle at 50% 0%, rgba(235, 165, 70, 0.16), transparent 66%),
+    linear-gradient(180deg, #2b241b 0%, #1d1914 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 228, 178, 0.16),
+    0 12px 30px rgba(0, 0, 0, 0.52),
+    0 0 0 1px rgba(230, 177, 92, 0.22);
+}
+
+.printer-deck-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 9px;
+  border-bottom: 1px dashed rgba(194, 166, 121, 0.24);
+}
+
+.printer-deck-head-left {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.printer-deck-tier {
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  color: var(--accent-champagne, #c2a679);
+}
+
+.printer-deck-card.is-primary.is-active .printer-deck-tier {
+  color: #f4c878;
+}
+
+.printer-deck-stock-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.printer-note-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  box-shadow: 0 0 8px rgba(194, 166, 121, 0.35);
+}
+
+.printer-deck-stock {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.printer-deck-recipe {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--accent-champagne, #c2a679);
+  background: rgba(194, 166, 121, 0.08);
+  border: 1px solid rgba(194, 166, 121, 0.22);
+  border-radius: 4px;
+  padding: 2px 6px;
+  flex-shrink: 0;
+}
+
+.printer-deck-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.printer-note-en {
+  margin: 0;
+  font-family: var(--font-handwriting);
+  font-size: 14.5px;
+  line-height: 1.48;
+  color: #ede4d2;
+  letter-spacing: 0.01em;
+}
+
+.printer-note-zh {
+  margin: 0;
+  font-family: var(--font-retro-zh);
+  font-size: 14.5px;
+  line-height: 1.66;
+  color: #dcd1be;
+}
+
+.printer-note-stock-hl {
+  background: rgba(194, 166, 121, 0.16);
+  color: #f3d7a3;
+  font-weight: 700;
+  font-style: italic;
+  padding: 0 4px;
+  border-radius: 3px;
+  border-bottom: 1.5px solid rgba(216, 176, 108, 0.72);
+}
+
+.printer-note-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 7px;
+  border-top: 1px solid rgba(194, 166, 121, 0.12);
+}
+
+.printer-note-sign {
+  font-family: var(--font-handwriting);
+  font-size: 13px;
+  color: var(--accent-champagne, #c2a679);
+  opacity: 0.9;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.printer-note-route {
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  text-align: right;
+  white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.printer-deck-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.printer-deck-dot {
+  width: 14px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(194, 166, 121, 0.22);
+  transition: width 180ms var(--ease-mechanical), background 180ms ease;
+}
+
+.printer-deck-dot.is-primary {
+  width: 18px;
+}
+
+.printer-deck-dot.is-active {
+  width: 28px;
+  background: var(--accent-champagne, #c2a679);
+}
+
+.printer-deck-dot.is-primary.is-active {
+  background: #e6b15c;
+}
+
+/* Pinned Minimal Skeuomorphic Folded Cotton Letter Strip */
+.printer-folded-letter-dock {
+  flex-shrink: 0;
+  padding: 2px 16px 8px;
+}
+
+.printer-folded-letter {
+  position: relative;
+  width: 100%;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 3px;
+  border: 1px solid rgba(212, 198, 170, 0.56);
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 250, 238, 0.28) 0%,
+      rgba(232, 220, 196, 0.1) 46%,
+      rgba(122, 98, 66, 0.14) 49%,
+      rgba(244, 234, 214, 0.18) 52%,
+      rgba(214, 200, 172, 0.18) 100%
+    ),
+    linear-gradient(176deg, #dfd3bc 0%, #d3c5aa 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 244, 0.58),
+    0 2px 0 rgba(196, 182, 154, 0.88),
+    0 4px 0 -1px rgba(176, 161, 134, 0.72),
+    0 8px 18px rgba(0, 0, 0, 0.42);
+  color: #2c2419;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  overflow: hidden;
+  transition: transform 140ms var(--ease-detent), box-shadow 140ms var(--ease-detent);
+}
+
+.printer-folded-letter:hover {
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 244, 0.65),
+    0 2px 0 rgba(196, 182, 154, 0.92),
+    0 4px 0 -1px rgba(176, 161, 134, 0.78),
+    0 11px 22px rgba(0, 0, 0, 0.5);
+}
+
+.printer-folded-letter:active {
+  transform: translateY(1px);
+}
+
+.printer-folded-letter-fold {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(94, 74, 48, 0.22) 15%,
+    rgba(94, 74, 48, 0.32) 50%,
+    rgba(94, 74, 48, 0.22) 85%,
+    transparent 100%
+  );
+  box-shadow: 0 1px 0 rgba(255, 250, 240, 0.48);
+  pointer-events: none;
+}
+
+.printer-folded-letter-left {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.printer-folded-seal {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #c74736 0%, #8c271a 78%);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 220, 200, 0.35),
+    0 1px 1px rgba(0, 0, 0, 0.28);
+}
+
+.printer-folded-letter-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: #3a2d1e;
+}
+
+.printer-folded-unfold-icon {
+  position: relative;
+  z-index: 1;
+  color: #7c3525;
+  flex-shrink: 0;
+}
+
+.printer-note-footer {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 16px calc(12px + var(--safe-bottom));
+  border-top: 1px solid rgba(194, 166, 121, 0.14);
+  background: rgba(18, 17, 15, 0.96);
+}
+
+.printer-note-footer.has-dual-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.printer-note-strip-btn,
+.printer-note-dev-btn {
+  width: 100%;
+  min-width: 0;
+  height: 44px;
+  padding: 0 10px;
+  gap: 6px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  overflow: hidden;
+}
+
+.printer-note-strip-btn {
+  border-color: rgba(194, 166, 121, 0.24);
+  color: var(--text-primary);
+}
+
+.printer-note-dev-btn {
+  isolation: isolate;
+}
+
+.printer-note-dev-btn .etched-icon {
+  filter: none;
+}
+
+.printer-note-strip-btn > span,
+.printer-note-dev-btn > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.printer-note-dev-btn.is-applied,
+.printer-note-dev-btn.is-applied:disabled {
+  border-color: rgba(164, 178, 146, 0.34);
+  background: linear-gradient(180deg, #21221e 0%, #171815 100%);
+  color: rgba(222, 228, 212, 0.72);
+  opacity: 0.78;
+  cursor: default;
+  box-shadow: inset 0 1px 0 rgba(222, 228, 212, 0.06);
+}
+
+.printer-note-dev-btn.is-applied::before {
+  background: radial-gradient(circle at 35% 35%, #a9bf93 0%, #6f865b 75%, #46573a 100%);
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.45);
+}
+
+@keyframes printerPaperUnfold {
+  0% {
+    opacity: 0.22;
+    transform: translate3d(0, 68px, 0) scaleY(0.84) scaleX(0.96);
+    transform-origin: bottom center;
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scaleY(1) scaleX(1);
+    transform-origin: bottom center;
+  }
+}
+
+@keyframes printerPaperFold {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scaleY(1) scaleX(1);
+    transform-origin: bottom center;
+  }
+  100% {
+    opacity: 0.14;
+    transform: translate3d(0, 84px, 0) scaleY(0.74) scaleX(0.95);
+    transform-origin: bottom center;
+  }
+}
+
+@keyframes printerPanelTopUnfold {
+  0% {
+    opacity: 0.45;
+    transform: perspective(1200px) rotateX(-26deg) translate3d(0, 10px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(1200px) rotateX(0deg) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes printerPanelMidUnfold {
+  0% {
+    transform: perspective(1200px) rotateX(12deg);
+  }
+  100% {
+    transform: perspective(1200px) rotateX(0deg);
+  }
+}
+
+@keyframes printerPanelBotUnfold {
+  0% {
+    opacity: 0.45;
+    transform: perspective(1200px) rotateX(24deg) translate3d(0, -8px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(1200px) rotateX(0deg) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes printerPanelTopFold {
+  0% {
+    transform: perspective(1200px) rotateX(0deg) translate3d(0, 0, 0);
+  }
+  100% {
+    transform: perspective(1200px) rotateX(-24deg) translate3d(0, 10px, 0);
+  }
+}
+
+@keyframes printerPanelMidFold {
+  0% {
+    transform: perspective(1200px) rotateX(0deg);
+  }
+  100% {
+    transform: perspective(1200px) rotateX(10deg);
+  }
+}
+
+@keyframes printerPanelBotFold {
+  0% {
+    transform: perspective(1200px) rotateX(0deg) translate3d(0, 0, 0);
+  }
+  100% {
+    transform: perspective(1200px) rotateX(22deg) translate3d(0, -8px, 0);
+  }
+}
+
+/* Scheme A: Tactile Tri-Folded 240gsm Cotton Paper Print Log (#DFD4BE) */
+.printer-journal-paper {
+  --paper-lamp-y: 16%;
+  --paper-crease-tilt: 0;
+  flex-shrink: 0;
+  position: relative;
+  border-radius: 2px;
+  padding: 20px 18px 20px;
+  color: #262018;
+  border: 1px solid rgba(196, 180, 150, 0.72);
+  background:
+    radial-gradient(
+      ellipse 88% 36% at 50% var(--paper-lamp-y),
+      rgba(255, 248, 234, 0.40),
+      rgba(255, 246, 226, 0.09) 54%,
+      rgba(74, 56, 34, 0.09) 100%
+    ),
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 27px,
+      rgba(96, 78, 52, 0.06) 27px,
+      rgba(96, 78, 52, 0.06) 28px
+    ),
+    linear-gradient(
+      180deg,
+      rgba(255, 250, 238, 0.18) 0%,
+      rgba(92, 72, 48, 0.04) 32.8%,
+      rgba(78, 58, 36, 0.09) 33.4%,
+      rgba(246, 236, 218, 0.14) 34.4%,
+      rgba(156, 134, 102, 0.06) 66.4%,
+      rgba(78, 58, 36, 0.08) 67.2%,
+      rgba(255, 250, 240, 0.18) 68.2%,
+      rgba(96, 76, 52, 0.06) 100%
+    ),
+    linear-gradient(178deg, #e5dbc7 0%, #dcd1bb 54%, #d2c5ab 100%);
+  box-shadow:
+    inset 1px 0 0 rgba(255, 252, 244, 0.42),
+    inset -1px 0 0 rgba(132, 110, 78, 0.2),
+    inset 0 1px 0 rgba(255, 252, 246, 0.62),
+    inset 0 -2px 6px rgba(96, 76, 48, 0.18),
+    0 2px 0 #c6b89e,
+    0 16px 34px rgba(0, 0, 0, 0.58);
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  overflow: hidden;
+  will-change: transform, opacity;
+}
+
+.printer-journal-panel {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  transform-style: preserve-3d;
+  will-change: transform, opacity;
+}
+
+.printer-journal-panel--top {
+  transform-origin: bottom center;
+}
+
+.printer-journal-panel--mid {
+  transform-origin: center center;
+}
+
+.printer-journal-panel--bot {
+  transform-origin: top center;
+}
+
+.printer-journal-paper.is-unfolding {
+  animation: printerPaperUnfold 580ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.printer-journal-paper.is-unfolding .printer-journal-panel--top {
+  animation: printerPanelTopUnfold 580ms cubic-bezier(0.22, 1, 0.36, 1) 25ms both;
+}
+
+.printer-journal-paper.is-unfolding .printer-journal-panel--mid {
+  animation: printerPanelMidUnfold 540ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.printer-journal-paper.is-unfolding .printer-journal-panel--bot {
+  animation: printerPanelBotUnfold 540ms cubic-bezier(0.22, 1, 0.36, 1) 35ms both;
+}
+
+.printer-journal-paper.is-folding {
+  pointer-events: none;
+  animation: printerPaperFold 500ms cubic-bezier(0.32, 0.04, 0.28, 1) forwards;
+}
+
+.printer-journal-paper.is-folding .printer-journal-panel--top {
+  animation: printerPanelTopFold 480ms cubic-bezier(0.32, 0.04, 0.28, 1) forwards;
+}
+
+.printer-journal-paper.is-folding .printer-journal-panel--mid {
+  animation: printerPanelMidFold 460ms cubic-bezier(0.32, 0.04, 0.28, 1) forwards;
+}
+
+.printer-journal-paper.is-folding .printer-journal-panel--bot {
+  animation: printerPanelBotFold 480ms cubic-bezier(0.32, 0.04, 0.28, 1) forwards;
+}
+
+/* Subtle cotton paper fiber overlay */
+.printer-journal-paper::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0.22;
+  mix-blend-mode: multiply;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.42'/%3E%3C/svg%3E");
+}
+
+.printer-journal-crease {
+  position: relative;
+  height: 2px;
+  margin: 0 -18px;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    rgba(78, 58, 36, 0.28) 0%,
+    rgba(92, 72, 46, 0.18) 12%,
+    rgba(88, 68, 42, 0.26) 50%,
+    rgba(92, 72, 46, 0.18) 88%,
+    rgba(78, 58, 36, 0.28) 100%
+  );
+  box-shadow:
+    0 1px 0 rgba(255, 250, 240, 0.54),
+    0 calc(-3px - var(--paper-crease-tilt, 0) * 3px) 7px rgba(72, 54, 32, 0.11);
+  transform: translate3d(0, calc(var(--paper-crease-tilt, 0) * -1.8px), 0);
+}
+
+/* Subtle left/right stationery edge fold-shadow indentations */
+.printer-journal-crease::before,
+.printer-journal-crease::after {
+  content: "";
+  position: absolute;
+  top: -4px;
+  width: 7px;
+  height: 10px;
+  pointer-events: none;
+}
+
+.printer-journal-crease::before {
+  left: 0;
+  background: radial-gradient(ellipse at 0% 50%, rgba(62, 46, 26, 0.34), transparent 72%);
+}
+
+.printer-journal-crease::after {
+  right: 0;
+  background: radial-gradient(ellipse at 100% 50%, rgba(62, 46, 26, 0.34), transparent 72%);
+}
+
+.printer-journal-top {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-bottom: 10px;
+  border-bottom: 1.5px solid rgba(179, 58, 43, 0.54);
+}
+
+.printer-journal-stamp-title {
+  font-family: var(--font-mono);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  white-space: nowrap;
+  color: #9a2f21;
+}
+
+.printer-journal-stamp-meta {
+  font-size: 12px;
+  letter-spacing: 0.05em;
+  color: #544736;
+}
+
+.printer-journal-section {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.printer-journal-heading {
+  margin: 0;
+  font-family: var(--font-retro-zh);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #7c3525;
+}
+
+.printer-journal-prose {
+  margin: 0;
+  font-family: var(--font-retro-zh);
+  font-size: 15px;
+  line-height: 1.78;
+  color: #272017;
+}
+
+.printer-journal-hl {
+  background: rgba(189, 131, 44, 0.18);
+  color: #7b2216;
+  font-weight: 700;
+  font-style: italic;
+  padding: 0 3px;
+  border-radius: 2px;
+  border-bottom: 1.5px solid rgba(179, 58, 43, 0.65);
+}
+
+.printer-journal-foot {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(94, 74, 48, 0.24);
+}
+
+.printer-journal-sign {
+  font-family: var(--font-retro-zh);
+  font-size: 14px;
+  color: #4f4130;
+}
+
+.printer-journal-route {
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  color: #6b5b47;
+  text-align: right;
+  white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+

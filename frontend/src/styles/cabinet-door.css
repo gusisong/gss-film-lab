@@ -1,0 +1,326 @@
+/* ==========================================================================
+ * Closed Dry Cabinet Red-Light Smoked Glass Door Ritual (Stage 2D-8)
+ * ========================================================================== */
+.app-shell.is-cabinet-dimmed .dry-cabinet-root {
+  filter: brightness(0.28) contrast(1.18) saturate(0.42);
+}
+
+.app-shell.is-cabinet-lit .dry-cabinet-root {
+  filter: none;
+  transition: filter 560ms ease-out;
+}
+
+.app-shell.is-cabinet-dimmed .dry-cabinet-light-cone {
+  opacity: 0.14;
+}
+
+.app-shell.is-cabinet-lit .dry-cabinet-light-cone {
+  opacity: 1;
+  transition: opacity 560ms ease-out;
+}
+
+.dry-cabinet-locked-silhouettes {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 44px;
+  padding: 28px 24px;
+}
+
+.locked-silhouette-tier {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 18px;
+  justify-items: center;
+  padding-bottom: 34px;
+}
+
+.locked-silhouette-canister {
+  width: 58px;
+  height: 92px;
+  border-radius: 6px 6px 4px 4px;
+  background: linear-gradient(180deg, #1b1312 0%, #0d0a09 100%);
+  border: 1px solid rgba(201, 59, 43, 0.14);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.85);
+}
+
+.cabinet-door-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  perspective: 1400px;
+  background: rgba(8, 5, 5, 0.52);
+  overflow: hidden;
+  will-change: opacity;
+}
+
+.cabinet-glass-door-leaf {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-origin: left center;
+  transform-style: preserve-3d;
+  background:
+    radial-gradient(
+      circle at 86% 14%,
+      rgba(201, 59, 43, 0.16) 0%,
+      rgba(120, 26, 20, 0.08) 28%,
+      rgba(8, 7, 7, 0.56) 70%
+    ),
+    linear-gradient(
+      115deg,
+      rgba(255, 255, 255, 0.04) 0%,
+      rgba(255, 255, 255, 0.01) 36%,
+      rgba(0, 0, 0, 0.42) 100%
+    );
+  border-right: 2px solid rgba(194, 166, 121, 0.24);
+  box-shadow:
+    inset 0 0 80px rgba(0, 0, 0, 0.86),
+    inset -1px 0 0 rgba(234, 227, 210, 0.16);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(24px + var(--safe-top)) calc(24px + var(--safe-right))
+    calc(24px + var(--safe-bottom)) calc(24px + var(--safe-left));
+  will-change: transform, opacity;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.cabinet-door-overlay.is-unlocked .cabinet-glass-door-leaf {
+  cursor: pointer;
+}
+
+.cabinet-door-red-wash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse 64% 58% at 50% 56%,
+    rgba(201, 59, 43, 0.05) 0%,
+    rgba(0, 0, 0, 0.42) 100%
+  );
+}
+
+.cabinet-door-glass-glint {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    126deg,
+    transparent 16%,
+    rgba(234, 227, 210, 0.035) 22%,
+    transparent 31%
+  );
+}
+
+.cabinet-safelight-led {
+  position: absolute;
+  top: calc(18px + var(--safe-top));
+  right: calc(22px + var(--safe-right));
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #e03c31;
+  box-shadow:
+    0 0 12px rgba(224, 60, 49, 0.95),
+    0 0 28px rgba(201, 59, 43, 0.65);
+  animation: safelight-breathe 2.4s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.cabinet-door-hinge {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  background: linear-gradient(90deg, #0b0a09 0%, #2a2520 75%, #12100e 100%);
+  border-right: 1px solid rgba(194, 166, 121, 0.22);
+  pointer-events: none;
+}
+
+.cabinet-door-handle-bar {
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 10px;
+  height: 112px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #3c342b 0%, #1d1915 55%, #2f2820 100%);
+  border: 1px solid rgba(194, 166, 121, 0.34);
+  box-shadow:
+    inset 0 1px 0 rgba(234, 227, 210, 0.16),
+    -4px 0 14px rgba(0, 0, 0, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.cabinet-door-handle-grip {
+  width: 2px;
+  height: 64px;
+  background: rgba(194, 166, 121, 0.36);
+  border-radius: 1px;
+}
+
+.cabinet-door-center {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 280px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 28px;
+}
+
+.cabinet-door-open-cue {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 18px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(194, 166, 121, 0.32);
+  background: rgba(16, 13, 12, 0.68);
+  font-size: 12px;
+  letter-spacing: 0.22em;
+  color: rgba(234, 227, 210, 0.85);
+}
+
+.cabinet-door-detent-mark {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-china-red);
+  box-shadow: 0 0 8px rgba(201, 59, 43, 0.75);
+}
+
+.pin-chassis {
+  width: 100%;
+  max-width: 280px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 32px;
+}
+
+.pin-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.pin-rangefinder-icon {
+  width: 36px;
+  height: 24px;
+  color: var(--text-primary);
+}
+
+.pin-brand {
+  font-size: 12px;
+  letter-spacing: 0.28em;
+  color: var(--text-secondary);
+}
+
+.pin-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  height: 16px;
+}
+
+.pin-dots.is-error {
+  animation: pin-shake 340ms var(--ease-detent);
+}
+
+@keyframes pin-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-8px);
+  }
+  40% {
+    transform: translateX(8px);
+  }
+  60% {
+    transform: translateX(-5px);
+  }
+  80% {
+    transform: translateX(5px);
+  }
+}
+
+.pin-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border-strong);
+  background: transparent;
+  transition: background var(--duration-fast) var(--ease-detent),
+    border-color var(--duration-fast) var(--ease-detent),
+    transform var(--duration-fast) var(--ease-detent);
+}
+
+.pin-dot.filled {
+  border-color: var(--accent-safelight);
+  background: var(--accent-safelight);
+  box-shadow: 0 0 10px var(--accent-safelight-glow);
+  transform: scale(1.1);
+}
+
+.pin-dot.error {
+  border-color: var(--accent-china-red);
+  background: var(--accent-china-red);
+  box-shadow: 0 0 10px rgba(224, 60, 49, 0.5);
+}
+
+.pin-keypad {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px 18px;
+}
+
+.pin-key {
+  height: 62px;
+  border-radius: 9999px;
+  border: 1px solid var(--border-subtle);
+  background: linear-gradient(180deg, #24211d 0%, #191714 100%);
+  color: var(--text-primary);
+  font-size: 22px;
+  font-weight: 400;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow:
+    inset 0 1px 0 rgba(234, 227, 210, 0.08),
+    0 3px 8px rgba(0, 0, 0, 0.55);
+  transition:
+    background 90ms var(--ease-detent),
+    border-color 90ms var(--ease-detent),
+    transform var(--duration-key-release) var(--ease-mechanical);
+}
+
+.pin-key:active:not(:disabled) {
+  background: rgba(217, 138, 43, 0.16);
+  border-color: var(--accent-brass);
+  transform: translate3d(0, 1.5px, 0) scale(0.96);
+}
+
+.pin-key-fn {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  letter-spacing: 0.12em;
+}
+

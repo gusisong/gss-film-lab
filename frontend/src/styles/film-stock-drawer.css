@@ -1,0 +1,357 @@
+/* ==========================================================================
+ * 3-Part Fixed FilmStockDrawer & Knurled Drum Dials
+ * ========================================================================== */
+.film-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  background: var(--bg-scrim);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.film-drawer-sheet {
+  width: min(560px, 100vw);
+  height: 88dvh;
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border-medium);
+  border-left: 1px solid var(--border-subtle);
+  border-right: 1px solid var(--border-subtle);
+  border-radius: 14px 14px 0 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: var(--shadow-modal);
+  animation: drawerSlideUp var(--duration-drawer) var(--ease-mechanical) both;
+}
+
+@keyframes drawerSlideUp {
+  from {
+    opacity: 0.72;
+    transform: translate3d(0, 36px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.film-drawer-header {
+  flex-shrink: 0;
+  height: 40px;
+  padding: 0 14px 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+}
+
+.film-drawer-head-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  letter-spacing: 0.14em;
+}
+
+.film-drawer-mode {
+  color: var(--accent-safelight-bright);
+  font-weight: 600;
+}
+
+.film-process-anchors {
+  flex-shrink: 0;
+  height: 34px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: stretch;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
+  padding: 0 8px;
+}
+
+.film-anchor-btn {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  color: var(--text-muted);
+  border-bottom: 2px solid transparent;
+  transition: color var(--duration-fast) var(--ease-detent),
+    border-color var(--duration-fast) var(--ease-detent);
+}
+
+.film-anchor-btn.is-active {
+  color: var(--accent-brass);
+  border-bottom-color: var(--accent-brass);
+}
+
+.film-drawer-wall {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.film-group-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  scroll-margin-top: 8px;
+}
+
+.film-group-heading {
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  color: var(--text-secondary);
+}
+
+.film-tab-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.film-tab-tile {
+  padding: 0;
+  text-align: left;
+}
+
+.film-tab-box {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  border-radius: 5px;
+  overflow: hidden;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  transition:
+    border-color var(--duration-fast) var(--ease-detent),
+    box-shadow var(--duration-fast) var(--ease-detent),
+    transform var(--duration-key-release) var(--ease-mechanical);
+}
+
+.film-tab-tile:active .film-tab-box {
+  transform: scale(0.96);
+}
+
+.film-tab-tile.is-selected .film-tab-box {
+  border: 1.5px solid var(--accent-brass);
+  box-shadow:
+    0 4px 12px rgba(0, 0, 0, 0.55),
+    0 0 0 1px rgba(194, 166, 121, 0.35);
+  transform: translateY(-1px);
+}
+
+.film-tab-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.film-tab-fallback {
+  width: 100%;
+  height: 100%;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 2px;
+  background: linear-gradient(180deg, #24201c 0%, #171512 100%);
+}
+
+.film-tab-brand {
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: var(--text-secondary);
+}
+
+.film-tab-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Permanently Pinned Anodized Black Aluminum Control Deck */
+.film-drawer-deck {
+  flex-shrink: 0;
+  background: linear-gradient(180deg, #23201c 0%, #141210 100%);
+  border-top: 1px solid var(--border-medium);
+  padding: 12px 14px calc(14px + var(--safe-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.film-dials-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.knurled-dial-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.knurled-dial-label {
+  width: 32px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+}
+
+.knurled-dial-window {
+  position: relative;
+  flex: 1;
+  height: 36px;
+  overflow: hidden;
+  border-radius: 5px;
+  touch-action: none;
+  cursor: grab;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(194, 166, 121, 0.045) 0px,
+      rgba(194, 166, 121, 0.045) 1px,
+      rgba(0, 0, 0, 0.38) 1px,
+      rgba(0, 0, 0, 0.38) 3px
+    ),
+    #1b1916;
+  border: 1px solid var(--border-medium);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.85);
+}
+
+.knurled-specular-sheen {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  background: linear-gradient(
+    115deg,
+    transparent 18%,
+    rgba(194, 166, 121, 0.08) 36%,
+    rgba(234, 227, 210, 0.11) 50%,
+    rgba(194, 166, 121, 0.06) 64%,
+    transparent 82%
+  );
+  background-size: 180% 100%;
+  background-position: 0% 0%;
+}
+
+.knurled-dial-window.is-dragging {
+  cursor: grabbing;
+}
+
+.knurled-red-triangle {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  z-index: 4;
+  border-left: 4.5px solid transparent;
+  border-right: 4.5px solid transparent;
+  border-top: 6px solid var(--accent-china-red);
+  pointer-events: none;
+}
+
+.knurled-drum-strip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(50% - 29px);
+  display: flex;
+  align-items: center;
+  will-change: transform;
+}
+
+.knurled-drum-tick {
+  flex-shrink: 0;
+  text-align: center;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: rgba(242, 240, 235, 0.45);
+  user-select: none;
+}
+
+.knurled-drum-tick.is-active {
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+.knurled-drum-tick.is-active.is-hot {
+  color: var(--accent-china-red);
+}
+
+.knurled-drum-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    rgba(10, 10, 12, 0.9) 0%,
+    rgba(10, 10, 12, 0) 28%,
+    rgba(10, 10, 12, 0) 72%,
+    rgba(10, 10, 12, 0.9) 100%
+  );
+}
+
+/* E-6 LOCK Slide-Down Brushed Metal Plate */
+.e6-lock-plate {
+  position: absolute;
+  inset: -2px;
+  z-index: 5;
+  border-radius: 6px;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.025) 0px,
+      rgba(255, 255, 255, 0.025) 1px,
+      transparent 1px,
+      transparent 4px
+    ),
+    rgba(24, 25, 29, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 12px;
+  letter-spacing: 0.18em;
+  color: var(--text-secondary);
+  opacity: 0;
+  transform: translateY(-100%);
+  pointer-events: none;
+  transition: transform 200ms var(--ease-mechanical), opacity 160ms linear;
+}
+
+.e6-lock-plate.is-engaged {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.film-drawer-trigger {
+  width: 100%;
+  height: 40px;
+  letter-spacing: 0.14em;
+}
+
