@@ -412,14 +412,15 @@ def test_immich_hardlinks_default_border_none_and_reroll_cleanup(
     assert default_print.status_code == 200
     assert default_print.headers["x-border-applied"] == "none"
 
-    # Hardlink shares inode with borderless 24MP master
+    # Hardlink shares inode with borderless 24MP master + auto-synced 00_contact_sheet.jpg cover
     detail = client.get(f"/api/v1/rolls/{roll['id']}").json()
     master_path = test_settings.rolls_dir / detail["slug"] / "prints" / "L1011001_kodak_portra_160.jpg"
     immich_dir = test_settings.immich_prints_dir / detail["slug"]
-    links = list(immich_dir.iterdir())
-    assert len(links) == 1
-    assert links[0].name == "01A_L1011001_kodak_portra_160.jpg"
-    assert os.stat(links[0]).st_ino == os.stat(master_path).st_ino
+    print_links = [p for p in immich_dir.iterdir() if p.name != "00_contact_sheet.jpg"]
+    assert len(print_links) == 1
+    assert print_links[0].name == "01A_L1011001_kodak_portra_160.jpg"
+    assert os.stat(print_links[0]).st_ino == os.stat(master_path).st_ino
+    assert (immich_dir / "00_contact_sheet.jpg").is_file()
 
     # RE-ROLL + re-print replaces old hardlink cleanly (no duplicate file)
     client.post(
@@ -430,9 +431,10 @@ def test_immich_hardlinks_default_border_none_and_reroll_cleanup(
     client.post(f"/api/v1/frames/{f1['id']}/print")
     client.app.state.render_queue.wait_idle_sync()  # type: ignore[attr-defined]
 
-    links_after = list(immich_dir.iterdir())
-    assert len(links_after) == 1
-    assert links_after[0].name == "01A_L1011001_kodak_ektar_100.jpg"
+    print_links_after = [p for p in immich_dir.iterdir() if p.name != "00_contact_sheet.jpg"]
+    assert len(print_links_after) == 1
+    assert print_links_after[0].name == "01A_L1011001_kodak_ektar_100.jpg"
+    assert (immich_dir / "00_contact_sheet.jpg").is_file()
 
 
 def test_alembic_upgrade_from_0002_backfills_stock_locked(tmp_path: Path) -> None:

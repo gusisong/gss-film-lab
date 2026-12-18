@@ -5515,6 +5515,130 @@ body::-webkit-scrollbar {
   flex-shrink: 0;
 }
 
+.breakdown-keeper-tag {
+  color: var(--accent-champagne, #c2a679);
+}
+
+.breakdown-tab-switch {
+  flex-shrink: 0;
+  width: 176px;
+}
+
+.optics-card {
+  padding: 11px 12px;
+  border-radius: 7px;
+  border: 1px solid rgba(194, 166, 121, 0.16);
+  background: rgba(25, 23, 19, 0.72);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.optics-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.optics-lens-title-wrap {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.optics-lens-name {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.optics-code-pill {
+  flex-shrink: 0;
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  border: 1px solid rgba(194, 166, 121, 0.25);
+  color: var(--accent-champagne, #c2a679);
+}
+
+.optics-lens-stats {
+  flex-shrink: 0;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.optics-aperture-hist {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.optics-hist-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.optics-hist-count {
+  font-size: 9.5px;
+  min-height: 12px;
+  color: var(--text-muted);
+}
+
+.optics-hist-track {
+  width: 100%;
+  height: 32px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.04);
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+}
+
+.optics-hist-fill {
+  width: 100%;
+  border-radius: 2px 2px 0 0;
+  background: linear-gradient(180deg, rgba(229, 178, 94, 0.88) 0%, rgba(194, 166, 121, 0.52) 100%);
+}
+
+.optics-hist-label {
+  font-size: 9.5px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.optics-top-stocks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 2px;
+  border-top: 1px solid rgba(194, 166, 121, 0.1);
+}
+
+.optics-stock-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.035);
+  font-size: 10.5px;
+  color: var(--text-secondary);
+}
+
+.optics-stock-chip em {
+  font-style: normal;
+  color: var(--text-muted);
+}
+
 .breakdown-hairline-track {
   width: 100%;
   height: 2px;
@@ -7163,11 +7287,24 @@ body::-webkit-scrollbar {
   justify-content: center;
 }
 
+.contact-sheet-modal-footer.has-immich {
+  display: grid;
+  grid-template-columns: 1fr 1.35fr;
+  gap: 8px;
+  max-width: 480px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.contact-sheet-immich-btn,
 .contact-sheet-save-btn {
   width: 100%;
   max-width: 420px;
   height: 44px;
-  gap: 8px;
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
 }
 
 /* Floating Darkroom Toast Pill (zero layout shift + smooth auto fade) */

@@ -22,6 +22,7 @@ from app.schemas import (
     AiRecommendRollRequest,
     AiRollRecommendation,
     ApplyStockRequest,
+    ContactSheetImmichSyncResponse,
     CreateRollRequest,
     DarkroomParams,
     DeleteRawRequest,
@@ -47,11 +48,14 @@ from app.services.border import unlink_cached_borders
 from app.services.contact_sheet import ensure_roll_contact_sheet
 from app.services.render_queue import RenderQueue
 from app.services.storage import (
+    IMMICH_CONTACT_SHEET_FILENAME,
     create_roll_dirs,
     delete_roll_directories,
     iter_zip_entries_file,
+    remove_immich_contact_sheet_hardlink,
     remove_immich_print_hardlink,
     sanitize_roll_slug,
+    sync_immich_contact_sheet_hardlink,
 )
 
 router = APIRouter(
@@ -312,6 +316,7 @@ def apply_stock_to_roll(
         frame.recipe_relpath = None
         frame.border_35mm_status = "none"
         frame.print_dirty = False
+    remove_immich_contact_sheet_hardlink(settings, roll.slug)
     db.commit()
 
     batch_size = max(1, len(targets))
@@ -422,6 +427,7 @@ async def get_roll_contact_sheet(
             roll,
             settings.data_root,
             marks=marks,
+            exif_runner=queue.exif_runner,
         )
     jpg_bytes = await asyncio.to_thread(sheet_path.read_bytes)
     safe_slug = _SAFE_ARCNAME_RE.sub("-", roll.slug)
@@ -434,6 +440,54 @@ async def get_roll_contact_sheet(
             "Content-Disposition": f'inline; filename="{safe_slug}_contact_sheet_{suffix}.jpg"',
             "X-Contact-Sheet-Cached": "1" if cached else "0",
         },
+    )
+
+
+@router.post(
+    "/{roll_id}/contact-sheet/immich",
+    response_model=ContactSheetImmichSyncResponse,
+    dependencies=[Depends(require_auth)],
+)
+async def sync_roll_contact_sheet_to_immich(
+    roll_id: str,
+    request: Request,
+    marks: bool = Query(default=True),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> ContactSheetImmichSyncResponse:
+    """Sync PrintFile 35-6B contact sheet JPEG as zero-space POSIX hardlink into immich-prints/."""
+    roll = _load_roll_or_404(db, roll_id)
+    if not roll.frames:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Upload at least one frame before syncing a contact sheet cover.",
+        )
+
+    queue = _get_queue(request)
+    sem = queue._border_semaphore or asyncio.Semaphore(1)
+    async with sem:
+        sheet_path, _ = await asyncio.to_thread(
+            ensure_roll_contact_sheet,
+            roll,
+            settings.data_root,
+            marks=marks,
+            exif_runner=queue.exif_runner,
+        )
+        linked = await asyncio.to_thread(
+            sync_immich_contact_sheet_hardlink,
+            settings,
+            roll.slug,
+            sheet_path,
+        )
+    if linked is None:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed writing contact sheet hardlink.",
+        )
+    return ContactSheetImmichSyncResponse(
+        synced=True,
+        filename=IMMICH_CONTACT_SHEET_FILENAME,
+        marks=marks,
     )
 
 

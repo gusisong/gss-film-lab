@@ -101,6 +101,45 @@ def copy_exif_and_icc_from_master(
     return True
 
 
+def stamp_contact_sheet_exif(
+    sheet_path: Path,
+    captured_at_exif: str | None,
+    roll_title: str,
+    stock_label: str,
+    *,
+    runner: ExifRunner | None = None,
+) -> bool:
+    """Stamp DateTimeOriginal (roll start - 1s) and Film Lab description onto PrintFile 35-6B JPEG."""
+    if not sheet_path.exists():
+        return False
+
+    if runner is None and shutil.which("exiftool") is None:
+        logger.warning("exiftool binary not found; skipping EXIF stamp for %s", sheet_path.name)
+        return False
+
+    cmd = [
+        "exiftool",
+        "-overwrite_original",
+        f"-ImageDescription=Film Lab · PrintFile 35-6B · {roll_title} · {stock_label}",
+        "-UserComment=GSS Personal Film Lab · PrintFile 35-6B Contact Sheet",
+    ]
+    if captured_at_exif:
+        cmd.extend(
+            [
+                f"-DateTimeOriginal={captured_at_exif}",
+                f"-CreateDate={captured_at_exif}",
+            ]
+        )
+    cmd.append(str(sheet_path))
+
+    exec_fn = runner or _default_runner
+    proc = exec_fn(cmd)
+    if proc.returncode != 0:
+        logger.warning("exiftool contact-sheet stamp exited with %s: %s", proc.returncode, proc.stderr)
+        return False
+    return True
+
+
 def write_recipe_json(
     recipe_path: Path,
     frame: Frame,

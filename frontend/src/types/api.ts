@@ -753,14 +753,47 @@ export interface ArchiveStockStat {
   short_name: string;
   roll_count: number;
   frame_count: number;
+  print_count?: number;
+  keeper_rate?: number;
+}
+
+export interface ArchiveApertureBucket {
+  label: string;
+  count: number;
+}
+
+export interface ArchiveLensTopStock {
+  stock_id: StockId;
+  short_name: string;
+  frame_count: number;
+}
+
+export interface ArchiveLensStat {
+  lens_key: string;
+  lens_label: string;
+  lens_code_6bit: string;
+  frame_count: number;
+  print_count: number;
+  keeper_rate: number;
+  aperture_histogram: ArchiveApertureBucket[];
+  top_stocks: ArchiveLensTopStock[];
 }
 
 export interface ArchiveStatsResponse {
   valid_roll_count: number;
   total_frame_count: number;
+  total_print_count?: number;
+  overall_keeper_rate?: number;
   earliest_captured_at: string | null;
   latest_captured_at: string | null;
   stocks: ArchiveStockStat[];
+  lenses?: ArchiveLensStat[];
+}
+
+export interface ContactSheetImmichSyncResponse {
+  synced: boolean;
+  filename: string;
+  marks: boolean;
 }
 
 export interface UploadInitResponse {

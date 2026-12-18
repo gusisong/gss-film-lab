@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { DarkroomToast, DarkroomToastMessage } from "./DarkroomToast";
-import { IconBack, IconExportTray } from "./icons/EtchedIcons";
+import { IconBack, IconContactSheet, IconExportTray } from "./icons/EtchedIcons";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
 
 interface ContactSheetExportModalProps {
@@ -10,6 +10,7 @@ interface ContactSheetExportModalProps {
   rollSlug: string;
   rollTitle: string;
   fetchSheetFile: (rollId: string, rollSlug: string, marks: boolean) => Promise<File>;
+  onSyncImmich?: (rollId: string, marks: boolean) => Promise<void>;
   onClose: () => void;
 }
 
@@ -50,10 +51,12 @@ export function ContactSheetExportModal({
   rollSlug,
   rollTitle,
   fetchSheetFile,
+  onSyncImmich,
   onClose,
 }: ContactSheetExportModalProps) {
   const [marks, setMarks] = useState(true);
   const [loading, setLoading] = useState(false);
+  const [syncingImmich, setSyncingImmich] = useState(false);
   const [toast, setToast] = useState<DarkroomToastMessage | null>(null);
   const [readyFile, setReadyFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -118,6 +121,24 @@ export function ContactSheetExportModal({
       setToast({ kind: "info", text: "SAVED CONTACT SHEET" });
     } else if (res.status === "failed") {
       setToast({ kind: "warn", text: res.message ?? "Export failed" });
+    }
+  };
+
+  const handleSyncImmich = async () => {
+    if (!onSyncImmich || loading || syncingImmich) return;
+    playMechanicalSound("latch");
+    setSyncingImmich(true);
+    setToast(null);
+    try {
+      await onSyncImmich(rollId, marks);
+      setToast({ kind: "info", text: "SYNCED COVER TO IMMICH" });
+    } catch (err) {
+      setToast({
+        kind: "warn",
+        text: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setSyncingImmich(false);
     }
   };
 
@@ -196,11 +217,22 @@ export function ContactSheetExportModal({
         onDismiss={() => setToast(null)}
       />
 
-      <footer className="contact-sheet-modal-footer">
+      <footer className={`contact-sheet-modal-footer ${onSyncImmich ? "has-immich" : ""}`}>
+        {onSyncImmich && (
+          <button
+            type="button"
+            className="btn mono contact-sheet-immich-btn"
+            disabled={loading || syncingImmich || !readyFile}
+            onClick={() => void handleSyncImmich()}
+          >
+            <IconContactSheet size={15} />
+            <span>{syncingImmich ? "SYNCING..." : "IMMICH"}</span>
+          </button>
+        )}
         <button
           type="button"
           className="btn btn-primary mono contact-sheet-save-btn"
-          disabled={loading || !readyFile}
+          disabled={loading || syncingImmich || !readyFile}
           onClick={() => void handleSave()}
         >
           <IconExportTray size={16} />

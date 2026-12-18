@@ -5,8 +5,10 @@
 
 import {
   AiRollRecommendation,
-  ArchiveStockStat,
+  ArchiveLensStat,
   ArchiveStatsResponse,
+  ArchiveStockStat,
+  ContactSheetImmichSyncResponse,
   DarkroomParams,
   ExposureRating,
   FrameRecord,
@@ -1027,22 +1029,82 @@ export class DemoFilmLabApi implements FilmLabApi {
   }
 
   async getArchiveStats(): Promise<ArchiveStatsResponse> {
+    const APERTURE_BUCKETS = ["≤ f/1.4", "f/2", "f/2.8", "f/4", "f/5.6", "≥ f/8"] as const;
+    const bucketAperture = (raw: string | undefined): string | null => {
+      if (!raw) return null;
+      const m = raw.trim().match(/(\d+(?:\.\d+)?)/);
+      if (!m) return null;
+      const f = Number.parseFloat(m[1]);
+      if (!Number.isFinite(f) || f <= 0) return null;
+      if (f <= 1.6) return "≤ f/1.4";
+      if (f <= 2.3) return "f/2";
+      if (f <= 3.3) return "f/2.8";
+      if (f <= 4.7) return "f/4";
+      if (f <= 6.7) return "f/5.6";
+      return "≥ f/8";
+    };
+
     const validRolls = this.rolls.filter((r) => r.stock_locked && r.frames.length > 0);
     let totalFrames = 0;
+    let totalPrints = 0;
     const allDates: string[] = [];
-    const byStock = new Map<StockId, { rollCount: number; frameCount: number }>();
+    const byStock = new Map<
+      StockId,
+      { rollCount: number; frameCount: number; printCount: number }
+    >();
+    const byLens = new Map<
+      string,
+      {
+        lensLabel: string;
+        lensCode: string;
+        frameCount: number;
+        printCount: number;
+        buckets: Map<string, number>;
+        stocks: Map<StockId, number>;
+      }
+    >();
 
     for (const roll of validRolls) {
       const cnt = roll.frames.length;
+      const rollPrints = roll.frames.filter((f) => Boolean(f.print_url)).length;
       totalFrames += cnt;
-      const cur = byStock.get(roll.default_stock) ?? { rollCount: 0, frameCount: 0 };
+      totalPrints += rollPrints;
+      const cur = byStock.get(roll.default_stock) ?? {
+        rollCount: 0,
+        frameCount: 0,
+        printCount: 0,
+      };
       cur.rollCount += 1;
       cur.frameCount += cnt;
+      cur.printCount += rollPrints;
       byStock.set(roll.default_stock, cur);
+
       for (const f of roll.frames) {
         if (f.captured_at) {
           allDates.push(`${f.captured_at.replace(" ", "T")}Z`);
         }
+        const lensLabel =
+          (f.lens_model || "").trim() || (f.lens_code_6bit || "").trim() || "UNKNOWN LENS";
+        const lensKey = lensLabel.toLowerCase();
+        let lEntry = byLens.get(lensKey);
+        if (!lEntry) {
+          lEntry = {
+            lensLabel,
+            lensCode: (f.lens_code_6bit || "").trim(),
+            frameCount: 0,
+            printCount: 0,
+            buckets: new Map(APERTURE_BUCKETS.map((b) => [b, 0])),
+            stocks: new Map(),
+          };
+          byLens.set(lensKey, lEntry);
+        } else if (!lEntry.lensCode && (f.lens_code_6bit || "").trim()) {
+          lEntry.lensCode = (f.lens_code_6bit || "").trim();
+        }
+        lEntry.frameCount += 1;
+        if (f.print_url) lEntry.printCount += 1;
+        const bkt = bucketAperture(f.aperture);
+        if (bkt) lEntry.buckets.set(bkt, (lEntry.buckets.get(bkt) ?? 0) + 1);
+        lEntry.stocks.set(roll.default_stock, (lEntry.stocks.get(roll.default_stock) ?? 0) + 1);
       }
     }
 
@@ -1056,16 +1118,49 @@ export class DemoFilmLabApi implements FilmLabApi {
           short_name: meta.shortName,
           roll_count: stats.rollCount,
           frame_count: stats.frameCount,
+          print_count: stats.printCount,
+          keeper_rate:
+            stats.frameCount > 0
+              ? Number((stats.printCount / stats.frameCount).toFixed(4))
+              : 0,
         };
       })
       .sort((a, b) => b.frame_count - a.frame_count || b.roll_count - a.roll_count);
 
+    const lenses: ArchiveLensStat[] = Array.from(byLens.entries())
+      .map(([lensKey, entry]) => ({
+        lens_key: lensKey,
+        lens_label: entry.lensLabel,
+        lens_code_6bit: entry.lensCode,
+        frame_count: entry.frameCount,
+        print_count: entry.printCount,
+        keeper_rate:
+          entry.frameCount > 0 ? Number((entry.printCount / entry.frameCount).toFixed(4)) : 0,
+        aperture_histogram: APERTURE_BUCKETS.map((label) => ({
+          label,
+          count: entry.buckets.get(label) ?? 0,
+        })),
+        top_stocks: Array.from(entry.stocks.entries())
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 3)
+          .map(([sid, fcnt]) => ({
+            stock_id: sid,
+            short_name: getStockMeta(sid).shortName,
+            frame_count: fcnt,
+          })),
+      }))
+      .sort((a, b) => b.frame_count - a.frame_count || b.print_count - a.print_count);
+
     return {
       valid_roll_count: validRolls.length,
       total_frame_count: totalFrames,
+      total_print_count: totalPrints,
+      overall_keeper_rate:
+        totalFrames > 0 ? Number((totalPrints / totalFrames).toFixed(4)) : 0,
       earliest_captured_at: allDates[0] ?? null,
       latest_captured_at: allDates[allDates.length - 1] ?? null,
       stocks,
+      lenses,
     };
   }
 
@@ -1529,5 +1624,17 @@ export class DemoFilmLabApi implements FilmLabApi {
     return new File([blob], `${safeSlug}_contact_sheet_${marks ? "marked" : "clean"}.jpg`, {
       type: "image/jpeg",
     });
+  }
+
+  async syncContactSheetToImmich(
+    _rollId: string,
+    marks: boolean
+  ): Promise<ContactSheetImmichSyncResponse> {
+    await wait(120);
+    return {
+      synced: true,
+      filename: "00_contact_sheet.jpg",
+      marks,
+    };
   }
 }

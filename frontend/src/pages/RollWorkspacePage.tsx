@@ -1994,6 +1994,9 @@ export function RollWorkspacePage({
         rollSlug={roll.slug}
         rollTitle={roll.title}
         fetchSheetFile={handleFetchContactSheetFile}
+        onSyncImmich={async (id, marks) => {
+          await filmLabApi.syncContactSheetToImmich(id, marks);
+        }}
         onClose={() => setShowContactSheet(false)}
       />
 

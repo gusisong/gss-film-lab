@@ -439,14 +439,47 @@ class ArchiveStockStat(BaseModel):
     short_name: str
     roll_count: int
     frame_count: int
+    print_count: int = 0
+    keeper_rate: float = 0.0
+
+
+class ArchiveApertureBucket(BaseModel):
+    label: str
+    count: int
+
+
+class ArchiveLensTopStock(BaseModel):
+    stock_id: StockId
+    short_name: str
+    frame_count: int
+
+
+class ArchiveLensStat(BaseModel):
+    lens_key: str
+    lens_label: str
+    lens_code_6bit: str = ""
+    frame_count: int
+    print_count: int = 0
+    keeper_rate: float = 0.0
+    aperture_histogram: list[ArchiveApertureBucket] = Field(default_factory=list)
+    top_stocks: list[ArchiveLensTopStock] = Field(default_factory=list)
 
 
 class ArchiveStatsResponse(BaseModel):
     valid_roll_count: int
     total_frame_count: int
+    total_print_count: int = 0
+    overall_keeper_rate: float = 0.0
     earliest_captured_at: str | None = None
     latest_captured_at: str | None = None
     stocks: list[ArchiveStockStat]
+    lenses: list[ArchiveLensStat] = Field(default_factory=list)
+
+
+class ContactSheetImmichSyncResponse(BaseModel):
+    synced: bool
+    filename: str
+    marks: bool
 
 
 AiRecommendationTier = Literal["primary", "character", "alternate"]

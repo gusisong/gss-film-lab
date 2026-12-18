@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useBottomDrawerDrag } from "../hooks/useBottomDrawerDrag";
 import { usePinchHierarchy } from "../hooks/usePinchHierarchy";
 import {
@@ -11,6 +12,7 @@ import {
 import { formatRollDateFull } from "../utils/dateFormat";
 import { blurActiveElement } from "../utils/dom";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
+import { SegmentedDetentControl } from "./DarkroomControls";
 import { IconChevronUp } from "./icons/EtchedIcons";
 
 interface ShadowboxViewProps {
@@ -43,6 +45,13 @@ function formatYearMonthDot(iso: string | null | undefined): string | null {
   return null;
 }
 
+type BreakdownTab = "emulsions" | "optics";
+
+const BREAKDOWN_TAB_OPTIONS = [
+  { id: "emulsions", label: "EMULSIONS" },
+  { id: "optics", label: "OPTICS" },
+] as const;
+
 export function ShadowboxView({
   rolls,
   archiveStats,
@@ -54,6 +63,7 @@ export function ShadowboxView({
   );
   const [scrubRoll, setScrubRoll] = useState<RollSummary | null>(null);
   const [showBreakdown, setShowBreakdown] = useState(false);
+  const [breakdownTab, setBreakdownTab] = useState<BreakdownTab>("emulsions");
 
   const rootRef = useRef<HTMLElement | null>(null);
   const gridRef = useRef<HTMLDivElement | null>(null);
@@ -304,6 +314,14 @@ export function ShadowboxView({
     () => stats.stocks.filter((s) => s.roll_count > 0),
     [stats.stocks]
   );
+  const activeLenses = useMemo(() => stats.lenses ?? [], [stats.lenses]);
+  const totalPrints = stats.total_print_count ?? 0;
+  const overallKeeperPct =
+    stats.total_frame_count > 0
+      ? Math.round(
+          (stats.overall_keeper_rate ?? totalPrints / stats.total_frame_count) * 100
+        )
+      : 0;
 
   const rollCountLabel = `${stats.valid_roll_count} ${stats.valid_roll_count === 1 ? "ROLL" : "ROLLS"}`;
   const frameCountLabel = `${stats.total_frame_count.toLocaleString()} ${stats.total_frame_count === 1 ? "FRAME" : "FRAMES"}`;
@@ -437,75 +455,178 @@ export function ShadowboxView({
         </div>
       </button>
 
-      {/* Stock Breakdown Pull-up Drawer */}
-      {showBreakdown && (
-        <div
-          className="breakdown-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Archive Emulsion Breakdown"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setShowBreakdown(false);
-          }}
-        >
-          <div ref={breakdownSheetRef} className="breakdown-sheet">
-            <div className="drawer-handle-bar" aria-hidden="true" />
-            <div className="breakdown-header">
-              <div className="breakdown-header-meta mono">
-                <span className="breakdown-title">ARCHIVE · EMULSIONS</span>
-                <span className="breakdown-sub">
-                  {dateSpan} · {rollCountLabel} · {frameCountLabel}
-                </span>
-              </div>
-            </div>
+      {/* Stock & Optics Yearbook Pull-up Drawer */}
+      {showBreakdown &&
+        createPortal(
+          <div
+            className="breakdown-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Archive Yearbook"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setShowBreakdown(false);
+            }}
+          >
+            <div ref={breakdownSheetRef} className="breakdown-sheet">
+              <div className="drawer-handle-bar" aria-hidden="true" />
+              <div className="breakdown-header">
+                <div className="breakdown-header-meta mono">
+                  <span className="breakdown-title">
+                    {breakdownTab === "emulsions" ? "ARCHIVE · EMULSIONS" : "ARCHIVE · OPTICS"}
+                  </span>
+                  <span className="breakdown-sub">
+                    {dateSpan} · {rollCountLabel} · {frameCountLabel}
+                    {totalPrints > 0 ? ` · ${overallKeeperPct}% 24M` : ""}
+                  </span>
+                </div>
 
-            <div ref={breakdownListRef} className="breakdown-list">
-              {activeStocks.length === 0 ? (
-                <div className="breakdown-empty mono">NO DEVELOPED ROLLS</div>
-              ) : (
-                activeStocks.map((s) => {
-                  const meta = getStockMeta(s.stock_id);
-                  const ratioPct =
-                    stats.total_frame_count > 0
-                      ? (s.frame_count / stats.total_frame_count) * 100
-                      : 0;
-                  return (
-                    <div key={s.stock_id} className="breakdown-row">
-                      <div className="breakdown-row-top">
-                        <div className="breakdown-stock-id">
-                          <span
-                            className="breakdown-swatch"
-                            style={{ background: meta.badgeVar }}
-                          />
-                          <span className="breakdown-stock-name mono">
-                            {meta.shortName.toUpperCase()}
+                <div className="breakdown-tab-switch">
+                  <SegmentedDetentControl<BreakdownTab>
+                    options={BREAKDOWN_TAB_OPTIONS}
+                    value={breakdownTab}
+                    onChange={(tab) => {
+                      setBreakdownTab(tab);
+                      if (breakdownListRef.current) breakdownListRef.current.scrollTop = 0;
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div ref={breakdownListRef} className="breakdown-list">
+                {breakdownTab === "emulsions" ? (
+                  activeStocks.length === 0 ? (
+                    <div className="breakdown-empty mono">NO DEVELOPED ROLLS</div>
+                  ) : (
+                    activeStocks.map((s) => {
+                      const meta = getStockMeta(s.stock_id);
+                      const ratioPct =
+                        stats.total_frame_count > 0
+                          ? (s.frame_count / stats.total_frame_count) * 100
+                          : 0;
+                      const printCount = s.print_count ?? 0;
+                      const keeperPct = Math.round(
+                        (s.keeper_rate ?? (s.frame_count > 0 ? printCount / s.frame_count : 0)) *
+                          100
+                      );
+                      return (
+                        <div key={s.stock_id} className="breakdown-row">
+                          <div className="breakdown-row-top">
+                            <div className="breakdown-stock-id">
+                              <span
+                                className="breakdown-swatch"
+                                style={{ background: meta.badgeVar }}
+                              />
+                              <span className="breakdown-stock-name mono">
+                                {meta.shortName.toUpperCase()}
+                              </span>
+                            </div>
+                            <span className="breakdown-stock-nums mono">
+                              {printCount > 0 && (
+                                <span className="breakdown-keeper-tag">
+                                  {keeperPct}% · {printCount}P{" · "}
+                                </span>
+                              )}
+                              {s.roll_count}R · {s.frame_count.toLocaleString()}F
+                            </span>
+                          </div>
+                          <div className="breakdown-hairline-track">
+                            <div
+                              className="breakdown-hairline-fill"
+                              style={{
+                                width: `${Math.max(2, ratioPct)}%`,
+                                background: meta.badgeVar,
+                              }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })
+                  )
+                ) : activeLenses.length === 0 ? (
+                  <div className="breakdown-empty mono">NO OPTICS EXIF RECORDED</div>
+                ) : (
+                  activeLenses.map((lens) => {
+                    const maxBucket = Math.max(
+                      1,
+                      ...lens.aperture_histogram.map((b) => b.count)
+                    );
+                    const keeperPct = Math.round(lens.keeper_rate * 100);
+                    return (
+                      <div key={lens.lens_key} className="optics-card">
+                        <div className="optics-card-head">
+                          <div className="optics-lens-title-wrap">
+                            <span className="optics-lens-name mono">{lens.lens_label}</span>
+                            {lens.lens_code_6bit && (
+                              <span className="optics-code-pill mono">{lens.lens_code_6bit}</span>
+                            )}
+                          </div>
+                          <span className="optics-lens-stats mono">
+                            {lens.print_count > 0 && (
+                              <span className="breakdown-keeper-tag">
+                                {keeperPct}% ({lens.print_count}P) ·{" "}
+                              </span>
+                            )}
+                            {lens.frame_count.toLocaleString()}F
                           </span>
                         </div>
-                        <span className="breakdown-stock-nums mono">
-                          {s.roll_count}R · {s.frame_count.toLocaleString()}F
-                        </span>
-                      </div>
-                      <div className="breakdown-hairline-track">
-                        <div
-                          className="breakdown-hairline-fill"
-                          style={{
-                            width: `${Math.max(2, ratioPct)}%`,
-                            background: meta.badgeVar,
-                          }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
 
-            <div className="breakdown-footer mono">
-              {activeStocks.length} / {STOCK_CATALOG.length} EMULSIONS
+                        <div className="optics-aperture-hist" aria-label="Aperture Distribution">
+                          {lens.aperture_histogram.map((b) => {
+                            const barPct = b.count > 0 ? Math.max(10, (b.count / maxBucket) * 100) : 0;
+                            return (
+                              <div key={b.label} className="optics-hist-col">
+                                <span className="optics-hist-count mono">
+                                  {b.count > 0 ? b.count : ""}
+                                </span>
+                                <div className="optics-hist-track">
+                                  {b.count > 0 && (
+                                    <span
+                                      className="optics-hist-fill"
+                                      style={{ height: `${barPct}%` }}
+                                    />
+                                  )}
+                                </div>
+                                <span className="optics-hist-label mono">
+                                  {b.label.replace("f/", "")}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        {lens.top_stocks.length > 0 && (
+                          <div className="optics-top-stocks mono">
+                            {lens.top_stocks.map((st) => {
+                              const meta = getStockMeta(st.stock_id);
+                              return (
+                                <span key={st.stock_id} className="optics-stock-chip">
+                                  <span
+                                    className="printer-note-dot"
+                                    style={{ backgroundColor: meta.badgeVar }}
+                                    aria-hidden="true"
+                                  />
+                                  <span>{st.short_name.toUpperCase()}</span>
+                                  <em>{st.frame_count}F</em>
+                                </span>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              <div className="breakdown-footer mono">
+                {breakdownTab === "emulsions"
+                  ? `${activeStocks.length} / ${STOCK_CATALOG.length} EMULSIONS`
+                  : `${activeLenses.length} ${activeLenses.length === 1 ? "LENS" : "LENSES"} · ${totalPrints} / ${stats.total_frame_count} 24M (${overallKeeperPct}%)`}
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </section>
   );
 }

@@ -126,12 +126,51 @@ def sync_immich_print_hardlink(
     return dest_path
 
 
+IMMICH_CONTACT_SHEET_FILENAME = "00_contact_sheet.jpg"
+
+
+def sync_immich_contact_sheet_hardlink(
+    settings: Settings,
+    roll_slug: str,
+    sheet_path: Path,
+) -> Path | None:
+    """Hardlink PrintFile 35-6B contact sheet into immich-prints/<roll_slug>/00_contact_sheet.jpg."""
+    if not sheet_path.is_file():
+        return None
+    dest_dir = settings.immich_prints_dir / roll_slug
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    for existing in dest_dir.iterdir():
+        if existing.is_file() and existing.name.startswith("00_contact_sheet"):
+            with contextlib.suppress(FileNotFoundError):
+                existing.unlink()
+    dest_path = dest_dir / IMMICH_CONTACT_SHEET_FILENAME
+    os.link(sheet_path, dest_path)
+    return dest_path
+
+
+def remove_immich_contact_sheet_hardlink(
+    settings: Settings,
+    roll_slug: str,
+) -> None:
+    """Remove 00_contact_sheet.jpg from immich-prints/<roll_slug>/ and prune directory if empty."""
+    dest_dir = settings.immich_prints_dir / roll_slug
+    if not dest_dir.exists():
+        return
+    for existing in dest_dir.iterdir():
+        if existing.is_file() and existing.name.startswith("00_contact_sheet"):
+            with contextlib.suppress(FileNotFoundError):
+                existing.unlink()
+    with contextlib.suppress(OSError):
+        if not any(dest_dir.iterdir()):
+            dest_dir.rmdir()
+
+
 def remove_immich_print_hardlink(
     settings: Settings,
     roll_slug: str,
     frame_number: str,
 ) -> None:
-    """Remove frame hardlinks from immich-prints/<roll_slug>/ and prune directory if empty."""
+    """Remove frame hardlinks from immich-prints/<roll_slug>/ and prune cover-only or empty dir."""
     dest_dir = settings.immich_prints_dir / roll_slug
     if not dest_dir.exists():
         return
@@ -140,6 +179,11 @@ def remove_immich_print_hardlink(
         if existing.is_file() and existing.name.startswith(prefix):
             with contextlib.suppress(FileNotFoundError):
                 existing.unlink()
+    remaining = [p for p in dest_dir.iterdir() if p.is_file()]
+    if remaining and all(p.name.startswith("00_contact_sheet") for p in remaining):
+        for p in remaining:
+            with contextlib.suppress(FileNotFoundError):
+                p.unlink()
     with contextlib.suppress(OSError):
         if not any(dest_dir.iterdir()):
             dest_dir.rmdir()

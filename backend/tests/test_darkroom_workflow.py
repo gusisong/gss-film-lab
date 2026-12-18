@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import zipfile
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from app.config import Settings
+from app.models import Frame
 from tests.conftest import build_synthetic_m10_dng, upload_dng_via_api
 
 
@@ -141,8 +143,9 @@ def test_full_three_stage_darkroom_workflow(
     assert fr2["status"] == "contact_ready"
     assert fr2["print_url"] is None
 
-    # ExifTool ran twice: 1) master DNG -> print, 2) print master -> 35mm precomposite (with ICC & preserving dims)
-    assert len(exif_calls) == 2
+    # ExifTool ran 3 times: 1) master DNG -> print, 2) print master -> 35mm precomposite,
+    # 3) PrintFile 35-6B contact-sheet EXIF stamp before Immich auto-cover hardlink
+    assert len(exif_calls) == 3
     assert "-TagsFromFile" in exif_calls[0]
     assert "--Orientation" in exif_calls[0]
     assert "--ImageWidth" in exif_calls[0]
@@ -155,6 +158,7 @@ def test_full_three_stage_darkroom_workflow(
     assert "--ImageHeight" in exif_calls[1]
     assert "--Orientation" in exif_calls[1]
     assert "-Orientation#=1" in exif_calls[1]
+    assert any(arg.startswith("-DateTimeOriginal=") for arg in exif_calls[2])
     assert len(border_calls) == 1
     assert border_calls[0][:3] == ["nice", "-n", "15"]
 
@@ -776,10 +780,11 @@ def test_roll_contact_sheet_export_marks_cutout_and_cache(client: TestClient) ->
     assert client.post(f"/api/v1/rolls/{roll['id']}/print").status_code == 200
     client.app.state.render_queue.wait_idle_sync()  # type: ignore[attr-defined]
 
+    # Print already auto-rendered and cached marks=true sheet for Immich cover sync
     resp_marked = client.get(f"/api/v1/rolls/{roll['id']}/contact-sheet?marks=true")
     assert resp_marked.status_code == 200
     assert resp_marked.headers["content-type"] == "image/jpeg"
-    assert resp_marked.headers["x-contact-sheet-cached"] == "0"
+    assert resp_marked.headers["x-contact-sheet-cached"] == "1"
     with Image.open(io.BytesIO(resp_marked.content)) as img:
         assert img.size == (3200, 4000)
         assert img.mode == "RGB"
@@ -819,3 +824,82 @@ def test_roll_contact_sheet_export_marks_cutout_and_cache(client: TestClient) ->
         },
     )
     assert halted_strip.status_code == 402
+
+
+def test_stage2k_archive_yearbook_and_immich_contact_sheet_sync(
+    client: TestClient,
+    test_settings: Settings,
+) -> None:
+    roll = client.post(
+        "/api/v1/rolls",
+        json={"title": "Yearbook Optics Roll", "default_stock": "kodak_portra_400"},
+    ).json()
+
+    f1 = upload_dng_via_api(
+        client,
+        roll["id"],
+        "L1009001.DNG",
+        build_synthetic_m10_dng(
+            captured_at="2026:12:19 10:00:00",
+            lens_model="Summicron-M 1:2/35 ASPH.",
+        ),
+    )
+    f2 = upload_dng_via_api(
+        client,
+        roll["id"],
+        "L1009002.DNG",
+        build_synthetic_m10_dng(
+            captured_at="2026:12:19 10:05:00",
+            lens_model="Summilux-M 1:1.4/50 ASPH.",
+        ),
+    )
+    with client.app.state.session_factory() as db:  # type: ignore[attr-defined]
+        db.get(Frame, f1["id"]).aperture = "f/2"
+        db.get(Frame, f2["id"]).aperture = "f/1.4"
+        db.commit()
+    assert client.post(f"/api/v1/rolls/{roll['id']}/develop", json={"stock": "kodak_portra_400"}).status_code == 200
+    client.app.state.render_queue.wait_idle_sync()  # type: ignore[attr-defined]
+
+    # Print only f1 so keeper_rate = 0.5 globally and 1.0 on 35mm vs 0.0 on 50mm
+    assert client.patch(f"/api/v1/frames/{f2['id']}/selection", json={"selected_for_print": False}).status_code == 200
+    assert client.post(f"/api/v1/rolls/{roll['id']}/print").status_code == 200
+    client.app.state.render_queue.wait_idle_sync()  # type: ignore[attr-defined]
+
+    stats_resp = client.get("/api/v1/stats/archive")
+    assert stats_resp.status_code == 200
+    stats = stats_resp.json()
+    assert stats["total_frame_count"] == 2
+    assert stats["total_print_count"] == 1
+    assert stats["overall_keeper_rate"] == 0.5
+    assert len(stats["stocks"]) == 1
+    assert stats["stocks"][0]["print_count"] == 1
+    assert stats["stocks"][0]["keeper_rate"] == 0.5
+
+    lenses = {item["lens_label"]: item for item in stats["lenses"]}
+    assert "Summicron-M 1:2/35 ASPH." in lenses
+    assert "Summilux-M 1:1.4/50 ASPH." in lenses
+    cron = lenses["Summicron-M 1:2/35 ASPH."]
+    lux = lenses["Summilux-M 1:1.4/50 ASPH."]
+    assert cron["keeper_rate"] == 1.0
+    assert lux["keeper_rate"] == 0.0
+    assert any(b["label"] == "f/2" and b["count"] == 1 for b in cron["aperture_histogram"])
+    assert any(b["label"] == "≤ f/1.4" and b["count"] == 1 for b in lux["aperture_histogram"])
+    assert cron["top_stocks"][0]["stock_id"] == "kodak_portra_400"
+
+    # Auto-synced 00_contact_sheet.jpg exists in immich-prints/<slug>/
+    roll_detail = client.get(f"/api/v1/rolls/{roll['id']}").json()
+    roll_slug = roll_detail["slug"]
+    immich_cover = test_settings.immich_prints_dir / roll_slug / "00_contact_sheet.jpg"
+    assert immich_cover.is_file()
+
+    # Manual sync with marks=false hardlinks the clean contact sheet (_contact_sheet_m0_*.jpg)
+    sync_clean = client.post(f"/api/v1/rolls/{roll['id']}/contact-sheet/immich?marks=false")
+    assert sync_clean.status_code == 200
+    assert sync_clean.json() == {"synced": True, "filename": "00_contact_sheet.jpg", "marks": False}
+    clean_files = list((test_settings.rolls_dir / roll_slug / "contact").glob("_contact_sheet_m0_*.jpg"))
+    assert len(clean_files) == 1
+    assert os.stat(immich_cover).st_ino == os.stat(clean_files[0]).st_ino
+
+    # Deleting the only printed frame prunes cover-only immich-prints/<slug>/ cleanly
+    assert client.delete(f"/api/v1/frames/{f1['id']}").status_code == 200
+    assert not (test_settings.immich_prints_dir / roll_slug).exists()

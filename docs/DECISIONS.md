@@ -279,3 +279,11 @@
   4. **PrintFile 信息架构解耦与干燥箱一键确认建卷**：PrintFile 顶栏改三列网格并常驻 `IconContactSheet`，米白便签纸拆为上行改名 / 下行换卷双触控区，非满卷下一空槽内嵌 `+` 上传 DNG，`···` 仅留 `PURGE RAW` 与 `DELETE ROLL` / `DISCARD`；干燥箱下拉默认生成 `YYYY.MM.DD NEW ROLL` 并简化为单步确认卡。
   5. **导出联系表 1:1 对齐 PrintFile 35-6B（`contact_sheet.py` `_TEMPLATE_VERSION = "v3-printfile-exact"`）**：补齐全部 6 行 `#090909` 槽tray、凹陷空槽、聚丙烯反光与分牌号 35mm 清晰边码/帧号（`CRAYON` 仍仅保留废片中国红斜杠）。
 * **影响**：彻底消除 24MP 灯箱错位与手记切换跳帧，建立统一且符合西德暗房美学的 120Hz 触控节奏；全程零修改 `modal_worker/`。
+
+## ADR-028：Stage 2K 收藏柜镜头与乳剂年鉴 & PrintFile 联系表直通 Immich 相册封面（2026-12-19）
+* **状态**：Accepted（2026-12-19）
+* **背景**：M10 双定焦日常拍摄产生的 EXIF 数据已完整沉淀在 SQLite `frames` 表中但未形成统计洞察；同时每卷的 35-6B 联系表只能手工存 iOS 相册，无法作为 Immich 自动相册的卷首目录封面。
+* **决策**：
+  1. **收藏柜双 Tab 档案年鉴（零库表迁移）**：扩展 `GET /api/v1/stats/archive`（`schemas.py` + `system.py`），在现有乳剂统计中补齐整体与分卷 **Keeper Rate（`24M / TOTAL`）**，并按镜头型号聚合拍摄帧数、出片率、6 档标准光圈直方条（`≤ f/1.4`、`f/2`、`f/2.8`、`f/4`、`f/5.6`、`≥ f/8`）及 Top 3 搭配胶卷；在 `ShadowboxView.tsx` 底部上拉抽屉内通过硬件拨片切换 `EMULSIONS` / `OPTICS`（含 `demoApi.ts` 同步）。
+  2. **联系表零空间硬链接同步 Immich 封面（`00_contact_sheet.jpg`）**：缓存生成 35-6B 联系表时顺带调用 `stamp_contact_sheet_exif()` 写入 `DateTimeOriginal`（首帧时间 - 1s，确保在 Immich 卷内排首位）；每次 24MP 成片完成或用户在 `ContactSheetExportModal` 显式点击 `IMMICH`（`POST /api/v1/rolls/{roll_id}/contact-sheet/immich`）时，零空间硬链接至 `immich-prints/<roll_slug>/00_contact_sheet.jpg`；当整卷 `RE-ROLL` 或删空最后一张精冲成片时自动联动清除并剪枝空目录。
+* **影响**：零 SQLite 迁移、零额外磁盘空间、零云端 GPU 成本，将收藏柜升级为 3–5 年私密胶片拍摄年鉴，并打通“35-6B 卷首封面 + 24MP 精选”自动归档至 Immich 相册的最后一环。

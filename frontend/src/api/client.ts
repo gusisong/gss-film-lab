@@ -6,6 +6,7 @@
 import {
   AiRollRecommendation,
   ArchiveStatsResponse,
+  ContactSheetImmichSyncResponse,
   DarkroomParams,
   ExposureRating,
   FrameRecord,
@@ -54,6 +55,10 @@ export interface FilmLabApi {
   recommendRollStocks(rollId: string, forceRefresh?: boolean): Promise<AiRollRecommendation>;
   runFrameTestStrip(frameId: string, items: TestStripItemInput[]): Promise<TestStripResponse>;
   fetchContactSheetFile(rollId: string, rollSlug: string, marks: boolean): Promise<File>;
+  syncContactSheetToImmich(
+    rollId: string,
+    marks: boolean
+  ): Promise<ContactSheetImmichSyncResponse>;
   toggleSelection(frameId: string, selectedForPrint: boolean): Promise<FrameRecord>;
   deleteFrame(frameId: string): Promise<void>;
   reproofFrame(frameId: string, params: DarkroomParams): Promise<FrameRecord>;
@@ -444,6 +449,18 @@ export class HttpFilmLabApi implements FilmLabApi {
     return new File([blob], `${safeSlug}_contact_sheet_${suffix}.jpg`, {
       type: "image/jpeg",
     });
+  }
+
+  syncContactSheetToImmich(
+    rollId: string,
+    marks: boolean
+  ): Promise<ContactSheetImmichSyncResponse> {
+    return jsonFetch<ContactSheetImmichSyncResponse>(
+      `/api/v1/rolls/${encodeURIComponent(rollId)}/contact-sheet/immich?marks=${
+        marks ? "true" : "false"
+      }`,
+      { method: "POST" }
+    );
   }
 }
 

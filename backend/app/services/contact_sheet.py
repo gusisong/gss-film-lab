@@ -10,6 +10,7 @@ import logging
 import math
 import re
 from dataclasses import dataclass
+from datetime import timedelta
 from pathlib import Path
 
 from PIL import Image, ImageCms, ImageDraw, ImageEnhance, ImageFont, ImageOps
@@ -17,6 +18,7 @@ from PIL import Image, ImageCms, ImageDraw, ImageEnhance, ImageFont, ImageOps
 from app.models import Frame, Roll
 from app.schemas import STOCK_CATALOG
 from app.serializers import parse_exif_datetime
+from app.services.exif import ExifRunner, stamp_contact_sheet_exif
 
 logger = logging.getLogger(__name__)
 
@@ -850,11 +852,24 @@ def render_contact_sheet_bytes(
     return buf.getvalue()
 
 
+def _earliest_exif_timestamp_minus_1s(roll: Roll) -> str | None:
+    dts = [
+        dt
+        for dt in (parse_exif_datetime(f.captured_at) for f in roll.frames)
+        if dt is not None
+    ]
+    base_dt = min(dts) if dts else roll.created_at
+    if base_dt is None:
+        return None
+    return (base_dt - timedelta(seconds=1)).strftime("%Y:%m:%d %H:%M:%S")
+
+
 def ensure_roll_contact_sheet(
     roll: Roll,
     data_root: Path,
     *,
     marks: bool = True,
+    exif_runner: ExifRunner | None = None,
 ) -> tuple[Path, bool]:
     """Generate or serve disk-cached PrintFile 35-6B contact sheet JPEG."""
     fp = _contact_sheet_fingerprint(roll, marks=marks)
@@ -868,6 +883,13 @@ def ensure_roll_contact_sheet(
     jpg_bytes = render_contact_sheet_bytes(roll, data_root, marks=marks)
     tmp = contact_dir / f".tmp_{target.name}"
     tmp.write_bytes(jpg_bytes)
+    stamp_contact_sheet_exif(
+        tmp,
+        _earliest_exif_timestamp_minus_1s(roll),
+        roll.title,
+        _format_recipe_short(roll),
+        runner=exif_runner,
+    )
     for stale in contact_dir.glob(f"_contact_sheet_{mark_tag}_*.jpg"):
         if stale != target:
             stale.unlink(missing_ok=True)

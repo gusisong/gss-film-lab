@@ -12,7 +12,7 @@ from uuid import uuid4
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session, selectinload, sessionmaker
 
 from app.config import Settings
 from app.models import Frame, RenderJob, Roll, UploadSession
@@ -23,6 +23,7 @@ from app.services.border import (
     precomposite_35mm_border,
     unlink_cached_borders,
 )
+from app.services.contact_sheet import ensure_roll_contact_sheet
 from app.services.dng_validator import generate_thumb_jpeg
 from app.services.exif import ExifRunner, copy_exif_with_film_note, write_recipe_json
 from app.services.ledger import (
@@ -38,7 +39,10 @@ from app.services.render_provider import (
     RenderProvider,
     RenderTransientError,
 )
-from app.services.storage import sync_immich_print_hardlink
+from app.services.storage import (
+    sync_immich_contact_sheet_hardlink,
+    sync_immich_print_hardlink,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -375,6 +379,7 @@ class RenderQueue:
             thumb_s = round(time.perf_counter() - t_thumb0, 3)
 
         print_master_dest: Path | None = None
+        target_roll_id: str | None = None
         schedule_border = False
         t_post0 = time.perf_counter()
 
@@ -480,6 +485,7 @@ class RenderQueue:
                     sync_immich_print_hardlink, self.settings, roll_slug, frame
                 )
                 print_master_dest = out_path
+                target_roll_id = frame.roll_id
                 schedule_border = True
 
             frame.last_compute_seconds = result.compute_seconds
@@ -529,6 +535,8 @@ class RenderQueue:
                     stock_id=params.stock,
                 )
             )
+            if target_roll_id is not None:
+                self._track_coro(self._sync_roll_contact_sheet_to_immich(target_roll_id))
 
     async def _run_border_precomposite(
         self,
@@ -576,6 +584,34 @@ class RenderQueue:
                     frame.print_35mm_relpath = None
                     frame.border_35mm_status = "fallback"
                 db.commit()
+
+    async def _sync_roll_contact_sheet_to_immich(self, roll_id: str) -> None:
+        if self._border_semaphore is None:
+            self._border_semaphore = asyncio.Semaphore(1)
+        try:
+            async with self._border_semaphore:
+                with self.session_factory() as db:
+                    roll = db.scalar(
+                        select(Roll).options(selectinload(Roll.frames)).where(Roll.id == roll_id)
+                    )
+                    if roll is None or not roll.frames:
+                        return
+                    # Ensure expired attributes won't fail outside session
+                    sheet_path, _ = await asyncio.to_thread(
+                        ensure_roll_contact_sheet,
+                        roll,
+                        self.settings.data_root,
+                        marks=True,
+                        exif_runner=self.exif_runner,
+                    )
+                    await asyncio.to_thread(
+                        sync_immich_contact_sheet_hardlink,
+                        self.settings,
+                        roll.slug,
+                        sheet_path,
+                    )
+        except Exception as exc:
+            logger.warning("Failed syncing Immich contact sheet cover for roll=%s: %s", roll_id, exc)
 
     def _mark_failed(
         self, db: Session, job_id: str, frame_id: str, generation: int, reason: str

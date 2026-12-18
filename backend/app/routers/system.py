@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -12,6 +14,9 @@ from app.db import get_db
 from app.models import Roll
 from app.schemas import (
     STOCK_CATALOG,
+    ArchiveApertureBucket,
+    ArchiveLensStat,
+    ArchiveLensTopStock,
     ArchiveStatsResponse,
     ArchiveStockStat,
     CalibrateLedgerRequest,
@@ -50,13 +55,49 @@ def system_storage(settings: Settings = Depends(get_settings)) -> StorageStatusR
     return get_storage_status(settings)
 
 
+_APERTURE_BUCKETS: tuple[str, ...] = (
+    "≤ f/1.4",
+    "f/2",
+    "f/2.8",
+    "f/4",
+    "f/5.6",
+    "≥ f/8",
+)
+_APERTURE_NUM_RE = re.compile(r"(\d+(?:\.\d+)?)")
+
+
+def _bucket_aperture(raw: str | None) -> str | None:
+    if not raw:
+        return None
+    m = _APERTURE_NUM_RE.search(raw.strip())
+    if not m:
+        return None
+    try:
+        f_num = float(m.group(1))
+    except ValueError:
+        return None
+    if f_num <= 0:
+        return None
+    if f_num <= 1.6:
+        return "≤ f/1.4"
+    if f_num <= 2.3:
+        return "f/2"
+    if f_num <= 3.3:
+        return "f/2.8"
+    if f_num <= 4.7:
+        return "f/4"
+    if f_num <= 6.7:
+        return "f/5.6"
+    return "≥ f/8"
+
+
 @router.get(
     "/stats/archive",
     response_model=ArchiveStatsResponse,
     dependencies=[Depends(require_auth)],
 )
 def archive_stats(db: Session = Depends(get_db)) -> ArchiveStatsResponse:
-    """Global archive plaque stats: valid developed rolls (frame_count > 0), total imported frames (incl. culled)."""
+    """Global archive yearbook stats: valid developed rolls, keeper rates, & Leica optics."""
     rolls = db.scalars(
         select(Roll)
         .options(selectinload(Roll.frames))
@@ -65,22 +106,63 @@ def archive_stats(db: Session = Depends(get_db)) -> ArchiveStatsResponse:
     valid_rolls = [r for r in rolls if r.frames]
 
     total_frames = 0
+    total_prints = 0
     all_dts = []
     by_stock: dict[str, list[int]] = {}
+    by_lens: dict[str, dict[str, object]] = {}
 
     for roll in valid_rolls:
         frame_count = len(roll.frames)
+        roll_prints = sum(1 for f in roll.frames if f.print_relpath)
         total_frames += frame_count
-        counts = by_stock.setdefault(roll.default_stock, [0, 0])
+        total_prints += roll_prints
+
+        counts = by_stock.setdefault(roll.default_stock, [0, 0, 0])
         counts[0] += 1
         counts[1] += frame_count
+        counts[2] += roll_prints
+
         for frame in roll.frames:
             dt = parse_exif_datetime(frame.captured_at)
             if dt is not None:
                 all_dts.append(dt)
 
+            lens_label = (
+                frame.lens_model.strip()
+                or frame.lens_code_6bit.strip()
+                or "UNKNOWN LENS"
+            )
+            lens_key = lens_label.lower()
+            entry = by_lens.get(lens_key)
+            if entry is None:
+                entry = {
+                    "lens_label": lens_label,
+                    "lens_code_6bit": frame.lens_code_6bit.strip(),
+                    "frame_count": 0,
+                    "print_count": 0,
+                    "buckets": {label: 0 for label in _APERTURE_BUCKETS},
+                    "stocks": {},
+                }
+                by_lens[lens_key] = entry
+            elif not entry["lens_code_6bit"] and frame.lens_code_6bit.strip():
+                entry["lens_code_6bit"] = frame.lens_code_6bit.strip()
+
+            entry["frame_count"] = int(entry["frame_count"]) + 1  # type: ignore[arg-type]
+            if frame.print_relpath:
+                entry["print_count"] = int(entry["print_count"]) + 1  # type: ignore[arg-type]
+
+            bucket = _bucket_aperture(frame.aperture)
+            if bucket is not None:
+                buckets_map = entry["buckets"]
+                assert isinstance(buckets_map, dict)
+                buckets_map[bucket] = buckets_map.get(bucket, 0) + 1
+
+            stock_map = entry["stocks"]
+            assert isinstance(stock_map, dict)
+            stock_map[roll.default_stock] = stock_map.get(roll.default_stock, 0) + 1
+
     stocks: list[ArchiveStockStat] = []
-    for stock_id, (roll_cnt, frame_cnt) in by_stock.items():
+    for stock_id, (roll_cnt, frame_cnt, print_cnt) in by_stock.items():
         meta = STOCK_CATALOG.get(stock_id)
         if meta is None:
             continue
@@ -91,19 +173,64 @@ def archive_stats(db: Session = Depends(get_db)) -> ArchiveStatsResponse:
                 short_name=meta.short_name,
                 roll_count=roll_cnt,
                 frame_count=frame_cnt,
+                print_count=print_cnt,
+                keeper_rate=round(print_cnt / frame_cnt, 4) if frame_cnt > 0 else 0.0,
             )
         )
     stocks.sort(key=lambda item: (-item.frame_count, -item.roll_count, item.stock_id))
 
+    lenses: list[ArchiveLensStat] = []
+    for lens_key, entry in by_lens.items():
+        l_frames = int(entry["frame_count"])  # type: ignore[arg-type]
+        l_prints = int(entry["print_count"])  # type: ignore[arg-type]
+        buckets_map = entry["buckets"]
+        assert isinstance(buckets_map, dict)
+        stock_map = entry["stocks"]
+        assert isinstance(stock_map, dict)
+
+        top_stocks: list[ArchiveLensTopStock] = []
+        for sid, cnt in sorted(stock_map.items(), key=lambda kv: (-kv[1], kv[0]))[:3]:
+            meta = STOCK_CATALOG.get(sid)
+            if meta is None:
+                continue
+            top_stocks.append(
+                ArchiveLensTopStock(
+                    stock_id=sid,  # type: ignore[arg-type]
+                    short_name=meta.short_name,
+                    frame_count=cnt,
+                )
+            )
+
+        lenses.append(
+            ArchiveLensStat(
+                lens_key=lens_key,
+                lens_label=str(entry["lens_label"]),
+                lens_code_6bit=str(entry["lens_code_6bit"]),
+                frame_count=l_frames,
+                print_count=l_prints,
+                keeper_rate=round(l_prints / l_frames, 4) if l_frames > 0 else 0.0,
+                aperture_histogram=[
+                    ArchiveApertureBucket(label=b, count=int(buckets_map.get(b, 0)))
+                    for b in _APERTURE_BUCKETS
+                ],
+                top_stocks=top_stocks,
+            )
+        )
+    lenses.sort(key=lambda item: (-item.frame_count, -item.print_count, item.lens_label))
+
     earliest = min(all_dts).isoformat() if all_dts else None
     latest = max(all_dts).isoformat() if all_dts else None
+    overall_keeper = round(total_prints / total_frames, 4) if total_frames > 0 else 0.0
 
     return ArchiveStatsResponse(
         valid_roll_count=len(valid_rolls),
         total_frame_count=total_frames,
+        total_print_count=total_prints,
+        overall_keeper_rate=overall_keeper,
         earliest_captured_at=earliest,
         latest_captured_at=latest,
         stocks=stocks,
+        lenses=lenses,
     )
 
 
