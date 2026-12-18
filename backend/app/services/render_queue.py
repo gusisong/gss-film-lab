@@ -254,6 +254,7 @@ class RenderQueue:
                 return
             roll_slug = roll.slug
             raw_path = self.settings.data_root / frame.raw_relpath
+            frame_sha256 = frame.sha256
             roll_dir = self.settings.rolls_dir / roll.slug
             orig_stem = Path(frame.original_filename).stem
             frame_number = frame.frame_number
@@ -298,6 +299,7 @@ class RenderQueue:
                     dng_path=raw_path,
                     params=params,
                     output_mode=output_mode,
+                    dng_sha256=frame_sha256,
                 )
                 render_s = round(time.perf_counter() - t_render0, 3)
                 break

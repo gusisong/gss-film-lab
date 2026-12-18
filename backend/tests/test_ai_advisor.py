@@ -18,6 +18,7 @@ from app.config import Settings
 from app.services.ai_advisor import (
     _build_gemini_payload,
     _build_system_and_user_prompts,
+    build_calibration_prompt_summary,
     build_roll_color_contact_sheets,
     build_roll_exif_summary,
     recommend_roll_stocks,
@@ -78,10 +79,55 @@ def test_color_contact_sheets_chunking_up_to_36_frames(tmp_path: Path) -> None:
     assert "破圈" not in sys_prompt
     assert "zero bias for or against any classic or niche stock" in sys_prompt
     assert "Kodak Portra Endura" in sys_prompt
+    assert "fujifilm_crystal_archive_typeii" in sys_prompt
+    assert "fuji_pro_400h (+0.15 EV)" in sys_prompt
     assert "harman_phoenix_200" in sys_prompt
     assert "prep.exposure_ev" in sys_prompt
     assert "+0.15 EV" in sys_prompt
+    assert "0.10.0-stage2h-grain-fuji-calibrated" in sys_prompt
     assert "kodak_aerocolor_iv_2460 | Kodak Aerocolor 100 | C-41 Color Negative" in usr_prompt
+
+
+def test_build_calibration_prompt_summary_reads_custom_json_and_falls_back(tmp_path: Path) -> None:
+    custom_cal = tmp_path / "custom_cal.json"
+    custom_cal.write_text(
+        json.dumps(
+            {
+                "version": "9.9.9-test-cal",
+                "camera_baseline": "Leica M11",
+                "negative_defaults": {
+                    "prep_exposure_ev": 0.5,
+                    "scanner": {"chroma_noise_reduction": 42.0},
+                },
+                "positive_defaults": {
+                    "prep_exposure_ev": 0.3,
+                    "scanner": {"chroma_noise_reduction": 30.0},
+                },
+                "stock_prep_exposure_offsets_ev": {"fuji_c200": 0.2},
+                "stock_default_papers": {
+                    "kodak_portra_400": "kodak_portra_endura",
+                    "fuji_c200": "fujifilm_crystal_archive_typeii",
+                },
+                "stock_film_render_overrides": {
+                    "cinestill_800t": {"halation": {"halation_amount": 1.0}},
+                },
+                "exposure_rating_print_lift_ev": {"over_2_3": 0.15, "over_1": 0.25},
+                "process_mode_presets": {"push_1": {"rms_scale": 1.25}, "push_2": {"rms_scale": 1.5}},
+                "stock_rms_granularity": {"kodak_portra_400": [9.8, 9.8, 9.8]},
+            }
+        ),
+        encoding="utf-8",
+    )
+    summary = build_calibration_prompt_summary(custom_cal)
+    assert "9.9.9-test-cal" in summary
+    assert "Leica M11" in summary
+    assert "fuji_c200 (+0.20 EV)" in summary
+    assert "fujifilm_crystal_archive_typeii" in summary
+    assert "cinestill_800t (1)" in summary
+
+    # Missing file falls back cleanly (either default /app or repo or static fallback)
+    missing_summary = build_calibration_prompt_summary(tmp_path / "missing.json")
+    assert "House Lab Physical Print & Film Calibration Baseline" in missing_summary
 
 
 def test_gemini_thinking_config_version_aware() -> None:

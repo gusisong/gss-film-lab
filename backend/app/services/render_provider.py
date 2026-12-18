@@ -10,6 +10,7 @@ import io
 import json
 import logging
 import os
+import re
 import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
@@ -38,6 +39,10 @@ class RenderTransientError(RuntimeError):
     """Raised on network/timeout/5xx errors eligible for exponential backoff retry."""
 
 
+class StagingCacheMissError(RenderTransientError):
+    """Raised when a cached staged DNG key returns 404 from Modal and needs re-upload."""
+
+
 @dataclass(frozen=True)
 class RenderResult:
     jpeg_bytes: bytes
@@ -64,6 +69,7 @@ class RenderProvider(ABC):
         dng_path: Path,
         params: DarkroomParams,
         output_mode: OutputMode,
+        dng_sha256: str | None = None,
     ) -> RenderResult:
         """Render a raw DNG file into an sRGB ICC JPEG."""
 
@@ -130,7 +136,9 @@ class MockRenderProvider(RenderProvider):
         dng_path: Path,
         params: DarkroomParams,
         output_mode: OutputMode,
+        dng_sha256: str | None = None,
     ) -> RenderResult:
+        _ = dng_sha256
         t0 = time.perf_counter()
         norm = params.normalized()
         self.calls.append(
@@ -198,6 +206,18 @@ class MockRenderProvider(RenderProvider):
         return True, 1.2, {"status": "ok", "provider": "mock"}
 
 
+_CACHE_SHA_RE = re.compile(r"^[0-9a-f]{16,64}$")
+
+
+def _normalize_cache_sha(dng_sha256: str | None) -> str | None:
+    if not dng_sha256:
+        return None
+    clean = dng_sha256.strip().lower()
+    if not _CACHE_SHA_RE.fullmatch(clean):
+        return None
+    return clean[:24]
+
+
 class ModalRenderProvider(RenderProvider):
     """Production stateless Modal Serverless provider using symmetric Volume v2 staging."""
 
@@ -205,6 +225,8 @@ class ModalRenderProvider(RenderProvider):
         self.settings = settings
         self._last_gc_monotonic: float = 0.0
         self._proxy_disabled_until: float = 0.0
+        self._staged_dng_cache: dict[str, float] = {}
+        self._staging_locks: dict[str, asyncio.Lock] = {}
 
     def _active_proxy_url(self) -> str | None:
         proxy = self.settings.modal_http_proxy.strip()
@@ -293,6 +315,29 @@ class ModalRenderProvider(RenderProvider):
         with contextlib.suppress(Exception):
             vol.remove_file(f"/jobs/{job_id}", recursive=True)
 
+    async def _ensure_staged(
+        self,
+        dng_path: Path,
+        staging_key: str,
+        *,
+        use_cache: bool,
+        ttl_seconds: int,
+        force_upload: bool = False,
+    ) -> tuple[float, float, bool]:
+        if not use_cache:
+            gc_s, upload_s = await asyncio.to_thread(self._upload_sync, dng_path, staging_key)
+            return gc_s, upload_s, False
+
+        lock = self._staging_locks.setdefault(staging_key, asyncio.Lock())
+        async with lock:
+            now = time.monotonic()
+            cached_at = self._staged_dng_cache.get(staging_key)
+            if not force_upload and cached_at is not None and (now - cached_at) < ttl_seconds:
+                return 0.0, 0.0, True
+            gc_s, upload_s = await asyncio.to_thread(self._upload_sync, dng_path, staging_key)
+            self._staged_dng_cache[staging_key] = time.monotonic()
+            return gc_s, upload_s, False
+
     async def _invoke_endpoint(
         self,
         *,
@@ -301,6 +346,7 @@ class ModalRenderProvider(RenderProvider):
         output_key: str,
         norm: DarkroomParams,
         output_mode: OutputMode,
+        keep_staged: bool,
         return_inline: bool,
         proxy_url: str | None,
         timeout: httpx.Timeout,
@@ -314,7 +360,7 @@ class ModalRenderProvider(RenderProvider):
                 "output_mode": output_mode,
                 "use_luts": True,
             },
-            "keep_staged": False,
+            "keep_staged": keep_staged,
             "return_inline": return_inline,
         }
         client_kwargs: dict[str, Any] = {
@@ -343,6 +389,13 @@ class ModalRenderProvider(RenderProvider):
                 raise RenderAuthError(
                     status_code,
                     f"Modal rejected request with HTTP {status_code}",
+                )
+            if status_code == 404 and keep_staged:
+                err_bytes = await resp.aread()
+                err_text = err_bytes.decode("utf-8", errors="replace")[:300]
+                await asyncio.to_thread(self._cleanup_job_sync, job_id)
+                raise StagingCacheMissError(
+                    f"Modal staged DNG cache miss HTTP 404: {err_text}"
                 )
             if status_code >= 500:
                 err_bytes = await resp.aread()
@@ -385,31 +438,22 @@ class ModalRenderProvider(RenderProvider):
                 )
         return jpeg_bytes, width, height, resp_headers, body, rpc_s, download_s, cleanup_s
 
-    async def render(
+    async def _invoke_with_transport(
         self,
         *,
         job_id: str,
         dng_path: Path,
-        params: DarkroomParams,
+        staging_key: str,
+        output_key: str,
+        norm: DarkroomParams,
         output_mode: OutputMode,
-    ) -> RenderResult:
-        if not self.settings.modal_endpoint_url:
-            raise RenderAuthError(401, "MODAL_ENDPOINT_URL is not configured.")
-        if (
-            not self.settings.modal_proxy_key
-            or not self.settings.modal_proxy_secret
-            or self.settings.modal_proxy_key.startswith("wk-replace")
-        ):
-            raise RenderAuthError(401, "Modal Proxy Auth credentials are not configured.")
-
-        t_total0 = time.perf_counter()
-        norm = params.normalized()
-        staging_key = f"jobs/{job_id}/input.DNG"
-        output_key = f"jobs/{job_id}/output.jpg"
-        dng_mb = round(dng_path.stat().st_size / (1024 * 1024), 2) if dng_path.exists() else 0.0
-
-        gc_s, upload_s = await asyncio.to_thread(self._upload_sync, dng_path, staging_key)
-
+        keep_staged: bool,
+        use_cache: bool,
+        ttl: int,
+        dng_mb: float,
+        gc_s: float,
+        upload_s: float,
+    ) -> tuple[bytes, int, int, httpx.Headers, dict[str, Any], float, float, float, float, bool]:
         env_inline = os.environ.get("MODAL_RETURN_INLINE", "").strip().lower() in (
             "1",
             "true",
@@ -436,6 +480,7 @@ class ModalRenderProvider(RenderProvider):
                     output_key=output_key,
                     norm=norm,
                     output_mode=output_mode,
+                    keep_staged=keep_staged,
                     return_inline=True,
                     proxy_url=proxy_url,
                     timeout=httpx.Timeout(connect=10.0, read=60.0, write=15.0, pool=10.0),
@@ -444,8 +489,12 @@ class ModalRenderProvider(RenderProvider):
             except (httpx.TimeoutException, httpx.RequestError) as exc:
                 self._mark_proxy_unhealthy(str(exc))
                 # Re-stage input DNG in case the remote worker already unlinked it before the stream dropped.
-                _, reupload_s = await asyncio.to_thread(
-                    self._upload_sync, dng_path, staging_key
+                _, reupload_s, _ = await self._ensure_staged(
+                    dng_path,
+                    staging_key,
+                    use_cache=use_cache,
+                    ttl_seconds=ttl,
+                    force_upload=True,
                 )
                 upload_s = round(upload_s + reupload_s, 3)
                 try:
@@ -464,6 +513,7 @@ class ModalRenderProvider(RenderProvider):
                         output_key=output_key,
                         norm=norm,
                         output_mode=output_mode,
+                        keep_staged=keep_staged,
                         return_inline=False,
                         proxy_url=None,
                         timeout=direct_timeout,
@@ -490,6 +540,7 @@ class ModalRenderProvider(RenderProvider):
                     output_key=output_key,
                     norm=norm,
                     output_mode=output_mode,
+                    keep_staged=keep_staged,
                     return_inline=env_inline,
                     proxy_url=None,
                     timeout=direct_timeout,
@@ -508,6 +559,122 @@ class ModalRenderProvider(RenderProvider):
                 )
                 raise RenderTransientError(f"Modal request failed: {exc}") from exc
 
+        return (
+            jpeg_bytes,
+            width,
+            height,
+            resp_headers,
+            body,
+            rpc_s,
+            download_s,
+            cleanup_s,
+            upload_s,
+            used_proxy,
+        )
+
+    async def render(
+        self,
+        *,
+        job_id: str,
+        dng_path: Path,
+        params: DarkroomParams,
+        output_mode: OutputMode,
+        dng_sha256: str | None = None,
+    ) -> RenderResult:
+        if not self.settings.modal_endpoint_url:
+            raise RenderAuthError(401, "MODAL_ENDPOINT_URL is not configured.")
+        if (
+            not self.settings.modal_proxy_key
+            or not self.settings.modal_proxy_secret
+            or self.settings.modal_proxy_key.startswith("wk-replace")
+        ):
+            raise RenderAuthError(401, "Modal Proxy Auth credentials are not configured.")
+
+        t_total0 = time.perf_counter()
+        norm = params.normalized()
+        cache_hash = _normalize_cache_sha(dng_sha256)
+        ttl = max(0, int(self.settings.modal_staging_cache_ttl_seconds))
+        use_cache = cache_hash is not None and ttl > 0
+        staging_key = (
+            f"jobs/dng-{cache_hash}/input.DNG" if use_cache else f"jobs/{job_id}/input.DNG"
+        )
+        output_key = f"jobs/{job_id}/output.jpg"
+        keep_staged = use_cache
+        dng_mb = round(dng_path.stat().st_size / (1024 * 1024), 2) if dng_path.exists() else 0.0
+
+        gc_s, upload_s, cache_hit = await self._ensure_staged(
+            dng_path,
+            staging_key,
+            use_cache=use_cache,
+            ttl_seconds=ttl,
+        )
+
+        try:
+            (
+                jpeg_bytes,
+                width,
+                height,
+                resp_headers,
+                body,
+                rpc_s,
+                download_s,
+                cleanup_s,
+                upload_s,
+                used_proxy,
+            ) = await self._invoke_with_transport(
+                job_id=job_id,
+                dng_path=dng_path,
+                staging_key=staging_key,
+                output_key=output_key,
+                norm=norm,
+                output_mode=output_mode,
+                keep_staged=keep_staged,
+                use_cache=use_cache,
+                ttl=ttl,
+                dng_mb=dng_mb,
+                gc_s=gc_s,
+                upload_s=upload_s,
+            )
+        except StagingCacheMissError:
+            if not use_cache:
+                raise
+            self._staged_dng_cache.pop(staging_key, None)
+            gc_re, up_re, _ = await self._ensure_staged(
+                dng_path,
+                staging_key,
+                use_cache=True,
+                ttl_seconds=ttl,
+                force_upload=True,
+            )
+            gc_s = round(gc_s + gc_re, 3)
+            upload_s = round(upload_s + up_re, 3)
+            cache_hit = False
+            (
+                jpeg_bytes,
+                width,
+                height,
+                resp_headers,
+                body,
+                rpc_s,
+                download_s,
+                cleanup_s,
+                upload_s,
+                used_proxy,
+            ) = await self._invoke_with_transport(
+                job_id=job_id,
+                dng_path=dng_path,
+                staging_key=staging_key,
+                output_key=output_key,
+                norm=norm,
+                output_mode=output_mode,
+                keep_staged=keep_staged,
+                use_cache=use_cache,
+                ttl=ttl,
+                dng_mb=dng_mb,
+                gc_s=gc_s,
+                upload_s=upload_s,
+            )
+
         compute_seconds = float(
             resp_headers.get("X-Compute-Seconds", body.get("compute_seconds", 0.0))
         )
@@ -522,12 +689,14 @@ class ModalRenderProvider(RenderProvider):
             "cleanup_s": cleanup_s,
             "total_s": total_s,
             "via_proxy": 1.0 if used_proxy else 0.0,
+            "cache_hit": 1.0 if cache_hit else 0.0,
         }
         logger.info(
-            "Modal render done job=%s mode=%s stock=%s via_proxy=%s dng_mb=%.2f jpeg_mb=%.2f gc_s=%.3f upload_s=%.3f rpc_s=%.3f compute_s=%.3f cold_start_s=%.3f download_s=%.3f cleanup_s=%.3f total_s=%.3f",
+            "Modal render done job=%s mode=%s stock=%s cache_hit=%s via_proxy=%s dng_mb=%.2f jpeg_mb=%.2f gc_s=%.3f upload_s=%.3f rpc_s=%.3f compute_s=%.3f cold_start_s=%.3f download_s=%.3f cleanup_s=%.3f total_s=%.3f",
             job_id,
             output_mode,
             norm.stock,
+            cache_hit,
             used_proxy,
             dng_mb,
             jpeg_mb,

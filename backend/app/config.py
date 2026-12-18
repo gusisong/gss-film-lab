@@ -72,6 +72,8 @@ class Settings:
     deepseek_model: str = "deepseek-flash"
     deepseek_api_base: str = "https://api.deepseek.com"
     ai_advisor_timeout_seconds: int = 150
+    modal_staging_cache_ttl_seconds: int = 2700
+    house_calibration_path: Path | None = None
 
     @property
     def db_dir(self) -> Path:
@@ -137,6 +139,9 @@ class Settings:
             modal_max_concurrency=_env_int("MODAL_MAX_CONCURRENCY", 4),
             modal_timeout_seconds=_env_int("MODAL_TIMEOUT_SECONDS", 120),
             modal_scaledown_window_seconds=_env_int("MODAL_SCALEDOWN_WINDOW_SECONDS", 20),
+            modal_staging_cache_ttl_seconds=max(
+                0, _env_int("MODAL_STAGING_CACHE_TTL_SECONDS", 2700)
+            ),
             modal_monthly_budget_usd=_env_float("MODAL_MONTHLY_BUDGET_USD", 30.0),
             modal_warn_ratio=_env_float("MODAL_WARN_RATIO", 0.80),
             modal_halt_ratio=_env_float("MODAL_HALT_RATIO", 0.90),
@@ -180,5 +185,10 @@ class Settings:
             .rstrip("/"),
             ai_advisor_timeout_seconds=max(
                 5, _env_int("AI_ADVISOR_TIMEOUT_SECONDS", 150)
+            ),
+            house_calibration_path=(
+                Path(raw_cal).resolve()
+                if (raw_cal := os.environ.get("HOUSE_CALIBRATION_PATH", "").strip())
+                else None
             ),
         )

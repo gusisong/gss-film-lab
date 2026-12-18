@@ -2976,6 +2976,19 @@ body::-webkit-scrollbar {
   color: var(--accent-safelight-bright);
 }
 
+.sleeve-rx-pip {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  z-index: 4;
+  width: 4.5px;
+  height: 4.5px;
+  border-radius: 50%;
+  background: var(--accent-champagne, #c2a679);
+  box-shadow: 0 0 0 1px rgba(10, 10, 12, 0.72);
+  pointer-events: none;
+}
+
 .ws-bottom-dock {
   flex-shrink: 0;
   max-width: 1120px;
@@ -4610,6 +4623,22 @@ body::-webkit-scrollbar {
 
 .l2-drawer-collapse-btn svg {
   transform: rotate(180deg);
+}
+
+.l2-rx-pill {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  border-radius: 3px;
+  color: var(--accent-champagne, #c2a679);
+  border-color: rgba(194, 166, 121, 0.42);
+}
+
+.l2-rx-pill.is-active {
+  color: #161411;
+  background: var(--accent-safelight-bright);
+  border-color: var(--accent-safelight-bright);
 }
 
 .l2-drawer-body {
@@ -6380,15 +6409,71 @@ body::-webkit-scrollbar {
 
 .printer-journal-rx-row {
   display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding-bottom: 7px;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 6px 0 8px;
   border-bottom: 1px dotted rgba(94, 74, 48, 0.24);
 }
 
+.printer-journal-rx-row.is-actionable {
+  width: 100%;
+  border: none;
+  border-bottom: 1px dotted rgba(94, 74, 48, 0.24);
+  background: transparent;
+  text-align: left;
+  padding: 7px 6px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background 140ms ease;
+}
+
+.printer-journal-rx-row.is-actionable:active,
+.printer-journal-rx-row.is-actionable:hover {
+  background: rgba(84, 68, 46, 0.14);
+}
+
 .printer-journal-rx-row:last-child {
-  padding-bottom: 0;
+  padding-bottom: 4px;
   border-bottom: none;
+}
+
+.printer-journal-rx-thumb {
+  width: 51px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 2px;
+  overflow: hidden;
+  background: #1a1612;
+  border: 1px solid rgba(47, 38, 28, 0.45);
+  margin-top: 2px;
+  position: relative;
+}
+
+.printer-journal-rx-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.printer-journal-rx-thumb img.is-portrait-ccw {
+  transform: rotate(90deg) scale(1.5);
+}
+
+.printer-journal-rx-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.printer-journal-rx-cue {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: #6b563c;
+  margin-left: 2px;
 }
 
 .printer-journal-rx-head {

@@ -205,7 +205,8 @@ def test_render_generation_optimistic_lock_discards_stale_output(
             self.release_first = asyncio.Event()
             self.calls = 0
 
-        async def render(self, *, job_id, dng_path, params, output_mode) -> RenderResult:
+        async def render(self, *, job_id, dng_path, params, output_mode, dng_sha256=None) -> RenderResult:
+            _ = dng_sha256
             self.calls += 1
             call_no = self.calls
             if call_no == 1:
@@ -270,3 +271,113 @@ def test_render_generation_optimistic_lock_discards_stale_output(
         assert contact_path.read_bytes().endswith(b"CALL_2")
     finally:
         queue.provider = orig_provider
+
+
+def test_modal_staging_cache_reuses_sha256_and_recovers_on_404(
+    tmp_path: Path, monkeypatch
+) -> None:
+    import asyncio
+    import json
+    from dataclasses import replace
+
+    import httpx
+
+    from app.schemas import DarkroomParams
+    from app.services.render_provider import ModalRenderProvider
+
+    dng_path = tmp_path / "CACHE.DNG"
+    dng_path.write_bytes(b"II*\x00" + b"\x00" * 512)
+    sha = "a1b2c3d4e5f60718293a4b5c6d7e8f90" * 2
+
+    settings = replace(
+        Settings.from_env(),
+        data_root=tmp_path,
+        modal_endpoint_url="https://modal.example.invalid/render",
+        modal_proxy_key="wk-test-key",
+        modal_proxy_secret="ws-test-secret",
+        modal_staging_cache_ttl_seconds=2700,
+    )
+    provider = ModalRenderProvider(settings)
+
+    upload_keys: list[str] = []
+    monkeypatch.setattr(
+        provider,
+        "_upload_sync",
+        lambda _p, key: (upload_keys.append(key) or (0.0, 0.2)),
+    )
+    fake_jpeg = b"\xff\xd8\xff\xe0CACHED\xff\xd9"
+    cleaned_jobs: list[str] = []
+    monkeypatch.setattr(
+        provider,
+        "_download_and_cleanup_sync",
+        lambda jid, _out: (cleaned_jobs.append(jid) or (fake_jpeg, 0.1, 0.05)),
+    )
+    monkeypatch.setattr(
+        provider,
+        "_cleanup_job_sync",
+        lambda jid: cleaned_jobs.append(f"err:{jid}"),
+    )
+
+    payloads: list[dict[str, object]] = []
+    return_404_once = {"flag": False}
+    orig_async_client = httpx.AsyncClient
+
+    class _PatchedClient(orig_async_client):
+        def __init__(self, *args, **kwargs):
+            def _handler(request: httpx.Request) -> httpx.Response:
+                body = json.loads(request.content.decode("utf-8"))
+                payloads.append(body)
+                if return_404_once["flag"]:
+                    return_404_once["flag"] = False
+                    return httpx.Response(404, json={"detail": "staged missing"})
+                return httpx.Response(
+                    200,
+                    json={"width": 1200, "height": 800, "compute_seconds": 1.2},
+                    headers={"X-Compute-Seconds": "1.2", "X-Engine-Commit": "91bf26d842"},
+                )
+
+            kwargs["transport"] = httpx.MockTransport(_handler)
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", _PatchedClient)
+
+    async def _run_concurrent_and_404() -> None:
+        r1, r2 = await asyncio.gather(
+            provider.render(
+                job_id="job-c1",
+                dng_path=dng_path,
+                params=DarkroomParams(stock="kodak_portra_400"),
+                output_mode="contact",
+                dng_sha256=sha,
+            ),
+            provider.render(
+                job_id="job-c2",
+                dng_path=dng_path,
+                params=DarkroomParams(stock="kodak_ektar_100"),
+                output_mode="contact",
+                dng_sha256=sha,
+            ),
+        )
+        assert r1.jpeg_bytes == fake_jpeg
+        assert r2.jpeg_bytes == fake_jpeg
+        assert len(upload_keys) == 1
+        assert upload_keys[0] == f"jobs/dng-{sha[:24]}/input.DNG"
+        assert payloads[0]["keep_staged"] is True
+        assert payloads[0]["output_key"] != payloads[1]["output_key"]
+        assert sorted([r1.stage_timings["cache_hit"], r2.stage_timings["cache_hit"]]) == [0.0, 1.0]
+
+        # Simulate remote cache miss -> 404 triggers invalidation + single re-upload + retry
+        return_404_once["flag"] = True
+        r3 = await provider.render(
+            job_id="job-c3",
+            dng_path=dng_path,
+            params=DarkroomParams(stock="kodak_portra_160"),
+            output_mode="contact",
+            dng_sha256=sha,
+        )
+        assert r3.jpeg_bytes == fake_jpeg
+        assert r3.stage_timings["cache_hit"] == 0.0
+        assert len(upload_keys) == 2
+        assert "err:job-c3" in cleaned_jobs
+
+    asyncio.run(_run_concurrent_and_404())

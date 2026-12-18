@@ -228,8 +228,136 @@ def _process_label(stock_id: str) -> str:
     return "C-41 Color Negative"
 
 
+def _resolve_house_calibration_path(configured: Path | None = None) -> Path | None:
+    """Locate house_calibration.json from explicit config, container /app, or repo modal_worker."""
+    candidates: list[Path] = []
+    if configured is not None:
+        candidates.append(configured)
+    candidates.append(Path("/app/house_calibration.json"))
+    candidates.append(
+        Path(__file__).resolve().parents[3] / "modal_worker" / "profiles" / "house_calibration.json"
+    )
+    for path in candidates:
+        if path.is_file():
+            return path
+    return None
+
+
+def _format_signed_ev(val: float) -> str:
+    return f"+{val:.2f} EV" if val >= 0 else f"{val:.2f} EV"
+
+
+def build_calibration_prompt_summary(calibration_path: Path | None = None) -> str:
+    """Build Section 3 calibration summary directly from house_calibration.json (single source of truth)."""
+    resolved = _resolve_house_calibration_path(calibration_path)
+    if resolved is None:
+        return (
+            "3. House Lab Physical Print & Film Calibration Baseline:\n"
+            "   - Leica M10 RAW alignment & glare-free paper calibration: negative prep.exposure_ev (+0.85 EV), "
+            "E-6 slide prep.exposure_ev (+0.65 EV), Fuji C-41 prep offset (+0.15 EV), negative viewing glare disabled, scanner white_correction enabled.\n"
+            "   - Print papers & E-6 scanning: Kodak/CineStill/Harman C-41 negatives print on Kodak Portra Endura (`kodak_portra_endura`); "
+            "Fujifilm C-41 negatives (fuji_pro_400h, fuji_superia_xtra_400, fuji_c200) print on Fujifilm Crystal Archive Type II (`fujifilm_crystal_archive_typeii`); "
+            "Kodak Vision3 ECN-2 stocks print on Kodak 2383 (`kodak_2383`); all 7 B&W stocks print on Ilford Multigrade RC Deluxe Grade 2 (`ilford_mgrc_deluxe_grade2`); E-6 slides use SCAN_FILM.\n"
+            "   - Emulsion scatter is active on all 27 stocks; back-reflection red halation is enabled exclusively on un-remjet / weak-AHU stocks "
+            "(cinestill_400d, cinestill_800t, harman_phoenix_200, kodak_aerocolor_iv_2460).\n"
+            "   - Overexposure rating & print lift: over_2_3 / over_1 retain gentle Frontier/Noritsu-like print lift (+0.15 EV / +0.25 EV).\n"
+            "   - 35mm silver-halide grain follows the lab's calibrated per-stock 35mm ladder; push_1 (~1.25x) and push_2 (~1.50x) scale grain and contrast.\n"
+        )
+
+    try:
+        cal = json.loads(resolved.read_text(encoding="utf-8"))
+    except Exception:
+        return build_calibration_prompt_summary(None) if calibration_path is not None else ""
+
+    version = str(cal.get("version", "unknown"))
+    camera_baseline = str(cal.get("camera_baseline", "Leica M10"))
+    neg_defaults = cal.get("negative_defaults") or {}
+    pos_defaults = cal.get("positive_defaults") or {}
+    neg_prep = float(neg_defaults.get("prep_exposure_ev", 0.85))
+    pos_prep = float(pos_defaults.get("prep_exposure_ev", 0.65))
+    prep_offsets = cal.get("stock_prep_exposure_offsets_ev") or {}
+    prep_offset_desc = (
+        ", ".join(f"{sid} ({_format_signed_ev(float(ev))})" for sid, ev in prep_offsets.items())
+        if isinstance(prep_offsets, dict) and prep_offsets
+        else "none"
+    )
+
+    neg_scanner = neg_defaults.get("scanner") or {}
+    pos_scanner = pos_defaults.get("scanner") or {}
+    neg_cnr = float(neg_scanner.get("chroma_noise_reduction", 50.0))
+    pos_cnr = float(pos_scanner.get("chroma_noise_reduction", 40.0))
+
+    stock_papers = cal.get("stock_default_papers") or {}
+    by_paper: dict[str, list[str]] = defaultdict(list)
+    for sid, paper in stock_papers.items():
+        by_paper[str(paper)].append(str(sid))
+
+    paper_display_names = {
+        "kodak_portra_endura": "Kodak Portra Endura",
+        "fujifilm_crystal_archive_typeii": "Fujifilm Crystal Archive Type II",
+        "kodak_2383": "Kodak 2383",
+        "ilford_mgrc_deluxe_grade2": "Ilford Multigrade RC Deluxe Grade 2",
+    }
+    paper_clauses: list[str] = []
+    for paper_id in (
+        "kodak_portra_endura",
+        "fujifilm_crystal_archive_typeii",
+        "kodak_2383",
+        "ilford_mgrc_deluxe_grade2",
+    ):
+        stocks_for_paper = by_paper.get(paper_id, [])
+        if stocks_for_paper:
+            label = paper_display_names.get(paper_id, paper_id)
+            paper_clauses.append(
+                f"{', '.join(stocks_for_paper)} print on {label} (`{paper_id}`)"
+            )
+    for paper_id, stocks_for_paper in by_paper.items():
+        if paper_id not in paper_display_names and stocks_for_paper:
+            paper_clauses.append(f"{', '.join(stocks_for_paper)} print on `{paper_id}`")
+
+    film_render_overrides = cal.get("stock_film_render_overrides") or {}
+    halation_stocks: list[str] = []
+    for sid, ov in film_render_overrides.items():
+        if isinstance(ov, dict):
+            hal = ov.get("halation") or {}
+            if isinstance(hal, dict) and float(hal.get("halation_amount", 0.0) or 0.0) > 0:
+                amt = float(hal["halation_amount"])
+                halation_stocks.append(f"{sid} ({amt:g})")
+
+    lift_map = cal.get("exposure_rating_print_lift_ev") or {}
+    lift_2_3 = _format_signed_ev(float(lift_map.get("over_2_3", 0.15)))
+    lift_1 = _format_signed_ev(float(lift_map.get("over_1", 0.25)))
+
+    proc_presets = cal.get("process_mode_presets") or {}
+    push1_rms = float((proc_presets.get("push_1") or {}).get("rms_scale", 1.25))
+    push2_rms = float((proc_presets.get("push_2") or {}).get("rms_scale", 1.50))
+
+    rms_map = cal.get("stock_rms_granularity") or {}
+    c41_samples = [
+        f"{sid}: {rms_map[sid][0]:g}"
+        for sid in ("kodak_ektar_100", "kodak_portra_160", "fuji_pro_400h", "kodak_portra_400", "kodak_portra_800", "harman_phoenix_200")
+        if isinstance(rms_map.get(sid), list) and rms_map[sid]
+    ]
+
+    return (
+        f"3. House Lab Physical Print & Film Calibration Baseline (`{version}`):\n"
+        f"   - {camera_baseline} RAW alignment & glare-free calibration: linear RAW input is pre-aligned via prep.exposure_ev "
+        f"({_format_signed_ev(neg_prep)} for negatives, {_format_signed_ev(pos_prep)} for E-6 slides; per-stock prep offsets: {prep_offset_desc}) "
+        "with negative print viewing glare disabled and scanner white_correction enabled, ensuring clean paper whites and open slide shadows.\n"
+        f"   - Print papers & E-6 scanning: {'; '.join(paper_clauses)}; E-6 slides (fuji_provia_100f, kodak_ektachrome_e100, fuji_velvia_50) use direct SCAN_FILM for D50 lightbox fidelity.\n"
+        f"   - Emulsion scatter & halation: emulsion scatter is active across all 27 stocks; back-reflection red halation is enabled exclusively on {', '.join(halation_stocks) or 'none'}.\n"
+        f"   - Overexposure rating & print lift: over_2_3 / over_1 push negatives into their overexposure sweet spot while retaining gentle Frontier/Noritsu-like print lift ({lift_2_3} / {lift_1}); per-frame brightness rescues still use exposure_ev.\n"
+        f"   - 35mm silver-halide grain & CNR: 24MP prints apply calibrated 35mm RMS grain ({', '.join(c41_samples)}) with luminance-preserving chroma noise reduction "
+        f"(C-41 base {neg_cnr:g}, E-6 {pos_cnr:g}, B&W 0); push_1 ({push1_rms:.2f}x) and push_2 ({push2_rms:.2f}x) scale grain and contrast.\n"
+    )
+
+
 def _build_system_and_user_prompts(
-    roll_title: str, frames: list[Frame], sheet_count: int
+    roll_title: str,
+    frames: list[Frame],
+    sheet_count: int,
+    *,
+    calibration_path: Path | None = None,
 ) -> tuple[str, str]:
     catalog_lines = [
         f"- {sid} | {STOCK_CATALOG[sid].display_name} | {_process_label(sid)}"
@@ -256,13 +384,8 @@ def _build_system_and_user_prompts(
         "   - exposure_ev: -2.0 to +2.0 in 0.1 EV steps (for negatives: enlarger print exposure correction; for E-6 slides: exposure compensation before positive curve; positive EV brightens dark frames, negative EV tames blown highlights).\n"
         "   - diffusion: \"none\" | \"bpm_1_8\" (Black Pro-Mist 1/8, subtle halation glow & highlight softening) | \"bpm_1_4\" (Black Pro-Mist 1/4, stronger dreamy highlight bloom).\n"
         "   - color_temp: \"none\" | \"80a\" | \"80b\" (cooling Mired filters for warm tungsten indoor scenes) | \"85\" | \"85b\" (warming Mired filters for cool shade/overcast). B&W stocks ignore color_temp (keep \"none\").\n"
-        "3. House Lab Physical Print & Film Calibration Baseline (Stage 2G):\n"
-        "   - Leica M10 RAW alignment & glare-free paper calibration: Leica M10 linear RAW input is pre-aligned via prep.exposure_ev (+0.85 EV for negatives, +0.65 EV for E-6 slides) with negative viewing glare disabled and scanner white_correction enabled, ensuring clean paper whites and rich open slide shadows without blowing highlights.\n"
-        "   - Print papers & E-6 scanning: all C-41 color negatives (Kodak, Fujifilm C-41, CineStill, Harman Phoenix 200, Aerocolor IV 2460) print on soft-contrast Kodak Portra Endura RA-4 paper; Kodak Vision3 ECN-2 stocks print on Kodak 2383; all 7 B&W stocks print on Ilford Multigrade RC Deluxe Grade 2; E-6 slides are scanned directly (SCAN_FILM) for high-contrast D50 lightbox fidelity.\n"
-        "   - Emulsion scatter is active on all 27 stocks; back-reflection red halation is enabled exclusively on un-remjet / weak-AHU stocks (cinestill_400d, cinestill_800t, harman_phoenix_200, kodak_aerocolor_iv_2460).\n"
-        "   - Overexposure rating & print lift: raising exposure_rating (over_2_3 / over_1) pushes negatives into their overexposure sweet spot (creamy highlights, clean open shadows) and retains a gentle Frontier/Noritsu-like airy print lift (+0.15 EV / +0.25 EV); larger per-frame brightness rescues still use per-frame exposure_ev.\n"
-        "   - 35mm silver-halide grain follows the lab's calibrated per-stock 35mm ladder (luminance-dominant on 24MP prints); push_1 (~1.25x) and push_2 (~1.50x) scale grain and contrast.\n\n"
-        "=== OUTPUT JSON SCHEMA ===\n"
+        + build_calibration_prompt_summary(calibration_path)
+        + "\n=== OUTPUT JSON SCHEMA ===\n"
         "Return ONLY a single valid JSON object:\n"
         "{\n"
         '  "master_journal": {\n'
@@ -753,7 +876,10 @@ async def recommend_roll_stocks(
         return rec, {"elapsed_seconds": round(time.monotonic() - t0, 3), "attempts": []}
 
     system_prompt, user_prompt = _build_system_and_user_prompts(
-        roll_title, frames, len(sheets)
+        roll_title,
+        frames,
+        len(sheets),
+        calibration_path=settings.house_calibration_path,
     )
     thinking_level = thinking_level_override or settings.gemini_thinking_level
 

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useBottomDrawerDrag } from "../hooks/useBottomDrawerDrag";
 import {
   AiFrameAdjustmentNote,
@@ -6,6 +6,7 @@ import {
   AiRollRecommendation,
   AiStockRecommendationItem,
   ExposureRating,
+  FrameRecord,
   ProcessMode,
   StockId,
   getStockMeta,
@@ -21,6 +22,7 @@ interface PrinterNoteDrawerProps {
   rawPurged?: boolean;
   rollTitle: string;
   frameCount: number;
+  frames?: FrameRecord[];
   currentStock: StockId;
   currentExposureRating: ExposureRating;
   currentProcessMode: ProcessMode;
@@ -29,6 +31,7 @@ interface PrinterNoteDrawerProps {
   error: string | null;
   busy?: boolean;
   onRequestRecommendation: (forceRefresh: boolean) => Promise<void>;
+  onJumpToFrameRx?: (frame: FrameRecord, note: AiFrameAdjustmentNote) => void;
   onDevelop: (payload: {
     stock: StockId;
     exposure_rating: ExposureRating;
@@ -124,6 +127,7 @@ export function PrinterNoteDrawer({
   rawPurged = false,
   rollTitle,
   frameCount,
+  frames = [],
   currentStock,
   currentExposureRating,
   currentProcessMode,
@@ -132,6 +136,7 @@ export function PrinterNoteDrawer({
   error,
   busy = false,
   onRequestRecommendation,
+  onJumpToFrameRx,
   onDevelop,
   onClose,
 }: PrinterNoteDrawerProps) {
@@ -151,6 +156,14 @@ export function PrinterNoteDrawer({
   const lampRafRef = useRef<number | null>(null);
   const activeTierRef = useRef(activeTier);
   activeTierRef.current = activeTier;
+
+  const frameByNumber = useMemo(() => {
+    const map = new Map<string, FrameRecord>();
+    for (const f of frames) {
+      map.set(f.frame_number.trim().toUpperCase(), f);
+    }
+    return map;
+  }, [frames]);
 
   const rawItems = recommendation?.recommendations ?? [];
   const orderedItems = [...rawItems].sort(
@@ -500,21 +513,74 @@ export function PrinterNoteDrawer({
                 <section className="printer-journal-section">
                   <h4 className="printer-journal-heading">04 · 单帧放大机精修处方</h4>
                   <div className="printer-journal-rx-list">
-                    {journal.frame_notes.map((fn, idx) => (
-                      <div key={`${fn.frame_number}-${idx}`} className="printer-journal-rx-row">
-                        <div className="printer-journal-rx-head">
-                          <span className="printer-journal-rx-frame mono">{fn.frame_number}</span>
-                          <div className="printer-journal-rx-tags">
-                            {formatFrameRxTags(fn).map((tag) => (
-                              <span key={tag} className="printer-journal-rx-tag mono">
-                                {tag}
-                              </span>
-                            ))}
+                    {journal.frame_notes.map((fn, idx) => {
+                      const targetFrame = frameByNumber.get(fn.frame_number.trim().toUpperCase());
+                      const thumbUrl =
+                        targetFrame?.contact_thumb_url ??
+                        targetFrame?.latent_thumb_url ??
+                        targetFrame?.contact_url ??
+                        targetFrame?.latent_url ??
+                        null;
+                      const isPortrait =
+                        !!targetFrame && targetFrame.height > targetFrame.width;
+                      const clickable = !!targetFrame && !!onJumpToFrameRx;
+
+                      const content = (
+                        <>
+                          {thumbUrl && (
+                            <div className="printer-journal-rx-thumb" aria-hidden="true">
+                              <img
+                                src={thumbUrl}
+                                alt=""
+                                className={isPortrait ? "is-portrait-ccw" : ""}
+                                loading="lazy"
+                                draggable={false}
+                              />
+                            </div>
+                          )}
+                          <div className="printer-journal-rx-content">
+                            <div className="printer-journal-rx-head">
+                              <span className="printer-journal-rx-frame mono">{fn.frame_number}</span>
+                              <div className="printer-journal-rx-tags">
+                                {formatFrameRxTags(fn).map((tag) => (
+                                  <span key={tag} className="printer-journal-rx-tag mono">
+                                    {tag}
+                                  </span>
+                                ))}
+                                {clickable && (
+                                  <span className="printer-journal-rx-cue mono">LOUPE →</span>
+                                )}
+                              </div>
+                            </div>
+                            <p className="printer-journal-rx-reason">{fn.reason_zh}</p>
                           </div>
+                        </>
+                      );
+
+                      return clickable ? (
+                        <button
+                          key={`${fn.frame_number}-${idx}`}
+                          type="button"
+                          className="printer-journal-rx-row is-actionable"
+                          onClick={() => {
+                            playMechanicalSound("detent");
+                            if (bodyRef.current) {
+                              savePrinterNoteUiMemory(rollId, {
+                                viewMode: "journal",
+                                scrollTop: bodyRef.current.scrollTop,
+                              });
+                            }
+                            onJumpToFrameRx(targetFrame, fn);
+                          }}
+                        >
+                          {content}
+                        </button>
+                      ) : (
+                        <div key={`${fn.frame_number}-${idx}`} className="printer-journal-rx-row">
+                          {content}
                         </div>
-                        <p className="printer-journal-rx-reason">{fn.reason_zh}</p>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </section>
               )}

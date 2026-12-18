@@ -41,6 +41,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libimage-exiftool-perl \
     curl \
     sqlite3 \
+    fonts-dejavu-core \
+    fonts-wqy-microhei \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -50,6 +52,7 @@ RUN pip install --no-cache-dir -r /app/requirements.txt
 
 COPY --from=film35-builder /tmp/negs/target/release/film35 /usr/local/bin/film35
 COPY --from=film35-builder /tmp/negs/data/borders/35mm/material.png /opt/film35/data/borders/35mm/material.png
+COPY modal_worker/profiles/house_calibration.json /app/house_calibration.json
 COPY backend/alembic.ini /app/alembic.ini
 COPY backend/alembic /app/alembic
 COPY backend/app /app/app
