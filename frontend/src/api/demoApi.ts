@@ -1148,9 +1148,9 @@ export class DemoFilmLabApi implements FilmLabApi {
           exposure_rating: "over_2_3",
           process_mode: "normal",
           note_en:
-            "Gentle golden-hour warmth and crisp M-glass transitions across these frames invite **Kodak Vision3 50D** rated two-thirds over. Its creamy highlight shoulder keeps bright walls luminous without losing delicate skin micro-contrast.",
+            "Gentle golden-hour warmth and crisp M-glass transitions across these frames invite **Kodak Vision3 50D** rated two-thirds over. Its creamy highlight shoulder holds bright limestone walls luminous while keeping delicate skin micro-contrast, fine daylight grain, and open shaded arcades effortlessly balanced.",
           note_zh:
-            "整卷光线柔和且明暗层次舒展，很适合用 **Kodak Vision3 50D** 过曝两档分之二冲印。细润如丝的颗粒与温柔的高光滚落，能把日落余温与徕卡镜头的通透感一并留住。",
+            "整卷晴日高光与骑楼阴影反差明快，最适合以 **Kodak Vision3 50D** 过曝两档分之二常冲定调。先在线性区把暗部稳稳抬离趾部，再依靠柔顺的电影肩区护住天空与白墙细节，细润如丝的颗粒配合徕卡镜头的通透微反差极具呼吸感。",
         },
         {
           tier: "character",
@@ -1158,9 +1158,9 @@ export class DemoFilmLabApi implements FilmLabApi {
           exposure_rating: "box",
           process_mode: "normal",
           note_en:
-            "If you want a fresher palette outside your usual rotation, **Kodak Aerocolor 2460** gives remarkably clean neutral whites and punchy primary accents that make street signage and foliage sing.",
+            "If you want a fresher palette outside your usual rotation, **Kodak Aerocolor 2460** gives remarkably clean neutral whites, crisp aerial clarity, and punchy primary accents. Keeping it at box speed preserves decisive street contrast and lets signage and foliage sing cleanly.",
           note_zh:
-            "如果想跳出平时常用的胶卷舒适区，强烈建议试试 **Kodak Aerocolor 2460**——航空负片特有的清澈白平衡与明快红蓝表现，会让整卷街景多一份罕见的现代电影质感。",
+            "如果想跳出平时常用的胶卷舒适区，强烈建议试试 **Kodak Aerocolor 2460**——无橙色色罩的航空负片带来罕见的清澈白平衡与明快色彩分离，原速常冲就能让街景里的红黄标识、水域蓝调与绿意显得格外干净立体，多一分现代电影感。",
         },
         {
           tier: "alternate",
@@ -1168,9 +1168,9 @@ export class DemoFilmLabApi implements FilmLabApi {
           exposure_rating: "box",
           process_mode: "normal",
           note_en:
-            "Stripping away color reveals calm architectural geometry across this roll; **Fujifilm Acros 100 II** brings velvety deep shadows and pristine silver separation for quiet evening studies.",
+            "Stripping away color reveals calm architectural geometry across this roll; **Fujifilm Acros 100 II** brings velvety deep shadows, luminous stone midtones, and pristine orthopanchromatic silver separation for quiet evening studies without distracting chromatic noise.",
           note_zh:
-            "抽离色彩后，这卷画面里的光影线条其实非常克制耐看；改用 **Fujifilm Acros 100 II** 显影，能得到深邃丝绒般的暗部与近乎无颗粒的银盐质感。",
+            "抽离色彩后，这卷画面里的光影线条与几何节律其实非常耐看；改用 **Fujifilm Acros 100 II** 原速常冲显影，能得到如丝绒般深邃的黑位与近乎无颗粒的细腻银盐阶调，将复杂的午后强光与阴影稳稳收拢为安静耐看的黑白纪实。",
         },
       ],
     };

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   AiStockRecommendationItem,
   ExposureRating,
@@ -183,7 +184,7 @@ export function TestStripModal({
     }
   };
 
-  return (
+  const modalNode = (
     <div
       className="test-strip-backdrop"
       role="dialog"
@@ -500,4 +501,6 @@ export function TestStripModal({
       </footer>
     </div>
   );
+
+  return typeof document !== "undefined" ? createPortal(modalNode, document.body) : modalNode;
 }

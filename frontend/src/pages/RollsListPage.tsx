@@ -64,7 +64,7 @@ function getTodayRollTitle(): string {
   const y = now.getFullYear();
   const m = String(now.getMonth() + 1).padStart(2, "0");
   const d = String(now.getDate()).padStart(2, "0");
-  return `${y}.${m}.${d}`;
+  return `${y}.${m}.${d} NEW ROLL`;
 }
 
 function formatYearMonthDisplay(ym: string): string {
@@ -794,7 +794,7 @@ export function RollsListPage({
         </div>
       )}
 
-      {/* Minimalist Create Roll Modal */}
+      {/* Minimalist 1-Step Create Roll Confirmation Modal */}
       {showCreate && (
         <div
           className="modal-overlay"
@@ -807,22 +807,12 @@ export function RollsListPage({
         >
           <form className="modal-card modal-card-compact" onSubmit={(e) => void handleSubmit(e)}>
             <div className="modal-head-row">
-              <span className="modal-code-title mono">LOAD ROLL</span>
+              <span className="modal-code-title mono">LOAD NEW ROLL</span>
             </div>
 
-            <div className="control-block">
-              <label className="control-label mono" htmlFor="roll-title-input">
-                <span>ROLL LABEL</span>
-              </label>
-              <input
-                id="roll-title-input"
-                type="text"
-                className="text-input mono"
-                placeholder="YYYY.MM.DD"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                autoFocus
-              />
+            <div className="create-roll-preview">
+              <span className="create-roll-title mono">{title}</span>
+              <span className="create-roll-hint mono">TAP LABEL INSIDE SLEEVE TO RENAME</span>
             </div>
 
             <div className="modal-actions-row">
@@ -834,7 +824,7 @@ export function RollsListPage({
               >
                 CANCEL
               </button>
-              <button type="submit" className="btn btn-primary mono" disabled={submitting}>
+              <button type="submit" className="btn btn-primary mono" disabled={submitting} autoFocus>
                 {submitting ? "LOADING..." : "LOAD"}
               </button>
             </div>

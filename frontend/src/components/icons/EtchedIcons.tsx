@@ -365,3 +365,15 @@ export function IconContactSheet({ size = 15, className, ...rest }: EtchedIconPr
     </svg>
   );
 }
+
+/** Tier 2: Fold tri-fold stationery Print Log back into card deck */
+export function IconFoldLetter({ size = 15, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <rect x="2.75" y="2.25" width="12.5" height="13.5" />
+      <line x1="2.75" y1="9" x2="15.25" y2="9" />
+      <polyline points="6.25 4.75 9 7.25 11.75 4.75" />
+      <polyline points="6.25 13.25 9 10.75 11.75 13.25" />
+    </svg>
+  );
+}

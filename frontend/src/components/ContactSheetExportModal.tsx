@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { DarkroomToast, DarkroomToastMessage } from "./DarkroomToast";
 import { IconBack, IconExportTray } from "./icons/EtchedIcons";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
@@ -120,7 +121,7 @@ export function ContactSheetExportModal({
     }
   };
 
-  return (
+  const modalNode = (
     <div
       className="contact-sheet-modal-backdrop"
       role="dialog"
@@ -208,4 +209,6 @@ export function ContactSheetExportModal({
       </footer>
     </div>
   );
+
+  return typeof document !== "undefined" ? createPortal(modalNode, document.body) : modalNode;
 }

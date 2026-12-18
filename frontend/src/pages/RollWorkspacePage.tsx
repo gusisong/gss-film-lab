@@ -13,7 +13,6 @@ import {
   IconShieldAlert,
   IconSleeve6x6,
   IconTrash,
-  IconUpload,
 } from "../components/icons/EtchedIcons";
 import { DevelopRollOptions, filmLabApi } from "../api/client";
 import {
@@ -568,7 +567,7 @@ export function RollWorkspacePage({
   );
 
   // Build physical 6x6 sleeve slots preserving frozen frame_index positions (1..36)
-  const { sleeveRows, populatedStrips, stripIndexMap } = useMemo(() => {
+  const { sleeveRows, populatedStrips, stripIndexMap, maxFrameIndex } = useMemo(() => {
     const byIndex = new Map<number, FrameRecord>();
     let maxIdx = 0;
     for (const f of roll.frames) {
@@ -600,8 +599,18 @@ export function RollWorkspacePage({
       }
     }
 
-    return { sleeveRows: rows, populatedStrips: popStrips, stripIndexMap: idxMap };
+    return {
+      sleeveRows: rows,
+      populatedStrips: popStrips,
+      stripIndexMap: idxMap,
+      maxFrameIndex: maxIdx,
+    };
   }, [roll.frames]);
+
+  const nextLoadSlot =
+    !roll.raw_purged && !roll.is_full && roll.frames.length > 0 && maxFrameIndex < 36
+      ? maxFrameIndex + 1
+      : null;
 
   useEffect(() => {
     if (stripIndex !== null && populatedStrips.length === 0) {
@@ -1195,14 +1204,16 @@ export function RollWorkspacePage({
       <div className="ws-sticky-header">
         <header className="ws-topbar">
           <div className="ws-topbar-inner">
-            <button
-              type="button"
-              className="topbar-icon-btn"
-              onClick={onBack}
-              aria-label="Back to Dry Cabinet"
-            >
-              <IconBack size={20} />
-            </button>
+            <div className="ws-topbar-left">
+              <button
+                type="button"
+                className="topbar-icon-btn"
+                onClick={onBack}
+                aria-label="Back to Dry Cabinet"
+              >
+                <IconBack size={20} />
+              </button>
+            </div>
 
             <div className="ws-mode-switch" role="tablist" aria-label="Workspace View">
               <span
@@ -1240,118 +1251,117 @@ export function RollWorkspacePage({
               </button>
             </div>
 
-            <div className="overflow-menu-wrap">
-              <button
-                type="button"
-                className="topbar-icon-btn"
-                aria-label="Roll Actions"
-                aria-expanded={showOverflow}
-                onClick={() => setShowOverflow((v) => !v)}
-              >
-                <IconMore size={18} />
-              </button>
-
-              {showOverflow && (
-                <div className="overflow-menu mono" role="menu">
-                  <button
-                    type="button"
-                    className="overflow-item"
-                    onClick={handleOpenRenameModal}
-                  >
-                    <IconPencil size={14} />
-                    <span>RENAME</span>
-                  </button>
-                  {roll.total_frames > 0 && (
-                    <button
-                      type="button"
-                      className="overflow-item"
-                      onClick={() => {
-                        setShowOverflow(false);
-                        playMechanicalSound("detent");
-                        setShowContactSheet(true);
-                      }}
-                    >
-                      <IconContactSheet size={14} />
-                      <span>CONTACT SHEET</span>
-                    </button>
-                  )}
-                  {!roll.raw_purged && !roll.is_full && (
-                    <button
-                      type="button"
-                      className="overflow-item"
-                      onClick={() => {
-                        setShowOverflow(false);
-                        fileInputRef.current?.click();
-                      }}
-                    >
-                      <IconUpload size={14} />
-                      <span>ADD DNG</span>
-                    </button>
-                  )}
-                  {!roll.raw_purged && roll.total_frames > 0 && (
-                    <button
-                      type="button"
-                      className="overflow-item danger"
-                      onClick={() => {
-                        setShowOverflow(false);
-                        setShowPurgeConfirm(true);
-                      }}
-                    >
-                      <IconTrash size={14} />
-                      <span>PURGE RAW</span>
-                    </button>
-                  )}
-                  {roll.total_frames === 0 ? (
-                    <button
-                      type="button"
-                      className="overflow-item danger"
-                      onClick={() => {
-                        setShowOverflow(false);
-                        setShowDiscardConfirm(true);
-                      }}
-                    >
-                      <IconTrash size={14} />
-                      <span>DISCARD</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="overflow-item danger"
-                      onClick={handleOpenDeleteRollModal}
-                    >
-                      <IconTrash size={14} />
-                      <span>DELETE ROLL</span>
-                    </button>
-                  )}
-                </div>
+            <div className="ws-topbar-right">
+              {activeTab === "contact" && roll.total_frames > 0 && (
+                <button
+                  type="button"
+                  className="topbar-icon-btn"
+                  aria-label="Export Contact Sheet"
+                  title="CONTACT SHEET"
+                  onClick={() => {
+                    setShowOverflow(false);
+                    blurActiveElement();
+                    playMechanicalSound("detent");
+                    setShowContactSheet(true);
+                  }}
+                >
+                  <IconContactSheet size={17} />
+                </button>
               )}
+
+              <div className="overflow-menu-wrap">
+                <button
+                  type="button"
+                  className="topbar-icon-btn"
+                  aria-label="Roll Danger Actions"
+                  aria-expanded={showOverflow}
+                  onClick={() => setShowOverflow((v) => !v)}
+                >
+                  <IconMore size={18} />
+                </button>
+
+                {showOverflow && (
+                  <div className="overflow-menu mono" role="menu">
+                    {!roll.raw_purged && roll.total_frames > 0 && (
+                      <button
+                        type="button"
+                        className="overflow-item danger"
+                        onClick={() => {
+                          setShowOverflow(false);
+                          setShowPurgeConfirm(true);
+                        }}
+                      >
+                        <IconTrash size={14} />
+                        <span>PURGE RAW</span>
+                      </button>
+                    )}
+                    {roll.total_frames === 0 ? (
+                      <button
+                        type="button"
+                        className="overflow-item danger"
+                        onClick={() => {
+                          setShowOverflow(false);
+                          setShowDiscardConfirm(true);
+                        }}
+                      >
+                        <IconTrash size={14} />
+                        <span>DISCARD</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="overflow-item danger"
+                        onClick={handleOpenDeleteRollModal}
+                      >
+                        <IconTrash size={14} />
+                        <span>DELETE ROLL</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </header>
 
-        {/* Darkroom Desk Header: Centered Handwritten Index Card */}
+        {/* Darkroom Desk Header: Dual-Zone Handwritten Index Card (Row 1: Rename · Row 2: Recipe) */}
         <div className="darkroom-desk-header">
-          <button
-            type="button"
-            className={`handwritten-index-card ${isUnexposed ? "is-unexposed" : ""}`}
-            disabled={roll.raw_purged || !!busyLabel || hasQueuedFrames}
-            onClick={() => {
-              blurActiveElement();
-              playMechanicalSound("detent");
-              setStockDrawerMode(isUnexposed ? "dev" : "reroll");
-            }}
-            aria-label={isUnexposed ? "Select Film Stock & Recipe" : "Change Film Stock Recipe"}
-          >
+          <div className={`handwritten-index-card ${isUnexposed ? "is-unexposed" : ""}`}>
             <span className="index-card-pin" aria-hidden="true" />
-            <div className="index-card-top">
-              <span className="index-card-title" title={roll.title}>
-                {roll.title}
+            <button
+              type="button"
+              className="index-card-title-btn"
+              disabled={!!busyLabel}
+              onClick={() => {
+                blurActiveElement();
+                playMechanicalSound("detent");
+                handleOpenRenameModal();
+              }}
+              aria-label="Rename Roll"
+              title="RENAME ROLL"
+            >
+              <span className="index-card-title-main">
+                <span className="index-card-title" title={roll.title}>
+                  {roll.title}
+                </span>
+                <IconPencil size={11} className="index-card-edit-cue" />
               </span>
               <span className="index-card-date">
                 {rollDateStr} · {roll.total_frames}/{roll.max_frames}
               </span>
-            </div>
-            <div className="index-card-recipe-row">
+            </button>
+
+            <button
+              type="button"
+              className="index-card-recipe-btn"
+              disabled={roll.raw_purged || !!busyLabel || hasQueuedFrames}
+              onClick={() => {
+                blurActiveElement();
+                playMechanicalSound("detent");
+                setStockDrawerMode(isUnexposed ? "dev" : "reroll");
+              }}
+              aria-label={isUnexposed ? "Select Film Stock & Recipe" : "Change Film Stock Recipe"}
+            >
               {busyLabel || hasQueuedFrames ? (
                 <span className="index-card-telemetry mono">
                   <span className="docked-pulse-dot" aria-hidden="true" />
@@ -1362,8 +1372,8 @@ export function RollWorkspacePage({
                   {isUnexposed ? "UNEXPOSED · TAP TO LOAD" : rollRecipeSummary}
                 </span>
               )}
-            </div>
-          </button>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -1535,6 +1545,27 @@ export function RollWorkspacePage({
                                     }
                                   }}
                                 />
+                              );
+                            }
+                            if (cell.slotNumber === nextLoadSlot) {
+                              return (
+                                <button
+                                  key={`add-${rIdx}-${slotIdx}`}
+                                  type="button"
+                                  data-sleeve-slot={cell.slotNumber}
+                                  className="sleeve-cell empty is-next-load-slot"
+                                  aria-label="ADD DNG"
+                                  title="ADD DNG"
+                                  disabled={!!busyLabel}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    blurActiveElement();
+                                    playMechanicalSound("detent");
+                                    fileInputRef.current?.click();
+                                  }}
+                                >
+                                  <IconPlus size={14} className="sleeve-next-load-plus" />
+                                </button>
                               );
                             }
                             return (

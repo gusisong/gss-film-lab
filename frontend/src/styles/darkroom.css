@@ -2254,10 +2254,25 @@ body::-webkit-scrollbar {
   height: 48px;
   max-width: 1120px;
   margin: 0 auto;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+}
+
+.ws-topbar-left {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  justify-content: flex-start;
+  min-width: 0;
+}
+
+.ws-topbar-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  min-width: 0;
 }
 
 .ws-mode-switch {
@@ -2327,8 +2342,10 @@ body::-webkit-scrollbar {
   width: 100%;
   flex: 0 1 min(84vw, 336px);
   max-width: min(84vw, 336px);
-  padding: 6px 12px 6px 16px;
+  padding: 4px 10px 4px 14px;
   border-radius: 2px;
+  display: flex;
+  flex-direction: column;
   text-align: left;
   background:
     repeating-linear-gradient(
@@ -2349,14 +2366,6 @@ body::-webkit-scrollbar {
     box-shadow var(--duration-fast) var(--ease-detent);
 }
 
-.handwritten-index-card:active:not(:disabled) {
-  transform: rotate(0deg) translate3d(0, 1px, 0) scale(0.99);
-}
-
-.handwritten-index-card:disabled {
-  cursor: default;
-}
-
 .index-card-pin {
   position: absolute;
   left: 6px;
@@ -2368,11 +2377,33 @@ body::-webkit-scrollbar {
   box-shadow: 0 1px 1px rgba(0, 0, 0, 0.45);
 }
 
-.index-card-top {
+.index-card-title-btn {
+  width: 100%;
+  padding: 2px 2px 2px 3px;
+  border-radius: 2px;
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
+  text-align: left;
+  transition: background var(--duration-fast) ease;
+}
+
+.index-card-title-btn:hover:not(:disabled),
+.index-card-title-btn:active:not(:disabled) {
+  background: rgba(94, 78, 58, 0.09);
+}
+
+.index-card-title-main {
+  min-width: 0;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.index-card-edit-cue {
+  flex-shrink: 0;
+  color: rgba(68, 52, 36, 0.48);
 }
 
 .index-card-title {
@@ -2395,10 +2426,24 @@ body::-webkit-scrollbar {
   white-space: nowrap;
 }
 
-.index-card-recipe-row {
-  margin-top: 2px;
+.index-card-recipe-btn {
+  width: 100%;
+  margin-top: 1px;
+  padding: 2px 2px 2px 3px;
+  border-radius: 2px;
   display: flex;
   align-items: center;
+  text-align: left;
+  transition: background var(--duration-fast) ease;
+}
+
+.index-card-recipe-btn:hover:not(:disabled),
+.index-card-recipe-btn:active:not(:disabled) {
+  background: rgba(94, 78, 58, 0.09);
+}
+
+.index-card-recipe-btn:disabled {
+  cursor: default;
 }
 
 .index-card-formula {
@@ -2819,6 +2864,51 @@ body::-webkit-scrollbar {
 .sleeve-cell.empty {
   background: #11100e;
   box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.72), inset 0 0 0 1px rgba(194, 166, 121, 0.08);
+}
+
+.sleeve-cell.empty.is-next-load-slot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  background: rgba(24, 21, 17, 0.92);
+  border: 1px dashed rgba(194, 166, 121, 0.28);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.65);
+  color: rgba(234, 227, 210, 0.48);
+  transition:
+    border-color var(--duration-fast) var(--ease-detent),
+    color var(--duration-fast) var(--ease-detent),
+    background var(--duration-fast) var(--ease-detent);
+}
+
+.sleeve-cell.empty.is-next-load-slot:hover:not(:disabled),
+.sleeve-cell.empty.is-next-load-slot:active:not(:disabled) {
+  border-color: var(--accent-safelight);
+  color: var(--accent-safelight);
+  background: rgba(34, 29, 23, 0.96);
+}
+
+.create-roll-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(194, 166, 121, 0.24);
+  background: rgba(24, 21, 17, 0.9);
+}
+
+.create-roll-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--text-primary);
+}
+
+.create-roll-hint {
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
 }
 
 .sleeve-cell.is-cutout {
@@ -4632,11 +4722,11 @@ body::-webkit-scrollbar {
 
 /* Smooth GPU View Transitions (Dry Cabinet <-> PrintFile Workspace) */
 .workspace-enter {
-  animation: workspaceReveal 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: workspaceReveal 260ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .cabinet-enter {
-  animation: cabinetReveal 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: cabinetReveal 220ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 @keyframes workspaceReveal {
@@ -5555,12 +5645,25 @@ body::-webkit-scrollbar {
   transform: scale(0.94) rotate(-22deg);
 }
 
-.printer-fold-back-btn {
-  padding: 5px 10px;
-  font-size: 11px;
-  letter-spacing: 0.1em;
-  border-color: rgba(194, 166, 121, 0.26);
+.printer-fold-icon-btn {
   color: var(--accent-champagne, #c2a679);
+  border-color: rgba(194, 166, 121, 0.34);
+  background: rgba(194, 166, 121, 0.08);
+}
+
+.printer-fold-icon-btn:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.printer-note-body-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  --paper-top-curl: 0;
+  --paper-bot-curl: 0;
 }
 
 .printer-note-body {
@@ -5568,11 +5671,50 @@ body::-webkit-scrollbar {
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 4px 16px 14px;
+  padding: 4px 16px 8px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   -webkit-overflow-scrolling: touch;
+}
+
+.printer-note-body.is-journal-view {
+  padding: 10px 16px 18px;
+  perspective: 1200px;
+}
+
+.printer-journal-roll-shadow {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 28px;
+  z-index: 6;
+  pointer-events: none;
+  transition: opacity 90ms linear;
+}
+
+.printer-journal-roll-shadow--top {
+  top: 0;
+  opacity: var(--paper-top-curl, 0);
+  background:
+    linear-gradient(
+      180deg,
+      rgba(12, 11, 9, 0.72) 0%,
+      rgba(18, 16, 13, 0.34) 44%,
+      transparent 100%
+    );
+}
+
+.printer-journal-roll-shadow--bottom {
+  bottom: 0;
+  opacity: var(--paper-bot-curl, 0);
+  background:
+    linear-gradient(
+      0deg,
+      rgba(12, 11, 9, 0.78) 0%,
+      rgba(18, 16, 13, 0.38) 48%,
+      transparent 100%
+    );
 }
 
 .printer-note-loading,
@@ -5782,21 +5924,27 @@ body::-webkit-scrollbar {
 .printer-deck-stage {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
 }
 
 .printer-card-deck {
+  --deck-card-w: min(326px, calc(100vw - 56px));
   margin: 0 -16px;
-  padding: 6px calc(50% - min(168px, calc(50% - 22px))) 10px;
+  padding: 6px 0 8px;
   display: flex;
   align-items: stretch;
   gap: 10px;
   overflow-x: auto;
   scroll-snap-type: x mandatory;
-  scroll-behavior: smooth;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
   touch-action: pan-x pan-y;
+}
+
+.printer-card-deck::before,
+.printer-card-deck::after {
+  content: "";
+  flex: 0 0 max(12px, calc(50% - var(--deck-card-w) / 2 - 10px));
 }
 
 .printer-card-deck::-webkit-scrollbar {
@@ -5804,12 +5952,12 @@ body::-webkit-scrollbar {
 }
 
 .printer-deck-card {
-  flex: 0 0 min(336px, calc(100% - 44px));
+  flex: 0 0 var(--deck-card-w);
   scroll-snap-align: center;
   scroll-snap-stop: always;
   position: relative;
   border-radius: 8px;
-  padding: 12px 14px 10px;
+  padding: 14px 15px 12px;
   border: 1px solid rgba(194, 166, 121, 0.16);
   background:
     repeating-linear-gradient(
@@ -5824,7 +5972,7 @@ body::-webkit-scrollbar {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 9px;
+  gap: 11px;
   transform: scale(0.94);
   opacity: 0.56;
   cursor: pointer;
@@ -6147,32 +6295,40 @@ body::-webkit-scrollbar {
   background: rgba(18, 17, 15, 0.96);
 }
 
-.printer-note-strip-btn {
-  flex-shrink: 0;
+.printer-note-footer.has-dual-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.printer-note-strip-btn,
+.printer-note-dev-btn {
+  width: 100%;
+  min-width: 0;
   height: 44px;
-  padding: 0 12px;
+  padding: 0 10px;
   gap: 6px;
+  border-radius: var(--radius-sm);
   font-size: 12px;
-  letter-spacing: 0.06em;
-  white-space: nowrap;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  overflow: hidden;
+}
+
+.printer-note-strip-btn {
+  border-color: rgba(194, 166, 121, 0.24);
+  color: var(--text-primary);
 }
 
 .printer-note-dev-btn {
-  flex: 1;
-  min-width: 0;
-  width: 100%;
-  height: 44px;
-  padding: 0 12px;
-  gap: 6px;
-  font-size: clamp(11.5px, 3.1vw, 13px);
   isolation: isolate;
-  overflow: hidden;
 }
 
 .printer-note-dev-btn .etched-icon {
   filter: none;
 }
 
+.printer-note-strip-btn > span,
 .printer-note-dev-btn > span {
   min-width: 0;
   overflow: hidden;
@@ -6195,22 +6351,94 @@ body::-webkit-scrollbar {
   box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.45);
 }
 
-@keyframes printerLetterUnfold {
+@keyframes printerPaperUnfold {
   0% {
-    opacity: 0.35;
-    transform: perspective(760px) rotateX(-7deg) scaleY(0.95);
-    transform-origin: top center;
+    opacity: 0.22;
+    transform: translate3d(0, 68px, 0) scaleY(0.84) scaleX(0.96);
+    transform-origin: bottom center;
   }
   100% {
     opacity: 1;
-    transform: perspective(760px) rotateX(0deg) scaleY(1);
-    transform-origin: top center;
+    transform: translate3d(0, 0, 0) scaleY(1) scaleX(1);
+    transform-origin: bottom center;
+  }
+}
+
+@keyframes printerPaperFold {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scaleY(1) scaleX(1);
+    transform-origin: bottom center;
+  }
+  100% {
+    opacity: 0.14;
+    transform: translate3d(0, 84px, 0) scaleY(0.74) scaleX(0.95);
+    transform-origin: bottom center;
+  }
+}
+
+@keyframes printerPanelTopUnfold {
+  0% {
+    opacity: 0.45;
+    transform: perspective(1200px) rotateX(-26deg) translate3d(0, 10px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(1200px) rotateX(0deg) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes printerPanelMidUnfold {
+  0% {
+    transform: perspective(1200px) rotateX(12deg);
+  }
+  100% {
+    transform: perspective(1200px) rotateX(0deg);
+  }
+}
+
+@keyframes printerPanelBotUnfold {
+  0% {
+    opacity: 0.45;
+    transform: perspective(1200px) rotateX(24deg) translate3d(0, -8px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(1200px) rotateX(0deg) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes printerPanelTopFold {
+  0% {
+    transform: perspective(1200px) rotateX(0deg) translate3d(0, 0, 0);
+  }
+  100% {
+    transform: perspective(1200px) rotateX(-24deg) translate3d(0, 10px, 0);
+  }
+}
+
+@keyframes printerPanelMidFold {
+  0% {
+    transform: perspective(1200px) rotateX(0deg);
+  }
+  100% {
+    transform: perspective(1200px) rotateX(10deg);
+  }
+}
+
+@keyframes printerPanelBotFold {
+  0% {
+    transform: perspective(1200px) rotateX(0deg) translate3d(0, 0, 0);
+  }
+  100% {
+    transform: perspective(1200px) rotateX(22deg) translate3d(0, -8px, 0);
   }
 }
 
 /* Scheme A: Tactile Tri-Folded 240gsm Cotton Paper Print Log (#DFD4BE) */
 .printer-journal-paper {
   --paper-lamp-y: 16%;
+  --paper-crease-tilt: 0;
   flex-shrink: 0;
   position: relative;
   border-radius: 2px;
@@ -6219,10 +6447,10 @@ body::-webkit-scrollbar {
   border: 1px solid rgba(196, 180, 150, 0.72);
   background:
     radial-gradient(
-      ellipse 88% 34% at 50% var(--paper-lamp-y),
-      rgba(255, 248, 234, 0.36),
-      rgba(255, 246, 226, 0.08) 54%,
-      rgba(74, 56, 34, 0.08) 100%
+      ellipse 88% 36% at 50% var(--paper-lamp-y),
+      rgba(255, 248, 234, 0.40),
+      rgba(255, 246, 226, 0.09) 54%,
+      rgba(74, 56, 34, 0.09) 100%
     ),
     repeating-linear-gradient(
       to bottom,
@@ -6254,10 +6482,62 @@ body::-webkit-scrollbar {
   flex-direction: column;
   gap: 15px;
   overflow: hidden;
+  will-change: transform, opacity;
+}
+
+.printer-journal-panel {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  transform-style: preserve-3d;
+  will-change: transform, opacity;
+}
+
+.printer-journal-panel--top {
+  transform-origin: bottom center;
+}
+
+.printer-journal-panel--mid {
+  transform-origin: center center;
+}
+
+.printer-journal-panel--bot {
+  transform-origin: top center;
 }
 
 .printer-journal-paper.is-unfolding {
-  animation: printerLetterUnfold 280ms var(--ease-mechanical) both;
+  animation: printerPaperUnfold 580ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.printer-journal-paper.is-unfolding .printer-journal-panel--top {
+  animation: printerPanelTopUnfold 580ms cubic-bezier(0.22, 1, 0.36, 1) 25ms both;
+}
+
+.printer-journal-paper.is-unfolding .printer-journal-panel--mid {
+  animation: printerPanelMidUnfold 540ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.printer-journal-paper.is-unfolding .printer-journal-panel--bot {
+  animation: printerPanelBotUnfold 540ms cubic-bezier(0.22, 1, 0.36, 1) 35ms both;
+}
+
+.printer-journal-paper.is-folding {
+  pointer-events: none;
+  animation: printerPaperFold 500ms cubic-bezier(0.32, 0.04, 0.28, 1) forwards;
+}
+
+.printer-journal-paper.is-folding .printer-journal-panel--top {
+  animation: printerPanelTopFold 480ms cubic-bezier(0.32, 0.04, 0.28, 1) forwards;
+}
+
+.printer-journal-paper.is-folding .printer-journal-panel--mid {
+  animation: printerPanelMidFold 460ms cubic-bezier(0.32, 0.04, 0.28, 1) forwards;
+}
+
+.printer-journal-paper.is-folding .printer-journal-panel--bot {
+  animation: printerPanelBotFold 480ms cubic-bezier(0.32, 0.04, 0.28, 1) forwards;
 }
 
 /* Subtle cotton paper fiber overlay */
@@ -6273,10 +6553,9 @@ body::-webkit-scrollbar {
 }
 
 .printer-journal-crease {
-  position: absolute;
-  left: 0;
-  right: 0;
+  position: relative;
   height: 2px;
+  margin: 0 -18px;
   z-index: 1;
   pointer-events: none;
   background: linear-gradient(
@@ -6288,8 +6567,9 @@ body::-webkit-scrollbar {
     rgba(78, 58, 36, 0.28) 100%
   );
   box-shadow:
-    0 1px 0 rgba(255, 250, 240, 0.5),
-    0 -3px 6px rgba(72, 54, 32, 0.08);
+    0 1px 0 rgba(255, 250, 240, 0.54),
+    0 calc(-3px - var(--paper-crease-tilt, 0) * 3px) 7px rgba(72, 54, 32, 0.11);
+  transform: translate3d(0, calc(var(--paper-crease-tilt, 0) * -1.8px), 0);
 }
 
 /* Subtle left/right stationery edge fold-shadow indentations */
@@ -6311,14 +6591,6 @@ body::-webkit-scrollbar {
 .printer-journal-crease::after {
   right: 0;
   background: radial-gradient(ellipse at 100% 50%, rgba(62, 46, 26, 0.34), transparent 72%);
-}
-
-.printer-journal-crease--top {
-  top: 33.3%;
-}
-
-.printer-journal-crease--bottom {
-  top: 66.6%;
 }
 
 .printer-journal-top {

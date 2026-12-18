@@ -414,7 +414,7 @@ def _build_system_and_user_prompts(
         '    "selection_logic": "中文（约120-170字）：横向阐明三款推荐卷（首选/次选/备选）的选型与互补逻辑，以及对应 EI/PUSH 显影参数如何实际改变色彩/反差/暗部细节与颗粒（胶卷名用**双星号**包裹）。"\n'
         "  },\n"
         '  "recommendations": [\n'
-        '    {"tier": "primary", "stock_id": "...", "exposure_rating": "box|over_2_3|over_1", "process_mode": "normal|push_1|push_2", "note_en": "2-3 poetic sentences (35-55 words), wrap stock name in **double asterisks**.", "note_zh": "2-3 fluent Chinese sentences (45-80 chars), wrap stock name in **double asterisks**."},\n'
+        '    {"tier": "primary", "stock_id": "...", "exposure_rating": "box|over_2_3|over_1", "process_mode": "normal|push_1|push_2", "note_en": "2-3 rich darkroom sentences (45-65 words) detailing highlight rolloff, shadow mood, color/grain character, and why this EI/PUSH fits the roll; wrap stock name in **double asterisks**.", "note_zh": "3-4句充实的中文暗房点评（90-135字），具体说明该卷高光滚落、暗部层次、色域/肤色与颗粒氛围，以及对应 EI/PUSH 配方贴合本卷光线的依据；胶卷名用**双星号**包裹。"},\n'
         '    {"tier": "character", ...},\n'
         '    {"tier": "alternate", ...}\n'
         "  ]\n"
@@ -783,12 +783,14 @@ def _mock_recommendation(sheet_count: int, frame_count: int) -> AiRollRecommenda
                 process_mode="normal",
                 note_en=(
                     "Clean daylight highlights and subtle warm skin tones across these frames call for "
-                    "**Kodak Vision3 50D** rated two-thirds over. Its gentle shoulder holds bright sky detail "
-                    "without clipping while keeping mids luminous."
+                    "**Kodak Vision3 50D** rated two-thirds over. Its gentle film shoulder holds bright "
+                    "sky and white plaster wall detail without clipping, while subtle fine-grain midtones "
+                    "and low-contrast shadow lift suit Summicron 35mm micro-contrast effortlessly."
                 ),
                 note_zh=(
-                    "整卷日照通透、暗部层次平稳，最适合以 **Kodak Vision3 50D** 过曝两档分之二定调。"
-                    "极细颗粒与舒缓的高光滚落能稳稳托住天空细节与肤色光泽。"
+                    "整卷日照通透、墙面高光与暗部建筑阴影反差较大，最适合以 **Kodak Vision3 50D** 过曝两档分之二常冲定调。"
+                    "先在线性阶段把阴影稳稳抬离趾部，再依靠 2383 电影印片温和舒展的亮部肩区滚落护住晴空细节，"
+                    "细腻的 50D 银盐颗粒与干净肤色能完美承接 35mm 镜头的通透质感。"
                 ),
             ),
             AiStockRecommendationItem(
@@ -798,11 +800,12 @@ def _mock_recommendation(sheet_count: int, frame_count: int) -> AiRollRecommenda
                 process_mode="normal",
                 note_en=(
                     "If you want to step outside familiar emulsions, **Kodak Aerocolor 2460** brings crisp "
-                    "aerial clarity and neutral whites that make reds and foliage pop with architectural poise."
+                    "aerial clarity and neutral whites that make reds and foliage pop with architectural poise. "
+                    "Keeping it at box speed preserves decisive street contrast, clean blue skies, and punchy signage."
                 ),
                 note_zh=(
-                    "若想跳出常规安全区，不妨试试 **Kodak Aerocolor 2460**——航空负片特有的清澈白平衡与锐利反差，"
-                    "能让街景里的红黄标识与树影显得格外精神。"
+                    "若想跳出常规人像负片的安全区，不妨试试 **Kodak Aerocolor 2460**——无橙色色罩的航空负片自带清澈纯净的白平衡与明快色彩分离，"
+                    "原速常冲即可让街景里的朱红鸟居、交通标识与翠绿树影显得格外精神，为日常旅拍注入罕见的冷静现代电影气息。"
                 ),
             ),
             AiStockRecommendationItem(
@@ -811,12 +814,13 @@ def _mock_recommendation(sheet_count: int, frame_count: int) -> AiRollRecommenda
                 exposure_rating="box",
                 process_mode="normal",
                 note_en=(
-                    "Stripping color away reveals strong geometric light across the contact sheet; "
-                    "**Fujifilm Acros 100 II** delivers deep velvety blacks and sculptural silver separation."
+                    "Stripping color away reveals strong geometric light and shadow cadence across the sheet; "
+                    "**Fujifilm Acros 100 II** delivers deep velvety blacks, sculptural silver separation, "
+                    "and nearly grainless micro-tonality in shaded stone and sunlit asphalt alike."
                 ),
                 note_zh=(
-                    "抽离色彩后，这组底片袋上的明暗几何其实非常耐看；用 **Fujifilm Acros 100 II** "
-                    "来冲印，能把丝绒般的黑位与细腻银盐过渡完整留下来。"
+                    "抽离色彩后，这组底片袋上的桥洞斜影、斑马线线条与明暗几何非常耐看；用 **Fujifilm Acros 100 II** 原速常冲、"
+                    "配 Ilford 2 号 RC 纸显影，能完整保留如丝绒般深邃的黑位与极细银盐过渡，把复杂光比收拢为沉静克制的黑白小品。"
                 ),
             ),
         ],

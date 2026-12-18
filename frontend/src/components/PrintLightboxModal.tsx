@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { BorderMode, FrameRecord, getBorder35mmImage, getStockMeta } from "../types/api";
 import { SegmentedDetentControl } from "./DarkroomControls";
 import { DarkroomToast } from "./DarkroomToast";
@@ -540,6 +541,15 @@ export function PrintLightboxModal({
     };
   }, [captureBaseSizes, clampPan, toggleDoubleTapZoom, writeSheetTransform]);
 
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
+
   if (!frame) return null;
 
   const fullResUrl =
@@ -576,7 +586,7 @@ export function PrintLightboxModal({
         : `${Math.max(frame.width, frame.height)}×${Math.min(frame.width, frame.height)}`
       : "";
 
-  return (
+  const modalNode = (
     <div
       ref={backdropRef}
       className={`print-lb-backdrop ${cleanMode ? "is-clean" : ""}`}
@@ -792,4 +802,6 @@ export function PrintLightboxModal({
       )}
     </div>
   );
+
+  return typeof document !== "undefined" ? createPortal(modalNode, document.body) : modalNode;
 }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { getFilmBaseColor, getRebateStyle, parseFrameNumberParts } from "../config/rebateStyles";
 import {
   COLOR_TEMP_FILTER_OPTIONS,
@@ -1234,7 +1235,7 @@ export function FilmStripModal({
     );
   };
 
-  return (
+  const modalNode = (
     <div
       className="strip-modal-backdrop"
       role="dialog"
@@ -1683,4 +1684,6 @@ export function FilmStripModal({
       )}
     </div>
   );
+
+  return typeof document !== "undefined" ? createPortal(modalNode, document.body) : modalNode;
 }

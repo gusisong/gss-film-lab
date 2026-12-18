@@ -268,3 +268,14 @@
   4. **单帧 3 卷光谱试条（`POST/GET /api/v1/frames/{frame_id}/test-strip` + `TestStripModal.tsx`）**：由 `PrinterNoteDrawer` 显式触发 `TEST STRIP`，选定锚点帧后手动点击执行，利用 `sha256` 单次上传并发渲染至多 3 款推荐配方的 `1200px` 接触小样并落盘缓存、按 `batch_size` 准确记账与触发 80%/90% 熔断；提供 `1×` 切换与 `3-UP` 对比及一键 `DEV RECIPE` / `RE-ROLL`，并按原片纵横比正立满框渲染竖拍帧（移除错误 90° 旋转，修复 iOS Safari `1×` 容器撑满及 `3-UP` 三列竖排）。
   5. **本地零 GPU D50 背光 PrintFile 35-6B 联系表导出（`contact_sheet.py` + `GET /api/v1/rolls/{roll_id}/contact-sheet` + `ContactSheetExportModal.tsx`）**：`mac-server` 仅使用本地 `contact/`（回退 `latent/`）在 `Semaphore(1)` 下合成 `3200×4000`（4:5）`sRGB` ICC JPEG：模拟 D50 灯箱透射暖白底板、磨砂 7 孔装订边距、紧凑丝印头、热压双焊缝、透光 ISO 1007 齿孔与高通透无暗化底片；`CRAYON` 模式仅对废片（`CUT`）保留中国红斜杠 `/`（去除 `24M` 冲孔标与银白四角裁切准星），并按 `_TEMPLATE_VERSION = "v2-d50-crayon"` 缓存。
 * **影响**：聚焦可靠的整卷测光与选片决策、修复竖拍试条与轻量提示动效，并让导出的 PrintFile 35-6B 联系表还原真暗房 D50 灯箱观片质感，同时零修改 `modal_worker/` 且严守全部红线。
+
+## ADR-027：Stage 2J 真机 9 项缺陷清零、Portal 视口隔离与 120Hz 拟物手记交互（2026-12-19）
+* **状态**：Accepted（2026-12-19）
+* **背景**：iPhone 实机验收暴露多项细节断点：（1）`.workspace-enter` `fill-mode: both` 残留 `transform` 劫持可滚动 24MP 晾片室中的 `position: fixed` 灯箱，导致照片下沉与顶/底栏消失；（2）`PrinterNoteDrawer` 卡组返回同步滑动跳变、左右边卡在 iOS Safari 无法居中、文案偏短、底部 `TEST STRIP`/`RE-ROLL` 尺寸字体不齐、`PRINT LOG` 折叠按钮与展开/收回/卷动缺少物理质感；（3）PrintFile `···` 溢出菜单堆积高频入口，且干燥箱下拉建卷强迫输入 `ROLL LABEL`。
+* **决策**：
+  1. **全屏/抽屉 Modal 统一 `createPortal(..., document.body)` + 移除残留 `transform`**：`.workspace-enter` / `.cabinet-enter` 改用 `backwards`；`PrintLightboxModal`、`FilmStripModal`、`PrinterNoteDrawer`、`TestStripModal`、`ContactSheetExportModal` 统一挂载至 `document.body`，并在 24MP 灯箱打开时锁定 `body` 滚动。
+  2. **`PRINTER'S NOTE` 卡组与文案精修**：移除全局 `scroll-behavior: smooth`，`useLayoutEffect` 绘制前同步居中当前选卡；用 `--deck-card-w` + `::before`/`::after` 弹性占位实现左/中/右三卡在 Safari 严格居中吸附；`printer-note-footer.has-dual-actions` 等宽网格统一 `TEST STRIP` 与 `DEV/RE-ROLL` 尺寸字体；扩充 `ai_advisor.py` 单卡英文 45–65 词 / 中文 90–135 字评注。
+  3. **`PRINT LOG` 120Hz 三折信纸物理动效与蚀刻折叠键**：右上角 `← FOLD` 文本替换为 `IconFoldLetter` 拉丝金属按钮；手记拆为三折面板配合 GPU `580ms` 展开 / `500ms` 反向收折；`requestAnimationFrame` 零逐帧 `setState` 实时驱动边缘卷曲暗影（`--paper-top-curl`/`--paper-bot-curl`）、台灯光斑扫移（`--paper-lamp-y`）与惯性折痕微倾（`--paper-crease-tilt`）。
+  4. **PrintFile 信息架构解耦与干燥箱一键确认建卷**：PrintFile 顶栏改三列网格并常驻 `IconContactSheet`，米白便签纸拆为上行改名 / 下行换卷双触控区，非满卷下一空槽内嵌 `+` 上传 DNG，`···` 仅留 `PURGE RAW` 与 `DELETE ROLL` / `DISCARD`；干燥箱下拉默认生成 `YYYY.MM.DD NEW ROLL` 并简化为单步确认卡。
+  5. **导出联系表 1:1 对齐 PrintFile 35-6B（`contact_sheet.py` `_TEMPLATE_VERSION = "v3-printfile-exact"`）**：补齐全部 6 行 `#090909` 槽tray、凹陷空槽、聚丙烯反光与分牌号 35mm 清晰边码/帧号（`CRAYON` 仍仅保留废片中国红斜杠）。
+* **影响**：彻底消除 24MP 灯箱错位与手记切换跳帧，建立统一且符合西德暗房美学的 120Hz 触控节奏；全程零修改 `modal_worker/`。
