@@ -66,12 +66,14 @@ def test_color_contact_sheets_chunking_up_to_36_frames(tmp_path: Path) -> None:
     assert "Per-Day Shooting Timeline:" in summary
     assert "2026-12-12: 3 frames (01A @ 16:30 -> 03A @ 16:30)" in summary
 
+    assert "ISO Telemetry:" in summary
+    assert "Shutter Telemetry:" in summary
+
     sys_prompt, usr_prompt = _build_system_and_user_prompts(
         "Kyoto Dusk", make_frames(3), 1  # type: ignore[arg-type]
     )
-    assert "exposure_ev" in sys_prompt
-    assert "diffusion" in sys_prompt
-    assert "color_temp" in sys_prompt
+    assert "exposure_assessment" in sys_prompt
+    assert "frame_notes" not in sys_prompt
     assert "master_journal" in sys_prompt
     # Blind catalog: no preset trait hints and zero anti-classic bias
     assert "Luminous natural skin tones" not in usr_prompt
@@ -166,17 +168,9 @@ def test_ai_advisor_failover_gemini_to_deepseek_and_e6_sanitization(
         {
             "master_journal": {
                 "itinerary_and_light": "跨日行程光影记录。",
+                "exposure_assessment": "整卷以 ISO 100 与 1/500s 为主，高光保留充足。",
                 "visual_notes": "镜头与画面观察。",
                 "selection_logic": "选用 **Fujifilm Provia 100F** 等三卷。",
-                "frame_notes": [
-                    {
-                        "frame_number": "01a",
-                        "exposure_ev": 3.5,
-                        "diffusion": "bpm_1_8",
-                        "color_temp": "invalid_wb",
-                        "reason_zh": "桥洞欠曝需提亮并柔化高光。",
-                    }
-                ],
             },
             "recommendations": [
                 {
@@ -259,12 +253,8 @@ def test_ai_advisor_failover_gemini_to_deepseek_and_e6_sanitization(
     assert deepseek_bodies[0]["reasoning_effort"] == "high"
     assert deepseek_bodies[0]["stream"] is False
     assert rec.master_journal is not None
-    assert len(rec.master_journal.frame_notes) == 1
-    rx = rec.master_journal.frame_notes[0]
-    assert rx.frame_number == "01A"
-    assert rx.exposure_ev == 2.0
-    assert rx.diffusion == "bpm_1_8"
-    assert rx.color_temp == "none"
+    assert "ISO 100" in rec.master_journal.exposure_assessment
+    assert rec.master_journal.frame_notes == []
 
     # E-6 slide film must be sanitized to box / normal
     provia = rec.recommendations[0]

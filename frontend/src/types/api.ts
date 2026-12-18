@@ -725,9 +725,10 @@ export interface AiFrameAdjustmentNote {
 
 export interface AiMasterJournal {
   itinerary_and_light: string;
+  exposure_assessment?: string;
   visual_notes: string;
   selection_logic: string;
-  frame_notes: AiFrameAdjustmentNote[];
+  frame_notes?: AiFrameAdjustmentNote[];
 }
 
 export interface AiRollRecommendation {

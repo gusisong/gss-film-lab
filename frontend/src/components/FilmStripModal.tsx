@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getFilmBaseColor, getRebateStyle, parseFrameNumberParts } from "../config/rebateStyles";
 import {
-  AiFrameAdjustmentNote,
   COLOR_TEMP_FILTER_OPTIONS,
   ColorTempFilterId,
   DIFFUSION_FILTER_OPTIONS,
@@ -41,12 +40,6 @@ interface FilmStripModalProps {
   rawPurged?: boolean;
   initialFrameId?: string | null;
   initialSlotNumber?: number | null;
-  initialRxPrefill?: {
-    frameId: string;
-    nonce: number;
-    note: AiFrameAdjustmentNote;
-  } | null;
-  rxNotesByFrameNumber?: Record<string, AiFrameAdjustmentNote>;
   originRect?: DOMRect | null;
   getSlotRect?: (slotNumber: number) => DOMRect | null;
   onFocusChange?: (stripIdx: number, frameId: string | null, slotNumber: number) => void;
@@ -147,22 +140,6 @@ const FALLBACK_DRAFT_PARAMS: DarkroomParams = {
   lens_filter: { diffusion: "none", color_temp: "none" },
 };
 
-function applyRxNoteToParams(
-  baseParams: DarkroomParams,
-  note: AiFrameAdjustmentNote
-): DarkroomParams {
-  const clampedEv = Math.max(-2.0, Math.min(2.0, note.exposure_ev));
-  const roundedEv = Number((Math.round(clampedEv * 10) / 10).toFixed(1));
-  return normalizeDarkroomParams({
-    ...baseParams,
-    exposure_ev: roundedEv,
-    lens_filter: {
-      diffusion: note.diffusion,
-      color_temp: note.color_temp,
-    },
-  });
-}
-
 export function FilmStripModal({
   frames,
   strips,
@@ -171,8 +148,6 @@ export function FilmStripModal({
   rawPurged = false,
   initialFrameId = null,
   initialSlotNumber = null,
-  initialRxPrefill = null,
-  rxNotesByFrameNumber,
   originRect = null,
   getSlotRect,
   onFocusChange,
@@ -200,7 +175,6 @@ export function FilmStripModal({
   const [draft, setDraft] = useState<DarkroomParams>(() =>
     normalizeDarkroomParams(firstFrameInActive?.params ?? FALLBACK_DRAFT_PARAMS)
   );
-  const consumedRxNonceRef = useRef<number | null>(null);
 
   const verticalTrackRef = useRef<HTMLDivElement | null>(null);
   const magVerticalTrackRef = useRef<HTMLDivElement | null>(null);
@@ -684,37 +658,17 @@ export function FilmStripModal({
   const activeFrame = activeSlot?.frame ?? null;
   const activeStatus = activeFrame ? frameStatusBadge(activeFrame) : null;
   const activeMeta = activeFrame ? getStockMeta(activeFrame.params.stock) : firstMeta;
-  const activeFrameRx =
-    activeFrame && rxNotesByFrameNumber
-      ? rxNotesByFrameNumber[activeFrame.frame_number.trim().toUpperCase()] ?? null
-      : null;
 
   useEffect(() => {
     setShowOverflow(false);
     setShowRemoveConfirm(false);
     setIsComparingAB(false);
     if (activeFrame) {
-      if (
-        initialRxPrefill &&
-        initialRxPrefill.frameId === activeFrame.id &&
-        consumedRxNonceRef.current !== initialRxPrefill.nonce
-      ) {
-        consumedRxNonceRef.current = initialRxPrefill.nonce;
-        setDraft(applyRxNoteToParams(activeFrame.params, initialRxPrefill.note));
-        if (!isUnexposed && !rawPurged) {
-          setDrawerOpen(true);
-        }
-      } else {
-        setDraft(normalizeDarkroomParams(activeFrame.params));
-      }
+      setDraft(normalizeDarkroomParams(activeFrame.params));
     }
-  }, [activeFrame?.id, activeFrame?.params, initialRxPrefill, isUnexposed, rawPurged]);
+  }, [activeFrame?.id, activeFrame?.params]);
 
   const hasPendingChanges = activeFrame ? !paramsEqual(draft, activeFrame.params) : false;
-  const isRxDraftActive =
-    activeFrame && activeFrameRx
-      ? paramsEqual(draft, applyRxNoteToParams(activeFrame.params, activeFrameRx))
-      : false;
   const activePrevUrl = activeFrame ? prevContactUrlsRef.current[activeFrame.id] ?? null : null;
 
   const handleReproofClick = async () => {
@@ -1580,20 +1534,6 @@ export function FilmStripModal({
                 >
                   {isComparingAB && activePrevUrl ? "BEFORE" : "A/B"}
                 </span>
-
-                {activeFrameRx && !isUnexposed && !rawPurged && (
-                  <button
-                    type="button"
-                    className={`btn btn-sm mono l2-rx-pill ${isRxDraftActive ? "is-active" : ""}`}
-                    onClick={() => {
-                      playMechanicalSound("detent");
-                      setDraft(applyRxNoteToParams(activeFrame.params, activeFrameRx));
-                    }}
-                    aria-label="Apply Printer's Note Prescription to Draft"
-                  >
-                    RX
-                  </button>
-                )}
 
                 {hasPendingChanges && !rawPurged && (
                   <button

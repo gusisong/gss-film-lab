@@ -1,7 +1,6 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { useBottomDrawerDrag } from "../hooks/useBottomDrawerDrag";
 import {
-  AiFrameAdjustmentNote,
   AiRecommendationTier,
   AiRollRecommendation,
   AiStockRecommendationItem,
@@ -31,7 +30,6 @@ interface PrinterNoteDrawerProps {
   error: string | null;
   busy?: boolean;
   onRequestRecommendation: (forceRefresh: boolean) => Promise<void>;
-  onJumpToFrameRx?: (frame: FrameRecord, note: AiFrameAdjustmentNote) => void;
   onOpenTestStrip?: () => void;
   onDevelop: (payload: {
     stock: StockId;
@@ -93,20 +91,6 @@ function formatDialBadges(rating: ExposureRating, process: ProcessMode): string 
   return parts.join(" · ");
 }
 
-function formatFrameRxTags(note: AiFrameAdjustmentNote): string[] {
-  const tags: string[] = [];
-  if (Math.abs(note.exposure_ev) >= 0.05) {
-    const sign = note.exposure_ev > 0 ? "+" : "";
-    tags.push(`${sign}${note.exposure_ev.toFixed(1)} EV`);
-  } else {
-    tags.push("0.0 EV");
-  }
-  if (note.diffusion === "bpm_1_8") tags.push("BPM 1/8");
-  else if (note.diffusion === "bpm_1_4") tags.push("BPM 1/4");
-  if (note.color_temp !== "none") tags.push(`WB ${note.color_temp.toUpperCase()}`);
-  return tags;
-}
-
 function renderHighlightedText(text: string, markClassName: string) {
   const segments = text.split(/(\*\*[^*]+\*\*)/g);
   return segments.map((seg, idx) => {
@@ -137,7 +121,6 @@ export function PrinterNoteDrawer({
   error,
   busy = false,
   onRequestRecommendation,
-  onJumpToFrameRx,
   onOpenTestStrip,
   onDevelop,
   onClose,
@@ -158,14 +141,6 @@ export function PrinterNoteDrawer({
   const lampRafRef = useRef<number | null>(null);
   const activeTierRef = useRef(activeTier);
   activeTierRef.current = activeTier;
-
-  const frameByNumber = useMemo(() => {
-    const map = new Map<string, FrameRecord>();
-    for (const f of frames) {
-      map.set(f.frame_number.trim().toUpperCase(), f);
-    }
-    return map;
-  }, [frames]);
 
   const rawItems = recommendation?.recommendations ?? [];
   const orderedItems = [...rawItems].sort(
@@ -497,95 +472,32 @@ export function PrinterNoteDrawer({
                 </p>
               </section>
 
+              {journal.exposure_assessment?.trim() && (
+                <section className="printer-journal-section">
+                  <h4 className="printer-journal-heading">02 · 整卷曝光与测光复盘</h4>
+                  <p className="printer-journal-prose">
+                    {renderHighlightedText(journal.exposure_assessment, "printer-journal-hl")}
+                  </p>
+                </section>
+              )}
+
               <section className="printer-journal-section">
-                <h4 className="printer-journal-heading">02 · 镜头与画面观察</h4>
+                <h4 className="printer-journal-heading">
+                  {journal.exposure_assessment?.trim() ? "03" : "02"} · 镜头与画面观察
+                </h4>
                 <p className="printer-journal-prose">
                   {renderHighlightedText(journal.visual_notes, "printer-journal-hl")}
                 </p>
               </section>
 
               <section className="printer-journal-section">
-                <h4 className="printer-journal-heading">03 · 三卷选型与显影逻辑</h4>
+                <h4 className="printer-journal-heading">
+                  {journal.exposure_assessment?.trim() ? "04" : "03"} · 三卷选型与显影逻辑
+                </h4>
                 <p className="printer-journal-prose">
                   {renderHighlightedText(journal.selection_logic, "printer-journal-hl")}
                 </p>
               </section>
-
-              {journal.frame_notes.length > 0 && (
-                <section className="printer-journal-section">
-                  <h4 className="printer-journal-heading">04 · 单帧放大机精修处方</h4>
-                  <div className="printer-journal-rx-list">
-                    {journal.frame_notes.map((fn, idx) => {
-                      const targetFrame = frameByNumber.get(fn.frame_number.trim().toUpperCase());
-                      const thumbUrl =
-                        targetFrame?.contact_thumb_url ??
-                        targetFrame?.latent_thumb_url ??
-                        targetFrame?.contact_url ??
-                        targetFrame?.latent_url ??
-                        null;
-                      const isPortrait =
-                        !!targetFrame && targetFrame.height > targetFrame.width;
-                      const clickable = !!targetFrame && !!onJumpToFrameRx;
-
-                      const content = (
-                        <>
-                          {thumbUrl && (
-                            <div className="printer-journal-rx-thumb" aria-hidden="true">
-                              <img
-                                src={thumbUrl}
-                                alt=""
-                                className={isPortrait ? "is-portrait-ccw" : ""}
-                                loading="lazy"
-                                draggable={false}
-                              />
-                            </div>
-                          )}
-                          <div className="printer-journal-rx-content">
-                            <div className="printer-journal-rx-head">
-                              <span className="printer-journal-rx-frame mono">{fn.frame_number}</span>
-                              <div className="printer-journal-rx-tags">
-                                {formatFrameRxTags(fn).map((tag) => (
-                                  <span key={tag} className="printer-journal-rx-tag mono">
-                                    {tag}
-                                  </span>
-                                ))}
-                                {clickable && (
-                                  <span className="printer-journal-rx-cue mono">LOUPE →</span>
-                                )}
-                              </div>
-                            </div>
-                            <p className="printer-journal-rx-reason">{fn.reason_zh}</p>
-                          </div>
-                        </>
-                      );
-
-                      return clickable ? (
-                        <button
-                          key={`${fn.frame_number}-${idx}`}
-                          type="button"
-                          className="printer-journal-rx-row is-actionable"
-                          onClick={() => {
-                            playMechanicalSound("detent");
-                            if (bodyRef.current) {
-                              savePrinterNoteUiMemory(rollId, {
-                                viewMode: "journal",
-                                scrollTop: bodyRef.current.scrollTop,
-                              });
-                            }
-                            onJumpToFrameRx(targetFrame, fn);
-                          }}
-                        >
-                          {content}
-                        </button>
-                      ) : (
-                        <div key={`${fn.frame_number}-${idx}`} className="printer-journal-rx-row">
-                          {content}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </section>
-              )}
 
               <div className="printer-journal-foot">
                 <span className="printer-journal-sign">— 暗房手记 · Printer&apos;s Desk</span>

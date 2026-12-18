@@ -25,12 +25,9 @@ from app.config import Settings
 from app.models import Frame
 from app.schemas import (
     STOCK_CATALOG,
-    AiFrameAdjustmentNote,
     AiMasterJournal,
     AiRollRecommendation,
     AiStockRecommendationItem,
-    ColorTempFilterId,
-    DiffusionFilterId,
     ExposureRating,
     ProcessMode,
     StockId,
@@ -147,8 +144,22 @@ def build_roll_color_contact_sheets(
     return sheets
 
 
+def _parse_shutter_seconds(raw: str) -> float | None:
+    s = raw.strip().lower().rstrip("s").strip()
+    if not s:
+        return None
+    try:
+        if "/" in s:
+            num, _, den = s.partition("/")
+            d = float(den)
+            return float(num) / d if d > 0 else None
+        return float(s)
+    except ValueError:
+        return None
+
+
 def build_roll_exif_summary(roll_title: str, frames: list[Frame]) -> str:
-    """Aggregate camera, lens, time-of-day, ISO, aperture, and shutter statistics."""
+    """Aggregate camera, lens, time-of-day, ISO, aperture, and shutter exposure telemetry."""
     ordered = sorted(frames, key=lambda f: f.frame_index)
     cameras = Counter(f.camera_model for f in ordered if f.camera_model)
     lenses = Counter(
@@ -157,6 +168,9 @@ def build_roll_exif_summary(roll_title: str, frames: list[Frame]) -> str:
     isos = [int(f.iso) for f in ordered if f.iso and f.iso > 0]
     apertures = Counter(f.aperture for f in ordered if f.aperture)
     shutters = Counter(f.shutter_speed for f in ordered if f.shutter_speed)
+    shutter_secs = [
+        sec for sec in (_parse_shutter_seconds(f.shutter_speed) for f in ordered) if sec is not None
+    ]
 
     dts = [parse_exif_datetime(f.captured_at) for f in ordered]
     valid_dts = sorted(dt for dt in dts if dt is not None)
@@ -202,17 +216,24 @@ def build_roll_exif_summary(roll_title: str, frames: list[Frame]) -> str:
             + ", ".join(f"{k}: {v}" for k, v in buckets.most_common())
         )
     if isos:
+        base_iso = sum(1 for v in isos if v <= 200)
+        mid_iso = sum(1 for v in isos if 200 < v < 1600)
         high_iso = sum(1 for v in isos if v >= 1600)
         lines.append(
-            f"ISO Range: min {min(isos)}, median {int(statistics.median(isos))}, max {max(isos)}, >=1600 count: {high_iso}"
+            f"ISO Telemetry: min {min(isos)}, median {int(statistics.median(isos))}, max {max(isos)} "
+            f"(base <=200: {base_iso}, mid 250-1250: {mid_iso}, high >=1600: {high_iso})"
         )
     if apertures:
         lines.append(
-            "Top Apertures: " + ", ".join(f"{k} ({v})" for k, v in apertures.most_common(4))
+            "Top Apertures: " + ", ".join(f"{k} ({v})" for k, v in apertures.most_common(5))
         )
     if shutters:
+        slow_count = sum(1 for s in shutter_secs if s >= (1.0 / 60.0) - 1e-6)
+        fast_count = sum(1 for s in shutter_secs if s <= 0.001 + 1e-9)
         lines.append(
-            "Top Shutters: " + ", ".join(f"{k} ({v})" for k, v in shutters.most_common(4))
+            "Shutter Telemetry: "
+            + ", ".join(f"{k} ({v})" for k, v in shutters.most_common(5))
+            + f" | slow <=1/60s: {slow_count}, fast >=1/1000s: {fast_count}"
         )
     return "\n".join(lines)
 
@@ -369,7 +390,7 @@ def _build_system_and_user_prompts(
         "Reconstruct the multi-day shooting itinerary chronologically across days and times of day, inspect every frame's exposure, light, color, and subject, "
         "and recommend 3 film stocks + developing/printing parameters relying SOLELY on your own photographic & film-emulsion knowledge.\n\n"
         "=== FILM LAB PHYSICAL DARKROOM CONTROLS ===\n"
-        "(IMPORTANT: Keep synchronized with modal_worker/pipeline.py whenever roll or frame parameter ranges change.)\n"
+        "(IMPORTANT: Keep synchronized with modal_worker/pipeline.py whenever roll parameter ranges change.)\n"
         "1. Roll-Level Chemical & EI Controls (applied across the whole roll before printing):\n"
         "   - exposure_rating (EI overexposure compensation before film curve):\n"
         "     * \"box\": Rated at box ISO (faithful native contrast & shadow density).\n"
@@ -380,27 +401,17 @@ def _build_system_and_user_prompts(
         "     * \"push_1\": Push +1 stop (steeper gamma, punchier blacks, higher saturation/contrast, ~1.25x grain).\n"
         "     * \"push_2\": Push +2 stops (dramatic high contrast, bold gritty grain ~1.5x).\n"
         "   - Physical lock: E-6 Slide stocks (fuji_provia_100f, fuji_velvia_50, kodak_ektachrome_e100) MUST use exposure_rating=\"box\" and process_mode=\"normal\".\n"
-        "2. Per-Frame Enlarger & Lens Filter Controls (used to rescue under/overexposed individual DNGs or polish key frames):\n"
-        "   - exposure_ev: -2.0 to +2.0 in 0.1 EV steps (for negatives: enlarger print exposure correction; for E-6 slides: exposure compensation before positive curve; positive EV brightens dark frames, negative EV tames blown highlights).\n"
-        "   - diffusion: \"none\" | \"bpm_1_8\" (Black Pro-Mist 1/8, subtle halation glow & highlight softening) | \"bpm_1_4\" (Black Pro-Mist 1/4, stronger dreamy highlight bloom).\n"
-        "   - color_temp: \"none\" | \"80a\" | \"80b\" (cooling Mired filters for warm tungsten indoor scenes) | \"85\" | \"85b\" (warming Mired filters for cool shade/overcast). B&W stocks ignore color_temp (keep \"none\").\n"
+        "2. Whole-Roll Exposure Evaluation Focus (DO NOT output per-frame EV/filter recipes):\n"
+        "   - Evaluate the roll's overall metering discipline, ISO / shutter / aperture distribution, highlight headroom, and shadow SNR across the roll as a whole.\n"
         + build_calibration_prompt_summary(calibration_path)
         + "\n=== OUTPUT JSON SCHEMA ===\n"
         "Return ONLY a single valid JSON object:\n"
         "{\n"
         '  "master_journal": {\n'
-        '    "itinerary_and_light": "中文（约110-150字）：严格按每帧日期与时间轴还原整卷跨日行程与场景转场，分析各天不同时段的光线性质、光比与曝光状态（可引用具体帧号）。",\n'
-        '    "visual_notes": "中文（约110-150字）：深入解析画面主体、色彩分布、徕卡镜头微反差与成片气质，提炼整卷摄影叙事主题与情绪基调。",\n'
-        '    "selection_logic": "中文（约130-180字）：横向阐明三款推荐卷（首选/次选/备选）的选型与互补逻辑，以及对应 EI/PUSH 显影参数如何实际改变色彩/反差/暗部细节与颗粒（胶卷名用**双星号**包裹）。",\n'
-        '    "frame_notes": [\n'
-        "      {\n"
-        '        "frame_number": "e.g. 08A",\n'
-        '        "exposure_ev": 0.6,\n'
-        '        "diffusion": "none|bpm_1_8|bpm_1_4",\n'
-        '        "color_temp": "none|80a|80b|85|85b",\n'
-        '        "reason_zh": "中文（约25-45字）：说明该帧为何欠曝/过曝或高光刺眼，以及建议调参带来的改善效果。"\n'
-        "      }\n"
-        "    ]\n"
+        '    "itinerary_and_light": "中文（约100-140字）：严格按每帧日期与时间轴还原整卷跨日行程与场景转场，分析各天不同时段的光线性质与光比变化。",\n'
+        '    "exposure_assessment": "中文（约120-160字）：严格结合整卷 EXIF 曝光数值（ISO 分布、快门速度区间、光圈习惯）与画面明暗反差，客观评价整卷测光准度、高光保留与暗部信噪比余量，并论证整卷适合 BOX / +2/3 EI / +1 EI 及常冲或迫冲的原因。",\n'
+        '    "visual_notes": "中文（约100-140字）：深入解析画面主体、色彩分布、徕卡镜头微反差与成片气质，提炼整卷摄影叙事主题与情绪基调。",\n'
+        '    "selection_logic": "中文（约120-170字）：横向阐明三款推荐卷（首选/次选/备选）的选型与互补逻辑，以及对应 EI/PUSH 显影参数如何实际改变色彩/反差/暗部细节与颗粒（胶卷名用**双星号**包裹）。"\n'
         "  },\n"
         '  "recommendations": [\n'
         '    {"tier": "primary", "stock_id": "...", "exposure_rating": "box|over_2_3|over_1", "process_mode": "normal|push_1|push_2", "note_en": "2-3 poetic sentences (35-55 words), wrap stock name in **double asterisks**.", "note_zh": "2-3 fluent Chinese sentences (45-80 chars), wrap stock name in **double asterisks**."},\n'
@@ -408,7 +419,7 @@ def _build_system_and_user_prompts(
         '    {"tier": "alternate", ...}\n'
         "  ]\n"
         "}\n"
-        "Pick 3 DISTINCT stock_id values (primary = best overall fit, character = second distinct aesthetic direction, alternate = third contrasting aesthetic direction — judge purely from your own photographic knowledge and the roll's light/subject, with zero bias for or against any classic or niche stock), and include 3 to 6 concrete frames in frame_notes that genuinely benefit from EV or filter fine-tuning."
+        "Pick 3 DISTINCT stock_id values (primary = best overall fit, character = second distinct aesthetic direction, alternate = third contrasting aesthetic direction — judge purely from your own photographic knowledge and the roll's light/subject, with zero bias for or against any classic or niche stock)."
     )
     exif_summary = build_roll_exif_summary(roll_title, frames)
     user_prompt = (
@@ -501,50 +512,18 @@ def _normalize_master_journal(raw_journal: Any) -> AiMasterJournal | None:
     if not isinstance(raw_journal, dict):
         return None
     itinerary = str(raw_journal.get("itinerary_and_light", "")).strip()
+    exposure_assessment = str(raw_journal.get("exposure_assessment", "")).strip()
     visual = str(raw_journal.get("visual_notes", "")).strip()
     logic = str(raw_journal.get("selection_logic", "")).strip()
     if not (itinerary and visual and logic):
         return None
 
-    frame_notes: list[AiFrameAdjustmentNote] = []
-    raw_notes = raw_journal.get("frame_notes")
-    if isinstance(raw_notes, list):
-        for entry in raw_notes[:8]:
-            if not isinstance(entry, dict):
-                continue
-            fnum = str(entry.get("frame_number", "")).strip().upper()
-            reason = str(entry.get("reason_zh", "")).strip()
-            if not fnum or not reason:
-                continue
-            try:
-                ev_val = float(entry.get("exposure_ev", 0.0))
-            except (TypeError, ValueError):
-                ev_val = 0.0
-            ev_clamped = round(max(-2.0, min(2.0, ev_val)) * 10) / 10.0
-
-            diff_raw = str(entry.get("diffusion", "none")).strip().lower()
-            diffusion: DiffusionFilterId = (
-                diff_raw if diff_raw in _VALID_DIFFUSION else "none"  # type: ignore[assignment]
-            )
-            ct_raw = str(entry.get("color_temp", "none")).strip().lower()
-            color_temp: ColorTempFilterId = (
-                ct_raw if ct_raw in _VALID_COLOR_TEMP else "none"  # type: ignore[assignment]
-            )
-            frame_notes.append(
-                AiFrameAdjustmentNote(
-                    frame_number=fnum,
-                    exposure_ev=ev_clamped,
-                    diffusion=diffusion,
-                    color_temp=color_temp,
-                    reason_zh=reason,
-                )
-            )
-
     return AiMasterJournal(
         itinerary_and_light=itinerary,
+        exposure_assessment=exposure_assessment,
         visual_notes=visual,
         selection_logic=logic,
-        frame_notes=frame_notes,
+        frame_notes=[],
     )
 
 
@@ -779,6 +758,11 @@ def _mock_recommendation(sheet_count: int, frame_count: int) -> AiRollRecommenda
                 "高光反差明快而树荫暗部略沉；后半段逐步过渡至斜射黄金光线与室内柔光，"
                 "色温由中性日光缓步转向暖调。"
             ),
+            exposure_assessment=(
+                "整卷以 ISO 100–200 基础感光度与 1/250s–1/1000s 快门为主，高感帧极少，说明手持稳态与曝光余量充足；"
+                "M10 线性文件保留了干净的高光余地，正午大光比场景整体推荐定调 **+⅔ EI**，"
+                "让暗部越过乳剂趾部并柔化亮部肩区。"
+            ),
             visual_notes=(
                 "Summicron 35/2 ASPH 带来清晰的边缘微反差与通透立体感。"
                 "画面以行旅街景与人物自然神态为主轴，高光建筑立面与暗部阴影交替出现，"
@@ -789,22 +773,7 @@ def _mock_recommendation(sheet_count: int, frame_count: int) -> AiRollRecommenda
                 "破圈推荐 **Kodak Aerocolor 100** 原速常冲，激活干净白平衡与明快原色；"
                 "反差路线配 **Fujifilm Acros 100 II**，保留极细银盐阶调。"
             ),
-            frame_notes=[
-                AiFrameAdjustmentNote(
-                    frame_number="01A",
-                    exposure_ev=0.4,
-                    diffusion="bpm_1_8",
-                    color_temp="none",
-                    reason_zh="正午顶光反差略硬，放大机 +0.4 EV 补亮暗部并加 1/8 黑柔柔化高光边缘。",
-                ),
-                AiFrameAdjustmentNote(
-                    frame_number="02A",
-                    exposure_ev=-0.3,
-                    diffusion="none",
-                    color_temp="none",
-                    reason_zh="白色墙面反光稍强，印相 -0.3 EV 收回高光砖墙纹理层次。",
-                ),
-            ],
+            frame_notes=[],
         ),
         recommendations=[
             AiStockRecommendationItem(

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { BorderMode, FrameRecord, getBorder35mmImage, getStockMeta } from "../types/api";
 import { SegmentedDetentControl } from "./DarkroomControls";
-import { IconBack, IconDismiss, IconExportTray } from "./icons/EtchedIcons";
+import { DarkroomToast } from "./DarkroomToast";
+import { IconBack, IconExportTray } from "./icons/EtchedIcons";
 import { formatExifSummary } from "../utils/dateFormat";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
 
@@ -746,23 +747,12 @@ export function PrintLightboxModal({
         </div>
       </div>
 
-      {!cleanMode && saveNotice && (
-        <div
-          className={`print-lb-save-toast mono ${saveNotice.kind === "warn" ? "is-warn" : "is-info"}`}
-          role="status"
-        >
-          <span>{saveNotice.text}</span>
-          {onDismissSaveNotice && (
-            <button
-              type="button"
-              className="topbar-icon-btn"
-              onClick={onDismissSaveNotice}
-              aria-label="Dismiss save notice"
-            >
-              <IconDismiss size={13} />
-            </button>
-          )}
-        </div>
+      {!cleanMode && (
+        <DarkroomToast
+          message={saveNotice}
+          bottomOffset="calc(78px + var(--safe-bottom))"
+          onDismiss={onDismissSaveNotice}
+        />
       )}
 
       {!cleanMode && (

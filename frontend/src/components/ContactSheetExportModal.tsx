@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { DarkroomToast, DarkroomToastMessage } from "./DarkroomToast";
 import { IconBack, IconExportTray } from "./icons/EtchedIcons";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
 
@@ -52,8 +53,7 @@ export function ContactSheetExportModal({
 }: ContactSheetExportModalProps) {
   const [marks, setMarks] = useState(true);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [toast, setToast] = useState<DarkroomToastMessage | null>(null);
   const [readyFile, setReadyFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [needsGesture, setNeedsGesture] = useState(false);
@@ -64,8 +64,7 @@ export function ContactSheetExportModal({
     let createdUrl: string | null = null;
 
     setLoading(true);
-    setError(null);
-    setNotice(null);
+    setToast(null);
     setNeedsGesture(false);
     setReadyFile(null);
     setPreviewUrl(null);
@@ -79,7 +78,10 @@ export function ContactSheetExportModal({
       })
       .catch((err) => {
         if (cancelled) return;
-        setError(err instanceof Error ? err.message : String(err));
+        setToast({
+          kind: "warn",
+          text: err instanceof Error ? err.message : String(err),
+        });
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -105,16 +107,16 @@ export function ContactSheetExportModal({
   const handleSave = async () => {
     if (!readyFile || loading) return;
     playMechanicalSound("switch");
-    setNotice(null);
+    setToast(null);
     const res = await shareSheetFile(readyFile, `${rollTitle} · PrintFile 35-6B`);
     if (res.status === "needs_gesture") {
       setNeedsGesture(true);
-      setNotice("READY · TAP TO SAVE");
+      setToast({ kind: "info", text: "READY · TAP TO SAVE" });
     } else if (res.status === "shared" || res.status === "fallback_download") {
       setNeedsGesture(false);
-      setNotice("SAVED CONTACT SHEET");
+      setToast({ kind: "info", text: "SAVED CONTACT SHEET" });
     } else if (res.status === "failed") {
-      setError(res.message ?? "Export failed");
+      setToast({ kind: "warn", text: res.message ?? "Export failed" });
     }
   };
 
@@ -173,16 +175,6 @@ export function ContactSheetExportModal({
       </header>
 
       <div className="contact-sheet-modal-stage">
-        {error && (
-          <div className="alert-banner halted mono" style={{ marginBottom: "10px" }}>
-            <span>{error}</span>
-          </div>
-        )}
-        {notice && (
-          <div className="alert-banner warn mono" style={{ marginBottom: "10px" }}>
-            <span>{notice}</span>
-          </div>
-        )}
         <div className="contact-sheet-preview-frame">
           {loading ? (
             <div className="contact-sheet-loading mono">COMPOSING 3200×4000 SHEET...</div>
@@ -196,6 +188,12 @@ export function ContactSheetExportModal({
           ) : null}
         </div>
       </div>
+
+      <DarkroomToast
+        message={toast}
+        bottomOffset="calc(78px + var(--safe-bottom))"
+        onDismiss={() => setToast(null)}
+      />
 
       <footer className="contact-sheet-modal-footer">
         <button

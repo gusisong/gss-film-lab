@@ -1,4 +1,4 @@
-"""Local Pillow PrintFile 35-6B archival contact sheet generator (zero GPU cost)."""
+"""Local Pillow PrintFile 35-6B D50-backlit contact sheet generator (zero GPU cost)."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import functools
 import hashlib
 import io
 import logging
+import math
 from collections import Counter
 from pathlib import Path
 
@@ -19,20 +20,27 @@ logger = logging.getLogger(__name__)
 
 SHEET_WIDTH = 3200
 SHEET_HEIGHT = 4000  # 4:5 archival sheet proportion
+_TEMPLATE_VERSION = "v2-d50-crayon"
 
-_BG_RGB = (20, 18, 16)
-_HOLE_INNER_RGB = (9, 8, 7)
-_HOLE_RIM_RGB = (44, 39, 34)
-_DIVIDER_RGB = (46, 41, 36)
-_TEXT_IVORY_RGB = (234, 227, 210)
-_TEXT_SECONDARY_RGB = (180, 170, 154)
-_TEXT_MUTED_RGB = (142, 134, 121)
-_ACCENT_CHAMPAGNE_RGB = (194, 166, 121)
+_DESK_BG_RGB = (18, 17, 15)  # #12110F darkroom tabletop
+_PUNCH_HOLE_RGB = (18, 17, 15)
+_PUNCH_RIM_RGB = (108, 105, 98)
+_SLEEVE_BORDER_RGB = (96, 94, 88)
+_MARGIN_DIVIDER_RGB = (82, 79, 72)
+
+_TEXT_IVORY_RGB = (224, 219, 208)
+_TEXT_SUB_RGB = (184, 178, 166)
+_TEXT_MUTED_RGB = (156, 150, 140)
+_ACCENT_CHAMPAGNE_RGB = (214, 194, 158)
 _CHINA_RED_RGB = (201, 59, 43)
-_EMPTY_POCKET_RGB = (25, 23, 21)
-_EMPTY_POCKET_BORDER_RGB = (37, 34, 30)
-_CUT_APERTURE_RGB = (10, 9, 8)
-_CUT_LABEL_RGB = (90, 82, 72)
+
+_STRIP_BODY_RGB = (9, 9, 9)
+_PERF_NEG_RGB = (84, 86, 90)
+_PERF_REV_RGB = (114, 117, 122)
+_EMPTY_BAY_RGB = (24, 23, 21)
+_EMPTY_BAY_BORDER_RGB = (46, 44, 40)
+_CUT_APERTURE_RGB = (23, 21, 18)
+_CUT_BORDER_RGB = (52, 48, 43)
 
 
 @functools.lru_cache(maxsize=1)
@@ -41,7 +49,9 @@ def _srgb_icc_bytes() -> bytes:
     return ImageCms.ImageCmsProfile(profile).tobytes()
 
 
-def _load_font(size: int, *, cjk: bool = False, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+def _load_font(
+    size: int, *, cjk: bool = False, bold: bool = False, serif: bool = False
+) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     candidates: list[str] = []
     if cjk:
         candidates.extend(
@@ -51,6 +61,13 @@ def _load_font(size: int, *, cjk: bool = False, bold: bool = False) -> ImageFont
                 "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
                 "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc",
                 "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+            ]
+        )
+    if serif:
+        candidates.extend(
+            [
+                "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
+                "/usr/share/fonts/dejavu-serif-fonts/DejaVuSerif-Bold.ttf",
             ]
         )
     if bold:
@@ -84,32 +101,40 @@ def _load_font(size: int, *, cjk: bool = False, bold: bool = False) -> ImageFont
     return ImageFont.load_default()
 
 
-def _film_base_rgb(roll: Roll) -> tuple[int, int, int]:
-    if not roll.stock_locked:
-        return (24, 22, 19)
-    meta = STOCK_CATALOG.get(roll.default_stock)
-    if meta is None:
-        return (30, 21, 15)
-    if meta.category == "positive":
-        return (13, 12, 11)
-    if meta.is_bw:
-        return (27, 28, 30)
-    return (30, 21, 15)
+@functools.lru_cache(maxsize=2)
+def _build_d50_sleeve_plate(width: int, height: int, *, is_reversal: bool) -> Image.Image:
+    """Build elliptical D50 warm-white backlit sleeve plate matching PrintFile 35-6B CSS."""
+    gw, gh = 160, 200
+    low_res = Image.new("RGB", (gw, gh))
+    px = low_res.load()
+    assert px is not None
 
+    if is_reversal:
+        base_rgb = (37.0, 36.0, 34.0)
+        center_rgb = (92.0, 93.0, 91.0)
+        edge_rgb = (54.0, 54.0, 52.0)
+    else:
+        base_rgb = (30.0, 29.0, 27.0)
+        center_rgb = (78.0, 76.0, 72.0)
+        edge_rgb = (44.0, 43.0, 40.0)
 
-def _rebate_rgb(roll: Roll) -> tuple[int, int, int]:
-    if not roll.stock_locked:
-        return (150, 140, 125)
-    meta = STOCK_CATALOG.get(roll.default_stock)
-    if meta is None:
-        return (205, 142, 72)
-    if meta.is_bw:
-        return (184, 180, 168)
-    if meta.brand == "fuji":
-        return (214, 168, 76)
-    if roll.default_stock.startswith("kodak_vision3_"):
-        return (176, 156, 118)
-    return (218, 144, 68)
+    cx = 0.54 * gw
+    cy = 0.48 * gh
+    rx = 0.62 * gw
+    ry = 0.58 * gh
+
+    for y in range(gh):
+        dy = (y - cy) / ry
+        for x in range(gw):
+            dx = (x - cx) / rx
+            d = min(1.0, math.hypot(dx, dy))
+            t = (1.0 - d) ** 1.45
+            r = base_rgb[0] * 0.25 + (edge_rgb[0] + (center_rgb[0] - edge_rgb[0]) * t) * 0.75
+            g = base_rgb[1] * 0.25 + (edge_rgb[1] + (center_rgb[1] - edge_rgb[1]) * t) * 0.75
+            b = base_rgb[2] * 0.25 + (edge_rgb[2] + (center_rgb[2] - edge_rgb[2]) * t) * 0.75
+            px[x, y] = (int(r), int(g), int(b))
+
+    return low_res.resize((width, height), Image.Resampling.BICUBIC)
 
 
 def _process_label(stock_id: str) -> str:
@@ -125,14 +150,29 @@ def _process_label(stock_id: str) -> str:
     return "C-41"
 
 
-def _format_recipe_line(roll: Roll) -> str:
+def _rebate_rgb(roll: Roll) -> tuple[int, int, int]:
     if not roll.stock_locked:
-        return "UNEXPOSED · LATENT PREVIEW"
+        return (160, 152, 138)
     meta = STOCK_CATALOG.get(roll.default_stock)
-    name = meta.display_name.upper() if meta else roll.default_stock.upper()
+    if meta is None:
+        return (208, 148, 78)
+    if meta.is_bw:
+        return (188, 184, 174)
+    if meta.brand == "fuji":
+        return (214, 172, 84)
+    if roll.default_stock.startswith("kodak_vision3_"):
+        return (182, 162, 124)
+    return (218, 148, 74)
+
+
+def _format_recipe_short(roll: Roll) -> str:
+    if not roll.stock_locked:
+        return "UNEXPOSED"
+    meta = STOCK_CATALOG.get(roll.default_stock)
+    name = meta.short_name.upper() if meta else roll.default_stock.upper()
     proc = _process_label(roll.default_stock)
     if meta and not meta.supports_overexposure_rating and not meta.supports_push_process:
-        return f"{name} · {proc} · BOX"
+        return f"{name} · {proc}"
     rating = (
         "+2/3 EI"
         if roll.exposure_rating == "over_2_3"
@@ -141,13 +181,13 @@ def _format_recipe_line(roll: Roll) -> str:
         else "BOX"
     )
     push = (
-        "PUSH +1"
+        " · PUSH +1"
         if roll.process_mode == "push_1"
-        else "PUSH +2"
+        else " · PUSH +2"
         if roll.process_mode == "push_2"
-        else "STD"
+        else ""
     )
-    return f"{name} · {proc} · {rating} · {push}"
+    return f"{name} · {proc} · {rating}{push}"
 
 
 def _format_date_span(roll: Roll) -> str:
@@ -163,8 +203,8 @@ def _format_date_span(roll: Roll) -> str:
     if first.date() == last.date():
         return first.strftime("%Y.%m.%d")
     if first.year == last.year:
-        return f"{first.strftime('%Y.%m.%d')} – {last.strftime('%m.%d')}"
-    return f"{first.strftime('%Y.%m.%d')} – {last.strftime('%Y.%m.%d')}"
+        return f"{first.strftime('%Y.%m.%d')}–{last.strftime('%m.%d')}"
+    return f"{first.strftime('%Y.%m.%d')}–{last.strftime('%Y.%m.%d')}"
 
 
 def _format_optics(roll: Roll) -> str:
@@ -181,6 +221,7 @@ def _format_optics(roll: Roll) -> str:
 
 def _contact_sheet_fingerprint(roll: Roll, *, marks: bool) -> str:
     payload_parts = [
+        _TEMPLATE_VERSION,
         roll.title,
         roll.default_stock,
         "1" if roll.stock_locked else "0",
@@ -191,7 +232,7 @@ def _contact_sheet_fingerprint(roll: Roll, *, marks: bool) -> str:
     for f in sorted(roll.frames, key=lambda x: x.frame_index):
         payload_parts.append(
             f"{f.frame_index}:{f.render_generation}:{int(f.selected_for_print)}:"
-            f"{f.status}:{int(f.print_dirty)}:{f.contact_relpath or ''}:{f.latent_relpath or ''}"
+            f"{f.contact_relpath or ''}:{f.latent_relpath or ''}"
         )
     digest = hashlib.sha256("|".join(payload_parts).encode("utf-8")).hexdigest()
     return digest[:12]
@@ -203,102 +244,160 @@ def render_contact_sheet_bytes(
     *,
     marks: bool = True,
 ) -> bytes:
-    """Render a 3200x4000 (4:5) PrintFile 35-6B contact sheet JPEG with sRGB ICC."""
-    canvas = Image.new("RGB", (SHEET_WIDTH, SHEET_HEIGHT), _BG_RGB)
+    """Render a 3200x4000 (4:5) D50-backlit PrintFile 35-6B contact sheet JPEG with sRGB ICC."""
+    meta = STOCK_CATALOG.get(roll.default_stock)
+    is_reversal = bool(roll.stock_locked and meta and meta.category == "positive")
+
+    canvas = Image.new("RGB", (SHEET_WIDTH, SHEET_HEIGHT), _DESK_BG_RGB)
+
+    sheet_x0, sheet_y0 = 42, 42
+    sheet_x1, sheet_y1 = SHEET_WIDTH - 42, SHEET_HEIGHT - 42
+    sheet_w = sheet_x1 - sheet_x0
+    sheet_h = sheet_y1 - sheet_y0
+
+    # D50 warm-white backlit PrintFile sleeve surface
+    plate = _build_d50_sleeve_plate(sheet_w, sheet_h, is_reversal=is_reversal).convert("RGBA")
+    overlay = Image.new("RGBA", (sheet_w, sheet_h), (0, 0, 0, 0))
+    odraw = ImageDraw.Draw(overlay)
+
+    # Frosted left 7-hole binder punch strip
+    margin_w = 136
+    odraw.rectangle([0, 0, margin_w, sheet_h], fill=(238, 236, 230, 14))
+    odraw.line([(margin_w, 0), (margin_w, sheet_h)], fill=(234, 227, 210, 40), width=2)
+
+    # Polypropylene outer border
+    odraw.rectangle([0, 0, sheet_w - 1, sheet_h - 1], outline=(238, 236, 228, 72), width=3)
+
+    plate = Image.alpha_composite(plate, overlay).convert("RGB")
+    canvas.paste(plate, (sheet_x0, sheet_y0))
+    plate.close()
+    overlay.close()
+
     draw = ImageDraw.Draw(canvas)
 
-    # Left 7-hole archival binder punch margin
-    hole_ys = (580, 740, 1840, 2000, 2160, 3260, 3420)
-    hole_cx = 68
-    hole_r = 18
+    # 7 binder punch holes (2 + 3 + 2 grouping)
+    hole_ys = (
+        sheet_y0 + 210,
+        sheet_y0 + 340,
+        sheet_y0 + 1480,
+        sheet_y0 + 1958,
+        sheet_y0 + 2436,
+        sheet_y0 + 3576,
+        sheet_y0 + 3706,
+    )
+    hole_cx = sheet_x0 + margin_w // 2
+    hole_r = 26
     for hy in hole_ys:
         draw.ellipse(
             [hole_cx - hole_r, hy - hole_r, hole_cx + hole_r, hy + hole_r],
-            fill=_HOLE_INNER_RGB,
-            outline=_HOLE_RIM_RGB,
-            width=2,
+            fill=_PUNCH_HOLE_RGB,
+            outline=_PUNCH_RIM_RGB,
+            width=3,
         )
 
-    body_x0 = 176
-    body_x1 = 3110
-    body_w = body_x1 - body_x0  # 2934
+    body_x0 = sheet_x0 + margin_w + 36
+    body_x1 = sheet_x1 - 36
+    body_w = body_x1 - body_x0  # 2908
 
-    # Silkscreen PrintFile 35-6B memo header
-    f_logo = _load_font(34, bold=True)
-    f_small = _load_font(22, bold=False)
-    f_small_bold = _load_font(22, bold=True)
+    # Compact authentic PrintFile 35-6B silkscreen memo header (matches UI 05_contact_sheet.png)
+    f_logo = _load_font(42, serif=True, bold=True)
+    f_logo_sub = _load_font(19, bold=True)
+    f_small = _load_font(20, bold=False)
+    f_small_bold = _load_font(24, bold=True)
     has_non_ascii = any(ord(ch) > 127 for ch in roll.title)
-    f_title = _load_font(52, cjk=has_non_ascii, bold=not has_non_ascii)
-    f_meta = _load_font(26, bold=False)
-    f_meta_bold = _load_font(26, bold=True)
-    f_rebate = _load_font(16, bold=True)
-    f_cut = _load_font(20, bold=True)
-    f_badge = _load_font(17, bold=True)
+    f_assign = _load_font(24, cjk=has_non_ascii, bold=True)
+    f_meta = _load_font(21, bold=False)
+    f_rebate = _load_font(15, bold=True)
 
-    draw.text((body_x0, 76), "Print File®  ARCHIVAL PRESERVERS", fill=_TEXT_IVORY_RGB, font=f_logo)
+    # Header row 1
+    draw.text((body_x0, sheet_y0 + 34), "Print File®", fill=_TEXT_IVORY_RGB, font=f_logo)
+    draw.text((body_x0, sheet_y0 + 82), "ARCHIVAL PRESERVERS", fill=_TEXT_MUTED_RGB, font=f_logo_sub)
+
     emulsion_note = "INSERT EMULSION SIDE DOWN"
     eb = draw.textbbox((0, 0), emulsion_note, font=f_small)
     draw.text(
-        (body_x0 + (body_w - (eb[2] - eb[0])) // 2 + 120, 86),
+        (body_x0 + (body_w - (eb[2] - eb[0])) // 2, sheet_y0 + 48),
         emulsion_note,
         fill=_TEXT_MUTED_RGB,
         font=f_small,
     )
+
     style_note = "STYLE NO. 35-6B"
     sb = draw.textbbox((0, 0), style_note, font=f_small_bold)
     draw.text(
-        (body_x1 - (sb[2] - sb[0]), 86),
+        (body_x1 - (sb[2] - sb[0]), sheet_y0 + 44),
         style_note,
-        fill=_ACCENT_CHAMPAGNE_RGB,
+        fill=_TEXT_IVORY_RGB,
         font=f_small_bold,
     )
 
-    draw.line([(body_x0, 146), (body_x1, 146)], fill=_DIVIDER_RGB, width=2)
+    # Header row 2: DATE · ASSIGNMENT · EMULSION · FILE NO
+    date_txt = f"DATE: {_format_date_span(roll)}"
+    draw.text((body_x0, sheet_y0 + 124), date_txt, fill=_TEXT_SUB_RGB, font=f_meta)
 
-    # Roll title & count summary
-    draw.text((body_x0, 174), roll.title, fill=_TEXT_IVORY_RGB, font=f_title)
-    printed_count = sum(
-        1 for f in roll.frames if f.status == "print_ready" and not f.print_dirty
+    assign_txt = f"ASSIGNMENT: {roll.title}  ·  {_format_recipe_short(roll)}"
+    ab = draw.textbbox((0, 0), assign_txt, font=f_assign)
+    draw.text(
+        (body_x0 + (body_w - (ab[2] - ab[0])) // 2, sheet_y0 + 121),
+        assign_txt,
+        fill=_TEXT_IVORY_RGB,
+        font=f_assign,
     )
-    counts_text = f"{len(roll.frames)}/36 FRAMES · {printed_count} PRINTED"
-    cb = draw.textbbox((0, 0), counts_text, font=f_meta_bold)
-    draw.text((body_x1 - (cb[2] - cb[0]), 192), counts_text, fill=_ACCENT_CHAMPAGNE_RGB, font=f_meta_bold)
 
-    # Date, optics, and film emulsion line
-    date_optics = f"DATE: {_format_date_span(roll)}    |    OPTICS: {_format_optics(roll)}"
-    draw.text((body_x0, 260), date_optics, fill=_TEXT_SECONDARY_RGB, font=f_meta)
-    draw.text((body_x0, 312), _format_recipe_line(roll), fill=_ACCENT_CHAMPAGNE_RGB, font=f_meta_bold)
+    file_txt = f"FILE NO: {len(roll.frames)}/36"
+    fb = draw.textbbox((0, 0), file_txt, font=f_meta)
+    draw.text((body_x1 - (fb[2] - fb[0]), sheet_y0 + 124), file_txt, fill=_TEXT_SUB_RGB, font=f_meta)
 
-    draw.line([(body_x0, 376), (body_x1, 376)], fill=_DIVIDER_RGB, width=2)
+    # Header row 3: subtle optics line + divider
+    optics_txt = _format_optics(roll)
+    draw.text((body_x0, sheet_y0 + 162), optics_txt, fill=_TEXT_MUTED_RGB, font=f_small)
+    header_div_y = sheet_y0 + 198
+    draw.line([(body_x0, header_div_y), (body_x1, header_div_y)], fill=(92, 88, 80), width=2)
 
-    # Build slot map
+    # 6 horizontal pocket rows
     by_index: dict[int, Frame] = {f.frame_index: f for f in roll.frames}
     max_idx = max(by_index.keys(), default=0)
-    has_any_printed = printed_count > 0
 
-    meta = STOCK_CATALOG.get(roll.default_stock)
     edge_mark = meta.display_name.upper() if (roll.stock_locked and meta) else "UNEXPOSED"
-    film_base = _film_base_rgb(roll)
     rebate_col = _rebate_rgb(roll)
+    perf_rgb = _PERF_REV_RGB if is_reversal else _PERF_NEG_RGB
 
-    slot_w = body_w // 6  # 489
-    strip_h = 450  # 38:35 ISO 1007 strip aspect ratio
-    row_pitch = 582
-    start_y = 434
+    slot_w = body_w // 6  # 484
+    strip_h = 446  # 38:35 ISO 1007 strip proportion
+    row_pitch = 594
+    start_y = header_div_y + 42
 
-    gate_w = 463
-    gate_h = 309
+    gate_w = 458
+    gate_h = 306
     gate_dx = (slot_w - gate_w) // 2  # 13
     gate_dy = (strip_h - gate_h) // 2  # 70
 
-    perf_w = 25
-    perf_h = 36
+    perf_w = 24
+    perf_h = 35
     perf_pitch = slot_w / 8.0
-    perf_top_y = 26
-    perf_bot_y = strip_h - perf_top_y - perf_h  # 388
+    perf_top_y = 24
+    perf_bot_y = strip_h - perf_top_y - perf_h
 
     for row in range(6):
         sy = start_y + row * row_pitch
+
+        # Heat-seal double seam between pocket rows (dark / pale ridge / dark)
+        if row > 0:
+            seam_y = sy - (row_pitch - strip_h) // 2
+            draw.line([(body_x0 - 16, seam_y - 2), (body_x1 + 16, seam_y - 2)], fill=(12, 11, 10), width=3)
+            draw.line([(body_x0 - 16, seam_y + 1), (body_x1 + 16, seam_y + 1)], fill=(86, 84, 78), width=2)
+            draw.line([(body_x0 - 16, seam_y + 4), (body_x1 + 16, seam_y + 4)], fill=(12, 11, 10), width=3)
+
+        row_has_strip = any(
+            (row * 6 + col + 1) <= max_idx for col in range(6)
+        )
+        if row_has_strip:
+            # Subtle shadow beneath the film strip on the D50 sheet
+            draw.rectangle(
+                [body_x0 - 4, sy + 6, body_x0 + 6 * slot_w + 4, sy + strip_h + 10],
+                fill=(10, 9, 8),
+            )
+
         for col in range(6):
             slot_num = row * 6 + col + 1
             sx = body_x0 + col * slot_w
@@ -306,39 +405,39 @@ def render_contact_sheet_bytes(
             is_cutout = frame is None and slot_num < max_idx
 
             if frame is None and not is_cutout:
-                # Empty trailing sleeve bay
+                # Recessed translucent empty pocket bay
                 draw.rectangle(
-                    [sx + 8, sy + 12, sx + slot_w - 8, sy + strip_h - 12],
-                    fill=_EMPTY_POCKET_RGB,
-                    outline=_EMPTY_POCKET_BORDER_RGB,
+                    [sx + 8, sy + 14, sx + slot_w - 8, sy + strip_h - 14],
+                    fill=_EMPTY_BAY_RGB,
+                    outline=_EMPTY_BAY_BORDER_RGB,
                     width=2,
                 )
                 continue
 
-            # Celluloid strip background
-            draw.rectangle([sx, sy, sx + slot_w, sy + strip_h], fill=film_base)
+            # Deep celluloid strip body
+            draw.rectangle([sx, sy, sx + slot_w, sy + strip_h], fill=_STRIP_BODY_RGB)
 
-            # ISO 1007 KS sprockets (8 per slot, top & bottom)
+            # Backlit translucent ISO 1007 KS sprockets (8 per slot, top & bottom)
             for p_idx in range(8):
                 px = round(sx + (p_idx + 0.5) * perf_pitch - perf_w / 2.0)
                 draw.rounded_rectangle(
                     [px, sy + perf_top_y, px + perf_w, sy + perf_top_y + perf_h],
-                    radius=6,
-                    fill=_HOLE_INNER_RGB,
+                    radius=5,
+                    fill=perf_rgb,
                 )
                 draw.rounded_rectangle(
                     [px, sy + perf_bot_y, px + perf_w, sy + perf_bot_y + perf_h],
-                    radius=6,
-                    fill=_HOLE_INNER_RGB,
+                    radius=5,
+                    fill=perf_rgb,
                 )
 
-            # Rebate edge mark (top) & frame number (bottom)
+            # Subtle rebate edge mark & frame number
             if col % 2 == 0:
-                draw.text((sx + 16, sy + 4), edge_mark[:26], fill=rebate_col, font=f_rebate)
+                draw.text((sx + 16, sy + 4), edge_mark[:24], fill=rebate_col, font=f_rebate)
             fnum_label = frame.frame_number if frame is not None else f"{slot_num:02d}A"
             nb = draw.textbbox((0, 0), fnum_label, font=f_rebate)
             draw.text(
-                (sx + (slot_w - (nb[2] - nb[0])) // 2, sy + strip_h - 23),
+                (sx + (slot_w - (nb[2] - nb[0])) // 2, sy + strip_h - 21),
                 fnum_label,
                 fill=rebate_col,
                 font=f_rebate,
@@ -353,20 +452,12 @@ def render_contact_sheet_bytes(
                 draw.rectangle(
                     [gx0, gy0, gx1, gy1],
                     fill=_CUT_APERTURE_RGB,
-                    outline=(55, 49, 43),
+                    outline=_CUT_BORDER_RGB,
                     width=2,
-                )
-                cut_txt = "CUT"
-                cb_box = draw.textbbox((0, 0), cut_txt, font=f_cut)
-                draw.text(
-                    (gx0 + (gate_w - (cb_box[2] - cb_box[0])) // 2, gy0 + (gate_h - (cb_box[3] - cb_box[1])) // 2),
-                    cut_txt,
-                    fill=_CUT_LABEL_RGB,
-                    font=f_cut,
                 )
                 continue
 
-            # Load contact (preferred) or latent image
+            # Load contact (preferred) or latent image at full brightness
             rel = frame.contact_relpath or frame.latent_relpath
             src_path = (data_root / rel) if rel else None
             fitted: Image.Image | None = None
@@ -387,38 +478,21 @@ def render_contact_sheet_bytes(
 
             if fitted is not None:
                 if marks and not frame.selected_for_print:
-                    fitted = ImageEnhance.Brightness(fitted).enhance(0.42)
+                    fitted = ImageEnhance.Color(fitted).enhance(0.22)
+                    fitted = ImageEnhance.Brightness(fitted).enhance(0.38)
                 canvas.paste(fitted, (gx0, gy0))
                 fitted.close()
             else:
-                draw.rectangle([gx0, gy0, gx1, gy1], fill=(28, 25, 22))
+                draw.rectangle([gx0, gy0, gx1, gy1], fill=(24, 22, 20))
 
-            if marks:
-                if not frame.selected_for_print:
-                    # China Red grease pencil diagonal slash
-                    draw.line(
-                        [(gx0 + 18, gy1 - 18), (gx1 - 18, gy0 + 18)],
-                        fill=_CHINA_RED_RGB,
-                        width=8,
-                    )
-                elif frame.status == "print_ready" and not frame.print_dirty:
-                    draw.rectangle([gx0, gy0, gx1, gy1], outline=_CHINA_RED_RGB, width=6)
-                    bw, bh = 54, 24
-                    draw.rectangle(
-                        [gx1 - bw - 8, gy1 - bh - 8, gx1 - 8, gy1 - 8],
-                        fill=(18, 16, 14),
-                        outline=_CHINA_RED_RGB,
-                        width=2,
-                    )
-                    draw.text((gx1 - bw + 2, gy1 - bh - 5), "24M", fill=_TEXT_IVORY_RGB, font=f_badge)
-                elif not has_any_printed:
-                    # Corner crop brackets for selected frames prior to 24M printing
-                    arm = 28
-                    w_b = 5
-                    draw.line([(gx0 + 4, gy0 + arm), (gx0 + 4, gy0 + 4), (gx0 + arm, gy0 + 4)], fill=_CHINA_RED_RGB, width=w_b)
-                    draw.line([(gx1 - arm, gy0 + 4), (gx1 - 4, gy0 + 4), (gx1 - 4, gy0 + arm)], fill=_CHINA_RED_RGB, width=w_b)
-                    draw.line([(gx0 + 4, gy1 - arm), (gx0 + 4, gy1 - 4), (gx0 + arm, gy1 - 4)], fill=_CHINA_RED_RGB, width=w_b)
-                    draw.line([(gx1 - arm, gy1 - 4), (gx1 - 4, gy1 - 4), (gx1 - 4, gy1 - arm)], fill=_CHINA_RED_RGB, width=w_b)
+            # CRAYON mode: China Red diagonal grease-pencil slash ONLY on culled frames (no 24M/reticles)
+            if marks and not frame.selected_for_print:
+                p0 = (gx0 + 26, gy1 - 24)
+                p1 = (gx1 - 26, gy0 + 24)
+                draw.line([p0, p1], fill=_CHINA_RED_RGB, width=10)
+                r_end = 5
+                draw.ellipse([p0[0] - r_end, p0[1] - r_end, p0[0] + r_end, p0[1] + r_end], fill=_CHINA_RED_RGB)
+                draw.ellipse([p1[0] - r_end, p1[1] - r_end, p1[0] + r_end, p1[1] + r_end], fill=_CHINA_RED_RGB)
 
     buf = io.BytesIO()
     canvas.save(

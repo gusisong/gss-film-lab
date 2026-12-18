@@ -471,6 +471,7 @@ class AiFrameAdjustmentNote(BaseModel):
 
 class AiMasterJournal(BaseModel):
     itinerary_and_light: str
+    exposure_assessment: str = ""
     visual_notes: str
     selection_logic: str
     frame_notes: list[AiFrameAdjustmentNote] = Field(default_factory=list)

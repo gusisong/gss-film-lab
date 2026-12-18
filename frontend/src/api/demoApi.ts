@@ -1132,33 +1132,13 @@ export class DemoFilmLabApi implements FilmLabApi {
       master_journal: {
         itinerary_and_light:
           "全卷记录于两个对比鲜明的拍摄日：前段在正午直射烈日下推进，白墙与水面反射强烈，骑楼与桥洞阴影（如 03A）反差陡峭；后段转入傍晚斜射黄金光线，高光趋柔、暗部色温渐暖。",
+        exposure_assessment:
+          "整卷以 ISO 100–200 与 1/250s–1/1000s 快门为主，强光下测光保守稳健，高光余量充足、暗部信噪比充沛。全卷建议定调 **+⅔ EI**，让阴影越过趾部并换取更柔润的亮部肩区滚落，无需迫冲。",
         visual_notes:
           "Summicron 35mm f/2 ASPH 带来利落干脆的边缘微反差与立体剥离感。镜头在街头漫步与家庭同行间自然切换，朱红、晴空蓝与柔和肤色交织出克制而温润的夏日旅行叙事。",
         selection_logic:
           "主推 **Kodak Vision3 50D** 过曝 +2/3 档常冲，在进入特性曲线前先抬高暗部信噪比并舒缓高光肩部；破圈推荐 **Kodak Aerocolor 100** 原速常冲，激活干净白平衡与明快原色；反差备选 **Fujifilm Acros 100 II** 提纯银盐几何。",
-        frame_notes: [
-          {
-            frame_number: "01A",
-            exposure_ev: -0.3,
-            diffusion: "bpm_1_8",
-            color_temp: "none",
-            reason_zh: "正午白墙高光略刺眼，印相 -0.3 EV 收回细节并加 1/8 黑柔润泽高光。",
-          },
-          {
-            frame_number: "03A",
-            exposure_ev: 0.7,
-            diffusion: "none",
-            color_temp: "85",
-            reason_zh: "阴影遮挡偏冷且略欠曝，+0.7 EV 提亮主体并挂 85 暖镜平衡冷调。",
-          },
-          {
-            frame_number: "05A",
-            exposure_ev: 0.3,
-            diffusion: "bpm_1_4",
-            color_temp: "none",
-            reason_zh: "逆光轮廓与水花反光强烈，+0.3 EV 补面光并用 1/4 黑柔营造光晕。",
-          },
-        ],
+        frame_notes: [],
       },
       recommendations: [
         {
@@ -1258,57 +1238,88 @@ export class DemoFilmLabApi implements FilmLabApi {
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("Canvas unavailable.");
 
-    ctx.fillStyle = "#141210";
+    ctx.fillStyle = "#12110f";
     ctx.fillRect(0, 0, W, H);
 
-    // 7-hole binder punch margin
-    for (const hy of [290, 370, 920, 1000, 1080, 1630, 1710]) {
+    // D50 backlit PrintFile sleeve plate
+    const sx0 = 21;
+    const sy0 = 21;
+    const sw = W - 42;
+    const sh = H - 42;
+    const grad = ctx.createRadialGradient(
+      sx0 + sw * 0.54,
+      sy0 + sh * 0.48,
+      20,
+      sx0 + sw * 0.54,
+      sy0 + sh * 0.48,
+      sw * 0.65
+    );
+    const meta = getStockMeta(roll.default_stock);
+    const isRev = roll.stock_locked && meta.category === "positive";
+    grad.addColorStop(0, isRev ? "#545553" : "#484642");
+    grad.addColorStop(0.6, isRev ? "#3e3f3d" : "#353431");
+    grad.addColorStop(1, isRev ? "#30302e" : "#282724");
+    ctx.fillStyle = grad;
+    ctx.fillRect(sx0, sy0, sw, sh);
+    ctx.strokeStyle = "rgba(238, 236, 228, 0.28)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(sx0, sy0, sw, sh);
+
+    // Frosted left 7-hole binder punch strip
+    const marginW = 68;
+    ctx.fillStyle = "rgba(238, 236, 230, 0.05)";
+    ctx.fillRect(sx0, sy0, marginW, sh);
+    ctx.strokeStyle = "rgba(234, 227, 210, 0.16)";
+    ctx.beginPath();
+    ctx.moveTo(sx0 + marginW, sy0);
+    ctx.lineTo(sx0 + marginW, sy0 + sh);
+    ctx.stroke();
+
+    for (const hy of [126, 191, 761, 1000, 1239, 1809, 1874]) {
       ctx.beginPath();
-      ctx.arc(34, hy, 9, 0, Math.PI * 2);
-      ctx.fillStyle = "#090807";
+      ctx.arc(sx0 + marginW / 2, hy, 13, 0, Math.PI * 2);
+      ctx.fillStyle = "#12110f";
       ctx.fill();
-      ctx.strokeStyle = "#2c2722";
+      ctx.strokeStyle = "rgba(238, 236, 230, 0.36)";
       ctx.lineWidth = 1.5;
       ctx.stroke();
     }
 
-    const bx0 = 88;
-    const bx1 = 1555;
+    const bx0 = sx0 + marginW + 18;
+    const bx1 = sx0 + sw - 18;
     const bw = bx1 - bx0;
-    ctx.fillStyle = "#eae3d2";
-    ctx.font = "bold 17px monospace";
-    ctx.fillText("Print File®  ARCHIVAL PRESERVERS", bx0, 52);
-    ctx.fillStyle = "#c2a679";
+    ctx.fillStyle = "#e0dbd0";
+    ctx.font = "bold 20px Georgia, serif";
+    ctx.fillText("Print File®", bx0, sy0 + 36);
+    ctx.fillStyle = "#9c968c";
+    ctx.font = "bold 10px monospace";
+    ctx.fillText("ARCHIVAL PRESERVERS", bx0, sy0 + 51);
     ctx.textAlign = "right";
-    ctx.fillText("STYLE NO. 35-6B", bx1, 52);
+    ctx.fillStyle = "#e0dbd0";
+    ctx.font = "bold 12px monospace";
+    ctx.fillText("STYLE NO. 35-6B", bx1, sy0 + 36);
     ctx.textAlign = "left";
 
-    ctx.strokeStyle = "#2d2924";
-    ctx.beginPath();
-    ctx.moveTo(bx0, 72);
-    ctx.lineTo(bx1, 72);
-    ctx.stroke();
-
-    ctx.fillStyle = "#eae3d2";
-    ctx.font = "bold 26px sans-serif";
-    ctx.fillText(roll.title, bx0, 108);
-    ctx.fillStyle = "#c2a679";
-    ctx.font = "bold 14px monospace";
-    const printedCount = roll.frames.filter((f) => f.status === "print_ready" && !f.print_dirty).length;
+    ctx.fillStyle = "#e0dbd0";
+    ctx.font = "bold 13px sans-serif";
+    ctx.fillText(`ASSIGNMENT: ${roll.title}`, bx0, sy0 + 78);
+    ctx.fillStyle = "#b8b2a6";
+    ctx.font = "11px monospace";
     ctx.textAlign = "right";
-    ctx.fillText(`${roll.frames.length}/36 FRAMES · ${printedCount} PRINTED`, bx1, 108);
+    ctx.fillText(`FILE NO: ${roll.frames.length}/36`, bx1, sy0 + 78);
     ctx.textAlign = "left";
 
-    const meta = getStockMeta(roll.default_stock);
-    ctx.fillStyle = "#c2a679";
-    ctx.font = "14px monospace";
+    ctx.fillStyle = "#9c968c";
     ctx.fillText(
-      roll.stock_locked
-        ? `${meta.displayName.toUpperCase()} · ${meta.processLabel}`
-        : "UNEXPOSED · LATENT PREVIEW",
+      roll.stock_locked ? `${meta.shortName.toUpperCase()} · ${meta.processLabel}` : "UNEXPOSED",
       bx0,
-      142
+      sy0 + 98
     );
+    ctx.strokeStyle = "rgba(234, 227, 210, 0.22)";
+    ctx.beginPath();
+    ctx.moveTo(bx0, sy0 + 110);
+    ctx.lineTo(bx1, sy0 + 110);
+    ctx.stroke();
 
     const byIdx = new Map<number, InternalFrame>();
     let maxIdx = 0;
@@ -1326,46 +1337,45 @@ export class DemoFilmLabApi implements FilmLabApi {
       });
 
     const slotW = Math.floor(bw / 6);
-    const stripH = 225;
-    const gateW = 231;
-    const gateH = 154;
+    const stripH = 223;
+    const gateW = 229;
+    const gateH = 153;
     const gdx = Math.floor((slotW - gateW) / 2);
     const gdy = Math.floor((stripH - gateH) / 2);
 
     for (let row = 0; row < 6; row += 1) {
-      const sy = 216 + row * 290;
+      const sy = sy0 + 132 + row * 297;
       for (let col = 0; col < 6; col += 1) {
         const slot = row * 6 + col + 1;
         const sx = bx0 + col * slotW;
         const frame = byIdx.get(slot);
         const isCut = !frame && slot < maxIdx;
         if (!frame && !isCut) {
-          ctx.fillStyle = "#191715";
-          ctx.fillRect(sx + 4, sy + 6, slotW - 8, stripH - 12);
-          ctx.strokeStyle = "#25221e";
-          ctx.strokeRect(sx + 4, sy + 6, slotW - 8, stripH - 12);
+          ctx.fillStyle = "#181715";
+          ctx.fillRect(sx + 4, sy + 7, slotW - 8, stripH - 14);
+          ctx.strokeStyle = "#2e2c28";
+          ctx.strokeRect(sx + 4, sy + 7, slotW - 8, stripH - 14);
           continue;
         }
-        ctx.fillStyle = meta.category === "positive" ? "#0d0c0b" : meta.isBw ? "#1b1c1e" : "#1e150f";
+        ctx.fillStyle = "#090909";
         ctx.fillRect(sx, sy, slotW, stripH);
 
-        // Sprockets
-        ctx.fillStyle = "#090807";
+        // Light-passing D50 sprockets
+        ctx.fillStyle = isRev ? "#72757a" : "#54565a";
         const pitch = slotW / 8;
         for (let p = 0; p < 8; p += 1) {
           const px = Math.round(sx + (p + 0.5) * pitch - 6);
-          ctx.fillRect(px, sy + 13, 12, 18);
-          ctx.fillRect(px, sy + stripH - 31, 12, 18);
+          ctx.fillRect(px, sy + 12, 12, 17);
+          ctx.fillRect(px, sy + stripH - 29, 12, 17);
         }
 
         const gx = sx + gdx;
         const gy = sy + gdy;
         if (isCut || !frame) {
-          ctx.fillStyle = "#0a0908";
+          ctx.fillStyle = "#171512";
           ctx.fillRect(gx, gy, gateW, gateH);
-          ctx.fillStyle = "#5a5248";
-          ctx.font = "bold 11px monospace";
-          ctx.fillText("CUT", gx + gateW / 2 - 12, gy + gateH / 2 + 4);
+          ctx.strokeStyle = "#34302b";
+          ctx.strokeRect(gx, gy, gateW, gateH);
           continue;
         }
 
@@ -1373,26 +1383,25 @@ export class DemoFilmLabApi implements FilmLabApi {
         const img = src ? await loadImg(src) : null;
         if (img) {
           ctx.save();
-          if (marks && !frame.selected_for_print) ctx.globalAlpha = 0.42;
+          if (marks && !frame.selected_for_print) {
+            ctx.globalAlpha = 0.38;
+            ctx.filter = "saturate(0.22)";
+          }
           ctx.drawImage(img, gx, gy, gateW, gateH);
           ctx.restore();
         }
-        if (marks) {
+        if (marks && !frame.selected_for_print) {
           ctx.strokeStyle = "#c93b2b";
-          if (!frame.selected_for_print) {
-            ctx.lineWidth = 4;
-            ctx.beginPath();
-            ctx.moveTo(gx + 10, gy + gateH - 10);
-            ctx.lineTo(gx + gateW - 10, gy + 10);
-            ctx.stroke();
-          } else if (frame.status === "print_ready" && !frame.print_dirty) {
-            ctx.lineWidth = 3;
-            ctx.strokeRect(gx, gy, gateW, gateH);
-          }
+          ctx.lineWidth = 4;
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.moveTo(gx + 13, gy + gateH - 12);
+          ctx.lineTo(gx + gateW - 13, gy + 12);
+          ctx.stroke();
         }
         ctx.fillStyle = "#c2a679";
-        ctx.font = "bold 9px monospace";
-        ctx.fillText(frame.frame_number, sx + slotW / 2 - 10, sy + stripH - 5);
+        ctx.font = "bold 8px monospace";
+        ctx.fillText(frame.frame_number, sx + slotW / 2 - 9, sy + stripH - 5);
       }
     }
 

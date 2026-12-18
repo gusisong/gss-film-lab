@@ -4,7 +4,6 @@ import {
   IconBack,
   IconContactSheet,
   IconDevTank,
-  IconDismiss,
   IconExportTray,
   IconMore,
   IconPencil,
@@ -18,7 +17,6 @@ import {
 } from "../components/icons/EtchedIcons";
 import { DevelopRollOptions, filmLabApi } from "../api/client";
 import {
-  AiFrameAdjustmentNote,
   AiRollRecommendation,
   BorderMode,
   DarkroomParams,
@@ -33,6 +31,7 @@ import {
 import { ContactSheetExportModal } from "../components/ContactSheetExportModal";
 import { ChinaRedSlash } from "../components/ChinaRedSlash";
 import { SegmentedDetentControl } from "../components/DarkroomControls";
+import { DarkroomToast } from "../components/DarkroomToast";
 import { FilmStockDrawer } from "../components/FilmStockDrawer";
 import { FilmStripModal, StripSlot } from "../components/FilmStripModal";
 import { HoldToEnlargeButton } from "../components/HoldToEnlargeButton";
@@ -163,11 +162,6 @@ export function RollWorkspacePage({
   const [stripIndex, setStripIndex] = useState<number | null>(null);
   const [stripFocusFrameId, setStripFocusFrameId] = useState<string | null>(null);
   const [stripFocusSlotNumber, setStripFocusSlotNumber] = useState<number | null>(null);
-  const [stripRxPrefill, setStripRxPrefill] = useState<{
-    frameId: string;
-    nonce: number;
-    note: AiFrameAdjustmentNote;
-  } | null>(null);
   const [stripOriginRect, setStripOriginRect] = useState<DOMRect | null>(null);
   const [showOverflow, setShowOverflow] = useState(false);
   const [stockDrawerMode, setStockDrawerMode] = useState<"dev" | "reroll" | null>(null);
@@ -568,15 +562,6 @@ export function RollWorkspacePage({
     () => roll.frames.filter((f) => Boolean(f.print_url)),
     [roll.frames]
   );
-
-  const rxNotesByFrameNumber = useMemo(() => {
-    const map: Record<string, AiFrameAdjustmentNote> = {};
-    for (const note of aiRecommendation?.master_journal?.frame_notes ?? []) {
-      const key = note.frame_number.trim().toUpperCase();
-      if (key) map[key] = note;
-    }
-    return map;
-  }, [aiRecommendation]);
 
   const hasQueuedFrames = roll.frames.some(
     (f) => f.status === "contact_queued" || f.status === "print_queued" || f.status === "uploading"
@@ -1162,17 +1147,6 @@ export function RollWorkspacePage({
     setStripIndex(populatedIdx);
   };
 
-  const handleJumpToFrameRx = (frame: FrameRecord, note: AiFrameAdjustmentNote) => {
-    const populatedIdx = populatedStrips.findIndex((rowSlots) =>
-      rowSlots.some((s) => s.frame?.id === frame.id)
-    );
-    if (populatedIdx < 0) return;
-    setShowPrinterNote(false);
-    setActiveTab("contact");
-    setStripRxPrefill({ frameId: frame.id, nonce: Date.now(), note });
-    openStripAt(populatedIdx, frame.id, frame.frame_index, null);
-  };
-
   const handleFetchContactSheetFile = useCallback(
     (rId: string, rSlug: string, marks: boolean) =>
       filmLabApi.fetchContactSheetFile(rId, rSlug, marks),
@@ -1402,23 +1376,6 @@ export function RollWorkspacePage({
         </div>
       )}
 
-      {notice && (
-        <div
-          className={`alert-banner mono ${notice.kind === "warn" ? "halted" : "warn"}`}
-          style={{ marginBottom: 0, fontSize: "12px" }}
-        >
-          <span>{notice.text}</span>
-          <button
-            type="button"
-            className="topbar-icon-btn"
-            onClick={() => setNotice(null)}
-            aria-label="Dismiss"
-          >
-            <IconDismiss size={14} />
-          </button>
-        </div>
-      )}
-
       {activeTab === "contact" ? (
         <>
           {/* Level 1: PrintFile 35-6B Acid-Free Sleeve (slides onto lit D50 lightbox) */}
@@ -1606,9 +1563,6 @@ export function RollWorkspacePage({
                           const isDirty = frame.print_dirty || frame.status === "print_dirty";
                           const isEmerging = !!emergingIds[frame.id];
                           const isPortrait = frame.height > frame.width;
-                          const hasRxNote =
-                            !isCulled &&
-                            Boolean(rxNotesByFrameNumber[frame.frame_number.trim().toUpperCase()]);
 
                           return (
                             <div
@@ -1671,7 +1625,6 @@ export function RollWorkspacePage({
                                 />
                               )}
                               {isCulled && <ChinaRedSlash />}
-                              {hasRxNote && <span className="sleeve-rx-pip" aria-hidden="true" />}
                               {(isPrintReady || isDirty) && (
                                 <>
                                   <span className="crop-reticle tl" aria-hidden="true" />
@@ -1979,7 +1932,6 @@ export function RollWorkspacePage({
         error={aiError}
         busy={!!busyLabel}
         onRequestRecommendation={handleRequestAiRecommendation}
-        onJumpToFrameRx={handleJumpToFrameRx}
         onOpenTestStrip={() => {
           setShowPrinterNote(false);
           setShowTestStrip(true);
@@ -1993,7 +1945,6 @@ export function RollWorkspacePage({
         open={showTestStrip}
         frames={roll.frames}
         recipes={aiRecommendation?.recommendations ?? []}
-        frameNotes={aiRecommendation?.master_journal?.frame_notes ?? []}
         mode={isUnexposed ? "dev" : "reroll"}
         currentStock={roll.default_stock}
         currentExposureRating={roll.exposure_rating}
@@ -2040,15 +1991,12 @@ export function RollWorkspacePage({
           rawPurged={roll.raw_purged}
           initialFrameId={stripFocusFrameId}
           initialSlotNumber={stripFocusSlotNumber}
-          initialRxPrefill={stripRxPrefill}
-          rxNotesByFrameNumber={rxNotesByFrameNumber}
           onFocusChange={(sIdx, frameId, slotNumber) => {
             lastStripPosRef.current = { stripIdx: sIdx, frameId, slotNumber };
           }}
           onSelectStrip={(nextIdx) => {
             setStripFocusFrameId(null);
             setStripFocusSlotNumber(null);
-            setStripRxPrefill(null);
             setStripIndex(nextIdx);
           }}
           onToggleSelection={onToggleSelection}
@@ -2058,7 +2006,6 @@ export function RollWorkspacePage({
             if (roll.frames.length <= 1) {
               setStripIndex(null);
               setStripOriginRect(null);
-              setStripRxPrefill(null);
             }
           }}
           originRect={stripOriginRect}
@@ -2066,7 +2013,6 @@ export function RollWorkspacePage({
           onClose={() => {
             setStripIndex(null);
             setStripOriginRect(null);
-            setStripRxPrefill(null);
           }}
         />
       )}
@@ -2265,6 +2211,11 @@ export function RollWorkspacePage({
           </form>
         </div>
       )}
+      <DarkroomToast
+        message={notice}
+        bottomOffset="calc(78px + var(--safe-bottom))"
+        onDismiss={() => setNotice(null)}
+      />
     </section>
   );
 }

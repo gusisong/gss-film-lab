@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  AiFrameAdjustmentNote,
   AiStockRecommendationItem,
   ExposureRating,
   FrameRecord,
@@ -17,7 +16,6 @@ interface TestStripModalProps {
   open: boolean;
   frames: FrameRecord[];
   recipes: AiStockRecommendationItem[];
-  frameNotes?: AiFrameAdjustmentNote[];
   mode: "dev" | "reroll";
   currentStock: StockId;
   currentExposureRating: ExposureRating;
@@ -48,19 +46,8 @@ function formatDialShort(rating: ExposureRating, process: ProcessMode): string {
   return parts.join(" · ") || "BOX";
 }
 
-function pickDefaultAnchorFrame(
-  frames: FrameRecord[],
-  frameNotes: AiFrameAdjustmentNote[]
-): FrameRecord | null {
+function pickDefaultAnchorFrame(frames: FrameRecord[]): FrameRecord | null {
   if (frames.length === 0) return null;
-  const byNumber = new Map<string, FrameRecord>();
-  for (const f of frames) {
-    byNumber.set(f.frame_number.trim().toUpperCase(), f);
-  }
-  for (const note of frameNotes) {
-    const matched = byNumber.get(note.frame_number.trim().toUpperCase());
-    if (matched && matched.selected_for_print) return matched;
-  }
   const active = frames.filter((f) => f.selected_for_print);
   const pool = active.length > 0 ? active : frames;
   return pool[Math.floor(pool.length / 2)] ?? frames[0];
@@ -70,7 +57,6 @@ export function TestStripModal({
   open,
   frames,
   recipes,
-  frameNotes = [],
   mode,
   currentStock,
   currentExposureRating,
@@ -116,14 +102,14 @@ export function TestStripModal({
 
   useEffect(() => {
     if (!open) return;
-    const defaultFrame = pickDefaultAnchorFrame(orderedFrames, frameNotes);
+    const defaultFrame = pickDefaultAnchorFrame(orderedFrames);
     setAnchorFrameId((prev) =>
       prev && orderedFrames.some((f) => f.id === prev) ? prev : defaultFrame?.id ?? null
     );
     const primaryIdx = normalizedRecipes.findIndex((r) => r.tier === "primary");
     setActiveIdx(primaryIdx >= 0 ? primaryIdx : 0);
     setError(null);
-  }, [frameNotes, normalizedRecipes, open, orderedFrames]);
+  }, [normalizedRecipes, open, orderedFrames]);
 
   useEffect(() => {
     if (!open) return;
@@ -146,6 +132,9 @@ export function TestStripModal({
     orderedFrames.find((f) => f.id === anchorFrameId) ?? orderedFrames[0] ?? null;
   const activeResult = anchorFrame ? stripCache[anchorFrame.id] ?? null : null;
   const variants = activeResult?.variants ?? [];
+  const isPortraitAnchor = activeResult
+    ? activeResult.height > activeResult.width
+    : !!anchorFrame && anchorFrame.height > anchorFrame.width;
   const clampedIdx = Math.min(
     activeIdx,
     Math.max(0, (variants.length > 0 ? variants.length : normalizedRecipes.length) - 1)
@@ -257,7 +246,6 @@ export function TestStripModal({
           const hasResult = Boolean(stripCache[f.id]);
           const thumb =
             f.contact_thumb_url ?? f.latent_thumb_url ?? f.contact_url ?? f.latent_url ?? "";
-          const isPortrait = f.height > f.width;
           return (
             <button
               key={f.id}
@@ -279,7 +267,6 @@ export function TestStripModal({
                   <img
                     src={thumb}
                     alt=""
-                    className={isPortrait ? "is-portrait-ccw" : ""}
                     loading="lazy"
                     draggable={false}
                   />
@@ -292,7 +279,11 @@ export function TestStripModal({
       </div>
 
       {/* Main Lightbox Comparison Stage */}
-      <div className="test-strip-stage">
+      <div
+        className={`test-strip-stage ${
+          activeResult && variants.length > 0 && viewMode === "single" ? "is-single-mode" : ""
+        }`}
+      >
         {error && (
           <div className="alert-banner halted mono" style={{ margin: "0 0 10px" }}>
             <span>{error}</span>
@@ -370,7 +361,7 @@ export function TestStripModal({
               </div>
             </div>
           ) : (
-            <div className="test-strip-three-up">
+            <div className={`test-strip-three-up ${isPortraitAnchor ? "is-portrait" : ""}`}>
               {variants.map((v, idx) => {
                 const meta = getStockMeta(v.stock);
                 const active = idx === clampedIdx;
@@ -395,11 +386,17 @@ export function TestStripModal({
                           style={{ backgroundColor: meta.badgeVar }}
                           aria-hidden="true"
                         />
-                        <span>{meta.displayName.toUpperCase()}</span>
+                        <span>
+                          {isPortraitAnchor
+                            ? meta.shortName.toUpperCase()
+                            : meta.displayName.toUpperCase()}
+                        </span>
                       </span>
-                      <span className="test-strip-up-dial">
-                        {formatDialShort(v.exposure_rating, v.process_mode)}
-                      </span>
+                      {!isPortraitAnchor && (
+                        <span className="test-strip-up-dial">
+                          {formatDialShort(v.exposure_rating, v.process_mode)}
+                        </span>
+                      )}
                     </div>
                     <div className="test-strip-up-img-wrap">
                       <img src={v.image_url} alt={meta.displayName} draggable={false} />
@@ -412,7 +409,9 @@ export function TestStripModal({
         ) : (
           <div className="test-strip-empty-stage">
             {anchorFrame && (
-              <div className="test-strip-preview-card">
+              <div
+                className={`test-strip-preview-card ${isPortraitAnchor ? "is-portrait" : ""}`}
+              >
                 <img
                   src={
                     anchorFrame.contact_url ??
@@ -422,7 +421,6 @@ export function TestStripModal({
                     ""
                   }
                   alt={anchorFrame.frame_number}
-                  className={anchorFrame.height > anchorFrame.width ? "is-portrait-ccw" : ""}
                   draggable={false}
                 />
               </div>
