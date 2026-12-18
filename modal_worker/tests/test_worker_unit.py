@@ -163,7 +163,7 @@ def test_authentic_velvia_50_profile_and_no_custom_builder() -> None:
 
 def test_house_calibration_negs_stage0_baseline() -> None:
     cal = load_calibration()
-    assert cal["version"] == "0.10.0-stage2h-grain-fuji-calibrated"
+    assert cal["version"] == "0.11.0-stage2m-night-calibrated"
     assert cal["film_format_mm"] == 36.0
     assert cal["raw_decode"]["wb_mode"] == "as_shot"
     assert cal["raw_decode"]["lens_correction_enabled"] is False
@@ -174,6 +174,8 @@ def test_house_calibration_negs_stage0_baseline() -> None:
         "fuji_pro_400h": 0.15,
         "fuji_superia_xtra_400": 0.15,
         "fuji_c200": 0.15,
+        "kodak_vision3_500t": 0.15,
+        "kodak_vision3_200t": 0.15,
     }
     assert cal["negative_defaults"]["print_render"] == {"glare": {"active": False}}
     assert cal["negative_defaults"]["halation"] == {
@@ -717,3 +719,17 @@ def test_stage2g_prep_print_render_and_rating_lift_hooks() -> None:
             cal_default,
         )
         assert rt_fuji["prep"] == {"exposure_ev": 1.0}
+
+    for cine_t_stock in ("kodak_vision3_500t", "kodak_vision3_200t"):
+        rt_cine_t = build_spektrafilm_runtime_params(
+            RenderParams(stock=cine_t_stock, output_mode="print"),  # type: ignore[arg-type]
+            cal_default,
+        )
+        assert rt_cine_t["prep"] == {"exposure_ev": 1.0}
+
+    for unchanged_stock in ("cinestill_800t", "kodak_vision3_50d", "kodak_vision3_250d"):
+        rt_base = build_spektrafilm_runtime_params(
+            RenderParams(stock=unchanged_stock, output_mode="print"),  # type: ignore[arg-type]
+            cal_default,
+        )
+        assert rt_base["prep"] == {"exposure_ev": 0.85}

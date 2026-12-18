@@ -12,6 +12,7 @@ import base64
 import io
 import json
 import statistics
+import struct
 import time
 from collections import Counter, defaultdict
 from datetime import UTC, datetime
@@ -158,8 +159,115 @@ def _parse_shutter_seconds(raw: str) -> float | None:
         return None
 
 
-def build_roll_exif_summary(roll_title: str, frames: list[Frame]) -> str:
-    """Aggregate camera, lens, time-of-day, ISO, aperture, and shutter exposure telemetry."""
+_TAG_AS_SHOT_NEUTRAL = 0xC628
+_TAG_AS_SHOT_WHITE_XY = 0xC629
+
+
+def _estimate_as_shot_kelvin_from_file(dng_path: Path) -> float | None:
+    """Estimate scene As-Shot Kelvin from TIFF IFD0 header tags (<= 64 KiB, zero RAW decode)."""
+    try:
+        with dng_path.open("rb") as fh:
+            head = fh.read(65536)
+    except OSError:
+        return None
+    if len(head) < 16:
+        return None
+    magic = head[:4]
+    if magic == b"II\x2a\x00":
+        endian = "<"
+    elif magic == b"MM\x00\x2a":
+        endian = ">"
+    else:
+        return None
+
+    ifd0_off = struct.unpack(f"{endian}I", head[4:8])[0]
+    if ifd0_off <= 0 or ifd0_off + 2 > len(head):
+        return None
+    num_entries = struct.unpack(f"{endian}H", head[ifd0_off : ifd0_off + 2])[0]
+    pos = ifd0_off + 2
+    for _ in range(num_entries):
+        if pos + 12 > len(head):
+            break
+        tag_id, tag_type, count, val_off = struct.unpack(
+            f"{endian}HHII", head[pos : pos + 12]
+        )
+        pos += 12
+        if (
+            tag_id == _TAG_AS_SHOT_NEUTRAL
+            and tag_type == 5
+            and count == 3
+            and val_off + 24 <= len(head)
+        ):
+            vals = struct.unpack(f"{endian}6I", head[val_off : val_off + 24])
+            r_n = vals[0] / vals[1] if vals[1] else 0.0
+            b_n = vals[4] / vals[5] if vals[5] else 0.0
+            if r_n > 0.0 and b_n > 0.0:
+                rb_ratio = b_n / r_n
+                est = 5500.0 * (rb_ratio**0.85)
+                return round(max(2200.0, min(12000.0, est)), 0)
+        elif (
+            tag_id == _TAG_AS_SHOT_WHITE_XY
+            and tag_type == 5
+            and count == 2
+            and val_off + 16 <= len(head)
+        ):
+            vals = struct.unpack(f"{endian}4I", head[val_off : val_off + 16])
+            x = vals[0] / vals[1] if vals[1] else 0.0
+            y = vals[2] / vals[3] if vals[3] else 0.0
+            if 0.15 < x < 0.65 and 0.15 < y < 0.65:
+                n = (x - 0.3320) / (0.1858 - y)
+                cct = 449.0 * (n**3) + 3525.0 * (n**2) + 6823.3 * n + 5520.33
+                return round(max(2200.0, min(12000.0, cct)), 0)
+    return None
+
+
+def collect_roll_scene_telemetry(frames: list[Frame], data_root: Path) -> dict[str, Any]:
+    """Collect lightweight luminance and As-Shot WB telemetry from local embedded DNG previews."""
+    ordered = sorted(frames, key=lambda f: f.frame_index)[:36]
+    mean_ls: list[float] = []
+    kelvins: list[float] = []
+
+    for frame in ordered:
+        if not frame.raw_relpath:
+            continue
+        raw_path = data_root / frame.raw_relpath
+        if not raw_path.is_file():
+            continue
+        kelvin = _estimate_as_shot_kelvin_from_file(raw_path)
+        if kelvin is not None:
+            kelvins.append(kelvin)
+        img = extract_color_preview_image(raw_path)
+        if img is not None:
+            try:
+                hist = img.convert("L").histogram()
+                tot = sum(hist)
+                if tot > 0:
+                    mean_l = sum(i * c for i, c in enumerate(hist)) / tot
+                    mean_ls.append(mean_l)
+            finally:
+                img.close()
+
+    return {
+        "measured_frames": len(mean_ls),
+        "median_mean_l": round(statistics.median(mean_ls), 1) if mean_ls else None,
+        "dark_frames": sum(1 for v in mean_ls if v < 45.0),
+        "very_dark_frames": sum(1 for v in mean_ls if v < 25.0),
+        "daylight_frames": sum(1 for v in mean_ls if v >= 90.0),
+        "kelvin_frames": len(kelvins),
+        "kelvin_min": int(min(kelvins)) if kelvins else None,
+        "kelvin_median": int(round(statistics.median(kelvins))) if kelvins else None,
+        "kelvin_max": int(max(kelvins)) if kelvins else None,
+        "warm_artificial_frames": sum(1 for k in kelvins if k <= 4300.0),
+    }
+
+
+def build_roll_exif_summary(
+    roll_title: str,
+    frames: list[Frame],
+    *,
+    scene_telemetry: dict[str, Any] | None = None,
+) -> str:
+    """Aggregate camera, lens, time-of-day, ISO, aperture, shutter, and scene telemetry."""
     ordered = sorted(frames, key=lambda f: f.frame_index)
     cameras = Counter(f.camera_model for f in ordered if f.camera_model)
     lenses = Counter(
@@ -190,12 +298,12 @@ def build_roll_exif_summary(roll_title: str, frames: list[Frame]) -> str:
             buckets["Morning (08-11)"] += 1
         elif 11 <= h < 16:
             buckets["Midday (11-16)"] += 1
-        elif 16 <= h < 19:
-            buckets["Golden Hour (16-19)"] += 1
-        elif 19 <= h < 21:
-            buckets["Blue Hour (19-21)"] += 1
+        elif 16 <= h < 18:
+            buckets["Late Afternoon / Golden Hour (16-18)"] += 1
+        elif 18 <= h < 20:
+            buckets["Evening / Dusk-to-Night (18-20)"] += 1
         else:
-            buckets["Night (21-05)"] += 1
+            buckets["Night (20-05)"] += 1
 
     lines = [
         f"Roll Title: {roll_title}",
@@ -235,6 +343,22 @@ def build_roll_exif_summary(roll_title: str, frames: list[Frame]) -> str:
             + ", ".join(f"{k} ({v})" for k, v in shutters.most_common(5))
             + f" | slow <=1/60s: {slow_count}, fast >=1/1000s: {fast_count}"
         )
+    if scene_telemetry:
+        n_lum = int(scene_telemetry.get("measured_frames") or 0)
+        if n_lum > 0 and scene_telemetry.get("median_mean_l") is not None:
+            lines.append(
+                f"Measured Luminance Telemetry (DNG previews): median meanL {scene_telemetry['median_mean_l']:.1f}/255, "
+                f"dark/night frames (<45): {scene_telemetry.get('dark_frames', 0)}/{n_lum}, "
+                f"very dark (<25): {scene_telemetry.get('very_dark_frames', 0)}/{n_lum}, "
+                f"bright daylight (>=90): {scene_telemetry.get('daylight_frames', 0)}/{n_lum}"
+            )
+        n_wb = int(scene_telemetry.get("kelvin_frames") or 0)
+        if n_wb > 0 and scene_telemetry.get("kelvin_median") is not None:
+            lines.append(
+                f"As-Shot White Balance Telemetry: min {scene_telemetry['kelvin_min']}K, "
+                f"median {scene_telemetry['kelvin_median']}K, max {scene_telemetry['kelvin_max']}K "
+                f"(warm artificial <=4300K: {scene_telemetry.get('warm_artificial_frames', 0)}/{n_wb})"
+            )
     return "\n".join(lines)
 
 
@@ -275,7 +399,7 @@ def build_calibration_prompt_summary(calibration_path: Path | None = None) -> st
         return (
             "3. House Lab Physical Print & Film Calibration Baseline:\n"
             "   - Leica M10 RAW alignment & glare-free paper calibration: negative prep.exposure_ev (+0.85 EV), "
-            "E-6 slide prep.exposure_ev (+0.65 EV), Fuji C-41 prep offset (+0.15 EV), negative viewing glare disabled, scanner white_correction enabled.\n"
+            "E-6 slide prep.exposure_ev (+0.65 EV), Fuji C-41 & Vision3 Tungsten (500T/200T) prep offset (+0.15 EV), negative viewing glare disabled, scanner white_correction enabled.\n"
             "   - Print papers & E-6 scanning: Kodak/CineStill/Harman C-41 negatives print on Kodak Portra Endura (`kodak_portra_endura`); "
             "Fujifilm C-41 negatives (fuji_pro_400h, fuji_superia_xtra_400, fuji_c200) print on Fujifilm Crystal Archive Type II (`fujifilm_crystal_archive_typeii`); "
             "Kodak Vision3 ECN-2 stocks print on Kodak 2383 (`kodak_2383`); all 7 B&W stocks print on Ilford Multigrade RC Deluxe Grade 2 (`ilford_mgrc_deluxe_grade2`); E-6 slides use SCAN_FILM.\n"
@@ -379,6 +503,7 @@ def _build_system_and_user_prompts(
     sheet_count: int,
     *,
     calibration_path: Path | None = None,
+    scene_telemetry: dict[str, Any] | None = None,
 ) -> tuple[str, str]:
     catalog_lines = [
         f"- {sid} | {STOCK_CATALOG[sid].display_name} | {_process_label(sid)}"
@@ -403,6 +528,8 @@ def _build_system_and_user_prompts(
         "   - Physical lock: E-6 Slide stocks (fuji_provia_100f, fuji_velvia_50, kodak_ektachrome_e100) MUST use exposure_rating=\"box\" and process_mode=\"normal\".\n"
         "2. Whole-Roll Exposure Evaluation Focus (DO NOT output per-frame EV/filter recipes):\n"
         "   - Evaluate the roll's overall metering discipline, ISO / shutter / aperture distribution, highlight headroom, and shadow SNR across the roll as a whole.\n"
+        "   - Judge ambient lighting from the actual contact-sheet frames, Measured Luminance Telemetry, and ISO/shutter distribution rather than clock-hour labels alone (sunset time varies by latitude and season).\n"
+        "   - Physical rating discipline: over_2_3 / over_1 overexposure ratings suit well-lit or moderate-ISO rolls with ample highlight/metering headroom; for genuine low-light / night rolls dominated by high ISO (>=1600) and dark frames (meanL < 45), carefully weigh box speed (box/normal to preserve deep night blacks and highlight control) or chemical push (push_1 / push_2 for contrast and gritty night separation) instead of defaulting to +2/3 or +1 overexposure.\n"
         + build_calibration_prompt_summary(calibration_path)
         + "\n=== OUTPUT JSON SCHEMA ===\n"
         "Return ONLY a single valid JSON object:\n"
@@ -421,7 +548,9 @@ def _build_system_and_user_prompts(
         "}\n"
         "Pick 3 DISTINCT stock_id values (primary = best overall fit, character = second distinct aesthetic direction, alternate = third contrasting aesthetic direction — judge purely from your own photographic knowledge and the roll's light/subject, with zero bias for or against any classic or niche stock)."
     )
-    exif_summary = build_roll_exif_summary(roll_title, frames)
+    exif_summary = build_roll_exif_summary(
+        roll_title, frames, scene_telemetry=scene_telemetry
+    )
     user_prompt = (
         f"Attached are {sheet_count} sequential 3x3 color contact sheet(s) covering all {len(frames)} frames (each tile stamped with frame number + MM-DD HH:MM).\n\n"
         f"=== EXIF ITINERARY & TELEMETRY ===\n{exif_summary}\n\n"
@@ -836,6 +965,7 @@ async def recommend_roll_stocks(
     provider_override: str | None = None,
     model_override: str | None = None,
     thinking_level_override: str | None = None,
+    scene_telemetry: dict[str, Any] | None = None,
 ) -> tuple[AiRollRecommendation, dict[str, Any]]:
     """Run vision + EXIF recommendation across configured provider failover chain."""
     if not frames or not sheets:
@@ -853,6 +983,7 @@ async def recommend_roll_stocks(
         frames,
         len(sheets),
         calibration_path=settings.house_calibration_path,
+        scene_telemetry=scene_telemetry,
     )
     thinking_level = thinking_level_override or settings.gemini_thinking_level
 

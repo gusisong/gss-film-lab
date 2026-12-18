@@ -1,5 +1,5 @@
 {
-  "version": "0.10.0-stage2h-grain-fuji-calibrated",
+  "version": "0.11.0-stage2m-night-calibrated",
   "camera_baseline": "Leica M10",
   "lens_baseline": "Summicron-M 35mm f/2 ASPH (11879)",
   "film_format_mm": 36.0,
@@ -99,7 +99,9 @@
   "stock_prep_exposure_offsets_ev": {
     "fuji_pro_400h": 0.15,
     "fuji_superia_xtra_400": 0.15,
-    "fuji_c200": 0.15
+    "fuji_c200": 0.15,
+    "kodak_vision3_500t": 0.15,
+    "kodak_vision3_200t": 0.15
   },
   "positive_defaults": {
     "auto_exposure": false,

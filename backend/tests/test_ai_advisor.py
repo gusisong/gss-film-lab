@@ -21,6 +21,7 @@ from app.services.ai_advisor import (
     build_calibration_prompt_summary,
     build_roll_color_contact_sheets,
     build_roll_exif_summary,
+    collect_roll_scene_telemetry,
     recommend_roll_stocks,
 )
 from app.services.dng_validator import extract_color_preview_image
@@ -83,10 +84,13 @@ def test_color_contact_sheets_chunking_up_to_36_frames(tmp_path: Path) -> None:
     assert "Kodak Portra Endura" in sys_prompt
     assert "fujifilm_crystal_archive_typeii" in sys_prompt
     assert "fuji_pro_400h (+0.15 EV)" in sys_prompt
+    assert "kodak_vision3_500t (+0.15 EV)" in sys_prompt
+    assert "kodak_vision3_200t (+0.15 EV)" in sys_prompt
     assert "harman_phoenix_200" in sys_prompt
     assert "prep.exposure_ev" in sys_prompt
     assert "+0.15 EV" in sys_prompt
-    assert "0.10.0-stage2h-grain-fuji-calibrated" in sys_prompt
+    assert "0.11.0-stage2m-night-calibrated" in sys_prompt
+    assert "Measured Luminance Telemetry" in sys_prompt
     assert "kodak_aerocolor_iv_2460 | Kodak Aerocolor 100 | C-41 Color Negative" in usr_prompt
 
 
@@ -360,4 +364,94 @@ def test_extract_color_preview_from_subifd_strip_offsets(tmp_path: Path) -> None
     assert extracted is not None
     assert extracted.size == (1440, 960)
     assert extracted.mode == "RGB"
+
+
+def test_night_time_buckets_and_scene_telemetry(tmp_path: Path) -> None:
+    dark_img = Image.new("RGB", (160, 106), color=(16, 15, 18))
+    buf = io.BytesIO()
+    dark_img.save(buf, format="JPEG", quality=80)
+    jpeg_bytes = buf.getvalue()
+
+    def entry(tag: int, typ: int, count: int, val: int | bytes) -> bytes:
+        if isinstance(val, bytes):
+            return struct.pack("<HHI4s", tag, typ, count, val.ljust(4, b"\x00")[:4])
+        return struct.pack("<HHII", tag, typ, count, val)
+
+    # IFD0: 9 entries -> 2 + 108 + 4 = 114 -> ends at 122
+    neutral_off = 128
+    jpeg_off = 160
+    ifd0_entries = sorted(
+        [
+            entry(0x0100, 4, 1, 5984),
+            entry(0x0101, 4, 1, 3992),
+            entry(0x0103, 3, 1, 7),
+            entry(0x0106, 3, 1, 32803),
+            entry(0x0201, 4, 1, jpeg_off),
+            entry(0x0202, 4, 1, len(jpeg_bytes)),
+            entry(0xC612, 1, 4, bytes([1, 4, 0, 0])),
+            entry(0xC628, 5, 3, neutral_off),  # warm tungsten AsShotNeutral -> ~3000K
+        ],
+        key=lambda b: struct.unpack("<H", b[:2])[0],
+    )
+    ifd0_blob = (struct.pack("<H", len(ifd0_entries)) + b"".join(ifd0_entries) + struct.pack("<I", 0)).ljust(
+        neutral_off - 8, b"\x00"
+    )
+    neutral_blob = struct.pack("<6I", 900, 1000, 1000, 1000, 450, 1000).ljust(jpeg_off - neutral_off, b"\x00")
+    dark_dng = b"II\x2a\x00" + struct.pack("<I", 8) + ifd0_blob + neutral_blob + jpeg_bytes
+
+    raw_dir = tmp_path / "raw"
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    (raw_dir / "L1000059.DNG").write_bytes(dark_dng)
+
+    frames = [
+        SimpleNamespace(
+            frame_index=1,
+            frame_number="01A",
+            raw_relpath="raw/L1000059.DNG",
+            latent_relpath=None,
+            camera_model="LEICA M10",
+            lens_model="Summicron-M 1:2/35 ASPH.",
+            lens_code_6bit="11879",
+            captured_at="2026:07:25 19:02:34",
+            aperture="f/2",
+            shutter_speed="1/250s",
+            iso=1600,
+        ),
+        SimpleNamespace(
+            frame_index=2,
+            frame_number="02A",
+            raw_relpath="raw/L1000059.DNG",
+            latent_relpath=None,
+            camera_model="LEICA M10",
+            lens_model="Summicron-M 1:2/35 ASPH.",
+            lens_code_6bit="11879",
+            captured_at="2026:07:25 20:30:00",
+            aperture="f/2",
+            shutter_speed="1/250s",
+            iso=2500,
+        ),
+    ]
+
+    telemetry = collect_roll_scene_telemetry(frames, tmp_path)  # type: ignore[arg-type]
+    assert telemetry["measured_frames"] == 2
+    assert telemetry["dark_frames"] == 2
+    assert telemetry["very_dark_frames"] == 2
+    assert telemetry["daylight_frames"] == 0
+    assert telemetry["kelvin_frames"] == 2
+    assert telemetry["warm_artificial_frames"] == 2
+
+    summary = build_roll_exif_summary("Kyoto Night", frames, scene_telemetry=telemetry)  # type: ignore[arg-type]
+    assert "Blue Hour" not in summary
+    assert "Evening / Dusk-to-Night (18-20): 1" in summary
+    assert "Night (20-05): 1" in summary
+    assert "Measured Luminance Telemetry (DNG previews):" in summary
+    assert "dark/night frames (<45): 2/2" in summary
+    assert "As-Shot White Balance Telemetry:" in summary
+    assert "warm artificial <=4300K: 2/2" in summary
+
+    _sys, usr = _build_system_and_user_prompts(
+        "Kyoto Night", frames, 1, scene_telemetry=telemetry  # type: ignore[arg-type]
+    )
+    assert "Measured Luminance Telemetry" in usr
+    assert "As-Shot White Balance Telemetry" in usr
 

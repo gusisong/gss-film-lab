@@ -42,6 +42,7 @@ from app.serializers import (
 from app.services.ai_advisor import (
     AiAdvisorError,
     build_roll_color_contact_sheets,
+    collect_roll_scene_telemetry,
     recommend_roll_stocks,
 )
 from app.services.border import unlink_cached_borders
@@ -524,10 +525,17 @@ async def ai_recommend_roll_stocks(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Unable to assemble contact sheets for this roll.",
         )
+    scene_telemetry = await asyncio.to_thread(
+        collect_roll_scene_telemetry, ordered_frames, settings.data_root
+    )
 
     try:
         recommendation, _meta = await recommend_roll_stocks(
-            settings, roll.title, ordered_frames, sheets
+            settings,
+            roll.title,
+            ordered_frames,
+            sheets,
+            scene_telemetry=scene_telemetry,
         )
     except AiAdvisorError as exc:
         raise HTTPException(

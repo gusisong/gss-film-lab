@@ -236,3 +236,15 @@
   2. **富士彩负恢复原生 `fujifilm_crystal_archive_typeii` + `+0.15 EV` 防沉补偿（`2A`）**：CIELAB 实测 Stage 2F 将富士彩负改配 `kodak_portra_endura` 后，`Pro 400H` 与 `Portra 400` 全图色差仅 `ΔE₀₀ = 2.14–2.65`（且高光微偏品红）。Stage 2H 将 `fuji_pro_400h`、`fuji_superia_xtra_400`、`fuji_c200` 及 `brand_default_papers.fuji` 恢复配对 **`fujifilm_crystal_archive_typeii`**，并新增 `stock_prep_exposure_offsets_ev: +0.15 EV`；快测证实 `Pro 400H` 与 `Portra 400` 色差拉开至 **`ΔE₀₀ = 4.17–4.31`**（阴影保持富士青绿 `da = -2.32 to -2.86`），同时阴影亮度压沉由 `-3.93` 修复至 `-0.13`（`L1000284`）。
   3. **原生 `negs` `film35-cli` 24MP 边框升级（`3A-2`）**：生产镜像（`backend/Dockerfile`）新增 `rust:1-slim` 编译阶段，链接 `noahhaasis/negs`（`91bf26d8`）`spektrafilm-io` 编译 `2.3 MiB` 独立纯 CPU 二进制 `/usr/local/bin/film35` 并打包 `material.png`，解决此前 `760×700` WebP 放大 `8.3×` 模糊与固定 `12 / 12A` 帧号问题（实测 24MP 合成耗时 `~2.93s`、峰值内存 `249.4 MiB`）；`backend/app/services/border.py` 补全内部 `stock_id → upstream_name` 映射并支持老卷按需合成缓存。
 * **锁定配置版本**：`house_calibration.json` `v0.10.0-stage2h-grain-fuji-calibrated` · `WORKER_VERSION = 0.6.0`。
+
+---
+
+## 11. Stage 2M 夜景 AI 选卷优化与钨丝电影卷（5219 / 5213）曝光定标归档（2026-12-19 锁定）
+
+* **实测范围**：基于 `/home/gusisong/Pictures/Leica` 13 张京都实拍夜景筛选出的 7 张核心锚点（`L1000056/059/063/065/067/070/071`）完成 **150 帧 Modal T4 横向渲染**（Matrices N1–N5，含 44 帧 24MP 1:1 颗粒与 Halation 切片）与 **4 轮 AI 暗房选卷实测**。
+* **核心定标与优化结论**：
+  1. **钨丝电影卷 `Vision3 500T (5219)` & `200T (5213)` `+0.15 EV` 防沉补偿**：因 `kodak_2383` 高密度电影印片正片（`Dmax ≈ 3.4`）反差陡峭，两款卷在 7 张夜景上平均亮度比 M10 原图低 `-0.14 to -0.16 EV`。经 Matrix N2 实测确认，`stock_prep_exposure_offsets_ev` 补充 `+0.15 EV`（`prep = +1.00 EV`）可在死守夜空 `p05 = 1.0` 深黑与高光零截断的前提下充分展开暗巷细节；
+  2. **确认维持优秀夜景基线**：锁定 `raw_decode.wb_mode = "as_shot"`（验证 `custom 5500K` 未对齐 M10 增益会严重偏橘红 `R/B = 2.25–6.60`）、`800T / 500T` `CNR = 65.0`（24MP 1:1 实测剥离 64–75% 蓝黄/红绿彩噪且保持 `2px_Y > 1px_Y` 有机颗粒团）与 `cinestill_800t` `halation_amount = 1.0`；
+  3. **AI 暗房选卷弱光遥测与时段纠偏（`ai_advisor.py`）**：将 `18–20` 时段改为中性 `Evening / Dusk-to-Night (18-20)` 消除夏季 `19:00` 误标 `Blue Hour` 偏置，接入轻量 `collect_roll_scene_telemetry()`（输出 `Measured Luminance Telemetry` 与 `As-Shot White Balance Telemetry`），并在 System Prompt 强化夜景 `box / push` 物理评级纪律。
+* **完整评测报告归档**：[`docs/references/STAGE2I_NIGHT_CALIBRATION_AND_AI_EVAL.md`](./references/STAGE2I_NIGHT_CALIBRATION_AND_AI_EVAL.md)。
+* **锁定配置版本**：`house_calibration.json` `0.11.0-stage2m-night-calibrated` · `WORKER_VERSION = 0.7.0`。

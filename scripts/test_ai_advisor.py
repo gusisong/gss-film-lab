@@ -138,6 +138,7 @@ async def _run_vision_test(args: argparse.Namespace, settings) -> None:
     from app.services.ai_advisor import (
         build_roll_color_contact_sheets,
         build_roll_exif_summary,
+        collect_roll_scene_telemetry,
         recommend_roll_stocks,
     )
 
@@ -153,6 +154,7 @@ async def _run_vision_test(args: argparse.Namespace, settings) -> None:
             roll_title = f"Synthetic Roll ({len(frames)}f)"
 
         sheets = build_roll_color_contact_sheets(frames, data_root)
+        scene_telemetry = collect_roll_scene_telemetry(frames, data_root)
         total_kb = sum(len(s) for s in sheets) / 1024.0
         print(f"Prepared {len(sheets)} color contact sheet(s) for {len(frames)} frames ({total_kb:.1f} KiB total)")
 
@@ -165,7 +167,7 @@ async def _run_vision_test(args: argparse.Namespace, settings) -> None:
                 print(f"Saved {out_file}")
 
         print("\n=== EXIF SUMMARY ===")
-        print(build_roll_exif_summary(roll_title, frames))
+        print(build_roll_exif_summary(roll_title, frames, scene_telemetry=scene_telemetry))
 
         rec, meta = await recommend_roll_stocks(
             settings,
@@ -175,6 +177,7 @@ async def _run_vision_test(args: argparse.Namespace, settings) -> None:
             provider_override=args.provider,
             model_override=args.model,
             thinking_level_override=args.thinking_level,
+            scene_telemetry=scene_telemetry,
         )
         print("\n=== AI RESPONSE METADATA ===")
         print(f"Provider / Model : {rec.provider_used} / {rec.model_used} (fallback={rec.fallback_used})")
