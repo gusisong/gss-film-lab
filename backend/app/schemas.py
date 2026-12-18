@@ -492,6 +492,40 @@ class AiRecommendRollRequest(BaseModel):
     force_refresh: bool = False
 
 
+class TestStripItemInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    stock: StockId
+    exposure_rating: ExposureRating = "box"
+    process_mode: ProcessMode = "normal"
+    tier: str = Field(default="", max_length=32)
+
+
+class TestStripRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[TestStripItemInput] = Field(..., min_length=2, max_length=3)
+
+
+class TestStripVariantResult(BaseModel):
+    tier: str = ""
+    stock: StockId
+    exposure_rating: ExposureRating
+    process_mode: ProcessMode
+    variant_key: str
+    image_url: str
+    cached: bool = False
+    compute_seconds: float = 0.0
+
+
+class TestStripResponse(BaseModel):
+    frame_id: str
+    frame_number: str
+    width: int
+    height: int
+    variants: list[TestStripVariantResult]
+
+
 class RollDetail(RollSummary):
     frames: list[FrameRecord]
     ai_recommendation: AiRollRecommendation | None = None

@@ -339,3 +339,29 @@ export function IconRefresh({ size = 14, className, ...rest }: EtchedIconProps) 
     </svg>
   );
 }
+
+/** Tier 2: 3-frame darkroom test strip */
+export function IconTestStrip({ size = 16, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <rect x="2" y="4.25" width="14" height="9.5" />
+      <line x1="6.75" y1="4.25" x2="6.75" y2="13.75" />
+      <line x1="11.25" y1="4.25" x2="11.25" y2="13.75" />
+      <line x1="3.5" y1="5.75" x2="5.25" y2="5.75" />
+      <line x1="8.1" y1="5.75" x2="9.9" y2="5.75" />
+      <line x1="12.75" y1="5.75" x2="14.5" y2="5.75" />
+    </svg>
+  );
+}
+
+/** Tier 2: PrintFile 35-6B contact sheet export */
+export function IconContactSheet({ size = 15, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <rect x="3" y="2.25" width="12" height="13.5" />
+      <line x1="5.25" y1="5.25" x2="12.75" y2="5.25" />
+      <line x1="5.25" y1="8.75" x2="12.75" y2="8.75" />
+      <line x1="5.25" y1="12.25" x2="12.75" y2="12.25" />
+    </svg>
+  );
+}

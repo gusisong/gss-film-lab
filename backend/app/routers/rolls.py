@@ -9,7 +9,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, selectinload
@@ -44,6 +44,7 @@ from app.services.ai_advisor import (
     recommend_roll_stocks,
 )
 from app.services.border import unlink_cached_borders
+from app.services.contact_sheet import ensure_roll_contact_sheet
 from app.services.render_queue import RenderQueue
 from app.services.storage import (
     create_roll_dirs,
@@ -394,6 +395,45 @@ def download_raw_zip(
         iter_zip_entries_file(entries),
         media_type="application/zip",
         headers={"Content-Disposition": f'attachment; filename="{safe_slug}_raw.zip"'},
+    )
+
+
+@router.get("/{roll_id}/contact-sheet", dependencies=[Depends(require_auth)])
+async def get_roll_contact_sheet(
+    roll_id: str,
+    request: Request,
+    marks: bool = Query(default=True),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> Response:
+    """Render or serve cached 3200x4000 PrintFile 35-6B contact sheet JPEG (zero GPU cost)."""
+    roll = _load_roll_or_404(db, roll_id)
+    if not roll.frames:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Upload at least one frame before exporting a contact sheet.",
+        )
+
+    queue = _get_queue(request)
+    sem = queue._border_semaphore or asyncio.Semaphore(1)
+    async with sem:
+        sheet_path, cached = await asyncio.to_thread(
+            ensure_roll_contact_sheet,
+            roll,
+            settings.data_root,
+            marks=marks,
+        )
+    jpg_bytes = await asyncio.to_thread(sheet_path.read_bytes)
+    safe_slug = _SAFE_ARCNAME_RE.sub("-", roll.slug)
+    suffix = "marked" if marks else "clean"
+    return Response(
+        content=jpg_bytes,
+        media_type="image/jpeg",
+        headers={
+            "Cache-Control": "private, no-cache",
+            "Content-Disposition": f'inline; filename="{safe_slug}_contact_sheet_{suffix}.jpg"',
+            "X-Contact-Sheet-Cached": "1" if cached else "0",
+        },
     )
 
 

@@ -15,6 +15,8 @@ import {
   RollSummary,
   StockId,
   StorageStatusResponse,
+  TestStripItemInput,
+  TestStripResponse,
   UploadInitResponse,
   UploadProgress,
 } from "../types/api";
@@ -50,6 +52,8 @@ export interface FilmLabApi {
   printRoll(rollId: string): Promise<RollDetail>;
   deleteRollRaw(rollId: string): Promise<{ deleted_files: number; freed_bytes: number }>;
   recommendRollStocks(rollId: string, forceRefresh?: boolean): Promise<AiRollRecommendation>;
+  runFrameTestStrip(frameId: string, items: TestStripItemInput[]): Promise<TestStripResponse>;
+  fetchContactSheetFile(rollId: string, rollSlug: string, marks: boolean): Promise<File>;
   toggleSelection(frameId: string, selectedForPrint: boolean): Promise<FrameRecord>;
   deleteFrame(frameId: string): Promise<void>;
   reproofFrame(frameId: string, params: DarkroomParams): Promise<FrameRecord>;
@@ -413,6 +417,33 @@ export class HttpFilmLabApi implements FilmLabApi {
         body: JSON.stringify({ force_refresh: forceRefresh }),
       }
     );
+  }
+
+  runFrameTestStrip(frameId: string, items: TestStripItemInput[]): Promise<TestStripResponse> {
+    return jsonFetch<TestStripResponse>(
+      `/api/v1/frames/${encodeURIComponent(frameId)}/test-strip`,
+      {
+        method: "POST",
+        body: JSON.stringify({ items }),
+      }
+    );
+  }
+
+  async fetchContactSheetFile(rollId: string, rollSlug: string, marks: boolean): Promise<File> {
+    const resp = await fetch(
+      `/api/v1/rolls/${encodeURIComponent(rollId)}/contact-sheet?marks=${marks ? "true" : "false"}`,
+      { credentials: "include" }
+    );
+    if (!resp.ok) {
+      const text = await resp.text();
+      throw new Error(text || `HTTP ${resp.status}`);
+    }
+    const blob = await resp.blob();
+    const safeSlug = rollSlug.replace(/[^A-Za-z0-9._-]+/g, "-") || "roll";
+    const suffix = marks ? "marked" : "clean";
+    return new File([blob], `${safeSlug}_contact_sheet_${suffix}.jpg`, {
+      type: "image/jpeg",
+    });
   }
 }
 

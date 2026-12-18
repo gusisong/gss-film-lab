@@ -1,0 +1,213 @@
+import { useEffect, useState } from "react";
+import { IconBack, IconExportTray } from "./icons/EtchedIcons";
+import { playMechanicalSound } from "../utils/mechanicalAudio";
+
+interface ContactSheetExportModalProps {
+  open: boolean;
+  rollId: string;
+  rollSlug: string;
+  rollTitle: string;
+  fetchSheetFile: (rollId: string, rollSlug: string, marks: boolean) => Promise<File>;
+  onClose: () => void;
+}
+
+type ShareOutcome = "shared" | "cancelled" | "needs_gesture" | "fallback_download" | "failed";
+
+function triggerDownload(file: File): void {
+  const url = URL.createObjectURL(file);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = file.name;
+  a.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 2500);
+}
+
+async function shareSheetFile(file: File, title: string): Promise<{ status: ShareOutcome; message?: string }> {
+  const nav = navigator as Navigator & { canShare?: (data: ShareData) => boolean };
+  const canShare = typeof navigator.share === "function" && (!nav.canShare || nav.canShare({ files: [file] }));
+  if (!canShare) {
+    triggerDownload(file);
+    return { status: "fallback_download" };
+  }
+  try {
+    await navigator.share({ files: [file], title });
+    return { status: "shared" };
+  } catch (err) {
+    if (err instanceof Error) {
+      if (err.name === "AbortError") return { status: "cancelled" };
+      if (err.name === "NotAllowedError") return { status: "needs_gesture" };
+      return { status: "failed", message: err.message };
+    }
+    return { status: "failed", message: String(err) };
+  }
+}
+
+export function ContactSheetExportModal({
+  open,
+  rollId,
+  rollSlug,
+  rollTitle,
+  fetchSheetFile,
+  onClose,
+}: ContactSheetExportModalProps) {
+  const [marks, setMarks] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [readyFile, setReadyFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [needsGesture, setNeedsGesture] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    let createdUrl: string | null = null;
+
+    setLoading(true);
+    setError(null);
+    setNotice(null);
+    setNeedsGesture(false);
+    setReadyFile(null);
+    setPreviewUrl(null);
+
+    void fetchSheetFile(rollId, rollSlug, marks)
+      .then((file) => {
+        if (cancelled) return;
+        createdUrl = URL.createObjectURL(file);
+        setReadyFile(file);
+        setPreviewUrl(createdUrl);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setError(err instanceof Error ? err.message : String(err));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
+    };
+  }, [fetchSheetFile, marks, open, rollId, rollSlug]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose, open]);
+
+  if (!open) return null;
+
+  const handleSave = async () => {
+    if (!readyFile || loading) return;
+    playMechanicalSound("switch");
+    setNotice(null);
+    const res = await shareSheetFile(readyFile, `${rollTitle} · PrintFile 35-6B`);
+    if (res.status === "needs_gesture") {
+      setNeedsGesture(true);
+      setNotice("READY · TAP TO SAVE");
+    } else if (res.status === "shared" || res.status === "fallback_download") {
+      setNeedsGesture(false);
+      setNotice("SAVED CONTACT SHEET");
+    } else if (res.status === "failed") {
+      setError(res.message ?? "Export failed");
+    }
+  };
+
+  return (
+    <div
+      className="contact-sheet-modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="PrintFile 35-6B Contact Sheet Export"
+    >
+      <header className="contact-sheet-modal-topbar">
+        <button
+          type="button"
+          className="topbar-icon-btn"
+          aria-label="Close Contact Sheet Export"
+          onClick={() => {
+            playMechanicalSound("detent");
+            onClose();
+          }}
+        >
+          <IconBack size={20} />
+        </button>
+
+        <span className="contact-sheet-modal-title mono">35-6B CONTACT SHEET</span>
+
+        <div className="test-strip-view-switch mono" role="tablist" aria-label="Grease Pencil Marks">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={marks}
+            className={`test-strip-view-btn ${marks ? "is-active" : ""}`}
+            onClick={() => {
+              if (!marks) {
+                playMechanicalSound("detent");
+                setMarks(true);
+              }
+            }}
+          >
+            CRAYON
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={!marks}
+            className={`test-strip-view-btn ${!marks ? "is-active" : ""}`}
+            onClick={() => {
+              if (marks) {
+                playMechanicalSound("detent");
+                setMarks(false);
+              }
+            }}
+          >
+            CLEAN
+          </button>
+        </div>
+      </header>
+
+      <div className="contact-sheet-modal-stage">
+        {error && (
+          <div className="alert-banner halted mono" style={{ marginBottom: "10px" }}>
+            <span>{error}</span>
+          </div>
+        )}
+        {notice && (
+          <div className="alert-banner warn mono" style={{ marginBottom: "10px" }}>
+            <span>{notice}</span>
+          </div>
+        )}
+        <div className="contact-sheet-preview-frame">
+          {loading ? (
+            <div className="contact-sheet-loading mono">COMPOSING 3200×4000 SHEET...</div>
+          ) : previewUrl ? (
+            <img
+              src={previewUrl}
+              alt={`${rollTitle} PrintFile 35-6B Contact Sheet`}
+              className="contact-sheet-preview-img"
+              draggable={false}
+            />
+          ) : null}
+        </div>
+      </div>
+
+      <footer className="contact-sheet-modal-footer">
+        <button
+          type="button"
+          className="btn btn-primary mono contact-sheet-save-btn"
+          disabled={loading || !readyFile}
+          onClick={() => void handleSave()}
+        >
+          <IconExportTray size={16} />
+          <span>{needsGesture ? "TAP TO SAVE" : "SAVE SHEET"}</span>
+        </button>
+      </footer>
+    </div>
+  );
+}

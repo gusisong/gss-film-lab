@@ -11,7 +11,7 @@ import {
   StockId,
   getStockMeta,
 } from "../types/api";
-import { IconDevTank, IconPrinterNote, IconRefresh } from "./icons/EtchedIcons";
+import { IconDevTank, IconPrinterNote, IconRefresh, IconTestStrip } from "./icons/EtchedIcons";
 import { blurActiveElement } from "../utils/dom";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
 
@@ -32,6 +32,7 @@ interface PrinterNoteDrawerProps {
   busy?: boolean;
   onRequestRecommendation: (forceRefresh: boolean) => Promise<void>;
   onJumpToFrameRx?: (frame: FrameRecord, note: AiFrameAdjustmentNote) => void;
+  onOpenTestStrip?: () => void;
   onDevelop: (payload: {
     stock: StockId;
     exposure_rating: ExposureRating;
@@ -137,6 +138,7 @@ export function PrinterNoteDrawer({
   busy = false,
   onRequestRecommendation,
   onJumpToFrameRx,
+  onOpenTestStrip,
   onDevelop,
   onClose,
 }: PrinterNoteDrawerProps) {
@@ -735,6 +737,20 @@ export function PrinterNoteDrawer({
         )}
 
         <div className="printer-note-footer">
+          {onOpenTestStrip && !rawPurged && orderedItems.length >= 2 && frames.length > 0 && (
+            <button
+              type="button"
+              className="btn mono printer-note-strip-btn"
+              disabled={busy || loading}
+              onClick={() => {
+                playMechanicalSound("detent");
+                onOpenTestStrip();
+              }}
+            >
+              <IconTestStrip size={15} />
+              <span>TEST STRIP</span>
+            </button>
+          )}
           <button
             key={`dev-cta-${activeItem?.tier ?? "none"}-${isCurrentRecipeApplied ? "applied" : "ready"}`}
             type="button"

@@ -16,6 +16,8 @@ import {
   RollSummary,
   StockId,
   StorageStatusResponse,
+  TestStripItemInput,
+  TestStripResponse,
   UploadProgress,
   getStockMeta,
   normalizeDarkroomParams,
@@ -1193,5 +1195,214 @@ export class DemoFilmLabApi implements FilmLabApi {
     };
     roll.ai_recommendation = rec;
     return rec;
+  }
+
+  async runFrameTestStrip(
+    frameId: string,
+    items: TestStripItemInput[]
+  ): Promise<TestStripResponse> {
+    this.assertNotHalted();
+    for (const r of this.rolls) {
+      const frame = r.frames.find((f) => f.id === frameId);
+      if (!frame) continue;
+      if (r.raw_purged) {
+        throw new Error("Raw DNGs have been purged for this roll.");
+      }
+      await wait(420);
+      const portrait = frame.height > frame.width;
+      const cw = portrait ? 600 : 900;
+      const ch = portrait ? 900 : 600;
+      const variants = items.slice(0, 3).map((item) => {
+        const norm = normalizeDarkroomParams({
+          ...frame.params,
+          stock: item.stock,
+          exposure_rating: item.exposure_rating,
+          process_mode: item.process_mode,
+        });
+        const vkey = `${norm.stock}__${norm.exposure_rating}__${norm.process_mode}`;
+        const url = renderDemoScene(frame.scene, norm, cw, ch);
+        this.chargeMock(0.0008, "contact", 0.9);
+        return {
+          tier: item.tier ?? "",
+          stock: norm.stock,
+          exposure_rating: norm.exposure_rating,
+          process_mode: norm.process_mode,
+          variant_key: vkey,
+          image_url: url,
+          cached: false,
+          compute_seconds: 0.9,
+        };
+      });
+      return {
+        frame_id: frame.id,
+        frame_number: frame.frame_number,
+        width: cw,
+        height: ch,
+        variants,
+      };
+    }
+    throw new Error("Frame not found.");
+  }
+
+  async fetchContactSheetFile(rollId: string, rollSlug: string, marks: boolean): Promise<File> {
+    const roll = this.rolls.find((r) => r.id === rollId);
+    if (!roll || roll.frames.length === 0) {
+      throw new Error("Upload at least one frame before exporting a contact sheet.");
+    }
+    await wait(160);
+    const W = 1600;
+    const H = 2000;
+    const canvas = document.createElement("canvas");
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas unavailable.");
+
+    ctx.fillStyle = "#141210";
+    ctx.fillRect(0, 0, W, H);
+
+    // 7-hole binder punch margin
+    for (const hy of [290, 370, 920, 1000, 1080, 1630, 1710]) {
+      ctx.beginPath();
+      ctx.arc(34, hy, 9, 0, Math.PI * 2);
+      ctx.fillStyle = "#090807";
+      ctx.fill();
+      ctx.strokeStyle = "#2c2722";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+
+    const bx0 = 88;
+    const bx1 = 1555;
+    const bw = bx1 - bx0;
+    ctx.fillStyle = "#eae3d2";
+    ctx.font = "bold 17px monospace";
+    ctx.fillText("Print File®  ARCHIVAL PRESERVERS", bx0, 52);
+    ctx.fillStyle = "#c2a679";
+    ctx.textAlign = "right";
+    ctx.fillText("STYLE NO. 35-6B", bx1, 52);
+    ctx.textAlign = "left";
+
+    ctx.strokeStyle = "#2d2924";
+    ctx.beginPath();
+    ctx.moveTo(bx0, 72);
+    ctx.lineTo(bx1, 72);
+    ctx.stroke();
+
+    ctx.fillStyle = "#eae3d2";
+    ctx.font = "bold 26px sans-serif";
+    ctx.fillText(roll.title, bx0, 108);
+    ctx.fillStyle = "#c2a679";
+    ctx.font = "bold 14px monospace";
+    const printedCount = roll.frames.filter((f) => f.status === "print_ready" && !f.print_dirty).length;
+    ctx.textAlign = "right";
+    ctx.fillText(`${roll.frames.length}/36 FRAMES · ${printedCount} PRINTED`, bx1, 108);
+    ctx.textAlign = "left";
+
+    const meta = getStockMeta(roll.default_stock);
+    ctx.fillStyle = "#c2a679";
+    ctx.font = "14px monospace";
+    ctx.fillText(
+      roll.stock_locked
+        ? `${meta.displayName.toUpperCase()} · ${meta.processLabel}`
+        : "UNEXPOSED · LATENT PREVIEW",
+      bx0,
+      142
+    );
+
+    const byIdx = new Map<number, InternalFrame>();
+    let maxIdx = 0;
+    for (const f of roll.frames) {
+      byIdx.set(f.frame_index, f);
+      if (f.frame_index > maxIdx) maxIdx = f.frame_index;
+    }
+
+    const loadImg = (url: string) =>
+      new Promise<HTMLImageElement | null>((resolve) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => resolve(null);
+        img.src = url;
+      });
+
+    const slotW = Math.floor(bw / 6);
+    const stripH = 225;
+    const gateW = 231;
+    const gateH = 154;
+    const gdx = Math.floor((slotW - gateW) / 2);
+    const gdy = Math.floor((stripH - gateH) / 2);
+
+    for (let row = 0; row < 6; row += 1) {
+      const sy = 216 + row * 290;
+      for (let col = 0; col < 6; col += 1) {
+        const slot = row * 6 + col + 1;
+        const sx = bx0 + col * slotW;
+        const frame = byIdx.get(slot);
+        const isCut = !frame && slot < maxIdx;
+        if (!frame && !isCut) {
+          ctx.fillStyle = "#191715";
+          ctx.fillRect(sx + 4, sy + 6, slotW - 8, stripH - 12);
+          ctx.strokeStyle = "#25221e";
+          ctx.strokeRect(sx + 4, sy + 6, slotW - 8, stripH - 12);
+          continue;
+        }
+        ctx.fillStyle = meta.category === "positive" ? "#0d0c0b" : meta.isBw ? "#1b1c1e" : "#1e150f";
+        ctx.fillRect(sx, sy, slotW, stripH);
+
+        // Sprockets
+        ctx.fillStyle = "#090807";
+        const pitch = slotW / 8;
+        for (let p = 0; p < 8; p += 1) {
+          const px = Math.round(sx + (p + 0.5) * pitch - 6);
+          ctx.fillRect(px, sy + 13, 12, 18);
+          ctx.fillRect(px, sy + stripH - 31, 12, 18);
+        }
+
+        const gx = sx + gdx;
+        const gy = sy + gdy;
+        if (isCut || !frame) {
+          ctx.fillStyle = "#0a0908";
+          ctx.fillRect(gx, gy, gateW, gateH);
+          ctx.fillStyle = "#5a5248";
+          ctx.font = "bold 11px monospace";
+          ctx.fillText("CUT", gx + gateW / 2 - 12, gy + gateH / 2 + 4);
+          continue;
+        }
+
+        const src = frame.contact_thumb_url ?? frame.latent_thumb_url ?? "";
+        const img = src ? await loadImg(src) : null;
+        if (img) {
+          ctx.save();
+          if (marks && !frame.selected_for_print) ctx.globalAlpha = 0.42;
+          ctx.drawImage(img, gx, gy, gateW, gateH);
+          ctx.restore();
+        }
+        if (marks) {
+          ctx.strokeStyle = "#c93b2b";
+          if (!frame.selected_for_print) {
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.moveTo(gx + 10, gy + gateH - 10);
+            ctx.lineTo(gx + gateW - 10, gy + 10);
+            ctx.stroke();
+          } else if (frame.status === "print_ready" && !frame.print_dirty) {
+            ctx.lineWidth = 3;
+            ctx.strokeRect(gx, gy, gateW, gateH);
+          }
+        }
+        ctx.fillStyle = "#c2a679";
+        ctx.font = "bold 9px monospace";
+        ctx.fillText(frame.frame_number, sx + slotW / 2 - 10, sy + stripH - 5);
+      }
+    }
+
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, "image/jpeg", 0.92)
+    );
+    if (!blob) throw new Error("Failed encoding contact sheet.");
+    const safeSlug = rollSlug.replace(/[^A-Za-z0-9._-]+/g, "-") || "roll";
+    return new File([blob], `${safeSlug}_contact_sheet_${marks ? "marked" : "clean"}.jpg`, {
+      type: "image/jpeg",
+    });
   }
 }

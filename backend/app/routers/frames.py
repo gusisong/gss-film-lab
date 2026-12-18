@@ -3,26 +3,43 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
+import re
+import shutil
 from pathlib import Path
 from typing import Literal
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from PIL import Image
 from sqlalchemy.orm import Session
 
 from app.auth import get_settings, require_auth
 from app.config import Settings
 from app.db import get_db
 from app.models import Frame, Roll
-from app.schemas import BorderMode, DarkroomParams, FrameRecord, SelectionPatchRequest
+from app.schemas import (
+    BorderMode,
+    DarkroomParams,
+    FrameRecord,
+    SelectionPatchRequest,
+    TestStripRequest,
+    TestStripResponse,
+    TestStripVariantResult,
+)
 from app.serializers import serialize_frame
 from app.services.border import (
     resolve_border_35mm_assets_dir,
     resolve_print_serving_path,
     unlink_cached_borders,
 )
+from app.services.ledger import estimate_job_cost_usd, record_ledger_entry, set_queue_halted
+from app.services.render_provider import RenderAuthError
 from app.services.render_queue import RenderQueue
 from app.services.storage import remove_immich_print_hardlink, safe_unlink
+
+_VARIANT_KEY_RE = re.compile(r"^[a-z0-9_.-]{1,120}$")
 
 router = APIRouter(
     prefix="/api/v1/frames",
@@ -110,6 +127,7 @@ def remove_frame(
         unlink_cached_borders(print_master_abs)
     if roll_slug:
         remove_immich_print_hardlink(settings, roll_slug, frame_number)
+        shutil.rmtree(settings.rolls_dir / roll_slug / "test_strips" / frame_id, ignore_errors=True)
 
     return {"frame_id": frame_id, "roll_id": roll_id, "removed": True}
 
@@ -284,4 +302,204 @@ async def get_print_jpeg(
             "Content-Disposition": f'inline; filename="{download_name}"',
             "X-Border-Applied": border_status,
         },
+    )
+
+
+def _test_strip_variant_key(params: DarkroomParams) -> str:
+    norm = params.normalized()
+    ev_tenths = round(norm.exposure_ev * 10)
+    ev_slug = f"ev{'p' if ev_tenths >= 0 else 'm'}{abs(ev_tenths)}"
+    return (
+        f"{norm.stock}__{norm.exposure_rating}__{norm.process_mode}"
+        f"__{ev_slug}__{norm.lens_filter.diffusion}__{norm.lens_filter.color_temp}"
+    )
+
+
+@router.post("/{frame_id}/test-strip", response_model=TestStripResponse)
+async def render_frame_test_strip(
+    frame_id: str,
+    payload: TestStripRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> TestStripResponse:
+    """Render up to 3 1200px contact variants of a single anchor frame (sha256 DNG cached once)."""
+    frame = _get_frame_or_404(db, frame_id)
+    _ensure_frame_mutable(db, frame)
+    roll = db.get(Roll, frame.roll_id)
+    if roll is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Roll not found.")
+
+    raw_path = settings.data_root / (frame.raw_relpath or "")
+    if not frame.raw_relpath or not raw_path.exists():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Raw DNG file missing on disk.",
+        )
+
+    queue = _get_queue(request)
+    queue.ensure_dispatch_allowed(db)
+
+    base_params = DarkroomParams.model_validate(json.loads(frame.params_json))
+    strip_dir = settings.rolls_dir / roll.slug / "test_strips" / frame.id
+    frame_id_val = frame.id
+    frame_number_val = frame.frame_number
+    frame_sha256 = frame.sha256
+
+    seen_keys: set[str] = set()
+    plan: list[tuple[str, DarkroomParams, str, Path, bool]] = []
+    for item in payload.items:
+        norm = base_params.model_copy(
+            update={
+                "stock": item.stock,
+                "exposure_rating": item.exposure_rating,
+                "process_mode": item.process_mode,
+            }
+        ).normalized()
+        vkey = _test_strip_variant_key(norm)
+        if vkey in seen_keys:
+            continue
+        seen_keys.add(vkey)
+        out_path = strip_dir / f"{vkey}.jpg"
+        is_cached = out_path.is_file() and out_path.stat().st_size > 0
+        plan.append((item.tier, norm, vkey, out_path, is_cached))
+
+    missing = [entry for entry in plan if not entry[4]]
+    rendered_results: dict[str, tuple[str, object]] = {}
+
+    if missing:
+        sem = queue._semaphore or asyncio.Semaphore(max(1, settings.modal_max_concurrency))
+
+        async def _render_variant(
+            norm_params: DarkroomParams, vkey: str
+        ) -> tuple[str, str, object]:
+            job_id = f"strip-{uuid4().hex[:10]}"
+            async with sem:
+                res = await queue.provider.render(
+                    job_id=job_id,
+                    dng_path=raw_path,
+                    params=norm_params,
+                    output_mode="contact",
+                    dng_sha256=frame_sha256,
+                )
+            return vkey, job_id, res
+
+        try:
+            outcomes = await asyncio.gather(
+                *[_render_variant(entry[1], entry[2]) for entry in missing]
+            )
+        except RenderAuthError as exc:
+            set_queue_halted(db, str(exc))
+            raise HTTPException(
+                status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                detail=str(exc),
+            ) from exc
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=f"Test strip render failed: {exc}",
+            ) from exc
+
+        for vkey, job_id, res in outcomes:
+            rendered_results[vkey] = (job_id, res)
+
+    batch_size = max(1, len(missing))
+    variants: list[TestStripVariantResult] = []
+    out_w, out_h = 1200, 800
+
+    for tier, norm, vkey, out_path, is_cached in plan:
+        compute_s = 0.0
+        if not is_cached:
+            job_id, res_obj = rendered_results[vkey]
+            # Write rendered JPEG atomically off event loop
+            def _write_strip_file(dest: Path = out_path, data: bytes = res_obj.jpeg_bytes) -> None:  # type: ignore[attr-defined]
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                tmp = dest.with_name(f".tmp_{dest.name}")
+                tmp.write_bytes(data)
+                tmp.replace(dest)
+
+            await asyncio.to_thread(_write_strip_file)
+            out_w = int(getattr(res_obj, "width", 1200)) or 1200
+            out_h = int(getattr(res_obj, "height", 800)) or 800
+            raw_compute_s = float(getattr(res_obj, "compute_seconds", 0.0))
+            compute_s = round(raw_compute_s, 3)
+            hw = str(getattr(res_obj, "hardware_profile", "gpu_t4_cuda"))
+            cold_s = float(getattr(res_obj, "cold_start_seconds", 0.0))
+            est_cost = estimate_job_cost_usd(
+                hw,
+                compute_seconds=raw_compute_s,
+                cold_start_seconds=cold_s,
+                scaledown_seconds=float(settings.modal_scaledown_window_seconds),
+                batch_size=batch_size,
+            )
+            record_ledger_entry(
+                db,
+                job_id=job_id,
+                frame_id=frame_id_val,
+                output_mode="contact",
+                hardware_profile=hw,
+                compute_seconds=raw_compute_s,
+                cold_start_seconds=cold_s,
+                estimated_cost_usd=est_cost,
+            )
+        else:
+            def _read_dims(path: Path = out_path) -> tuple[int, int]:
+                with Image.open(path) as im:
+                    return im.size
+
+            with contextlib.suppress(Exception):
+                out_w, out_h = await asyncio.to_thread(_read_dims)
+
+        variants.append(
+            TestStripVariantResult(
+                tier=tier,
+                stock=norm.stock,
+                exposure_rating=norm.exposure_rating,
+                process_mode=norm.process_mode,
+                variant_key=vkey,
+                image_url=f"/api/v1/frames/{frame_id_val}/test-strip/{vkey}",
+                cached=is_cached,
+                compute_seconds=compute_s,
+            )
+        )
+
+    return TestStripResponse(
+        frame_id=frame_id_val,
+        frame_number=frame_number_val,
+        width=out_w,
+        height=out_h,
+        variants=variants,
+    )
+
+
+@router.get("/{frame_id}/test-strip/{variant_key}")
+async def get_frame_test_strip_image(
+    frame_id: str,
+    variant_key: str,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> Response:
+    """Serve a cached 1200px test-strip variant JPEG."""
+    if not _VARIANT_KEY_RE.fullmatch(variant_key):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid test strip variant key.",
+        )
+    frame = _get_frame_or_404(db, frame_id)
+    roll = db.get(Roll, frame.roll_id)
+    if roll is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Roll not found.")
+
+    strip_dir = (settings.rolls_dir / roll.slug / "test_strips" / frame.id).resolve()
+    target = (strip_dir / f"{variant_key}.jpg").resolve()
+    if not target.is_relative_to(strip_dir) or not target.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Test strip variant not found.",
+        )
+    data = await asyncio.to_thread(target.read_bytes)
+    return Response(
+        content=data,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "private, max-age=86400"},
     )

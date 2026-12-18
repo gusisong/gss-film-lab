@@ -648,3 +648,166 @@ def test_film35_upstream_mapping_and_ondemand_upgrade() -> None:
         assert status2 == "film35-cached"
         assert out2 == out1
         assert len(cli_calls) == 1
+
+
+def test_frame_three_stock_test_strip_caches_and_records_ledger(
+    client: TestClient,
+    mock_provider,
+) -> None:
+    roll = client.post(
+        "/api/v1/rolls",
+        json={"title": "Test Strip Roll"},
+    ).json()
+    f = upload_dng_via_api(
+        client,
+        roll["id"],
+        "L1007001.DNG",
+        build_synthetic_m10_dng(captured_at="2026:12:18 15:00:00"),
+    )
+
+    items = [
+        {
+            "tier": "character",
+            "stock": "kodak_aerocolor_iv_2460",
+            "exposure_rating": "box",
+            "process_mode": "normal",
+        },
+        {
+            "tier": "primary",
+            "stock": "kodak_vision3_50d",
+            "exposure_rating": "over_2_3",
+            "process_mode": "normal",
+        },
+        {
+            "tier": "alternate",
+            "stock": "fuji_provia_100f",
+            "exposure_rating": "over_1",  # must normalize to box for E-6
+            "process_mode": "push_2",  # must normalize to normal for E-6
+        },
+    ]
+
+    calls_before = len(mock_provider.calls)
+    resp1 = client.post(f"/api/v1/frames/{f['id']}/test-strip", json={"items": items})
+    assert resp1.status_code == 200
+    body1 = resp1.json()
+    assert body1["frame_id"] == f["id"]
+    assert body1["frame_number"] == "01A"
+    assert len(body1["variants"]) == 3
+    assert all(v["cached"] is False for v in body1["variants"])
+    assert body1["variants"][2]["exposure_rating"] == "box"
+    assert body1["variants"][2]["process_mode"] == "normal"
+    assert len(mock_provider.calls) - calls_before == 3
+
+    for v in body1["variants"]:
+        img_resp = client.get(v["image_url"])
+        assert img_resp.status_code == 200
+        assert img_resp.headers["content-type"] == "image/jpeg"
+        with Image.open(io.BytesIO(img_resp.content)) as im:
+            assert im.size == (1200, 800)
+
+    # Ledger recorded 3 contact renders
+    modal_status = client.get("/api/v1/modal/status").json()
+    assert modal_status["contact_count_month"] >= 3
+
+    # Second call hits disk cache with zero new provider invocations
+    calls_before_second = len(mock_provider.calls)
+    resp2 = client.post(f"/api/v1/frames/{f['id']}/test-strip", json={"items": items})
+    assert resp2.status_code == 200
+    body2 = resp2.json()
+    assert all(v["cached"] is True for v in body2["variants"])
+    assert len(mock_provider.calls) == calls_before_second
+
+    # Invalid variant key rejected cleanly
+    assert client.get(f"/api/v1/frames/{f['id']}/test-strip/BAD$KEY").status_code == 400
+
+    # raw_purged returns 409
+    assert (
+        client.request("DELETE", f"/api/v1/rolls/{roll['id']}/raw", json={"confirm": True}).status_code
+        == 200
+    )
+    assert client.post(f"/api/v1/frames/{f['id']}/test-strip", json={"items": items}).status_code == 409
+
+
+def test_roll_contact_sheet_export_marks_cutout_and_cache(client: TestClient) -> None:
+    empty_roll = client.post("/api/v1/rolls", json={"title": "Empty Sheet"}).json()
+    assert client.get(f"/api/v1/rolls/{empty_roll['id']}/contact-sheet").status_code == 400
+
+    roll = client.post(
+        "/api/v1/rolls",
+        json={"title": "京都夜行 Kyoto Roll", "default_stock": "kodak_portra_400"},
+    ).json()
+    f1 = upload_dng_via_api(
+        client,
+        roll["id"],
+        "L1008001.DNG",
+        build_synthetic_m10_dng(captured_at="2026:12:18 10:00:00"),
+    )
+    f2 = upload_dng_via_api(
+        client,
+        roll["id"],
+        "L1008002.DNG",
+        build_synthetic_m10_dng(captured_at="2026:12:18 10:02:00"),
+    )
+    f3 = upload_dng_via_api(
+        client,
+        roll["id"],
+        "L1008003.DNG",
+        build_synthetic_m10_dng(captured_at="2026:12:18 10:05:00"),
+    )
+
+    assert (
+        client.post(
+            f"/api/v1/rolls/{roll['id']}/develop",
+            json={"stock": "kodak_portra_400", "exposure_rating": "over_2_3"},
+        ).status_code
+        == 200
+    )
+    client.app.state.render_queue.wait_idle_sync()  # type: ignore[attr-defined]
+
+    # Middle CUT slot (02A removed) + culled frame (03A) + printed frame (01A)
+    assert client.delete(f"/api/v1/frames/{f2['id']}").status_code == 200
+    assert (
+        client.patch(
+            f"/api/v1/frames/{f3['id']}/selection",
+            json={"selected_for_print": False},
+        ).status_code
+        == 200
+    )
+    assert client.post(f"/api/v1/rolls/{roll['id']}/print").status_code == 200
+    client.app.state.render_queue.wait_idle_sync()  # type: ignore[attr-defined]
+
+    resp_marked = client.get(f"/api/v1/rolls/{roll['id']}/contact-sheet?marks=true")
+    assert resp_marked.status_code == 200
+    assert resp_marked.headers["content-type"] == "image/jpeg"
+    assert resp_marked.headers["x-contact-sheet-cached"] == "0"
+    with Image.open(io.BytesIO(resp_marked.content)) as img:
+        assert img.size == (3200, 4000)
+        assert img.mode == "RGB"
+        assert img.info.get("icc_profile")
+
+    resp_marked_cached = client.get(f"/api/v1/rolls/{roll['id']}/contact-sheet?marks=true")
+    assert resp_marked_cached.status_code == 200
+    assert resp_marked_cached.headers["x-contact-sheet-cached"] == "1"
+
+    resp_clean = client.get(f"/api/v1/rolls/{roll['id']}/contact-sheet?marks=false")
+    assert resp_clean.status_code == 200
+    assert resp_clean.headers["x-contact-sheet-cached"] == "0"
+    assert resp_clean.content != resp_marked.content
+    with Image.open(io.BytesIO(resp_clean.content)) as img_clean:
+        assert img_clean.size == (3200, 4000)
+
+    # Verify f1 survived & budget halt blocks test-strip cleanly
+    assert (
+        client.post("/api/v1/modal/ledger/calibrate", json={"official_used_usd": 28.0}).status_code
+        == 200
+    )
+    halted_strip = client.post(
+        f"/api/v1/frames/{f1['id']}/test-strip",
+        json={
+            "items": [
+                {"stock": "kodak_portra_400"},
+                {"stock": "kodak_ektar_100"},
+            ]
+        },
+    )
+    assert halted_strip.status_code == 402

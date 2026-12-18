@@ -822,6 +822,32 @@ export interface StorageStatusResponse {
   low_disk_halted: boolean;
 }
 
+export interface TestStripItemInput {
+  stock: StockId;
+  exposure_rating: ExposureRating;
+  process_mode: ProcessMode;
+  tier?: string;
+}
+
+export interface TestStripVariantResult {
+  tier: string;
+  stock: StockId;
+  exposure_rating: ExposureRating;
+  process_mode: ProcessMode;
+  variant_key: string;
+  image_url: string;
+  cached: boolean;
+  compute_seconds: number;
+}
+
+export interface TestStripResponse {
+  frame_id: string;
+  frame_number: string;
+  width: number;
+  height: number;
+  variants: TestStripVariantResult[];
+}
+
 export function getBorder35mmImage(stockId: StockId | null | undefined): string {
   if (!stockId) return "/borders/35mm/generic.webp";
   return `/borders/35mm/${stockId}.webp`;

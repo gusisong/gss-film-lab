@@ -2,6 +2,7 @@ import { ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useSta
 import { usePinchHierarchy } from "../hooks/usePinchHierarchy";
 import {
   IconBack,
+  IconContactSheet,
   IconDevTank,
   IconDismiss,
   IconExportTray,
@@ -29,6 +30,7 @@ import {
   UploadProgress,
   getStockMeta,
 } from "../types/api";
+import { ContactSheetExportModal } from "../components/ContactSheetExportModal";
 import { ChinaRedSlash } from "../components/ChinaRedSlash";
 import { SegmentedDetentControl } from "../components/DarkroomControls";
 import { FilmStockDrawer } from "../components/FilmStockDrawer";
@@ -36,6 +38,7 @@ import { FilmStripModal, StripSlot } from "../components/FilmStripModal";
 import { HoldToEnlargeButton } from "../components/HoldToEnlargeButton";
 import { PrinterNoteDrawer } from "../components/PrinterNoteDrawer";
 import { PrintLightboxModal } from "../components/PrintLightboxModal";
+import { TestStripModal } from "../components/TestStripModal";
 import { formatRollDateFull } from "../utils/dateFormat";
 import { blurActiveElement } from "../utils/dom";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
@@ -174,6 +177,8 @@ export function RollWorkspacePage({
     process_mode: ProcessMode;
   } | null>(null);
   const [showPrinterNote, setShowPrinterNote] = useState(false);
+  const [showTestStrip, setShowTestStrip] = useState(false);
+  const [showContactSheet, setShowContactSheet] = useState(false);
   const [aiRecommendation, setAiRecommendation] = useState<AiRollRecommendation | null>(
     roll.ai_recommendation ?? null
   );
@@ -225,6 +230,8 @@ export function RollWorkspacePage({
     printLightboxIndex !== null ||
     stockDrawerMode !== null ||
     showPrinterNote ||
+    showTestStrip ||
+    showContactSheet ||
     showRenameModal ||
     showPurgeConfirm ||
     showDiscardConfirm ||
@@ -796,6 +803,7 @@ export function RollWorkspacePage({
         });
       }
       setShowPrinterNote(false);
+      setShowTestStrip(false);
     } catch (err) {
       setNotice({ kind: "warn", text: err instanceof Error ? err.message : String(err) });
     } finally {
@@ -1165,6 +1173,12 @@ export function RollWorkspacePage({
     openStripAt(populatedIdx, frame.id, frame.frame_index, null);
   };
 
+  const handleFetchContactSheetFile = useCallback(
+    (rId: string, rSlug: string, marks: boolean) =>
+      filmLabApi.fetchContactSheetFile(rId, rSlug, marks),
+    []
+  );
+
   const handleOpenRenameModal = () => {
     setRenameValue(roll.title);
     setShowOverflow(false);
@@ -1273,6 +1287,20 @@ export function RollWorkspacePage({
                     <IconPencil size={14} />
                     <span>RENAME</span>
                   </button>
+                  {roll.total_frames > 0 && (
+                    <button
+                      type="button"
+                      className="overflow-item"
+                      onClick={() => {
+                        setShowOverflow(false);
+                        playMechanicalSound("detent");
+                        setShowContactSheet(true);
+                      }}
+                    >
+                      <IconContactSheet size={14} />
+                      <span>CONTACT SHEET</span>
+                    </button>
+                  )}
                   {!roll.raw_purged && !roll.is_full && (
                     <button
                       type="button"
@@ -1952,8 +1980,39 @@ export function RollWorkspacePage({
         busy={!!busyLabel}
         onRequestRecommendation={handleRequestAiRecommendation}
         onJumpToFrameRx={handleJumpToFrameRx}
+        onOpenTestStrip={() => {
+          setShowPrinterNote(false);
+          setShowTestStrip(true);
+        }}
         onDevelop={handlePrinterNoteDevelop}
         onClose={() => setShowPrinterNote(false)}
+      />
+
+      {/* Single-Frame 3-Stock Darkroom Test Strip Comparator */}
+      <TestStripModal
+        open={showTestStrip}
+        frames={roll.frames}
+        recipes={aiRecommendation?.recommendations ?? []}
+        frameNotes={aiRecommendation?.master_journal?.frame_notes ?? []}
+        mode={isUnexposed ? "dev" : "reroll"}
+        currentStock={roll.default_stock}
+        currentExposureRating={roll.exposure_rating}
+        currentProcessMode={roll.process_mode}
+        rawPurged={roll.raw_purged}
+        busy={!!busyLabel}
+        onRunTestStrip={(frameId, items) => filmLabApi.runFrameTestStrip(frameId, items)}
+        onApplyRecipe={handlePrinterNoteDevelop}
+        onClose={() => setShowTestStrip(false)}
+      />
+
+      {/* PrintFile 35-6B Archival Contact Sheet Export */}
+      <ContactSheetExportModal
+        open={showContactSheet}
+        rollId={roll.id}
+        rollSlug={roll.slug}
+        rollTitle={roll.title}
+        fetchSheetFile={handleFetchContactSheetFile}
+        onClose={() => setShowContactSheet(false)}
       />
 
       {/* 3-Part Fixed Film Stock Drawer (DEV / RE-ROLL) */}
