@@ -257,3 +257,14 @@
   2. **原生 `inotify` 实时监听 + 定时扫描兜底**：因 `immich-prints/` 与 `RawFiles` 均位于本地 `btrfs` 分区且目录数较少，在 Immich 系统配置中开启 `library.watch.enabled = true`（`usePolling: false` + 5 秒写入稳定等待，零轮询极低开销），同时保留 `library.scan.cronExpression = "0 */6 * * *"` 作为兜底（注：监听器采用 `ignoreInitial: true`，既有存量成片需等待下一次定时扫描或手动点击一次 Scan）。
   3. **原生 Workflow 自动归入 `Film Lab` 相册**：在 Immich 中创建 `Film Lab` 相册，并利用 Immich `v3.3.6` 内置 `immich-plugin-core` 工作流引擎配置 `Auto-add Film Lab 24MP Prints`（触发器 `AssetCreate`；步骤 0 `assetFileFilter` 设置 `usePath: true`、`matchType: "startsWith"`、`pattern: "/usr/src/app/external/film_lab_prints/"`、`caseSensitive: true`；步骤 1 `assetAddToAlbums` 指向 `Film Lab` 相册并开启日志）。删帧或 `RE-ROLL` 清理硬链接后，Immich 移除外部资产并自动级联移出相册。
 * **影响**：彻底打通「iPhone 暗房精冲 → `mac-server` 落盘 EXIF 与硬链接 → Immich 实时入库并自动归入 `Film Lab` 相册」零手工闭环，全程只读且不违背 `PRD §1.1` 与 `ADR-016` 的解耦红线。
+
+## ADR-026：Stage 2I 暗房提效与试条闭环（单源标定 Prompt、`sha256` DNG 短缓存、可交互 RX、三联试条与 PrintFile 35-6B 联系表导出）
+* **状态**：Accepted（2026-12-18）
+* **背景**：Stage 2H 完成后，实际使用与代码评审暴露五项体验与效率断点：（1）`ai_advisor.py` 的系统提示词硬编码 Stage 2G 标定说明，已与 Stage 2H `house_calibration.json` 漂移；（2）同一张 30MB DNG 在 `DEV` → 调参 `PROOF` → `24M` 精冲期间被重复跨国上传至 Modal Volume；（3）`PRINTER'S NOTE` 产生的单帧精修处方仅作静态文字展示，需人工退回找帧手动拨参；（4）整卷显影前缺少真光谱试样对比，试错成本高；（5）PrintFile 35-6B 整卷联系表无法导出存相册或作为卷封面归档。
+* **决策**：
+  1. **单源标定摘要驱动 AI 顾问（`ai_advisor.py` + `Dockerfile`）**：构建期将 `modal_worker/profiles/house_calibration.json` 随镜像打包至 `/app/house_calibration.json`，`build_calibration_prompt_summary()` 动态读取版本、相机 `prep.exposure_ev`、各卷相纸配对、光晕白名单与 `EI`/`PUSH` 规则注入 System Prompt（不改动 `modal_worker/`）。
+  2. **`sha256` 内容寻址 Modal Volume v2 短缓存（`render_provider.py`）**：在 `MODAL_STAGING_CACHE_TTL_SECONDS=2700`（45 分钟）内复用 `jobs/dng-{sha256[:24]}/input.DNG`（`keep_staged=true` + 每键 `asyncio.Lock` 防并发重复上传 + HTTP `404` 自动失效重传兜底），输出仍隔离写入 `jobs/{job_id}/output.jpg`，保留 2 小时孤儿目录 GC 确保零云端长期留存。
+  3. **`PRINTER'S NOTE` 单帧处方直达与草稿预填（零自动计费）**：`PrinterNoteDrawer` 单帧处方附缩略图并支持点击跳转 `FilmStripModal` 对应帧、展开 `ADJ` 抽屉并仅预填本地 `draft`（同时提供 `RX` 快捷回填与 `PrintFile 6×6` `.sleeve-rx-pip` 极简提示点），严格等待用户手动点击 `PROOF`。
+  4. **单帧 3 卷光谱试条（`POST/GET /api/v1/frames/{frame_id}/test-strip` + `TestStripModal.tsx`）**：由 `PrinterNoteDrawer` 显式触发 `TEST STRIP`，选定锚点帧后手动点击执行，利用 `sha256` 单次上传并发渲染至多 3 款推荐配方的 `1200px` 接触小样并落盘缓存、按 `batch_size` 准确记账与触发 80%/90% 熔断；提供 `1×` 切换与 `3-UP` 对比及一键 `DEV RECIPE` / `RE-ROLL`。
+  5. **本地零 GPU PrintFile 35-6B 整卷联系表导出（`contact_sheet.py` + `GET /api/v1/rolls/{roll_id}/contact-sheet` + `ContactSheetExportModal.tsx`）**：`mac-server` 仅使用本地 `contact/`（回退 `latent/`）在 `Semaphore(1)` 下合成 `3200×4000`（4:5）带 7 孔装订边距、丝印头、ISO 1007 齿孔、物理 `CUT` 空槽与可选红蜡笔标示（`CRAYON` / `CLEAN`）的 `sRGB` ICC JPEG 并缓存，直存 iOS 相册。
+* **影响**：彻底打通“AI 阅卷 → 三联试条试冲 → 单帧处方一键入镜 → 无损高速 `PROOF` → 35-6B 联系表留档”完整暗房心流，同时零修改 `modal_worker/` 且严守全部红线。
