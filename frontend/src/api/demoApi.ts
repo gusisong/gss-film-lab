@@ -1225,7 +1225,7 @@ export class DemoFilmLabApi implements FilmLabApi {
     const rec: AiRollRecommendation = {
       generated_at: new Date().toISOString(),
       provider_used: "gemini",
-      model_used: "gemini-4-helium",
+      model_used: "gemini-4-hydrogen",
       fallback_used: false,
       sheet_count: Math.max(1, Math.ceil(roll.frames.length / 9)),
       frame_count: roll.frames.length,
@@ -1247,9 +1247,9 @@ export class DemoFilmLabApi implements FilmLabApi {
           exposure_rating: "over_2_3",
           process_mode: "normal",
           note_en:
-            "Rated two-thirds over, **Kodak Vision3 50D** softens golden-hour skies while keeping shaded stone open with fine grain and warm skin tones.",
+            "Rated two-thirds over, **Kodak Vision3 50D** eases harsh daylight skies while keeping shaded arcades open with fine grain and warm skin tones. Its smooth cinema shoulder preserves crisp limestone highlights effortlessly across Summicron frames without flattening midday contrast, delivering balanced midtones and delicate color separation throughout the entire travel roll.",
           note_zh:
-            "以 **Kodak Vision3 50D** 过曝 2/3 档常冲，抬亮骑楼暗部并柔化白墙高光，细润颗粒配 35mm 微反差极具呼吸感。",
+            "整卷日照通透、墙面高光与骑楼阴影反差较大，推荐以 **Kodak Vision3 50D** 过曝两档分之二常冲定调。先在线性阶段把暗部细节稳稳抬离乳剂趾部，再借由柔和舒展的电影肩部滚落护住晴空与白墙高光，细腻如丝的银盐颗粒配合温润自然的肤色过渡，恰好承接 Summicron 35mm 镜头的通透立体质感与丰富层次。",
         },
         {
           tier: "character",
@@ -1257,9 +1257,9 @@ export class DemoFilmLabApi implements FilmLabApi {
           exposure_rating: "box",
           process_mode: "normal",
           note_en:
-            "Mask-free **Kodak Aerocolor 2460** at box speed delivers crisp neutral whites, clean skies, and punchy primary accents across street scenes.",
+            "Mask-free **Kodak Aerocolor 2460** at box speed delivers crisp neutral whites, clean aerial blues, and lively primary accents across sunlit streets. Keeping native contrast lets signage, foliage, and warm brickwork stand out with an unmistakably modern cinematic clarity, bringing fresh vibrancy and decisive micro-contrast outside familiar everyday portrait stocks.",
           note_zh:
-            "无色罩 **Kodak Aerocolor 2460** 原速常冲带来清澈白平衡与明快色彩分离，让街景红蓝与绿意干净立体。",
+            "如果想跳出常规人像负片去尝试更明快的色彩语言，无橙色色罩的 **Kodak Aerocolor 2460** 原速常冲自带清澈纯净的白平衡与锐利色彩分离。它能稳稳守住晴日蓝天与街道招牌轮廓，让画面里的朱红暖砖与翠绿树影显得格外干净立体，为日常行旅街拍注入罕见的冷静、通透且极具现代感的电影气息。",
         },
         {
           tier: "alternate",
@@ -1267,9 +1267,9 @@ export class DemoFilmLabApi implements FilmLabApi {
           exposure_rating: "box",
           process_mode: "normal",
           note_en:
-            "Stripping color away, **Fujifilm Acros 100 II** pairs velvety shadows with nearly grainless silver separation for quiet architectural geometry.",
+            "Stripping color away highlights the strong geometric light across this roll; **Fujifilm Acros 100 II** at box speed yields velvety deep blacks, sculpted midtones, and nearly grainless silver separation that turns busy noon streets into calm, timeless monochrome prints, revealing crisp shadow cadence across weathered stone, bridges, and sunlit asphalt alike.",
           note_zh:
-            "抽离色彩后，**Fujifilm Acros 100 II** 原速常冲保留丝绒黑位与极细银盐阶调，收拢午后强光与几何阴影。",
+            "抽离色彩后，这卷画面里的桥洞斜影、斑马线与街头几何线条其实格外耐看。选用 **Fujifilm Acros 100 II** 原速常冲并配 2 号 RC 相纸显影，能完整保留如丝绒般深邃稳重的黑位与近乎无颗粒的细腻银盐阶调，将复杂的午后强光与阴影反差，稳稳收拢为安静、克制且极富雕塑感的黑白纪实作品。",
         },
       ],
     };

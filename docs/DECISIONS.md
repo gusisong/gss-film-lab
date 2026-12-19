@@ -318,3 +318,13 @@
   4. **瞬态重试、连接 hygiene 与结构化日志**：`_call_gemini()` 启用分层 `httpx.Timeout` 与 `max_keepalive_connections=0` 防复用半关闭代理连接；对快速（`< 45s`）瞬态故障（`429/500/502/503/504`、`RemoteProtocolError`、`ConnectError`/`ConnectTimeout`）在同模型退避 `2.0s` 重试 1 次，`ReadTimeout` 直接切下一模型；补充 `app.ai_advisor` 结构化日志（严禁打印 API Key）。
   5. **iPhone 17 首屏免滚动卡片收束**：保留 `PRINT LOG` 三折棉纸长文不变，将单卡 `note_en` 收紧至 `25–35 words`、`note_zh` 收紧至 `48–68 字`，同步微调 `printer-note.css` 卡片内距与字号行距，并在 Playwright `390×844` 冒烟测试中增加零纵向溢出断言。
 * **影响**：AI 阅卷链路全量收束至 Gemini `high` 思考三模型链、iPhone 17 首屏一屏可读、失败可观测性完整闭环；同步将 `mac-server` Clash `AI`/`Proxies` 切换至美国低延迟节点；零修改 `modal_worker/` 与数据库结构。
+
+## ADR-032：AI 阅卷 `medium` 60s 提速与字符数配额、Modal 异步超时防卡死、返回干燥箱竞态修复
+* **状态**：Accepted（2026-12-19）
+* **背景**：实机使用暴露四项问题：（1）`25–35 words / 48–68 字` 推荐卡在 iPhone 17 上偏空（底部留白约 `230 pt`）；（2）AI 阅卷总耗时达 `135–210s`（日志定位 `gemini-4-helium` `high` 档过度思考 `7,697 tokens` 且频繁 `503`/`429`/`150s ReadTimeout`，叠加 System Prompt 膨胀至 `6,026 chars / 3,348 tokens`）；（3）多卷并发 `contact` 显影时出现永久卡帧（实查 3 个 `render_jobs` 卡在 `running`，因 `modal.Volume.batch_upload` 无超时在 `ConnectionResetError` 后挂死并永久持有 `staging_key` 锁与并发槽）；（4）触发 AI 阅卷或显影后点击左上角 `<` 屏幕闪回，因 `App.tsx` 的 `1.2s setInterval` 在途响应无校验覆盖 `setActiveRoll(null)`。
+* **决策**：
+  1. **AI `medium` 档、精简 Prompt 与 55s 快速切路由**：经 `Kyoto Night`（21 帧夜景）实测 Benchmark（`low` 档 `think=0` 误推夜拍 `over_2_3`；`medium` + 精简 Prompt `~30.6s`、零过曝误判、质量持平 `high`）：将 `GEMINI_THINKING_LEVEL` 默认调为 `medium`，System Prompt 减重至 `< 3,500 chars`（单源保留全部物理规则），`AI_ADVISOR_TIMEOUT_SECONDS` 收紧至 `55s`，路由调整为 `gemini-4-hydrogen` → `gemini-4-helium` → `gemini-3.8-flash` → `gemini-3-flash-preview`；`429/503` 与 `ReadTimeout` 立即切换下一模型，仅对 `< 15s` 纯网络断连重试 1 次。
+  2. **按总字符数控制推荐卡**：将单卡文案由单词数切换为总字符数（`note_en: 340-390 chars`、`note_zh: 145-170 字`），配 `14px` 排版经 `390×844` 与 iPhone 17 `402×874` 双视口实测铺满并预留舒适呼吸空间、零纵向溢出。
+  3. **Modal Volume 异步 `.aio()` 超时与队列外层看门狗**：生产路径切至 `modal 1.7.1` 原生 `.aio()`（保留 `_upload_sync` 等兼容单测），为上传（`60s`、`Semaphore(2)`）、锁等待（`65s`）、下载（`45s`）、清理（`15s`）加硬超时并将孤儿 GC 移出关键路径改为后台限时任务；`RenderQueue` 外层加 `asyncio.wait_for` 看门狗自动回收信号量并触发重试。
+  4. **前端串行可取消轮询与返回防回弹**：`client.ts` 全读接口支持 `AbortSignal`；`App.tsx` 改用非重叠 `1.5s setTimeout` 串行轮询，引入 `navigationEpochRef` 与 `activeRollIdRef` 并在 `handleBackFromRoll()` 立即递增 epoch + `abort()`，丢弃一切过期响应。
+* **影响**：彻底消除多卷显影永久卡死与返回闪回，AI 阅卷常规延迟收束至 `25–45s`（最坏 `< 90s`），卡片视觉饱满度达标且零纵向滚动；零修改 `modal_worker/` 与数据库结构。

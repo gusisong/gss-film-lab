@@ -132,6 +132,9 @@ class RenderQueue:
                 detail=reason or "Render queue is halted by budget/auth circuit breaker.",
             )
 
+    def _outer_render_timeout_seconds(self) -> float:
+        return max(30.0, float(self.settings.modal_timeout_seconds) + 60.0)
+
     def _track_coro(self, coro: object) -> None:
         loop = self._loop
         if loop is None:
@@ -298,13 +301,22 @@ class RenderQueue:
                     db.commit()
 
                 t_render0 = time.perf_counter()
-                result = await self.provider.render(
-                    job_id=job_id,
-                    dng_path=raw_path,
-                    params=params,
-                    output_mode=output_mode,
-                    dng_sha256=frame_sha256,
-                )
+                outer_timeout = self._outer_render_timeout_seconds()
+                try:
+                    result = await asyncio.wait_for(
+                        self.provider.render(
+                            job_id=job_id,
+                            dng_path=raw_path,
+                            params=params,
+                            output_mode=output_mode,
+                            dng_sha256=frame_sha256,
+                        ),
+                        timeout=outer_timeout,
+                    )
+                except TimeoutError as timeout_exc:
+                    raise RenderTransientError(
+                        f"Render job timed out after {outer_timeout:.0f}s"
+                    ) from timeout_exc
                 render_s = round(time.perf_counter() - t_render0, 3)
                 break
             except RenderAuthError as exc:

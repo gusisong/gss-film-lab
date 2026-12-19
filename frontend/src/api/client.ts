@@ -42,10 +42,10 @@ export interface FilmLabApi {
   readonly isDemoMode: boolean;
   getSession(): Promise<boolean>;
   login(pin: string): Promise<boolean>;
-  listRolls(): Promise<RollSummary[]>;
+  listRolls(signal?: AbortSignal): Promise<RollSummary[]>;
   createRoll(input: CreateRollInput): Promise<RollDetail>;
   renameRoll(rollId: string, title: string): Promise<RollDetail>;
-  getRoll(rollId: string): Promise<RollDetail>;
+  getRoll(rollId: string, signal?: AbortSignal): Promise<RollDetail>;
   deleteRoll(rollId: string, confirmTitle?: string): Promise<void>;
   developRoll(rollId: string, opts?: StockId | DevelopRollOptions): Promise<RollDetail>;
   applyRollStock(
@@ -73,13 +73,13 @@ export interface FilmLabApi {
     onProgress?: (progress: UploadProgress) => void
   ): Promise<{ uploaded: number; skippedDuplicates: number; targetRollIds: string[] }>;
   simulateUploadDng(rollId: string, rejectAsJpg?: boolean): Promise<RollDetail>;
-  getArchiveStats(): Promise<ArchiveStatsResponse>;
-  getModalStatus(): Promise<ModalStatusResponse>;
+  getArchiveStats(signal?: AbortSignal): Promise<ArchiveStatsResponse>;
+  getModalStatus(signal?: AbortSignal): Promise<ModalStatusResponse>;
   probeModal(): Promise<ModalStatusResponse>;
   calibrateLedger(officialUsedUsd: number): Promise<ModalStatusResponse>;
   unlockCircuitBreaker(): Promise<ModalStatusResponse>;
   simulateBudgetThreshold(ratio: 0.82 | 0.92): Promise<ModalStatusResponse>;
-  getStorageStatus(): Promise<StorageStatusResponse>;
+  getStorageStatus(signal?: AbortSignal): Promise<StorageStatusResponse>;
   getVaultRoots(): Promise<VaultRootRecord[]>;
   getVaultTimeline(
     rollId?: string,
@@ -142,8 +142,8 @@ export class HttpFilmLabApi implements FilmLabApi {
     return data.authenticated;
   }
 
-  listRolls(): Promise<RollSummary[]> {
-    return jsonFetch<RollSummary[]>("/api/v1/rolls");
+  listRolls(signal?: AbortSignal): Promise<RollSummary[]> {
+    return jsonFetch<RollSummary[]>("/api/v1/rolls", { signal });
   }
 
   createRoll(input: CreateRollInput): Promise<RollDetail> {
@@ -164,8 +164,8 @@ export class HttpFilmLabApi implements FilmLabApi {
     });
   }
 
-  getRoll(rollId: string): Promise<RollDetail> {
-    return jsonFetch<RollDetail>(`/api/v1/rolls/${encodeURIComponent(rollId)}`);
+  getRoll(rollId: string, signal?: AbortSignal): Promise<RollDetail> {
+    return jsonFetch<RollDetail>(`/api/v1/rolls/${encodeURIComponent(rollId)}`, { signal });
   }
 
   async deleteRoll(rollId: string, confirmTitle?: string): Promise<void> {
@@ -399,12 +399,12 @@ export class HttpFilmLabApi implements FilmLabApi {
     throw new Error("Live mode uses uploadFilesSerial().");
   }
 
-  getArchiveStats(): Promise<ArchiveStatsResponse> {
-    return jsonFetch<ArchiveStatsResponse>("/api/v1/stats/archive");
+  getArchiveStats(signal?: AbortSignal): Promise<ArchiveStatsResponse> {
+    return jsonFetch<ArchiveStatsResponse>("/api/v1/stats/archive", { signal });
   }
 
-  getModalStatus(): Promise<ModalStatusResponse> {
-    return jsonFetch<ModalStatusResponse>("/api/v1/modal/status");
+  getModalStatus(signal?: AbortSignal): Promise<ModalStatusResponse> {
+    return jsonFetch<ModalStatusResponse>("/api/v1/modal/status", { signal });
   }
 
   probeModal(): Promise<ModalStatusResponse> {
@@ -428,8 +428,8 @@ export class HttpFilmLabApi implements FilmLabApi {
     return this.getModalStatus();
   }
 
-  getStorageStatus(): Promise<StorageStatusResponse> {
-    return jsonFetch<StorageStatusResponse>("/api/v1/system/storage");
+  getStorageStatus(signal?: AbortSignal): Promise<StorageStatusResponse> {
+    return jsonFetch<StorageStatusResponse>("/api/v1/system/storage", { signal });
   }
 
   recommendRollStocks(rollId: string, forceRefresh = false): Promise<AiRollRecommendation> {

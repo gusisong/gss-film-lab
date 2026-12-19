@@ -92,8 +92,9 @@ def test_color_contact_sheets_chunking_up_to_36_frames(tmp_path: Path) -> None:
     assert "+0.15 EV" in sys_prompt
     assert "0.11.0-stage2m-night-calibrated" in sys_prompt
     assert "Measured Luminance Telemetry" in sys_prompt
-    assert "25-35 words max" in sys_prompt
-    assert "48-68字以内" in sys_prompt
+    assert "340-390 characters" in sys_prompt
+    assert "145-170字" in sys_prompt
+    assert len(sys_prompt) < 3500
     assert "kodak_aerocolor_iv_2460 | Kodak Aerocolor 100 | C-41 Color Negative" in usr_prompt
 
 
@@ -136,19 +137,24 @@ def test_build_calibration_prompt_summary_reads_custom_json_and_falls_back(tmp_p
 
     # Missing file falls back cleanly (either default /app or repo or static fallback)
     missing_summary = build_calibration_prompt_summary(tmp_path / "missing.json")
-    assert "House Lab Physical Print & Film Calibration Baseline" in missing_summary
+    assert "House Lab Calibration" in missing_summary
 
 
 def test_gemini_thinking_config_version_aware() -> None:
-    for model in ("gemini-4-helium", "gemini-4-hydrogen", "gemini-3.8-flash"):
-        p = _build_gemini_payload([b"jpeg"], "sys", "usr", model, "high")
+    for model in (
+        "gemini-4-hydrogen",
+        "gemini-4-helium",
+        "gemini-3.8-flash",
+        "gemini-3-flash-preview",
+    ):
+        p = _build_gemini_payload([b"jpeg"], "sys", "usr", model, "medium")
         tc = p["generationConfig"]["thinkingConfig"]
-        assert tc == {"thinkingLevel": "high", "includeThoughts": False}
+        assert tc == {"thinkingLevel": "medium", "includeThoughts": False}
         assert "thinkingBudget" not in tc
 
-    p25_high = _build_gemini_payload([b"jpeg"], "sys", "usr", "gemini-2.5-flash", "high")
-    assert p25_high["generationConfig"]["thinkingConfig"] == {
-        "thinkingBudget": 8192,
+    p25_med = _build_gemini_payload([b"jpeg"], "sys", "usr", "gemini-2.5-flash", "medium")
+    assert p25_med["generationConfig"]["thinkingConfig"] == {
+        "thinkingBudget": 4096,
         "includeThoughts": False,
     }
 
@@ -163,13 +169,16 @@ def test_settings_defaults_helium_hydrogen_flash_no_deepseek(monkeypatch) -> Non
     monkeypatch.delenv("GEMINI_MODEL", raising=False)
     monkeypatch.delenv("GEMINI_THINKING_LEVEL", raising=False)
     monkeypatch.delenv("AI_ADVISOR_PRIMARY", raising=False)
+    monkeypatch.delenv("AI_ADVISOR_TIMEOUT_SECONDS", raising=False)
     s = Settings.from_env()
     assert s.gemini_models == (
-        "gemini-4-helium",
         "gemini-4-hydrogen",
+        "gemini-4-helium",
         "gemini-3.8-flash",
+        "gemini-3-flash-preview",
     )
-    assert s.gemini_thinking_level == "high"
+    assert s.gemini_thinking_level == "medium"
+    assert s.ai_advisor_timeout_seconds == 55
     assert s.ai_advisor_primary == "gemini"
     assert not hasattr(s, "deepseek_api_key")
 
@@ -186,8 +195,13 @@ def test_ai_advisor_gemini_chain_failover_retry_and_e6_sanitization(
         data_root=tmp_path,
         ai_advisor_primary="gemini",
         gemini_api_key="test-gemini-key",
-        gemini_models=("gemini-4-helium", "gemini-4-hydrogen", "gemini-3.8-flash"),
-        gemini_thinking_level="high",
+        gemini_models=(
+            "gemini-4-hydrogen",
+            "gemini-4-helium",
+            "gemini-3.8-flash",
+            "gemini-3-flash-preview",
+        ),
+        gemini_thinking_level="medium",
     )
 
     calls: list[str] = []
@@ -237,12 +251,14 @@ def test_ai_advisor_gemini_chain_failover_retry_and_e6_sanitization(
                 url = str(request.url)
                 calls.append(url)
                 bodies.append(json.loads(request.content.decode("utf-8")))
-                if "gemini-4-helium" in url:
+                if "gemini-4-hydrogen" in url:
                     return httpx.Response(
                         503,
                         json={"error": {"message": "This model is currently experiencing high demand."}},
                     )
-                if "gemini-4-hydrogen" in url:
+                if "gemini-4-helium" in url:
+                    raise httpx.RemoteProtocolError("server disconnected", request=request)
+                if "gemini-3.8-flash" in url:
                     raise httpx.ReadTimeout("timeout", request=request)
                 return httpx.Response(
                     200,
@@ -289,20 +305,24 @@ def test_ai_advisor_gemini_chain_failover_retry_and_e6_sanitization(
         )
     )
 
-    # helium retried once on fast 503, hydrogen NOT retried on ReadTimeout, 3.8-flash succeeds
-    assert len(calls) == 4
-    assert "gemini-4-helium" in calls[0]
+    # hydrogen: 503 fails over immediately (0 retries)
+    # helium: fast RemoteProtocolError retries once (2 tries)
+    # 3.8-flash: ReadTimeout fails over immediately (0 retries)
+    # 3-flash-preview: succeeds and filters thought part
+    assert len(calls) == 5
+    assert "gemini-4-hydrogen" in calls[0]
     assert "gemini-4-helium" in calls[1]
-    assert "gemini-4-hydrogen" in calls[2]
+    assert "gemini-4-helium" in calls[2]
     assert "gemini-3.8-flash" in calls[3]
+    assert "gemini-3-flash-preview" in calls[4]
     for body in bodies:
         gen_cfg = body["generationConfig"]
         assert isinstance(gen_cfg, dict)
-        assert gen_cfg["thinkingConfig"] == {"thinkingLevel": "high", "includeThoughts": False}
+        assert gen_cfg["thinkingConfig"] == {"thinkingLevel": "medium", "includeThoughts": False}
     assert rec.provider_used == "gemini"
-    assert rec.model_used == "gemini-3.8-flash"
+    assert rec.model_used == "gemini-3-flash-preview"
     assert rec.fallback_used is True
-    assert len(meta["attempts"]) == 4
+    assert len(meta["attempts"]) == 5
     assert rec.master_journal is not None
     assert "ISO 100" in rec.master_journal.exposure_assessment
     assert rec.master_journal.frame_notes == []

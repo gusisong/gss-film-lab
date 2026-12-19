@@ -73,14 +73,15 @@ class Settings:
     ai_advisor_primary: str = "gemini"
     gemini_api_key: str = ""
     gemini_models: tuple[str, ...] = (
-        "gemini-4-helium",
         "gemini-4-hydrogen",
+        "gemini-4-helium",
         "gemini-3.8-flash",
+        "gemini-3-flash-preview",
     )
     gemini_api_base: str = "https://generativelanguage.googleapis.com/v1beta"
-    gemini_thinking_level: str = "high"
+    gemini_thinking_level: str = "medium"
     gemini_http_proxy: str = ""
-    ai_advisor_timeout_seconds: int = 150
+    ai_advisor_timeout_seconds: int = 55
     modal_staging_cache_ttl_seconds: int = 2700
     house_calibration_path: Path | None = None
     raw_library_dir: Path | None = None
@@ -135,20 +136,22 @@ class Settings:
         raw_immich_border = os.environ.get("IMMICH_EXPORT_BORDER", "none").strip().lower()
         immich_export_border = "35mm" if raw_immich_border == "35mm" else "none"
         raw_gemini_models = os.environ.get(
-            "GEMINI_MODEL", "gemini-4-helium,gemini-4-hydrogen,gemini-3.8-flash"
+            "GEMINI_MODEL",
+            "gemini-4-hydrogen,gemini-4-helium,gemini-3.8-flash,gemini-3-flash-preview",
         )
         gemini_models = tuple(m.strip() for m in raw_gemini_models.split(",") if m.strip()) or (
-            "gemini-4-helium",
             "gemini-4-hydrogen",
+            "gemini-4-helium",
             "gemini-3.8-flash",
+            "gemini-3-flash-preview",
         )
         raw_ai_primary = os.environ.get("AI_ADVISOR_PRIMARY", "gemini").strip().lower()
         ai_advisor_primary = raw_ai_primary if raw_ai_primary in {"gemini", "mock"} else "gemini"
-        raw_thinking = os.environ.get("GEMINI_THINKING_LEVEL", "high").strip().lower()
+        raw_thinking = os.environ.get("GEMINI_THINKING_LEVEL", "medium").strip().lower()
         gemini_thinking_level = (
             raw_thinking
             if raw_thinking in {"minimal", "low", "medium", "high", "off"}
-            else "high"
+            else "medium"
         )
         return cls(
             app_env=os.environ.get("APP_ENV", "development").strip(),
@@ -209,7 +212,7 @@ class Settings:
             gemini_thinking_level=gemini_thinking_level,
             gemini_http_proxy=os.environ.get("GEMINI_HTTP_PROXY", "").strip(),
             ai_advisor_timeout_seconds=max(
-                5, _env_int("AI_ADVISOR_TIMEOUT_SECONDS", 150)
+                5, _env_int("AI_ADVISOR_TIMEOUT_SECONDS", 55)
             ),
             house_calibration_path=(
                 Path(raw_cal).resolve()

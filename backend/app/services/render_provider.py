@@ -221,12 +221,26 @@ def _normalize_cache_sha(dng_sha256: str | None) -> str | None:
 class ModalRenderProvider(RenderProvider):
     """Production stateless Modal Serverless provider using symmetric Volume v2 staging."""
 
+    _UPLOAD_TIMEOUT_SECONDS: float = 60.0
+    _LOCK_WAIT_TIMEOUT_SECONDS: float = 65.0
+    _DOWNLOAD_TIMEOUT_SECONDS: float = 45.0
+    _CLEANUP_TIMEOUT_SECONDS: float = 15.0
+    _GC_TIMEOUT_SECONDS: float = 15.0
+    _UPLOAD_CONCURRENCY: int = 2
+
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self._last_gc_monotonic: float = 0.0
         self._proxy_disabled_until: float = 0.0
         self._staged_dng_cache: dict[str, float] = {}
         self._staging_locks: dict[str, asyncio.Lock] = {}
+        self._upload_semaphore: asyncio.Semaphore | None = None
+        self._gc_task: asyncio.Task[None] | None = None
+
+    def _get_upload_semaphore(self) -> asyncio.Semaphore:
+        if self._upload_semaphore is None:
+            self._upload_semaphore = asyncio.Semaphore(max(1, self._UPLOAD_CONCURRENCY))
+        return self._upload_semaphore
 
     def _active_proxy_url(self) -> str | None:
         proxy = self.settings.modal_http_proxy.strip()
@@ -277,21 +291,81 @@ class ModalRenderProvider(RenderProvider):
                         removed += 1
         return removed
 
-    def _upload_sync(self, dng_path: Path, staging_key: str) -> tuple[float, float]:
-        gc_s = 0.0
-        now = time.monotonic()
-        if (now - self._last_gc_monotonic) > 1800.0:
-            self._last_gc_monotonic = now
-            t_gc0 = time.perf_counter()
-            self.cleanup_stale_volume_jobs_sync(max_age_seconds=7200)
-            gc_s = round(time.perf_counter() - t_gc0, 3)
+    async def _cleanup_stale_volume_jobs_async(self, max_age_seconds: int = 7200) -> None:
+        """Best-effort bounded background cleanup of orphan `/jobs/*` directories."""
+        with contextlib.suppress(Exception):
+            vol = self._staging_volume(create_if_missing=False)
+            now = time.time()
+            entries = await vol.listdir.aio("/jobs")
+            for entry in entries:
+                mtime = getattr(entry, "mtime", 0) or 0
+                path = getattr(entry, "path", "")
+                if path and mtime > 0 and (now - float(mtime)) > max_age_seconds:
+                    norm_path = path if path.startswith("/") else f"/{path}"
+                    with contextlib.suppress(Exception):
+                        await vol.remove_file.aio(norm_path, recursive=True)
 
+    def _maybe_schedule_background_gc(self) -> None:
+        if "_upload_sync" in self.__dict__ or not self.settings.modal_endpoint_url:
+            return
+        now = time.monotonic()
+        if (now - self._last_gc_monotonic) <= 1800.0:
+            return
+        if self._gc_task is not None and not self._gc_task.done():
+            return
+        self._last_gc_monotonic = now
+
+        async def _runner() -> None:
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(
+                    self._cleanup_stale_volume_jobs_async(max_age_seconds=7200),
+                    timeout=self._GC_TIMEOUT_SECONDS,
+                )
+
+        with contextlib.suppress(RuntimeError):
+            self._gc_task = asyncio.get_running_loop().create_task(_runner())
+
+    def _upload_sync(self, dng_path: Path, staging_key: str) -> tuple[float, float]:
         t_up0 = time.perf_counter()
         vol = self._staging_volume(create_if_missing=True)
         with vol.batch_upload(force=True) as batch:
             batch.put_file(str(dng_path), f"/{staging_key}")
         upload_s = round(time.perf_counter() - t_up0, 3)
-        return gc_s, upload_s
+        return 0.0, upload_s
+
+    async def _upload_async(self, dng_path: Path, staging_key: str) -> tuple[float, float]:
+        t_up0 = time.perf_counter()
+        vol = self._staging_volume(create_if_missing=True)
+        async with vol.batch_upload.aio(force=True) as batch:
+            batch.put_file(str(dng_path), f"/{staging_key}")
+        upload_s = round(time.perf_counter() - t_up0, 3)
+        return 0.0, upload_s
+
+    async def _run_upload(self, dng_path: Path, staging_key: str) -> tuple[float, float]:
+        sem = self._get_upload_semaphore()
+        try:
+            await asyncio.wait_for(sem.acquire(), timeout=self._LOCK_WAIT_TIMEOUT_SECONDS)
+        except TimeoutError as exc:
+            raise RenderTransientError(
+                f"Timed out waiting for upload slot ({staging_key})"
+            ) from exc
+        try:
+            if "_upload_sync" in self.__dict__:
+                coro = asyncio.to_thread(self._upload_sync, dng_path, staging_key)
+            else:
+                coro = self._upload_async(dng_path, staging_key)
+            return await asyncio.wait_for(coro, timeout=self._UPLOAD_TIMEOUT_SECONDS)
+        except TimeoutError as exc:
+            logger.warning(
+                "Modal DNG upload timed out after %.1fs key=%s",
+                self._UPLOAD_TIMEOUT_SECONDS,
+                staging_key,
+            )
+            raise RenderTransientError(
+                f"Modal DNG upload timed out after {self._UPLOAD_TIMEOUT_SECONDS:.0f}s"
+            ) from exc
+        finally:
+            sem.release()
 
     def _download_and_cleanup_sync(
         self, job_id: str, output_key: str
@@ -310,10 +384,67 @@ class ModalRenderProvider(RenderProvider):
             cleanup_s = round(time.perf_counter() - t_cl0, 3)
         return data, download_s, cleanup_s
 
+    async def _download_and_cleanup_async(
+        self, job_id: str, output_key: str
+    ) -> tuple[bytes, float, float]:
+        vol = self._staging_volume(create_if_missing=False)
+        buf = io.BytesIO()
+        t_dl0 = time.perf_counter()
+        try:
+            await asyncio.wait_for(
+                vol.read_file_into_fileobj.aio(f"/{output_key}", buf),
+                timeout=self._DOWNLOAD_TIMEOUT_SECONDS,
+            )
+            download_s = round(time.perf_counter() - t_dl0, 3)
+            data = buf.getvalue()
+        finally:
+            t_cl0 = time.perf_counter()
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(
+                    vol.remove_file.aio(f"/jobs/{job_id}", recursive=True),
+                    timeout=self._CLEANUP_TIMEOUT_SECONDS,
+                )
+            cleanup_s = round(time.perf_counter() - t_cl0, 3)
+        return data, download_s, cleanup_s
+
+    async def _run_download_and_cleanup(
+        self, job_id: str, output_key: str
+    ) -> tuple[bytes, float, float]:
+        try:
+            if "_download_and_cleanup_sync" in self.__dict__:
+                return await asyncio.wait_for(
+                    asyncio.to_thread(self._download_and_cleanup_sync, job_id, output_key),
+                    timeout=self._DOWNLOAD_TIMEOUT_SECONDS,
+                )
+            return await self._download_and_cleanup_async(job_id, output_key)
+        except TimeoutError as exc:
+            logger.warning(
+                "Modal output download timed out after %.1fs job=%s",
+                self._DOWNLOAD_TIMEOUT_SECONDS,
+                job_id,
+            )
+            raise RenderTransientError(
+                f"Modal output download timed out after {self._DOWNLOAD_TIMEOUT_SECONDS:.0f}s"
+            ) from exc
+
     def _cleanup_job_sync(self, job_id: str) -> None:
         vol = self._staging_volume(create_if_missing=False)
         with contextlib.suppress(Exception):
             vol.remove_file(f"/jobs/{job_id}", recursive=True)
+
+    async def _run_cleanup_job(self, job_id: str) -> None:
+        with contextlib.suppress(Exception):
+            if "_cleanup_job_sync" in self.__dict__:
+                await asyncio.wait_for(
+                    asyncio.to_thread(self._cleanup_job_sync, job_id),
+                    timeout=self._CLEANUP_TIMEOUT_SECONDS,
+                )
+            else:
+                vol = self._staging_volume(create_if_missing=False)
+                await asyncio.wait_for(
+                    vol.remove_file.aio(f"/jobs/{job_id}", recursive=True),
+                    timeout=self._CLEANUP_TIMEOUT_SECONDS,
+                )
 
     async def _ensure_staged(
         self,
@@ -324,19 +455,28 @@ class ModalRenderProvider(RenderProvider):
         ttl_seconds: int,
         force_upload: bool = False,
     ) -> tuple[float, float, bool]:
+        self._maybe_schedule_background_gc()
         if not use_cache:
-            gc_s, upload_s = await asyncio.to_thread(self._upload_sync, dng_path, staging_key)
+            gc_s, upload_s = await self._run_upload(dng_path, staging_key)
             return gc_s, upload_s, False
 
         lock = self._staging_locks.setdefault(staging_key, asyncio.Lock())
-        async with lock:
+        try:
+            await asyncio.wait_for(lock.acquire(), timeout=self._LOCK_WAIT_TIMEOUT_SECONDS)
+        except TimeoutError as exc:
+            raise RenderTransientError(
+                f"Timed out waiting for DNG staging lock ({staging_key})"
+            ) from exc
+        try:
             now = time.monotonic()
             cached_at = self._staged_dng_cache.get(staging_key)
             if not force_upload and cached_at is not None and (now - cached_at) < ttl_seconds:
                 return 0.0, 0.0, True
-            gc_s, upload_s = await asyncio.to_thread(self._upload_sync, dng_path, staging_key)
+            gc_s, upload_s = await self._run_upload(dng_path, staging_key)
             self._staged_dng_cache[staging_key] = time.monotonic()
             return gc_s, upload_s, False
+        finally:
+            lock.release()
 
     async def _invoke_endpoint(
         self,
@@ -385,7 +525,7 @@ class ModalRenderProvider(RenderProvider):
             status_code = resp.status_code
 
             if status_code in (401, 402, 403):
-                await asyncio.to_thread(self._cleanup_job_sync, job_id)
+                await self._run_cleanup_job(job_id)
                 raise RenderAuthError(
                     status_code,
                     f"Modal rejected request with HTTP {status_code}",
@@ -393,21 +533,21 @@ class ModalRenderProvider(RenderProvider):
             if status_code == 404 and keep_staged:
                 err_bytes = await resp.aread()
                 err_text = err_bytes.decode("utf-8", errors="replace")[:300]
-                await asyncio.to_thread(self._cleanup_job_sync, job_id)
+                await self._run_cleanup_job(job_id)
                 raise StagingCacheMissError(
                     f"Modal staged DNG cache miss HTTP 404: {err_text}"
                 )
             if status_code >= 500:
                 err_bytes = await resp.aread()
                 err_text = err_bytes.decode("utf-8", errors="replace")[:300]
-                await asyncio.to_thread(self._cleanup_job_sync, job_id)
+                await self._run_cleanup_job(job_id)
                 raise RenderTransientError(
                     f"Modal returned HTTP {status_code}: {err_text}"
                 )
             if status_code >= 400:
                 err_bytes = await resp.aread()
                 err_text = err_bytes.decode("utf-8", errors="replace")[:300]
-                await asyncio.to_thread(self._cleanup_job_sync, job_id)
+                await self._run_cleanup_job(job_id)
                 raise RenderTransientError(
                     f"Modal rejected payload HTTP {status_code}: {err_text}"
                 )
@@ -433,8 +573,8 @@ class ModalRenderProvider(RenderProvider):
                 body = json.loads(body_bytes.decode("utf-8"))
                 width = int(body.get("width", 0))
                 height = int(body.get("height", 0))
-                jpeg_bytes, download_s, cleanup_s = await asyncio.to_thread(
-                    self._download_and_cleanup_sync, job_id, output_key
+                jpeg_bytes, download_s, cleanup_s = await self._run_download_and_cleanup(
+                    job_id, output_key
                 )
         return jpeg_bytes, width, height, resp_headers, body, rpc_s, download_s, cleanup_s
 
@@ -519,7 +659,7 @@ class ModalRenderProvider(RenderProvider):
                         timeout=direct_timeout,
                     )
                 except (httpx.TimeoutException, httpx.RequestError) as direct_exc:
-                    await asyncio.to_thread(self._cleanup_job_sync, job_id)
+                    await self._run_cleanup_job(job_id)
                     raise RenderTransientError(
                         f"Modal request failed after proxy fallback: {direct_exc}"
                     ) from direct_exc
@@ -546,7 +686,7 @@ class ModalRenderProvider(RenderProvider):
                     timeout=direct_timeout,
                 )
             except (httpx.TimeoutException, httpx.RequestError) as exc:
-                await asyncio.to_thread(self._cleanup_job_sync, job_id)
+                await self._run_cleanup_job(job_id)
                 logger.warning(
                     "Modal render transport error job=%s mode=%s stock=%s dng_mb=%.2f gc_s=%.3f upload_s=%.3f err=%s",
                     job_id,

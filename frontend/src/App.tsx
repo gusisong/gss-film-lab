@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CreateRollInput, DevelopRollOptions, filmLabApi } from "./api/client";
 import { DryCabinetDoorOverlay } from "./components/DryCabinetDoorOverlay";
 import { ModalStatusDrawer } from "./components/ModalStatusDrawer";
@@ -32,6 +32,13 @@ function rollHasInFlightTasks(roll: RollDetail | null): boolean {
   );
 }
 
+function isAbortError(err: unknown): boolean {
+  return (
+    (err instanceof DOMException && err.name === "AbortError") ||
+    (typeof err === "object" && err !== null && (err as { name?: string }).name === "AbortError")
+  );
+}
+
 export function App() {
   const [homeView, setHomeView] = useState<HomeViewMode>("shelf");
   const [statusDrawerOpen, setStatusDrawerOpen] = useState(false);
@@ -44,30 +51,51 @@ export function App() {
   const [storageStatus, setStorageStatus] = useState<StorageStatusResponse | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const refreshGlobals = useCallback(async () => {
-    const [rollsData, statsData, mStatus, sStatus] = await Promise.all([
-      filmLabApi.listRolls(),
-      filmLabApi.getArchiveStats(),
-      filmLabApi.getModalStatus(),
-      filmLabApi.getStorageStatus(),
-    ]);
-    setRolls(rollsData);
-    setArchiveStats(statsData);
-    setModalStatus(mStatus);
-    setStorageStatus(sStatus);
+  const activeRollIdRef = useRef<string | null>(null);
+  const navigationEpochRef = useRef(0);
+  const pollAbortRef = useRef<AbortController | null>(null);
+  activeRollIdRef.current = activeRoll?.id ?? null;
+
+  const refreshGlobals = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const [rollsData, statsData, mStatus, sStatus] = await Promise.all([
+        filmLabApi.listRolls(signal),
+        filmLabApi.getArchiveStats(signal),
+        filmLabApi.getModalStatus(signal),
+        filmLabApi.getStorageStatus(signal),
+      ]);
+      if (signal?.aborted) return;
+      setRolls(rollsData);
+      setArchiveStats(statsData);
+      setModalStatus(mStatus);
+      setStorageStatus(sStatus);
+    } catch (err) {
+      if (isAbortError(err)) return;
+      throw err;
+    }
   }, []);
 
-  const refreshActiveRoll = useCallback(async (rollId: string) => {
-    const [detail, rollsData, statsData, mStatus] = await Promise.all([
-      filmLabApi.getRoll(rollId),
-      filmLabApi.listRolls(),
-      filmLabApi.getArchiveStats(),
-      filmLabApi.getModalStatus(),
-    ]);
-    setActiveRoll(detail);
-    setRolls(rollsData);
-    setArchiveStats(statsData);
-    setModalStatus(mStatus);
+  const refreshActiveRoll = useCallback(async (rollId: string, signal?: AbortSignal) => {
+    const epoch = navigationEpochRef.current;
+    try {
+      const [detail, rollsData, statsData, mStatus] = await Promise.all([
+        filmLabApi.getRoll(rollId, signal),
+        filmLabApi.listRolls(signal),
+        filmLabApi.getArchiveStats(signal),
+        filmLabApi.getModalStatus(signal),
+      ]);
+      if (signal?.aborted) return;
+      setRolls(rollsData);
+      setArchiveStats(statsData);
+      setModalStatus(mStatus);
+      // Only commit activeRoll if user has NOT navigated away or switched rolls while in flight.
+      if (navigationEpochRef.current === epoch && activeRollIdRef.current === rollId) {
+        setActiveRoll(detail);
+      }
+    } catch (err) {
+      if (isAbortError(err)) return;
+      throw err;
+    }
   }, []);
 
   useEffect(() => {
@@ -93,21 +121,50 @@ export function App() {
     [rolls]
   );
 
-  // Conditional 1.2s polling ONLY when current roll or shelf has in-flight tasks (zero idle traffic)
+  // Sequential non-overlapping 1.5s polling ONLY when current roll or shelf has in-flight tasks.
+  // Aborts cleanly on navigation so stale responses never pull the user back into a closed roll.
   useEffect(() => {
     if (!authenticated) return;
     if (activeRollId) {
       if (!activeRollBusy) return;
-      const timer = window.setInterval(() => {
-        void refreshActiveRoll(activeRollId);
-      }, 1200);
-      return () => window.clearInterval(timer);
+    } else if (!anyShelfRollBusy) {
+      return;
     }
-    if (!anyShelfRollBusy) return;
-    const timer = window.setInterval(() => {
-      void refreshGlobals();
-    }, 1200);
-    return () => window.clearInterval(timer);
+
+    let cancelled = false;
+    let timerId: number | null = null;
+    const controller = new AbortController();
+    pollAbortRef.current = controller;
+
+    const tick = async () => {
+      try {
+        if (activeRollId) {
+          await refreshActiveRoll(activeRollId, controller.signal);
+        } else {
+          await refreshGlobals(controller.signal);
+        }
+      } catch {
+        // Transient polling errors are retried on the next scheduled tick.
+      }
+      if (!cancelled && !controller.signal.aborted) {
+        timerId = window.setTimeout(() => {
+          void tick();
+        }, 1500);
+      }
+    };
+
+    timerId = window.setTimeout(() => {
+      void tick();
+    }, 1500);
+
+    return () => {
+      cancelled = true;
+      if (timerId !== null) window.clearTimeout(timerId);
+      controller.abort();
+      if (pollAbortRef.current === controller) {
+        pollAbortRef.current = null;
+      }
+    };
   }, [
     authenticated,
     activeRollId,
@@ -150,11 +207,22 @@ export function App() {
   );
 
   const handleOpenRoll = async (rollId: string) => {
+    navigationEpochRef.current += 1;
+    const epoch = navigationEpochRef.current;
+    pollAbortRef.current?.abort();
+    pollAbortRef.current = null;
+    activeRollIdRef.current = rollId;
     const detail = await filmLabApi.getRoll(rollId);
-    setActiveRoll(detail);
+    if (navigationEpochRef.current === epoch && activeRollIdRef.current === rollId) {
+      setActiveRoll(detail);
+    }
   };
 
   const handleBackFromRoll = () => {
+    navigationEpochRef.current += 1;
+    activeRollIdRef.current = null;
+    pollAbortRef.current?.abort();
+    pollAbortRef.current = null;
     setActiveRoll(null);
     void refreshGlobals();
   };
@@ -167,33 +235,54 @@ export function App() {
 
   const handleRenameRoll = async (title: string) => {
     if (!activeRoll) return;
-    const updated = await filmLabApi.renameRoll(activeRoll.id, title);
-    setActiveRoll(updated);
+    const targetId = activeRoll.id;
+    const epoch = navigationEpochRef.current;
+    const updated = await filmLabApi.renameRoll(targetId, title);
+    if (navigationEpochRef.current === epoch && activeRollIdRef.current === targetId) {
+      setActiveRoll(updated);
+    }
     await refreshGlobals();
   };
 
   const handleRenameRollById = async (rollId: string, title: string) => {
+    const epoch = navigationEpochRef.current;
     const updated = await filmLabApi.renameRoll(rollId, title);
-    if (activeRoll?.id === rollId) setActiveRoll(updated);
+    if (navigationEpochRef.current === epoch && activeRollIdRef.current === rollId) {
+      setActiveRoll(updated);
+    }
     await refreshGlobals();
   };
 
   const handleDeleteRoll = async (confirmTitle?: string) => {
     if (!activeRoll) return;
-    await filmLabApi.deleteRoll(activeRoll.id, confirmTitle);
+    const targetId = activeRoll.id;
+    await filmLabApi.deleteRoll(targetId, confirmTitle);
+    navigationEpochRef.current += 1;
+    activeRollIdRef.current = null;
+    pollAbortRef.current?.abort();
+    pollAbortRef.current = null;
     setActiveRoll(null);
     await refreshGlobals();
   };
 
   const handleDeleteRollById = async (rollId: string) => {
     await filmLabApi.deleteRoll(rollId);
-    if (activeRoll?.id === rollId) setActiveRoll(null);
+    if (activeRollIdRef.current === rollId) {
+      navigationEpochRef.current += 1;
+      activeRollIdRef.current = null;
+      pollAbortRef.current?.abort();
+      pollAbortRef.current = null;
+      setActiveRoll(null);
+    }
     await refreshGlobals();
   };
 
   const handleDevelopRollById = async (rollId: string, opts: DevelopRollOptions) => {
+    const epoch = navigationEpochRef.current;
     const updated = await filmLabApi.developRoll(rollId, opts);
-    if (activeRoll?.id === rollId) setActiveRoll(updated);
+    if (navigationEpochRef.current === epoch && activeRollIdRef.current === rollId) {
+      setActiveRoll(updated);
+    }
     await refreshGlobals();
   };
 
@@ -203,22 +292,29 @@ export function App() {
     scope: "all" | "unprinted",
     opts?: { exposure_rating?: ExposureRating; process_mode?: ProcessMode }
   ) => {
+    const epoch = navigationEpochRef.current;
     const updated = await filmLabApi.applyRollStock(rollId, stock, scope, opts);
-    if (activeRoll?.id === rollId) setActiveRoll(updated);
+    if (navigationEpochRef.current === epoch && activeRollIdRef.current === rollId) {
+      setActiveRoll(updated);
+    }
     await refreshGlobals();
   };
 
   const handleToggleSelection = async (frame: FrameRecord) => {
+    const targetId = activeRoll?.id ?? null;
+    const epoch = navigationEpochRef.current;
     const updated = await filmLabApi.toggleSelection(frame.id, !frame.selected_for_print);
-    setActiveRoll((prev) => {
-      if (!prev) return prev;
-      const frames = prev.frames.map((f) => (f.id === updated.id ? updated : f));
-      return {
-        ...prev,
-        frames,
-        selected_count: frames.filter((f) => f.selected_for_print).length,
-      };
-    });
+    if (navigationEpochRef.current === epoch && activeRollIdRef.current === targetId) {
+      setActiveRoll((prev) => {
+        if (!prev || prev.id !== targetId) return prev;
+        const frames = prev.frames.map((f) => (f.id === updated.id ? updated : f));
+        return {
+          ...prev,
+          frames,
+          selected_count: frames.filter((f) => f.selected_for_print).length,
+        };
+      });
+    }
     await refreshGlobals();
   };
 
@@ -230,18 +326,26 @@ export function App() {
 
   const handleDevelopRoll = async (opts: DevelopRollOptions) => {
     if (!activeRoll) return;
-    const updated = await filmLabApi.developRoll(activeRoll.id, opts);
-    setActiveRoll(updated);
+    const targetId = activeRoll.id;
+    const epoch = navigationEpochRef.current;
+    const updated = await filmLabApi.developRoll(targetId, opts);
+    if (navigationEpochRef.current === epoch && activeRollIdRef.current === targetId) {
+      setActiveRoll(updated);
+    }
     await refreshGlobals();
   };
 
   const handleReproofFrame = async (frame: FrameRecord, params: DarkroomParams) => {
+    const targetId = activeRoll?.id ?? null;
+    const epoch = navigationEpochRef.current;
     const updated = await filmLabApi.reproofFrame(frame.id, params);
-    setActiveRoll((prev) => {
-      if (!prev) return prev;
-      const frames = prev.frames.map((f) => (f.id === updated.id ? updated : f));
-      return { ...prev, frames };
-    });
+    if (navigationEpochRef.current === epoch && activeRollIdRef.current === targetId) {
+      setActiveRoll((prev) => {
+        if (!prev || prev.id !== targetId) return prev;
+        const frames = prev.frames.map((f) => (f.id === updated.id ? updated : f));
+        return { ...prev, frames };
+      });
+    }
     await refreshGlobals();
   };
 
@@ -251,15 +355,23 @@ export function App() {
     opts?: { exposure_rating?: ExposureRating; process_mode?: ProcessMode }
   ) => {
     if (!activeRoll) return;
-    const updated = await filmLabApi.applyRollStock(activeRoll.id, stock, scope, opts);
-    setActiveRoll(updated);
+    const targetId = activeRoll.id;
+    const epoch = navigationEpochRef.current;
+    const updated = await filmLabApi.applyRollStock(targetId, stock, scope, opts);
+    if (navigationEpochRef.current === epoch && activeRollIdRef.current === targetId) {
+      setActiveRoll(updated);
+    }
     await refreshGlobals();
   };
 
   const handlePrintRoll = async () => {
     if (!activeRoll) return;
-    const updated = await filmLabApi.printRoll(activeRoll.id);
-    setActiveRoll(updated);
+    const targetId = activeRoll.id;
+    const epoch = navigationEpochRef.current;
+    const updated = await filmLabApi.printRoll(targetId);
+    if (navigationEpochRef.current === epoch && activeRollIdRef.current === targetId) {
+      setActiveRoll(updated);
+    }
     await refreshGlobals();
   };
 

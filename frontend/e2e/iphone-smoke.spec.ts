@@ -165,6 +165,7 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
       return {
         viewportMidX: window.innerWidth / 2,
         cardCenterX: cRect ? cRect.left + cRect.width / 2 : null,
+        cardH: cRect?.height ?? 0,
         bodyScrollH: body?.scrollHeight ?? 0,
         bodyClientH: body?.clientHeight ?? 0,
         bodyBottom: bRect?.bottom ?? 0,
@@ -179,6 +180,7 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
     expect(Math.abs(cardGeometry.cardCenterX! - cardGeometry.viewportMidX)).toBeLessThanOrEqual(24);
     expect(cardGeometry.bodyScrollH).toBeLessThanOrEqual(cardGeometry.bodyClientH + 1);
     expect(cardGeometry.cardFootBottom).toBeLessThanOrEqual(cardGeometry.bodyBottom + 1);
+    expect(cardGeometry.cardH).toBeGreaterThanOrEqual(cardGeometry.bodyClientH * 0.65);
     expect(Math.abs(cardGeometry.stripW - cardGeometry.devW)).toBeLessThanOrEqual(2);
     expect(Math.abs(cardGeometry.stripH - cardGeometry.devH)).toBeLessThanOrEqual(2);
 
@@ -220,6 +222,30 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
 
     await sheetDialog.getByRole("button", { name: "Close Contact Sheet Export" }).click();
     await expect(sheetDialog).toBeHidden();
+    errors.assertZeroErrors();
+  });
+
+  test("Single-tap Back to Dry Cabinet stays exited during active dev polling", async ({ page }) => {
+    const errors = attachErrorGuards(page);
+    await openFirstDevelopedRoll(page);
+
+    // Open Printer's Note and trigger RE-ROLL (starts in-flight contact polling in Demo mode)
+    await page.getByRole("button", { name: /PRINTER'S NOTE/i }).click();
+    const noteDialog = page.getByRole("dialog", { name: "Printer's Note" });
+    await expect(noteDialog).toBeVisible();
+    await expect(noteDialog.locator(".printer-deck-card.is-active")).toBeVisible({ timeout: 10000 });
+    await noteDialog.getByRole("tab", { name: "CHARACTER" }).click();
+    const devBtn = noteDialog.locator(".printer-note-dev-btn");
+    await expect(devBtn).toBeEnabled();
+    await devBtn.click();
+    await expect(noteDialog).toBeHidden({ timeout: 10000 });
+
+    // Single tap on top-left Back must exit cleanly and NOT bounce back after polling ticks
+    await page.getByRole("button", { name: "Back to Dry Cabinet" }).click();
+    await expect(page.locator(".canister-card").first()).toBeVisible();
+    await page.waitForTimeout(2200);
+    await expect(page.locator(".roll-workspace")).toHaveCount(0);
+    await expect(page.locator(".canister-card").first()).toBeVisible();
     errors.assertZeroErrors();
   });
 });

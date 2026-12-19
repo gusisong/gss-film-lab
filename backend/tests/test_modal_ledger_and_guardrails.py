@@ -381,3 +381,101 @@ def test_modal_staging_cache_reuses_sha256_and_recovers_on_404(
         assert "err:job-c3" in cleaned_jobs
 
     asyncio.run(_run_concurrent_and_404())
+
+
+def test_modal_upload_timeout_releases_staging_lock_and_retries(
+    tmp_path: Path, monkeypatch
+) -> None:
+    import asyncio
+    import time
+    from dataclasses import replace
+
+    from app.services.render_provider import ModalRenderProvider, RenderTransientError
+
+    dng_path = tmp_path / "HUNG.DNG"
+    dng_path.write_bytes(b"II*\x00" + b"\x00" * 256)
+    settings = replace(
+        Settings.from_env(),
+        data_root=tmp_path,
+        modal_staging_cache_ttl_seconds=2700,
+    )
+    provider = ModalRenderProvider(settings)
+    monkeypatch.setattr(provider, "_UPLOAD_TIMEOUT_SECONDS", 0.05)
+    monkeypatch.setattr(provider, "_LOCK_WAIT_TIMEOUT_SECONDS", 0.2)
+
+    attempts = {"count": 0}
+
+    def _flaky_upload(_p: Path, _k: str) -> tuple[float, float]:
+        attempts["count"] += 1
+        if attempts["count"] == 1:
+            time.sleep(0.25)
+        return 0.0, 0.01
+
+    monkeypatch.setattr(provider, "_upload_sync", _flaky_upload)
+
+    async def _run() -> None:
+        try:
+            await provider._ensure_staged(
+                dng_path, "jobs/dng-deadbeef/input.DNG", use_cache=True, ttl_seconds=60
+            )
+            raise AssertionError("Expected RenderTransientError on hung upload")
+        except RenderTransientError as exc:
+            assert "timed out" in str(exc).lower()
+
+        # Lock must be released so the retry succeeds immediately without deadlocking.
+        gc_s, up_s, hit = await provider._ensure_staged(
+            dng_path, "jobs/dng-deadbeef/input.DNG", use_cache=True, ttl_seconds=60
+        )
+        assert (gc_s, up_s, hit) == (0.0, 0.01, False)
+        assert attempts["count"] == 2
+
+    asyncio.run(_run())
+
+
+def test_render_queue_outer_watchdog_recovers_hung_provider(
+    client: TestClient,
+    monkeypatch,
+) -> None:
+    import asyncio
+
+    from app.services.render_provider import MockRenderProvider, RenderProvider, RenderResult
+
+    class HungOnceProvider(RenderProvider):
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def render(self, *, job_id, dng_path, params, output_mode, dng_sha256=None) -> RenderResult:
+            _ = dng_sha256
+            self.calls += 1
+            if self.calls == 1:
+                await asyncio.sleep(5.0)
+            return await MockRenderProvider().render(
+                job_id=job_id, dng_path=dng_path, params=params, output_mode=output_mode
+            )
+
+        async def probe_health(self):
+            return True, 1.0, {"status": "ok"}
+
+    roll = client.post(
+        "/api/v1/rolls",
+        json={"title": "Watchdog Roll", "default_stock": "kodak_portra_400"},
+    ).json()
+    f = upload_dng_via_api(client, roll["id"], "HANG.DNG", build_synthetic_m10_dng())
+
+    queue = client.app.state.render_queue  # type: ignore[attr-defined]
+    orig_provider = queue.provider
+    orig_backoff = queue.settings.retry_backoff_seconds
+    queue.provider = HungOnceProvider()
+    queue.settings.retry_backoff_seconds = (0.05,)
+    monkeypatch.setattr(queue, "_outer_render_timeout_seconds", lambda: 0.08)
+    try:
+        r = client.post(f"/api/v1/frames/{f['id']}/preview", json={"stock": "kodak_portra_400"})
+        assert r.status_code == 200
+        queue.wait_idle_sync(timeout=10.0)
+        final = client.get(f"/api/v1/rolls/{roll['id']}").json()["frames"][0]
+        assert final["status"] == "contact_ready"
+        assert queue.provider.calls == 2
+        assert queue.active_containers == 0
+    finally:
+        queue.provider = orig_provider
+        queue.settings.retry_backoff_seconds = orig_backoff

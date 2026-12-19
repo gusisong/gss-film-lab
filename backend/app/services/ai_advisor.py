@@ -3,7 +3,7 @@
 Builds full-roll 3x3 color contact sheets (up to 4 x 1260x840 JPEGs for 36 frames)
 from local embedded DNG previews (zero Modal GPU cost, never exposed to frontend),
 aggregates EXIF shooting telemetry, and routes vision inference through Gemini AI Studio
-with model-chain failover (gemini-4-helium -> gemini-4-hydrogen -> gemini-3.8-flash).
+with fast model-chain failover (gemini-4-hydrogen -> gemini-4-helium -> gemini-3.8-flash -> gemini-3-flash-preview).
 """
 
 from __future__ import annotations
@@ -40,9 +40,8 @@ from app.services.dng_validator import extract_color_preview_image
 
 logger = logging.getLogger("app.ai_advisor")
 
-_TRANSIENT_RETRY_BACKOFF_SECONDS = 2.0
-_TRANSIENT_RETRY_MAX_ELAPSED_SECONDS = 45.0
-_RETRYABLE_STATUS_CODES: frozenset[int] = frozenset({429, 500, 502, 503, 504})
+_TRANSIENT_RETRY_BACKOFF_SECONDS = 1.0
+_TRANSIENT_RETRY_MAX_ELAPSED_SECONDS = 15.0
 
 _VALID_RATINGS: set[str] = {"box", "over_2_3", "over_1"}
 _RATING_ALIASES: dict[str, str] = {
@@ -451,6 +450,12 @@ def build_calibration_prompt_summary(calibration_path: Path | None = None) -> st
         "kodak_2383": "Kodak 2383",
         "ilford_mgrc_deluxe_grade2": "Ilford Multigrade RC Deluxe Grade 2",
     }
+    paper_family_labels = {
+        "kodak_portra_endura": "Kodak/CineStill/Harman C-41",
+        "fujifilm_crystal_archive_typeii": "Fuji C-41",
+        "kodak_2383": "Vision3 ECN-2",
+        "ilford_mgrc_deluxe_grade2": "all 7 B&W stocks",
+    }
     paper_clauses: list[str] = []
     for paper_id in (
         "kodak_portra_endura",
@@ -461,12 +466,15 @@ def build_calibration_prompt_summary(calibration_path: Path | None = None) -> st
         stocks_for_paper = by_paper.get(paper_id, [])
         if stocks_for_paper:
             label = paper_display_names.get(paper_id, paper_id)
-            paper_clauses.append(
-                f"{', '.join(stocks_for_paper)} print on {label} (`{paper_id}`)"
+            subj = (
+                paper_family_labels[paper_id]
+                if len(stocks_for_paper) >= 3
+                else ", ".join(stocks_for_paper)
             )
+            paper_clauses.append(f"{subj} -> {label} (`{paper_id}`)")
     for paper_id, stocks_for_paper in by_paper.items():
         if paper_id not in paper_display_names and stocks_for_paper:
-            paper_clauses.append(f"{', '.join(stocks_for_paper)} print on `{paper_id}`")
+            paper_clauses.append(f"{', '.join(stocks_for_paper)} -> `{paper_id}`")
 
     film_render_overrides = cal.get("stock_film_render_overrides") or {}
     halation_stocks: list[str] = []
@@ -493,15 +501,13 @@ def build_calibration_prompt_summary(calibration_path: Path | None = None) -> st
     ]
 
     return (
-        f"3. House Lab Physical Print & Film Calibration Baseline (`{version}`):\n"
-        f"   - {camera_baseline} RAW alignment & glare-free calibration: linear RAW input is pre-aligned via prep.exposure_ev "
-        f"({_format_signed_ev(neg_prep)} for negatives, {_format_signed_ev(pos_prep)} for E-6 slides; per-stock prep offsets: {prep_offset_desc}) "
-        "with negative print viewing glare disabled and scanner white_correction enabled, ensuring clean paper whites and open slide shadows.\n"
-        f"   - Print papers & E-6 scanning: {'; '.join(paper_clauses)}; E-6 slides (fuji_provia_100f, kodak_ektachrome_e100, fuji_velvia_50) use direct SCAN_FILM for D50 lightbox fidelity.\n"
-        f"   - Emulsion scatter & halation: emulsion scatter is active across all 27 stocks; back-reflection red halation is enabled exclusively on {', '.join(halation_stocks) or 'none'}.\n"
-        f"   - Overexposure rating & print lift: over_2_3 / over_1 push negatives into their overexposure sweet spot while retaining gentle Frontier/Noritsu-like print lift ({lift_2_3} / {lift_1}); per-frame brightness rescues still use exposure_ev.\n"
-        f"   - 35mm silver-halide grain & CNR: 24MP prints apply calibrated 35mm RMS grain ({', '.join(c41_samples)}) with luminance-preserving chroma noise reduction "
-        f"(C-41 base {neg_cnr:g}, E-6 {pos_cnr:g}, B&W 0); push_1 ({push1_rms:.2f}x) and push_2 ({push2_rms:.2f}x) scale grain and contrast.\n"
+        f"3. House Lab Calibration (`{version}`):\n"
+        f"   - {camera_baseline} RAW alignment: prep.exposure_ev ({_format_signed_ev(neg_prep)} neg, {_format_signed_ev(pos_prep)} E-6; "
+        f"offsets: {prep_offset_desc}), glare off, scanner white_correction on.\n"
+        f"   - Papers & scanning: {'; '.join(paper_clauses)}; E-6 slides use direct SCAN_FILM (D50 lightbox).\n"
+        f"   - Scatter on all 27 stocks; red halation ONLY on {', '.join(halation_stocks) or 'none'}.\n"
+        f"   - EI print lift: over_2_3 ({lift_2_3}), over_1 ({lift_1}); 35mm grain ({', '.join(c41_samples)}); "
+        f"CNR (C-41 {neg_cnr:g}, E-6 {pos_cnr:g}, B&W 0); push_1 ({push1_rms:.2f}x), push_2 ({push2_rms:.2f}x).\n"
     )
 
 
@@ -518,43 +524,34 @@ def _build_system_and_user_prompts(
         for sid in STOCK_CATALOG
     ]
     system_prompt = (
-        "You are a seasoned master analog darkroom printer & film archivist at a Leica-focused lab. "
-        "Every frame in the contact sheets carries its own frame number and capture date/time stamp (e.g., 01A · 07-26 10:40). "
-        "Reconstruct the multi-day shooting itinerary chronologically across days and times of day, inspect every frame's exposure, light, color, and subject, "
-        "and recommend 3 film stocks + developing/printing parameters relying SOLELY on your own photographic & film-emulsion knowledge.\n\n"
-        "=== FILM LAB PHYSICAL DARKROOM CONTROLS ===\n"
-        "(IMPORTANT: Keep synchronized with modal_worker/pipeline.py whenever roll parameter ranges change.)\n"
-        "1. Roll-Level Chemical & EI Controls (applied across the whole roll before printing):\n"
-        "   - exposure_rating (EI overexposure compensation before film curve):\n"
-        "     * \"box\": Rated at box ISO (faithful native contrast & shadow density).\n"
-        "     * \"over_2_3\": +2/3 stop overexposure rating (pushes shadow info above curve toe for richer shadow detail, softer highlights, gentler contrast).\n"
-        "     * \"over_1\": +1 stop overexposure rating (stronger highlight rolloff, luminous open shadows, lower contrast, creamier skin & mids).\n"
-        "   - process_mode (Chemical development push):\n"
-        "     * \"normal\": Standard development.\n"
-        "     * \"push_1\": Push +1 stop (steeper gamma, punchier blacks, higher saturation/contrast, ~1.25x grain).\n"
-        "     * \"push_2\": Push +2 stops (dramatic high contrast, bold gritty grain ~1.5x).\n"
-        "   - Physical lock: E-6 Slide stocks (fuji_provia_100f, fuji_velvia_50, kodak_ektachrome_e100) MUST use exposure_rating=\"box\" and process_mode=\"normal\".\n"
-        "2. Whole-Roll Exposure Evaluation Focus (DO NOT output per-frame EV/filter recipes):\n"
-        "   - Evaluate the roll's overall metering discipline, ISO / shutter / aperture distribution, highlight headroom, and shadow SNR across the roll as a whole.\n"
-        "   - Judge ambient lighting from the actual contact-sheet frames, Measured Luminance Telemetry, and ISO/shutter distribution rather than clock-hour labels alone (sunset time varies by latitude and season).\n"
-        "   - Physical rating discipline: over_2_3 / over_1 overexposure ratings suit well-lit or moderate-ISO rolls with ample highlight/metering headroom; for genuine low-light / night rolls dominated by high ISO (>=1600) and dark frames (meanL < 45), carefully weigh box speed (box/normal to preserve deep night blacks and highlight control) or chemical push (push_1 / push_2 for contrast and gritty night separation) instead of defaulting to +2/3 or +1 overexposure.\n"
+        "You are a master analog darkroom printer & film archivist at a Leica lab. "
+        "Each contact-sheet tile is stamped with frame number + MM-DD HH:MM. "
+        "Reconstruct the chronological multi-day itinerary, evaluate overall lighting/exposure/color/subject, "
+        "and recommend 3 distinct film stocks + whole-roll EI/PUSH relying SOLELY on your own photographic knowledge "
+        "(zero bias for or against any classic or niche stock).\n\n"
+        "=== DARKROOM CONTROLS ===\n"
+        "1. Roll-Level EI & Push:\n"
+        "   - exposure_rating: box (native contrast/blacks), over_2_3 (+2/3 EI, lifts shadows/softens highlights), over_1 (+1 EI, creamy mids/open shadows).\n"
+        "   - process_mode: normal, push_1 (steeper contrast, ~1.25x grain), push_2 (bold contrast, ~1.50x grain).\n"
+        "   - E-6 Lock: fuji_provia_100f, fuji_velvia_50, kodak_ektachrome_e100 MUST use box + normal.\n"
+        "2. Whole-Roll Exposure Discipline (NO per-frame EV/filters):\n"
+        "   - Judge ambient light from actual frames, Measured Luminance Telemetry, and ISO/shutter distribution rather than clock hours alone.\n"
+        "   - over_2_3 / over_1 suit well-lit or moderate-ISO rolls with headroom; for dark/night high-ISO (>=1600, meanL < 45) rolls, weigh box/normal or push_1/push_2 instead of defaulting to overexposure.\n"
         + build_calibration_prompt_summary(calibration_path)
-        + "\n=== OUTPUT JSON SCHEMA ===\n"
-        "Return ONLY a single valid JSON object:\n"
+        + "\n=== OUTPUT JSON ONLY ===\n"
         "{\n"
         '  "master_journal": {\n'
-        '    "itinerary_and_light": "中文（约100-140字）：严格按每帧日期与时间轴还原整卷跨日行程与场景转场，分析各天不同时段的光线性质与光比变化。",\n'
-        '    "exposure_assessment": "中文（约120-160字）：严格结合整卷 EXIF 曝光数值（ISO 分布、快门速度区间、光圈习惯）与画面明暗反差，客观评价整卷测光准度、高光保留与暗部信噪比余量，并论证整卷适合 BOX / +2/3 EI / +1 EI 及常冲或迫冲的原因。",\n'
-        '    "visual_notes": "中文（约100-140字）：深入解析画面主体、色彩分布、徕卡镜头微反差与成片气质，提炼整卷摄影叙事主题与情绪基调。",\n'
-        '    "selection_logic": "中文（约120-170字）：横向阐明三款推荐卷（首选/次选/备选）的选型与互补逻辑，以及对应 EI/PUSH 显影参数如何实际改变色彩/反差/暗部细节与颗粒（胶卷名用**双星号**包裹）。"\n'
+        '    "itinerary_and_light": "中文（约100-140字）：按日期时间轴还原跨日行程与场景转场，分析各时段光线性质与光比变化。",\n'
+        '    "exposure_assessment": "中文（约120-160字）：结合整卷 EXIF（ISO/快门/光圈）与亮度遥测，评价测光准度、高光/暗部余量，论证 BOX/+2/3/+1 及常冲/迫冲依据。",\n'
+        '    "visual_notes": "中文（约100-140字）：解析画面主体、色彩分布、镜头微反差与整卷叙事情绪。",\n'
+        '    "selection_logic": "中文（约120-170字）：阐明三款推荐卷的互补逻辑及 EI/PUSH 对色彩/反差/暗部/颗粒的实际作用（胶卷名用**双星号**包裹）。"\n'
         "  },\n"
         '  "recommendations": [\n'
-        '    {"tier": "primary", "stock_id": "...", "exposure_rating": "box|over_2_3|over_1", "process_mode": "normal|push_1|push_2", "note_en": "1-2 concise darkroom sentences (25-35 words max) capturing highlight/shadow mood, color/grain character, and why this EI/PUSH fits; wrap stock name in **double asterisks**.", "note_zh": "1-2句精炼中文暗房点评（48-68字以内），点明高光/暗部色彩颗粒气质与 EI/PUSH 配方贴合本卷光线的依据；胶卷名用**双星号**包裹。"},\n'
+        '    {"tier": "primary", "stock_id": "...", "exposure_rating": "box|over_2_3|over_1", "process_mode": "normal|push_1|push_2", "note_en": "340-390 characters (including spaces & punctuation): 3 vivid darkroom sentences on highlight rolloff, shadow mood, color/grain character, and why this EI/PUSH fits; wrap stock name in **double asterisks**.", "note_zh": "145-170字（含标点符号）：3句充实凝练的中文暗房点评，说明高光滚落、暗部层次、色彩颗粒气质与 EI/PUSH 贴合本卷光线的依据；胶卷名用**双星号**包裹。"},\n'
         '    {"tier": "character", ...},\n'
         '    {"tier": "alternate", ...}\n'
         "  ]\n"
-        "}\n"
-        "Pick 3 DISTINCT stock_id values (primary = best overall fit, character = second distinct aesthetic direction, alternate = third contrasting aesthetic direction — judge purely from your own photographic knowledge and the roll's light/subject, with zero bias for or against any classic or niche stock)."
+        "}"
     )
     exif_summary = build_roll_exif_summary(
         roll_title, frames, scene_telemetry=scene_telemetry
@@ -569,17 +566,17 @@ def _build_system_and_user_prompts(
 
 
 def _gemini_thinking_config(model: str, thinking_level: str) -> dict[str, Any] | None:
-    lvl = (thinking_level or "high").strip().lower()
+    lvl = (thinking_level or "medium").strip().lower()
     m = model.strip().lower()
     if m.startswith("gemini-2.5") or m.startswith("gemini-2.0"):
         budget_map = {"off": 0, "minimal": 512, "low": 1024, "medium": 4096, "high": 8192}
         if lvl == "off":
             return {"thinkingBudget": 0}
-        return {"thinkingBudget": budget_map.get(lvl, 8192), "includeThoughts": False}
+        return {"thinkingBudget": budget_map.get(lvl, 4096), "includeThoughts": False}
     if lvl == "off":
         return None
     if lvl not in {"minimal", "low", "medium", "high"}:
-        lvl = "high"
+        lvl = "medium"
     return {"thinkingLevel": lvl, "includeThoughts": False}
 
 
@@ -839,11 +836,8 @@ async def _call_gemini(
 
 
 def _is_retryable_gemini_error(exc: Exception) -> bool:
-    if isinstance(exc, (httpx.RemoteProtocolError, httpx.ConnectError, httpx.ConnectTimeout)):
-        return True
-    if isinstance(exc, httpx.HTTPStatusError):
-        return exc.response.status_code in _RETRYABLE_STATUS_CODES
-    return False
+    """Retry only fast pure-network disconnects; 429/503/ReadTimeout fail over immediately."""
+    return isinstance(exc, (httpx.RemoteProtocolError, httpx.ConnectError, httpx.ConnectTimeout))
 
 
 def _format_attempt_error(exc: Exception) -> str:
@@ -899,12 +893,17 @@ def _mock_recommendation(sheet_count: int, frame_count: int) -> AiRollRecommenda
                 exposure_rating="over_2_3",
                 process_mode="normal",
                 note_en=(
-                    "Rated two-thirds over, **Kodak Vision3 50D** softens harsh daylight skies "
-                    "while keeping shaded stone open with fine grain and warm skin tones."
+                    "Rated two-thirds over, **Kodak Vision3 50D** eases harsh daylight skies "
+                    "while keeping shaded arcades open with fine grain and warm skin tones. "
+                    "Its smooth cinema shoulder preserves crisp limestone highlights effortlessly "
+                    "across Summicron frames without flattening midday contrast, delivering balanced "
+                    "midtones and delicate color separation throughout the entire travel roll."
                 ),
                 note_zh=(
-                    "以 **Kodak Vision3 50D** 过曝 2/3 档常冲，抬亮暗部层次并柔化晴空高光，"
-                    "细腻颗粒契合 35mm 通透质感。"
+                    "整卷日照通透、墙面高光与骑楼阴影反差较大，推荐以 **Kodak Vision3 50D** "
+                    "过曝两档分之二常冲定调。先在线性阶段把暗部细节稳稳抬离乳剂趾部，再借由柔和舒展的"
+                    "电影肩部滚落护住晴空与白墙高光，细腻如丝的银盐颗粒配合温润自然的肤色过渡，"
+                    "恰好承接 Summicron 35mm 镜头的通透立体质感与丰富层次。"
                 ),
             ),
             AiStockRecommendationItem(
@@ -913,12 +912,17 @@ def _mock_recommendation(sheet_count: int, frame_count: int) -> AiRollRecommenda
                 exposure_rating="box",
                 process_mode="normal",
                 note_en=(
-                    "Mask-free **Kodak Aerocolor 2460** at box speed delivers crisp whites, "
-                    "clean blues, and punchy reds for a bright, modern street look."
+                    "Mask-free **Kodak Aerocolor 2460** at box speed delivers crisp neutral whites, "
+                    "clean aerial blues, and lively primary accents across sunlit streets. "
+                    "Keeping native contrast lets signage, foliage, and warm brickwork stand out "
+                    "with an unmistakably modern cinematic clarity, bringing fresh vibrancy and "
+                    "decisive micro-contrast outside familiar everyday portrait stocks."
                 ),
                 note_zh=(
-                    "**Kodak Aerocolor 2460** 原速常冲自带清澈白平衡与明快色彩分离，"
-                    "让街景红蓝与绿意显得格外精神。"
+                    "如果想跳出常规人像负片去尝试更明快的色彩语言，无橙色色罩的 **Kodak Aerocolor 2460** "
+                    "原速常冲自带清澈纯净的白平衡与锐利色彩分离。它能稳稳守住晴日蓝天与街道招牌轮廓，"
+                    "让画面里的朱红暖砖与翠绿树影显得格外干净立体，为日常行旅街拍注入罕见的冷静、"
+                    "通透且极具现代感的电影气息。"
                 ),
             ),
             AiStockRecommendationItem(
@@ -927,12 +931,17 @@ def _mock_recommendation(sheet_count: int, frame_count: int) -> AiRollRecommenda
                 exposure_rating="box",
                 process_mode="normal",
                 note_en=(
-                    "Stripping color away, **Fujifilm Acros 100 II** brings velvety blacks "
-                    "and nearly grainless silver separation to strong afternoon geometry."
+                    "Stripping color away highlights the strong geometric light across this roll; "
+                    "**Fujifilm Acros 100 II** at box speed yields velvety deep blacks, sculpted "
+                    "midtones, and nearly grainless silver separation that turns busy noon streets "
+                    "into calm, timeless monochrome prints, revealing crisp shadow cadence across "
+                    "weathered stone, bridges, and sunlit asphalt alike."
                 ),
                 note_zh=(
-                    "抽离色彩后，**Fujifilm Acros 100 II** 原速常冲保留丝绒般黑位与极细银盐阶调，"
-                    "收拢复杂光比。"
+                    "抽离色彩后，这卷画面里的桥洞斜影、斑马线与街头几何线条其实格外耐看。选用 "
+                    "**Fujifilm Acros 100 II** 原速常冲并配 2 号 RC 相纸显影，能完整保留如丝绒般"
+                    "深邃稳重的黑位与近乎无颗粒的细腻银盐阶调，将复杂的午后强光与阴影反差，"
+                    "稳稳收拢为安静、克制且极富雕塑感的黑白纪实作品。"
                 ),
             ),
         ],

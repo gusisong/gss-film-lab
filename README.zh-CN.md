@@ -95,7 +95,7 @@
 
 ### AI 暗房阅卷手记（`PRINTER'S NOTE` · Stage 2E）
 - **零 GPU 成本整卷视觉巡检**：直接由本地嵌入式 DNG 预览拼接最多 4 张 `1260×840` 3×3 彩色联系表（叠加帧号与 `MM-DD HH:MM` 拍摄时间角标），零 Modal 算力消耗。
-- **中性盲测多模型容灾与落库缓存**：采用无诱导偏置的客观暗房提示词，通过 Gemini 优先级链（`gemini-4-helium` → `gemini-4-hydrogen` → `gemini-3.8-flash`，统一 `high` 思考强度且关闭 `includeThoughts`）自动容灾并缓存于 SQLite（`Alembic 0004_stage2e_ai_advisor`）。
+- **中性盲测多模型容灾与落库缓存**：采用精简无诱导偏置的客观暗房提示词，通过 Gemini 快速容灾链（`gemini-4-hydrogen` → `gemini-4-helium` → `gemini-3.8-flash` → `gemini-3-flash-preview`，统一 `medium` 思考强度、`includeThoughts=false`、单模型 `55s` 超时且 `429/503` 秒切）并缓存于 SQLite（`Alembic 0004_stage2e_ai_advisor`）。
 - **三卡牌组与三折痕棉纸手记**：PrintFile 底部常驻 `PRINTER'S NOTE` 机械键，呈现三张横向吸附推荐卡（`CHARACTER` | `★ BEST MATCH` | `CONTRAST`）、可展开 `240gsm` 温润棉纸 `DARKROOM PRINT LOG`（自托管 395 分片 `KingHwaOldSong` 宋体 + 三折痕顶灯光影与单帧精修建议）及三态一键套用配方（`DEV RECIPE` / `RE-ROLL` / `APPLIED`）。
 
 ### PrintFile 35-6B 渐进式暗房工作流与物理门锁
