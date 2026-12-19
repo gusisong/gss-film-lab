@@ -1039,7 +1039,6 @@ export function RollWorkspacePage({
             playMechanicalSound("detent");
             setShowServerVault(true);
           }}
-          onTriggerDeviceUpload={() => fileInputRef.current?.click()}
           onOpenStripAt={openStripAt}
           onOpenPrinterNote={() => setShowPrinterNote(true)}
           onOpenDevStockDrawer={() => {

@@ -2,7 +2,7 @@ import { RefObject } from "react";
 import { ChinaRedSlash } from "../ChinaRedSlash";
 import { StripSlot } from "../FilmStripModal";
 import { HoldToEnlargeButton } from "../HoldToEnlargeButton";
-import { IconDevTank, IconDeviceUpload, IconPlus, IconPrinterNote } from "../icons/EtchedIcons";
+import { IconDevTank, IconPlus, IconPrinterNote } from "../icons/EtchedIcons";
 import { RollDetail, StockMeta } from "../../types/api";
 import { blurActiveElement } from "../../utils/dom";
 import { playMechanicalSound } from "../../utils/mechanicalAudio";
@@ -21,7 +21,6 @@ interface PrintFileSleeveViewProps {
   emergingIds: Record<string, boolean>;
   lightboxPlateRef: RefObject<HTMLDivElement | null>;
   onOpenFileInput: () => void;
-  onTriggerDeviceUpload?: () => void;
   onOpenStripAt: (
     populatedIdx: number,
     frameId: string | null,
@@ -51,7 +50,6 @@ export function PrintFileSleeveView({
   emergingIds,
   lightboxPlateRef,
   onOpenFileInput,
-  onTriggerDeviceUpload,
   onOpenStripAt,
   onOpenPrinterNote,
   onOpenDevStockDrawer,
@@ -115,35 +113,18 @@ export function PrintFileSleeveView({
           </div>
 
           {roll.frames.length === 0 && !roll.raw_purged && (
-            <>
-              <button
-                type="button"
-                className="sleeve-load-center"
-                onClick={onOpenFileInput}
-                aria-label="RAW LIBRARY"
-              >
-                <span className="sleeve-load-ring">
+            <button
+              type="button"
+              className="sleeve-load-center"
+              onClick={onOpenFileInput}
+              aria-label="Open RAW Library"
+            >
+              <span className="sleeve-load-ring" aria-hidden="true">
+                <span className="sleeve-load-well">
                   <IconPlus size={22} />
                 </span>
-                <span className="mono sleeve-load-text">LOAD</span>
-              </button>
-              {onTriggerDeviceUpload && (
-                <button
-                  type="button"
-                  className="sleeve-device-upload-btn"
-                  aria-label="Upload from Device"
-                  title="DEVICE UPLOAD"
-                  disabled={!!busyLabel}
-                  onClick={() => {
-                    blurActiveElement();
-                    playMechanicalSound("latch");
-                    onTriggerDeviceUpload();
-                  }}
-                >
-                  <IconDeviceUpload size={16} />
-                </button>
-              )}
-            </>
+              </span>
+            </button>
           )}
 
           <div className="sleeve-strips-list">

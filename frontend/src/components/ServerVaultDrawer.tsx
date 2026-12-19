@@ -4,13 +4,18 @@ import { filmLabApi } from "../api/client";
 import { useBottomDrawerDrag } from "../hooks/useBottomDrawerDrag";
 import {
   VaultBrowseResponse,
+  VaultCameraOption,
   VaultFileEntry,
   VaultImportResponse,
   VaultTimelineResponse,
 } from "../types/api";
 import { blurActiveElement } from "../utils/dom";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
-import { formatDayHeaderLabel, formatDayPillLabel } from "../utils/vaultGrouping";
+import {
+  formatDayHeaderLabel,
+  formatDayPillLabel,
+  stripFileExtension,
+} from "../utils/vaultGrouping";
 import {
   IconBack,
   IconCheck,
@@ -40,10 +45,9 @@ function formatSizeMb(bytes: number): string {
 }
 
 function formatUnsupportedBadge(file: VaultFileEntry): string {
-  if (file.unsupported_reason === "UNSUPPORTED_FORMAT") return `${file.ext} · N/A`;
-  if (file.unsupported_reason === "UNSUPPORTED_CAMERA") return `${file.ext} · CAM`;
-  if (file.unsupported_reason === "UNSUPPORTED_DIMENSIONS") return `${file.ext} · DIM`;
-  return `${file.ext} · N/A`;
+  if (file.unsupported_reason === "UNSUPPORTED_CAMERA") return "CAM";
+  if (file.unsupported_reason === "UNSUPPORTED_DIMENSIONS") return "DIM";
+  return file.ext;
 }
 
 function formatExifShort(file: VaultFileEntry): string {
@@ -56,27 +60,29 @@ function formatExifShort(file: VaultFileEntry): string {
 
 /**
  * 88dvh strictly read-only RAW LIBRARY drawer:
- * - Default TIMELINE view grouped descending by camera wall-clock date (YYYY.MM.DD · DOW)
- * - Sticky collapsible day headers with DAY ALL / CLEAR / DONE, day-jump pill bar (>=3 days)
- * - ALL / NEW filter (NEW hides IN ROLL and LOADED) + FOLDERS physical directory tree toggle
- * - Discreet brushed dark-chrome tactile icon button for device upload (auto-archived server-side)
- * - Lazy 320px color preview grid + Portal-mounted 1200px focus-check lightbox
+ * - Prominent RAW LIBRARY title, discreet dark-chrome tactile device upload key + refresh
+ * - ALL / NEW filter, horizontal multi-camera chip strip (defaults to ALL on open), TIMELINE / FOLDERS toggle
+ * - Day-jump pills with year (`YY.MM.DD`), sticky collapsible day headers with DAY ALL / CLEAR / DONE
+ * - Distinct visual states for IN ROLL (darkened + inset frame + check + micro-pill) and LOADED (brass top edge + micro-pill)
+ * - Compact 10px captions without extension + Portal 1200px focus-check lightbox
  */
 export function ServerVaultDrawer({
   open,
   rollId,
-  rollTitle,
+  rollTitle: _rollTitle,
   remainingSlots,
   onTriggerDeviceUpload,
   onImported,
   onClose,
 }: ServerVaultDrawerProps) {
+  void _rollTitle;
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const daySectionRefs = useRef<Record<string, HTMLElement | null>>({});
 
   const [viewMode, setViewMode] = useState<ViewMode>("timeline");
   const [filterMode, setFilterMode] = useState<FilterMode>("all");
+  const [selectedCamera, setSelectedCamera] = useState<string>("");
   const [collapsedDays, setCollapsedDays] = useState<Record<string, boolean>>({});
 
   const [timelineData, setTimelineData] = useState<VaultTimelineResponse | null>(null);
@@ -102,11 +108,11 @@ export function ServerVaultDrawer({
   });
 
   const loadTimeline = useCallback(
-    async (filter: FilterMode, sync: boolean) => {
+    async (filter: FilterMode, sync: boolean, camera: string) => {
       setLoading(true);
       setError(null);
       try {
-        const data = await filmLabApi.getVaultTimeline(rollId, filter, sync);
+        const data = await filmLabApi.getVaultTimeline(rollId, filter, sync, camera || undefined);
         setTimelineData(data);
         setFailedThumbPaths({});
         if (sync && data.archived_on_sync > 0) {
@@ -122,11 +128,11 @@ export function ServerVaultDrawer({
   );
 
   const loadBrowse = useCallback(
-    async (path: string) => {
+    async (path: string, camera: string) => {
       setLoading(true);
       setError(null);
       try {
-        const data = await filmLabApi.browseVault("raw_library", path, rollId);
+        const data = await filmLabApi.browseVault("raw_library", path, rollId, camera || undefined);
         setBrowseData(data);
         setCurrentPath(data.current_path);
         setFailedThumbPaths({});
@@ -142,6 +148,7 @@ export function ServerVaultDrawer({
 
   useEffect(() => {
     if (!open) return;
+    setSelectedCamera("");
     setSelectedPaths([]);
     setPreviewIdx(null);
     setPreviewZoom(false);
@@ -149,12 +156,17 @@ export function ServerVaultDrawer({
     setError(null);
     setCollapsedDays({});
     if (viewMode === "timeline") {
-      void loadTimeline(filterMode, true);
+      void loadTimeline(filterMode, true, "");
     } else {
-      void loadBrowse(currentPath);
+      void loadBrowse(currentPath, "");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, rollId]);
+
+  const cameras: VaultCameraOption[] = useMemo(() => {
+    if (viewMode === "timeline") return timelineData?.cameras ?? [];
+    return browseData?.cameras ?? [];
+  }, [viewMode, timelineData, browseData]);
 
   const displayedDays = useMemo(() => timelineData?.days ?? [], [timelineData]);
   const folderDirs = useMemo(() => browseData?.dirs ?? [], [browseData]);
@@ -186,6 +198,7 @@ export function ServerVaultDrawer({
     previewIdx !== null && previewableFiles[previewIdx] ? previewableFiles[previewIdx] : null;
 
   const autoSplitOverflow = Math.max(0, selectedPaths.length - remainingSlots);
+  const overflowRolls = autoSplitOverflow > 0 ? Math.ceil(autoSplitOverflow / 36) : 0;
 
   const toggleSelectImport = (relpath: string) => {
     playMechanicalSound("detent");
@@ -232,9 +245,9 @@ export function ServerVaultDrawer({
     setSelectedPaths([]);
     setPreviewIdx(null);
     if (next === "timeline") {
-      void loadTimeline(filterMode, false);
+      void loadTimeline(filterMode, false, selectedCamera);
     } else {
-      void loadBrowse(currentPath);
+      void loadBrowse(currentPath, selectedCamera);
     }
   };
 
@@ -245,7 +258,21 @@ export function ServerVaultDrawer({
     setSelectedPaths([]);
     setPreviewIdx(null);
     if (viewMode === "timeline") {
-      void loadTimeline(next, false);
+      void loadTimeline(next, false, selectedCamera);
+    }
+  };
+
+  const handleSwitchCamera = (cameraId: string) => {
+    if (cameraId === selectedCamera || busyLabel) return;
+    playMechanicalSound("detent");
+    setSelectedCamera(cameraId);
+    setSelectedPaths([]);
+    setPreviewIdx(null);
+    setCollapsedDays({});
+    if (viewMode === "timeline") {
+      void loadTimeline(filterMode, false, cameraId);
+    } else {
+      void loadBrowse(currentPath, cameraId);
     }
   };
 
@@ -253,9 +280,9 @@ export function ServerVaultDrawer({
     if (loading || busyLabel) return;
     playMechanicalSound("detent");
     if (viewMode === "timeline") {
-      void loadTimeline(filterMode, true);
+      void loadTimeline(filterMode, true, selectedCamera);
     } else {
-      void loadBrowse(currentPath);
+      void loadBrowse(currentPath, selectedCamera);
     }
   };
 
@@ -297,26 +324,31 @@ export function ServerVaultDrawer({
   const renderFileTile = (file: VaultFileEntry) => {
     const orderIdx = selectedPaths.indexOf(file.relpath);
     const isSelected = orderIdx >= 0;
-    const isDisabled = !file.importable || file.imported_in_roll;
+    const isInRoll = file.imported_in_roll;
+    const isLoaded = !isInRoll && file.imported_in_other_roll;
+    const isUnsupported = !file.importable;
+    const isDisabled = isUnsupported || isInRoll;
     const thumbBroken = Boolean(failedThumbPaths[file.relpath]);
 
     return (
       <div
         key={file.relpath}
         className={`vault-tile ${isSelected ? "is-selected" : ""} ${
+          isInRoll ? "is-in-roll" : ""
+        } ${isLoaded ? "is-loaded" : ""} ${isUnsupported ? "is-unsupported" : ""} ${
           isDisabled ? "is-disabled" : ""
         }`}
         role="button"
         tabIndex={0}
         aria-label={file.name}
         onClick={() => {
-          if (!file.importable || file.imported_in_roll) return;
+          if (isDisabled) return;
           toggleSelectImport(file.relpath);
         }}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
-            if (file.importable && !file.imported_in_roll) toggleSelectImport(file.relpath);
+            if (!isDisabled) toggleSelectImport(file.relpath);
           }
         }}
       >
@@ -338,7 +370,7 @@ export function ServerVaultDrawer({
           ) : (
             <div className="vault-tile-fallback mono">
               <span>{file.ext}</span>
-              <span className="vault-tile-no-prev">NO PREVIEW</span>
+              <span className="vault-tile-no-prev">NO PREV</span>
             </div>
           )}
 
@@ -352,17 +384,23 @@ export function ServerVaultDrawer({
                 openPreviewForFile(file);
               }}
             >
-              <IconLoupe10x size={13} />
+              <IconLoupe10x size={12} />
             </button>
           )}
 
           {isSelected ? (
             <span className="vault-select-badge is-checked mono">{orderIdx + 1}</span>
-          ) : file.imported_in_roll ? (
-            <span className="vault-status-pill mono">IN ROLL</span>
-          ) : file.imported_in_other_roll ? (
-            <span className="vault-status-pill is-soft mono">LOADED</span>
-          ) : !file.importable ? (
+          ) : isInRoll ? (
+            <span className="vault-select-badge is-in-roll-check" aria-hidden="true">
+              <IconCheck size={11} />
+            </span>
+          ) : null}
+
+          {isInRoll ? (
+            <span className="vault-status-pill is-in-roll-pill mono">IN ROLL</span>
+          ) : isLoaded ? (
+            <span className="vault-status-pill is-loaded-pill mono">LOADED</span>
+          ) : isUnsupported ? (
             <span className="vault-status-pill is-warn mono">
               {formatUnsupportedBadge(file)}
             </span>
@@ -370,7 +408,7 @@ export function ServerVaultDrawer({
         </div>
 
         <div className="vault-tile-caption mono">
-          <span className="vault-tile-name">{file.name}</span>
+          <span className="vault-tile-name">{stripFileExtension(file.name)}</span>
           <span className="vault-tile-size">{formatSizeMb(file.size_bytes)}</span>
         </div>
       </div>
@@ -398,13 +436,13 @@ export function ServerVaultDrawer({
           <span className="drawer-handle-pill" />
         </div>
 
-        {/* Sticky Header: Title + Discreet Hardware Device Upload + Refresh */}
+        {/* Sticky Header: Prominent RAW LIBRARY Title + Tactile Device Upload + Refresh */}
         <header className="vault-header">
           <div className="vault-header-top">
-            <div className="vault-title-group mono">
-              <span className="vault-title">RAW LIBRARY</span>
-              <span className="vault-target-roll">{rollTitle}</span>
-            </div>
+            <h2 className="vault-title mono">
+              <span className="vault-title-dot" aria-hidden="true" />
+              <span>RAW LIBRARY</span>
+            </h2>
 
             <div className="vault-header-actions">
               <button
@@ -483,7 +521,37 @@ export function ServerVaultDrawer({
             </div>
           </div>
 
-          {/* Timeline Day-Jump Pill Strip (>= 3 days) */}
+          {/* Horizontal Scrollable Camera Filter Strip (Multi-Camera Ready, Defaults to ALL) */}
+          {cameras.length > 0 && (
+            <div className="vault-camera-strip mono" role="tablist" aria-label="Camera Filter" data-no-drawer-drag>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={selectedCamera === ""}
+                className={`vault-cam-chip ${selectedCamera === "" ? "is-active" : ""}`}
+                onClick={() => handleSwitchCamera("")}
+              >
+                ALL CAMS
+              </button>
+              {cameras.map((cam) => (
+                <button
+                  key={cam.id || "unknown"}
+                  type="button"
+                  role="tab"
+                  aria-selected={selectedCamera === cam.id}
+                  className={`vault-cam-chip ${selectedCamera === cam.id ? "is-active" : ""} ${
+                    cam.importable ? "is-importable" : ""
+                  }`}
+                  onClick={() => handleSwitchCamera(cam.id)}
+                >
+                  <span>{cam.label}</span>
+                  <span className="vault-cam-count">{cam.count}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Timeline Day-Jump Pill Strip (>= 3 days, YY.MM.DD avoids cross-year ambiguity) */}
           {viewMode === "timeline" && displayedDays.length >= 3 && (
             <div className="vault-day-pills mono" data-no-drawer-drag>
               {displayedDays.map((day) => (
@@ -510,7 +578,7 @@ export function ServerVaultDrawer({
                   aria-label="Parent Directory"
                   onClick={() => {
                     playMechanicalSound("detent");
-                    void loadBrowse(browseData?.parent_path ?? "");
+                    void loadBrowse(browseData?.parent_path ?? "", selectedCamera);
                   }}
                 >
                   <IconBack size={14} />
@@ -519,7 +587,7 @@ export function ServerVaultDrawer({
               <button
                 type="button"
                 className={`vault-crumb-btn ${!currentPath ? "is-current" : ""}`}
-                onClick={() => void loadBrowse("")}
+                onClick={() => void loadBrowse("", selectedCamera)}
               >
                 RAW LIBRARY
               </button>
@@ -531,7 +599,7 @@ export function ServerVaultDrawer({
                     className={`vault-crumb-btn ${
                       idx === browseData.breadcrumbs.length - 1 ? "is-current" : ""
                     }`}
-                    onClick={() => void loadBrowse(bc.relpath)}
+                    onClick={() => void loadBrowse(bc.relpath, selectedCamera)}
                   >
                     {bc.label}
                   </button>
@@ -549,20 +617,18 @@ export function ServerVaultDrawer({
             </div>
           )}
 
-          {viewMode === "timeline" &&
-            timelineData &&
-            timelineData.inbox_pending_count > 0 && (
-              <div className="vault-inbox-pill mono" role="status">
-                <span>INBOX · {timelineData.inbox_pending_count} SETTLING</span>
-              </div>
-            )}
+          {viewMode === "timeline" && timelineData && timelineData.inbox_pending_count > 0 && (
+            <div className="vault-inbox-pill mono" role="status">
+              <span>INBOX · {timelineData.inbox_pending_count} SETTLING</span>
+            </div>
+          )}
 
           {loading ? (
             <div className="vault-empty-state mono">SYNCING RAW LIBRARY...</div>
           ) : viewMode === "timeline" ? (
             displayedDays.length === 0 ? (
               <div className="vault-empty-state mono">
-                <span>{filterMode === "new" ? "ALL FRAMES IMPORTED" : "LIBRARY EMPTY"}</span>
+                <span>{filterMode === "new" ? "ALL FRAMES IMPORTED" : "NO MATCHING FRAMES"}</span>
                 <span className="vault-empty-sub">SFTP · /home/gusisong/RawFiles/_Inbox</span>
               </div>
             ) : (
@@ -572,8 +638,7 @@ export function ServerVaultDrawer({
                   const selectable = day.files.filter((f) => f.importable && !f.imported_in_roll);
                   const allSelected =
                     selectable.length > 0 && selectable.every((f) => selectedSet.has(f.relpath));
-                  const allDoneInRoll =
-                    day.importable_count > 0 && selectable.length === 0;
+                  const allDoneInRoll = day.importable_count > 0 && selectable.length === 0;
 
                   return (
                     <section
@@ -639,7 +704,7 @@ export function ServerVaultDrawer({
                       className="vault-dir-row"
                       onClick={() => {
                         playMechanicalSound("detent");
-                        void loadBrowse(dir.relpath);
+                        void loadBrowse(dir.relpath, selectedCamera);
                       }}
                     >
                       <IconFolder size={16} className="vault-dir-icon" />
@@ -672,8 +737,11 @@ export function ServerVaultDrawer({
             </button>
             <span className="vault-footer-count mono">
               {selectedPaths.length} SEL
-              {autoSplitOverflow > 0 && (
-                <em className="vault-split-note"> · +{autoSplitOverflow} SPLIT</em>
+              {overflowRolls > 0 && (
+                <em className="vault-split-note">
+                  {" "}
+                  · +{overflowRolls} {overflowRolls === 1 ? "ROLL" : "ROLLS"}
+                </em>
               )}
             </span>
           </div>

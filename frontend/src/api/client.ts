@@ -84,9 +84,15 @@ export interface FilmLabApi {
   getVaultTimeline(
     rollId?: string,
     filter?: "all" | "new",
-    sync?: boolean
+    sync?: boolean,
+    camera?: string
   ): Promise<VaultTimelineResponse>;
-  browseVault(rootId: string, path: string, rollId?: string): Promise<VaultBrowseResponse>;
+  browseVault(
+    rootId: string,
+    path: string,
+    rollId?: string,
+    camera?: string
+  ): Promise<VaultBrowseResponse>;
   importFromVault(rollId: string, rootId: string, paths: string[]): Promise<VaultImportResponse>;
 }
 
@@ -482,16 +488,24 @@ export class HttpFilmLabApi implements FilmLabApi {
   getVaultTimeline(
     rollId?: string,
     filter: "all" | "new" = "all",
-    sync = true
+    sync = true,
+    camera?: string
   ): Promise<VaultTimelineResponse> {
     const params = new URLSearchParams({ filter, sync: sync ? "true" : "false" });
     if (rollId) params.set("roll_id", rollId);
+    if (camera) params.set("camera", camera);
     return jsonFetch<VaultTimelineResponse>(`/api/v1/vault/timeline?${params.toString()}`);
   }
 
-  browseVault(rootId: string, path: string, rollId?: string): Promise<VaultBrowseResponse> {
+  browseVault(
+    rootId: string,
+    path: string,
+    rollId?: string,
+    camera?: string
+  ): Promise<VaultBrowseResponse> {
     const params = new URLSearchParams({ root: rootId, path });
     if (rollId) params.set("roll_id", rollId);
+    if (camera) params.set("camera", camera);
     return jsonFetch<VaultBrowseResponse>(`/api/v1/vault/browse?${params.toString()}`);
   }
 

@@ -926,6 +926,13 @@ export interface VaultFileEntry {
   imported_in_other_roll: boolean;
 }
 
+export interface VaultCameraOption {
+  id: string;
+  label: string;
+  count: number;
+  importable: boolean;
+}
+
 export interface VaultBrowseResponse {
   root_id: string;
   root_label: string;
@@ -935,6 +942,7 @@ export interface VaultBrowseResponse {
   breadcrumbs: VaultBreadcrumb[];
   dirs: VaultDirEntry[];
   files: VaultFileEntry[];
+  cameras?: VaultCameraOption[];
   total_importable: number;
   total_unsupported: number;
 }
@@ -954,6 +962,7 @@ export interface VaultTimelineResponse {
   total_files: number;
   total_importable: number;
   total_unsupported: number;
+  cameras?: VaultCameraOption[];
   days: VaultTimelineDayGroup[];
 }
 

@@ -1650,23 +1650,27 @@ export class DemoFilmLabApi implements FilmLabApi {
 
   async getVaultTimeline(
     _rollId?: string,
-    filter: "all" | "new" = "all"
+    filter: "all" | "new" = "all",
+    _sync?: boolean,
+    camera?: string
   ): Promise<VaultTimelineResponse> {
     await wait(120);
     const sample = (
       dateKey: string,
       name: string,
       capturedAt: string,
+      cameraModel = "Leica Camera AG LEICA M10",
+      importable = true,
       loaded = false
     ) => ({
       name,
       relpath: `Image/${dateKey.slice(0, 4)}/${dateKey}/${name}`,
-      ext: "DNG",
-      size_bytes: 31_000_000,
+      ext: importable ? "DNG" : "ARW",
+      size_bytes: importable ? 31_000_000 : 48_000_000,
       mtime_ns: 1797129915000000000,
-      importable: true,
-      unsupported_reason: null,
-      camera_model: "Leica Camera AG LEICA M10",
+      importable,
+      unsupported_reason: importable ? null : "UNSUPPORTED_FORMAT",
+      camera_model: cameraModel,
       captured_at: capturedAt,
       capture_date: dateKey,
       sha256: null,
@@ -1676,39 +1680,47 @@ export class DemoFilmLabApi implements FilmLabApi {
       imported_in_roll: false,
       imported_in_other_roll: loaded,
     });
-    const rawDays = [
+    const allItems = [
+      sample("2026-07-26", "L1000072.DNG", "2026:07:26 10:40:00", "Leica Camera AG LEICA M10", true, false),
+      sample("2026-07-26", "L1000089.DNG", "2026:07:26 11:06:00", "Leica Camera AG LEICA M10", true, true),
+      sample("2026-07-25", "L1000051.DNG", "2026:07:25 16:20:00", "Leica Camera AG LEICA M10", true, false),
+      sample("2024-09-08", "DSC04110.ARW", "2024:09:08 15:10:00", "SONY ILCE-7RM3A", false, false),
+    ];
+    const filteredTab =
+      filter === "new"
+        ? allItems.filter((f) => !f.imported_in_roll && !f.imported_in_other_roll)
+        : allItems;
+    const cameras = [
       {
-        date_key: "2026-07-26",
-        files: [
-          sample("2026-07-26", "L1000072.DNG", "2026:07:26 10:40:00", false),
-          sample("2026-07-26", "L1000089.DNG", "2026:07:26 11:06:00", true),
-        ],
+        id: "Leica Camera AG LEICA M10",
+        label: "LEICA M10",
+        count: filteredTab.filter((f) => f.camera_model === "Leica Camera AG LEICA M10").length,
+        importable: true,
       },
       {
-        date_key: "2026-07-25",
-        files: [sample("2026-07-25", "L1000051.DNG", "2026:07:25 16:20:00", false)],
-      },
-      {
-        date_key: "2026-07-24",
-        files: [sample("2026-07-24", "L1000012.DNG", "2026:07:24 09:15:00", true)],
+        id: "SONY ILCE-7RM3A",
+        label: "SONY A7R3A",
+        count: filteredTab.filter((f) => f.camera_model === "SONY ILCE-7RM3A").length,
+        importable: false,
       },
     ];
-    const days = rawDays
-      .map((d) => {
-        const files =
-          filter === "new"
-            ? d.files.filter((f) => !f.imported_in_roll && !f.imported_in_other_roll)
-            : d.files;
-        return {
-          date_key: d.date_key,
-          files,
-          importable_count: files.filter((f) => f.importable).length,
-          new_importable_count: files.filter(
-            (f) => f.importable && !f.imported_in_roll && !f.imported_in_other_roll
-          ).length,
-        };
-      })
-      .filter((d) => d.files.length > 0);
+    const scoped = camera ? filteredTab.filter((f) => f.camera_model === camera) : filteredTab;
+    const byDay = new Map<string, typeof scoped>();
+    for (const f of scoped) {
+      const arr = byDay.get(f.capture_date) ?? [];
+      arr.push(f);
+      byDay.set(f.capture_date, arr);
+    }
+    const days = [...byDay.entries()]
+      .sort(([a], [b]) => b.localeCompare(a))
+      .map(([date_key, files]) => ({
+        date_key,
+        files,
+        importable_count: files.filter((f) => f.importable).length,
+        new_importable_count: files.filter(
+          (f) => f.importable && !f.imported_in_roll && !f.imported_in_other_roll
+        ).length,
+      }));
     const total = days.reduce((acc, d) => acc + d.files.length, 0);
     return {
       root_label: "RAW LIBRARY",
@@ -1716,8 +1728,9 @@ export class DemoFilmLabApi implements FilmLabApi {
       archived_on_sync: 0,
       duplicates_dropped_on_sync: 0,
       total_files: total,
-      total_importable: total,
-      total_unsupported: 0,
+      total_importable: days.reduce((acc, d) => acc + d.importable_count, 0),
+      total_unsupported: total - days.reduce((acc, d) => acc + d.importable_count, 0),
+      cameras,
       days,
     };
   }

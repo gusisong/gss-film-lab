@@ -1,5 +1,5 @@
 /* ==========================================================================
- * RAW LIBRARY Drawer (Timeline + Folders + Discreet Hardware Upload Key)
+ * RAW LIBRARY Drawer (Timeline + Folders + Camera Strip + Tactile Hardware)
  * 60s West German Darkroom Aesthetics
  * ========================================================================== */
 
@@ -29,8 +29,7 @@
 }
 
 /* Tactile Anodized Dark-Chrome Hardware Upload Icon Button (zero text) */
-.vault-device-hardware-btn,
-.sleeve-device-upload-btn {
+.vault-device-hardware-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -47,27 +46,15 @@
   transition: transform 90ms ease, border-color 120ms ease, box-shadow 90ms ease;
 }
 
-.vault-device-hardware-btn:active,
-.sleeve-device-upload-btn:active {
+.vault-device-hardware-btn:active {
   transform: translate3d(0, 1.5px, 0);
   box-shadow:
     inset 0 1px 2px rgba(0, 0, 0, 0.72),
     0 1px 2px rgba(0, 0, 0, 0.4);
 }
 
-.vault-device-hardware-btn:disabled,
-.sleeve-device-upload-btn:disabled {
+.vault-device-hardware-btn:disabled {
   opacity: 0.38;
-}
-
-.sleeve-device-upload-btn {
-  position: absolute;
-  right: 16px;
-  bottom: 16px;
-  z-index: 6;
-  width: 36px;
-  height: 36px;
-  border-radius: 8px;
 }
 
 /* RAW LIBRARY 88dvh Drawer */
@@ -87,29 +74,28 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 2px 12px 8px 16px;
-}
-
-.vault-title-group {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
+  padding: 4px 12px 10px 16px;
 }
 
 .vault-title {
-  font-size: 12px;
-  font-weight: 600;
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 700;
   letter-spacing: 0.16em;
-  color: var(--accent-brass);
+  color: var(--text-primary);
+  line-height: 1.1;
 }
 
-.vault-target-roll {
-  font-size: 12px;
-  color: var(--text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.vault-title-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-brass);
+  box-shadow: 0 0 6px rgba(194, 166, 121, 0.45);
+  flex-shrink: 0;
 }
 
 .vault-header-actions {
@@ -201,7 +187,60 @@
   color: var(--accent-brass);
 }
 
-/* Timeline Day-Jump Pill Strip */
+/* Horizontal Multi-Camera Filter Strip (no dropdown, defaults to ALL CAMS) */
+.vault-camera-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px 6px;
+  border-top: 1px solid rgba(194, 166, 121, 0.08);
+  overflow-x: auto;
+  white-space: nowrap;
+  scrollbar-width: none;
+}
+
+.vault-camera-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.vault-cam-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 25px;
+  padding: 0 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 5px;
+  background: var(--bg-input);
+  color: var(--text-secondary);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  flex-shrink: 0;
+  transition: border-color 120ms ease, color 120ms ease, background 120ms ease;
+}
+
+.vault-cam-chip.is-importable:not(.is-active) {
+  border-color: rgba(194, 166, 121, 0.28);
+  color: var(--text-primary);
+}
+
+.vault-cam-chip.is-active {
+  border-color: var(--accent-brass);
+  background: linear-gradient(180deg, #2d2822 0%, #201c17 100%);
+  color: var(--accent-brass);
+  font-weight: 600;
+}
+
+.vault-cam-count {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.vault-cam-chip.is-active .vault-cam-count {
+  color: rgba(234, 227, 210, 0.65);
+}
+
+/* Timeline Day-Jump Pill Strip (YY.MM.DD) */
 .vault-day-pills {
   display: flex;
   align-items: center;
@@ -221,18 +260,19 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 24px;
+  height: 23px;
   padding: 0 9px;
   border: 1px solid var(--border-subtle);
   border-radius: 12px;
   background: var(--bg-surface);
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: 11px;
   letter-spacing: 0.06em;
   flex-shrink: 0;
 }
 
 .vault-day-pill-count {
+  font-size: 10px;
   color: var(--text-muted);
 }
 
@@ -313,7 +353,7 @@
   border-radius: 12px;
   background: rgba(217, 138, 43, 0.1);
   color: var(--accent-safelight-bright);
-  font-size: 12px;
+  font-size: 11px;
   letter-spacing: 0.08em;
 }
 
@@ -401,12 +441,12 @@
   border-radius: 4px;
   background: var(--bg-elevated);
   color: var(--accent-brass);
-  font-size: 12px;
+  font-size: 11px;
   letter-spacing: 0.08em;
 }
 
 .vault-day-done {
-  font-size: 12px;
+  font-size: 11px;
   letter-spacing: 0.1em;
   color: var(--text-muted);
 }
@@ -455,7 +495,7 @@
 .vault-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  gap: 7px;
 }
 
 @media (min-width: 640px) {
@@ -465,22 +505,58 @@
 }
 
 .vault-tile {
+  position: relative;
   display: flex;
   flex-direction: column;
   border: 1.5px solid var(--border-subtle);
   border-radius: 6px;
   overflow: hidden;
   background: var(--bg-input);
-  transition: border-color 120ms ease, opacity 120ms ease;
+  transition: border-color 120ms ease, opacity 120ms ease, box-shadow 120ms ease;
 }
 
 .vault-tile.is-selected {
   border-color: var(--accent-brass);
-  box-shadow: 0 0 0 1px rgba(194, 166, 121, 0.35);
+  box-shadow: 0 0 0 1px rgba(194, 166, 121, 0.38);
 }
 
-.vault-tile.is-disabled {
-  opacity: 0.6;
+/* Tactile State: IN ROLL (already in current roll family — strongly recessed) */
+.vault-tile.is-in-roll {
+  border-color: rgba(194, 166, 121, 0.22);
+  box-shadow: inset 0 0 0 1px rgba(234, 227, 210, 0.06);
+}
+
+.vault-tile.is-in-roll .vault-tile-img {
+  filter: brightness(0.42) saturate(0.35);
+}
+
+.vault-tile.is-in-roll .vault-tile-media::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(0, 0, 0, 0.14) 0,
+    rgba(0, 0, 0, 0.14) 3px,
+    transparent 3px,
+    transparent 7px
+  );
+  box-shadow: inset 0 0 0 1px rgba(234, 227, 210, 0.12);
+}
+
+/* Tactile State: LOADED (in another roll — champagne brass top bar edge) */
+.vault-tile.is-loaded:not(.is-selected) {
+  border-top: 2px solid var(--accent-brass);
+}
+
+.vault-tile.is-loaded:not(.is-selected) .vault-tile-img {
+  filter: brightness(0.84);
+}
+
+/* Tactile State: UNSUPPORTED camera/format */
+.vault-tile.is-unsupported .vault-tile-img {
+  filter: brightness(0.62) saturate(0.68);
 }
 
 .vault-tile-media {
@@ -506,24 +582,24 @@
   justify-content: center;
   gap: 2px;
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: 11px;
   letter-spacing: 0.12em;
 }
 
 .vault-tile-no-prev {
-  font-size: 12px;
-  transform: scale(0.85);
+  font-size: 9px;
 }
 
 .vault-loupe-btn {
   position: absolute;
   top: 4px;
   left: 4px;
+  z-index: 2;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
   border: 1px solid rgba(194, 166, 121, 0.36);
   border-radius: 4px;
   background: rgba(18, 17, 15, 0.72);
@@ -534,9 +610,10 @@
   position: absolute;
   top: 4px;
   right: 4px;
-  min-width: 22px;
-  height: 22px;
-  padding: 0 5px;
+  z-index: 2;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
   border: 1px solid rgba(234, 227, 210, 0.5);
   border-radius: 4px;
   background: rgba(18, 17, 15, 0.68);
@@ -544,7 +621,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
 }
 
@@ -554,38 +631,51 @@
   color: var(--text-inverse);
 }
 
-.vault-status-pill {
-  position: absolute;
-  right: 4px;
-  bottom: 4px;
-  padding: 1px 5px;
-  border-radius: 3px;
-  background: rgba(18, 17, 15, 0.82);
-  border: 1px solid rgba(194, 166, 121, 0.32);
-  color: var(--text-primary);
-  font-size: 12px;
-  line-height: 1.2;
-  letter-spacing: 0.04em;
-  transform-origin: right bottom;
-  transform: scale(0.84);
+.vault-select-badge.is-in-roll-check {
+  border-color: rgba(194, 166, 121, 0.78);
+  background: rgba(194, 166, 121, 0.88);
+  color: var(--text-inverse);
 }
 
-.vault-status-pill.is-soft {
+.vault-status-pill {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  z-index: 2;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: rgba(14, 13, 11, 0.86);
+  border: 1px solid rgba(194, 166, 121, 0.32);
+  color: var(--text-primary);
+  font-size: 9px;
+  line-height: 1.25;
+  letter-spacing: 0.05em;
+}
+
+.vault-status-pill.is-in-roll-pill {
+  border-color: rgba(234, 227, 210, 0.25);
+  color: rgba(234, 227, 210, 0.82);
+}
+
+.vault-status-pill.is-loaded-pill {
+  border-color: rgba(194, 166, 121, 0.55);
   color: var(--accent-brass);
 }
 
 .vault-status-pill.is-warn {
-  border-color: rgba(217, 138, 43, 0.45);
+  border-color: rgba(217, 138, 43, 0.4);
   color: var(--accent-safelight-bright);
 }
 
+/* Compact Secondary Metadata Caption */
 .vault-tile-caption {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 4px;
-  padding: 4px 6px;
-  font-size: 12px;
+  padding: 3px 5px;
+  font-size: 10px;
+  line-height: 1.2;
   color: var(--text-secondary);
 }
 
@@ -594,6 +684,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  letter-spacing: 0.02em;
 }
 
 .vault-tile-size {

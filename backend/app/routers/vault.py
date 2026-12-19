@@ -25,6 +25,7 @@ from app.models import Frame, RawLibraryAsset, Roll
 from app.schemas import (
     VaultBreadcrumb,
     VaultBrowseResponse,
+    VaultCameraOption,
     VaultDirEntry,
     VaultFileEntry,
     VaultImportItemResult,
@@ -58,6 +59,75 @@ router = APIRouter(
 _THUMB_SEM = asyncio.Semaphore(2)
 _NATURAL_TOKEN_RE = re.compile(r"(\d+)")
 _IGNORED_DIRS = frozenset({"@eaDir", ".Trash-1000", "#recycle", ".vscode"})
+
+_EXACT_CAMERA_LABELS: dict[str, str] = {
+    "SONY ILCE-7RM3A": "SONY A7R3A",
+    "SONY ILCE-7RM3": "SONY A7R3",
+    "SONY ILCE-7RM4": "SONY A7R4",
+    "SONY ILCE-7RM4A": "SONY A7R4A",
+    "SONY ILCE-7RM5": "SONY A7R5",
+    "SONY ILCE-7M2": "SONY A7M2",
+    "SONY ILCE-7M3": "SONY A7M3",
+    "SONY ILCE-7M4": "SONY A7M4",
+    "SONY ILCE-7C": "SONY A7C",
+    "SONY ILCE-7CM2": "SONY A7C2",
+    "SONY ILCE-7CR": "SONY A7CR",
+}
+
+_CORPORATE_PREFIXES: tuple[str, ...] = (
+    "LEICA CAMERA AG ",
+    "RICOH IMAGING COMPANY, LTD. ",
+    "NIKON CORPORATION ",
+    "CANON INC. ",
+    "OM DIGITAL SOLUTIONS ",
+    "OLYMPUS IMAGING CORP. ",
+    "HASSELBLAD ",
+)
+
+
+def normalize_camera_label(raw: str) -> str:
+    """Shorten raw EXIF Make+Model strings into concise darkroom chip labels."""
+    upper = " ".join((raw or "").upper().split())
+    if not upper:
+        return "UNKNOWN"
+    if upper in _EXACT_CAMERA_LABELS:
+        return _EXACT_CAMERA_LABELS[upper]
+    for prefix in _CORPORATE_PREFIXES:
+        if upper.startswith(prefix):
+            rest = upper[len(prefix) :].strip()
+            if rest:
+                return rest
+    # Generic Sony ILCE- fallback
+    if upper.startswith("SONY ILCE-"):
+        return f"SONY {upper[len('SONY ILCE-') :]}"
+    return upper[:20]
+
+
+def _build_camera_options(
+    entries: list[tuple[str, bool]],
+    selected_camera: str | None,
+) -> list[VaultCameraOption]:
+    counts: dict[str, int] = defaultdict(int)
+    importable_flag: dict[str, bool] = defaultdict(bool)
+    for raw_cam, is_imp in entries:
+        cid = raw_cam or ""
+        counts[cid] += 1
+        if is_imp:
+            importable_flag[cid] = True
+    if selected_camera and selected_camera not in counts:
+        counts[selected_camera] = 0
+        importable_flag.setdefault(selected_camera, False)
+    options = [
+        VaultCameraOption(
+            id=cid,
+            label=normalize_camera_label(cid),
+            count=cnt,
+            importable=bool(importable_flag.get(cid, False)),
+        )
+        for cid, cnt in counts.items()
+    ]
+    options.sort(key=lambda o: (0 if o.importable else 1, -o.count, o.label))
+    return options
 
 
 def _natural_sort_key(text: str) -> list[int | str]:
@@ -278,12 +348,14 @@ async def get_vault_timeline(
     request: Request,
     roll_id: str | None = Query(default=None),
     filter: Literal["all", "new"] = Query(default="all"),
+    camera: str | None = Query(default=None),
     sync: bool = Query(default=True),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> VaultTimelineResponse:
     archived_on_sync = 0
     duplicates_dropped_on_sync = 0
+    selected_camera = camera.strip() if (camera and camera.strip().lower() != "all") else None
 
     if sync:
         lock: asyncio.Lock | None = getattr(request.app.state, "raw_library_lock", None)
@@ -306,6 +378,7 @@ async def get_vault_timeline(
         )
     ).all()
 
+    camera_pool: list[tuple[str, bool]] = []
     grouped: dict[str, list[VaultFileEntry]] = defaultdict(list)
     total_files = 0
     total_importable = 0
@@ -331,12 +404,17 @@ async def get_vault_timeline(
         )
         if filter == "new" and (entry.imported_in_roll or entry.imported_in_other_roll):
             continue
+        camera_pool.append((row.camera_model, bool(row.importable)))
+        if selected_camera is not None and row.camera_model != selected_camera:
+            continue
         total_files += 1
         if entry.importable:
             total_importable += 1
         else:
             total_unsupported += 1
         grouped[row.capture_date or "UNDATED"].append(entry)
+
+    cameras = _build_camera_options(camera_pool, selected_camera)
 
     # Sort day keys descending with UNDATED last; sort intra-day by captured_at then natural filename
     day_keys = sorted(
@@ -374,6 +452,7 @@ async def get_vault_timeline(
         total_files=total_files,
         total_importable=total_importable,
         total_unsupported=total_unsupported,
+        cameras=cameras,
         days=days,
     )
 
@@ -383,9 +462,11 @@ def browse_vault(
     root: str = Query(default="raw_library"),
     path: str = Query(default=""),
     roll_id: str | None = Query(default=None),
+    camera: str | None = Query(default=None),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> VaultBrowseResponse:
+    selected_camera = camera.strip() if (camera and camera.strip().lower() != "all") else None
     vroot = _get_root(settings, root)
     target_dir, norm_path = _resolve_library_path(vroot, path)
     if not target_dir.exists() or not target_dir.is_dir():
@@ -431,6 +512,7 @@ def browse_vault(
         dirs.append(VaultDirEntry(name=name, relpath=rel, item_count=count, is_empty=is_empty))
 
     files: list[VaultFileEntry] = []
+    camera_pool: list[tuple[str, bool]] = []
     total_importable = 0
     total_unsupported = 0
     for name, fpath, st in raw_files:
@@ -456,6 +538,10 @@ def browse_vault(
             has_preview = info.has_preview
             sha256 = None
 
+        camera_pool.append((camera_model, importable))
+        if selected_camera is not None and camera_model != selected_camera:
+            continue
+
         if importable:
             total_importable += 1
         else:
@@ -480,6 +566,7 @@ def browse_vault(
             )
         )
 
+    cameras = _build_camera_options(camera_pool, selected_camera)
     parent_path = "/".join(norm_path.split("/")[:-1]) if norm_path else None
     return VaultBrowseResponse(
         root_id=vroot.id,
@@ -490,6 +577,7 @@ def browse_vault(
         breadcrumbs=_build_breadcrumbs(norm_path),
         dirs=dirs,
         files=files,
+        cameras=cameras,
         total_importable=total_importable,
         total_unsupported=total_unsupported,
     )

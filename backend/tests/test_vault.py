@@ -31,7 +31,7 @@ def _build_synthetic_sony_arw(captured_at: str = "2024:03:07 15:20:10") -> bytes
     """Minimal TIFF-based ARW (no DNGVersion) with embedded JPEG preview."""
     preview = _build_synthetic_jpeg((200, 133), (60, 120, 180))
     make_b = b"SONY\x00"
-    model_b = b"ILCE-7M4\x00"
+    model_b = b"ILCE-7RM3A\x00"
     dt_b = captured_at.encode("ascii") + b"\x00"
     ifd0_off = 8
     exif_off = 104
@@ -184,6 +184,27 @@ def test_inbox_auto_archive_dedup_collision_and_settling(
     # Thumbnails work via seek extraction on archived DNG, ARW, and RAF
     tl = client.get("/api/v1/vault/timeline", params={"sync": "true"}).json()
     assert tl["inbox_pending_count"] == 1
+    # Verify normalized multi-camera options (importable camera sorted first)
+    cam_labels = [(c["label"], c["importable"]) for c in tl["cameras"]]
+    assert cam_labels[0] == ("LEICA M10", True)
+    assert ("SONY A7R3A", False) in cam_labels
+    assert ("FUJIFILM", False) in cam_labels
+
+    # Filter timeline by camera
+    tl_sony = client.get(
+        "/api/v1/vault/timeline", params={"sync": "false", "camera": "SONY ILCE-7RM3A"}
+    ).json()
+    assert tl_sony["total_files"] == 1
+    assert tl_sony["days"][0]["files"][0]["name"] == "DSC0001.ARW"
+
+    # Filter browse by camera
+    b_sony = client.get(
+        "/api/v1/vault/browse",
+        params={"root": "raw_library", "path": "Image/2024/2024-03-07", "camera": "SONY ILCE-7RM3A"},
+    ).json()
+    assert len(b_sony["files"]) == 1
+    assert b_sony["cameras"][0]["label"] == "SONY A7R3A"
+
     all_files = [f for d in tl["days"] for f in d["files"]]
     for f in all_files:
         assert f["has_preview"] is True

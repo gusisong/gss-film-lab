@@ -648,6 +648,13 @@ class VaultFileEntry(BaseModel):
     imported_in_other_roll: bool = False
 
 
+class VaultCameraOption(BaseModel):
+    id: str
+    label: str
+    count: int
+    importable: bool = False
+
+
 class VaultBrowseResponse(BaseModel):
     root_id: str
     root_label: str
@@ -657,6 +664,7 @@ class VaultBrowseResponse(BaseModel):
     breadcrumbs: list[VaultBreadcrumb]
     dirs: list[VaultDirEntry]
     files: list[VaultFileEntry]
+    cameras: list[VaultCameraOption] = Field(default_factory=list)
     total_importable: int
     total_unsupported: int
 
@@ -676,6 +684,7 @@ class VaultTimelineResponse(BaseModel):
     total_files: int
     total_importable: int
     total_unsupported: int
+    cameras: list[VaultCameraOption] = Field(default_factory=list)
     days: list[VaultTimelineDayGroup]
 
 
