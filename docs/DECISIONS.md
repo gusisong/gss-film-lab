@@ -296,3 +296,13 @@
   2. **`RollWorkspacePage` Hook 与子组件解耦**：抽离导出共享工具 `utils/printExport.ts`、水平手势仲裁 Hook `hooks/useWorkspaceSwipeGestures.ts`、晾片绳物理阻尼 Hook `hooks/useDryingLineSway.ts`，以及 `components/workspace/` 下的 `PrintFileSleeveView.tsx`、`DryingRoomPanel.tsx` 与 `RollDangerModals.tsx`；严格保留全部原有 DOM 结构、ARIA 标签、`data-testid` 与 CSS 类名。
   3. **iPhone `390×844` Playwright 冒烟测试与构建卫生**：补充根目录 `.dockerignore` 隔离 `.git`/`node_modules`/本地数据卷与测试产物；新增 `@playwright/test` + Demo Mode (`VITE_DEMO_MODE=true`) `390×844` 端到端测试套件（覆盖干燥箱门与收藏柜年鉴 `EMULSIONS`/`OPTICS`、PrintFile 改名与二级看片器、`24M` 晾片室与 Portal 灯箱视口定位、`PRINTER'S NOTE` 居中与 `PRINT LOG`/`TEST STRIP`、以及 35-6B 联系表 `IMMICH` 封面同步 Toast）。
 * **影响**：为合入 `main` 与后续在另一个 worktree 对齐夜光/黑白卷色彩参数奠定可维护的前端结构与自动化守卫；零修改 `modal_worker/` 且零数据库迁移。
+
+## ADR-030：旅行 SD 卡直传 `mac-server` 中转仓（Server Vault）与双源目视选片零流量导入
+* **状态**：Accepted（2026-12-19）
+* **背景**：海外旅行时经手机下载再上传 DNG 会受双向跨国带宽与 iPhone 本地存储限制；且排查 `mac-server` 现有 Samba 发现 `[SanDisk_1TB]` / `[PT_Data]` 配置为只读、`[RawFiles]` 缺失 Apple/iOS 所需的 `vfs_fruit` 扩展模块，同时 SMB 在 150–225ms 跨国 RTT 下缺乏断点续传。
+* **决策**：
+  1. **解耦写入与目录隔离**：新增独立可写中转仓 `~/film-lab-data/vault`（与 `rolls/` 同在 `/dev/sdb3` 挂载点、不进 Immich），并以只读方式叠加挂载 `~/RawFiles:/import/raw_files:ro`。大批量熄屏后台上传优先采用 iOS 原生 SFTP App 直连 `mac-server:22` `sshd`；同时提供幂等脚本 `scripts/fix_mac_server_smb.sh` 补齐 `vfs_fruit` 与可写共享 `[FilmLab_Vault]`，并在 PWA 内保留分片 `UPLOAD` 兜底。
+  2. **零全量读取的快速预览提取（严守红线 #1）**：在 `dng_validator.py` 实现基于 `file.seek()` 的 `inspect_raw_file_fast` / `render_raw_preview_jpeg_fast`，支持 Leica M10 `.DNG`（可导入）及非 M10 `.DNG` / `.ARW` / `.RAF` 等相机 RAW（展示内嵌彩色预览并标记不可导入），配合 `320px`/`1200px` 磁盘缓存（`/data/vault_cache`）、`Semaphore(2)` 并发限流与 LRU 内存索引缓存。
+  3. **共享入库与零空间硬链接**：抽离 `backend/app/services/ingest.py`，让本地分片上传与 `POST /api/v1/vault/import` 共用磁盘水位检查、真 DNG 校验、SHA-256 去重、36 张自动拆卷与潜影生成；同文件系统优先 `os.link()` 毫秒级零空间硬链接，跨挂载点（`EXDEV`）自动降级为 `shutil.copy2`。
+  4. **双源装片入口与零汉字暗房抽屉**：点击 `+ LOAD` / 空槽 `+` / `··· → LOAD DNG` 弹出 `LoadSourceSheet`（`LOCAL DEVICE` / `SERVER VAULT`），`ServerVaultDrawer` 提供多源切换、面包屑浏览、`NEW DIR`、`UPLOAD`、`MANAGE` 二次确认删除（仅限可写根文件与空目录）、3 列懒加载彩色缩略图网格、1200px 全屏检焦灯箱及批量 `IMPORT N`。
+* **影响**：彻底消除旅行选片时的双向手机流量与本地存储占用，零新增常驻容器、零数据库迁移、零修改 `modal_worker/`。

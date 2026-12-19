@@ -16,12 +16,17 @@ from fastapi.responses import FileResponse
 from app import __version__
 from app.config import Settings
 from app.db import Base, create_session_factory, create_sqlite_engine
-from app.routers import auth, frames, rolls, system, uploads
+from app.routers import auth, frames, rolls, system, uploads, vault
 from app.services.border import BorderRunner
 from app.services.exif import ExifRunner
 from app.services.render_provider import RenderProvider, create_render_provider
 from app.services.render_queue import RenderQueue, reset_zombie_tasks_on_startup
-from app.services.storage import cleanup_empty_rolls, cleanup_orphan_uploads, ensure_data_dirs
+from app.services.storage import (
+    cleanup_empty_rolls,
+    cleanup_orphan_uploads,
+    cleanup_vault_cache,
+    ensure_data_dirs,
+)
 
 logger = logging.getLogger(__name__)
 mimetypes.add_type("image/webp", ".webp")
@@ -48,11 +53,13 @@ async def _orphan_chunk_gc_loop(app: FastAPI) -> None:
             with app.state.session_factory() as db:
                 cleaned = cleanup_orphan_uploads(db, app.state.settings)
                 cleaned_rolls = cleanup_empty_rolls(db, app.state.settings)
-                if cleaned or cleaned_rolls:
+                cleaned_vault = cleanup_vault_cache(app.state.settings)
+                if cleaned or cleaned_rolls or cleaned_vault:
                     logger.info(
-                        "GC cleaned %d expired upload session(s) and %d empty roll(s).",
+                        "GC cleaned %d expired upload session(s), %d empty roll(s), %d vault cache/tmp item(s).",
                         cleaned,
                         cleaned_rolls,
+                        cleaned_vault,
                     )
         except Exception as exc:
             logger.warning("Orphan upload GC error: %s", exc)
@@ -95,6 +102,7 @@ def create_app(
             summary = reset_zombie_tasks_on_startup(db)
             cleanup_orphan_uploads(db, cfg)
             cleanup_empty_rolls(db, cfg)
+            cleanup_vault_cache(cfg)
             logger.info("Startup recovery complete: %s", summary)
 
         gc_task = asyncio.create_task(_orphan_chunk_gc_loop(app))
@@ -115,6 +123,7 @@ def create_app(
     app.include_router(auth.router)
     app.include_router(rolls.router)
     app.include_router(uploads.router)
+    app.include_router(vault.router)
     app.include_router(frames.router)
     app.include_router(system.router)
 

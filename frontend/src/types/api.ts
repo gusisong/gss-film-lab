@@ -886,3 +886,98 @@ export function getBorder35mmImage(stockId: StockId | null | undefined): string 
   if (!stockId) return "/borders/35mm/generic.webp";
   return `/borders/35mm/${stockId}.webp`;
 }
+
+export interface VaultRootRecord {
+  id: string;
+  label: string;
+  writable: boolean;
+  free_gb: number;
+  total_gb: number;
+}
+
+export interface VaultBreadcrumb {
+  label: string;
+  relpath: string;
+}
+
+export interface VaultDirEntry {
+  name: string;
+  relpath: string;
+  item_count: number;
+  is_empty: boolean;
+}
+
+export interface VaultFileEntry {
+  name: string;
+  relpath: string;
+  ext: string;
+  size_bytes: number;
+  mtime_ns: number;
+  importable: boolean;
+  unsupported_reason: string | null;
+  camera_model: string;
+  captured_at: string;
+  has_preview: boolean;
+  thumb_url: string | null;
+  preview_url: string | null;
+  imported_in_roll: boolean;
+  imported_in_other_roll: boolean;
+}
+
+export interface VaultBrowseResponse {
+  root_id: string;
+  root_label: string;
+  writable: boolean;
+  current_path: string;
+  parent_path: string | null;
+  breadcrumbs: VaultBreadcrumb[];
+  dirs: VaultDirEntry[];
+  files: VaultFileEntry[];
+  total_importable: number;
+  total_unsupported: number;
+}
+
+export interface VaultDeleteResponse {
+  deleted: string[];
+  errors: Array<{ path: string; reason: string }>;
+}
+
+export interface VaultUploadInitResponse {
+  status: "created" | "resumed" | "exists";
+  session_id: string | null;
+  relpath: string;
+  chunk_size: number;
+  total_chunks: number;
+  uploaded_chunks: number[];
+}
+
+export interface VaultUploadProgress {
+  fileIndex: number;
+  totalFiles: number;
+  filename: string;
+  chunkIndex: number;
+  totalChunks: number;
+  statusLabel: string;
+}
+
+export interface VaultImportItemResult {
+  relpath: string;
+  name: string;
+  status: "imported" | "duplicate" | "rejected";
+  frame_id: string | null;
+  frame_number: string | null;
+  target_roll_id: string | null;
+  target_roll_title: string | null;
+  hardlinked: boolean;
+  reason: string | null;
+}
+
+export interface VaultImportResponse {
+  imported: number;
+  skipped_duplicates: number;
+  rejected: number;
+  hardlinked_count: number;
+  target_roll_ids: string[];
+  overflow_created: boolean;
+  items: VaultImportItemResult[];
+}

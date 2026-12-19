@@ -377,3 +377,58 @@ export function IconFoldLetter({ size = 15, className, ...rest }: EtchedIconProp
     </svg>
   );
 }
+
+/** Tier 1: Server Vault (mac-server stacked drive chassis) */
+export function IconServerVault({ size = 18, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <rect x="2.5" y="3" width="13" height="5" />
+      <rect x="2.5" y="10" width="13" height="5" />
+      <line x1="5" y1="5.5" x2="6.5" y2="5.5" />
+      <line x1="5" y1="12.5" x2="6.5" y2="12.5" />
+      <line x1="10" y1="5.5" x2="13" y2="5.5" />
+      <line x1="10" y1="12.5" x2="13" y2="12.5" />
+    </svg>
+  );
+}
+
+/** Tier 1: SD card / local device import */
+export function IconSdCard({ size = 18, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <polygon points="4 2.5 11.5 2.5 14 5 14 15.5 4 15.5" />
+      <line x1="6.75" y1="5" x2="6.75" y2="7.5" />
+      <line x1="9" y1="5" x2="9" y2="7.5" />
+      <line x1="11.25" y1="5" x2="11.25" y2="7.5" />
+    </svg>
+  );
+}
+
+/** Tier 1: Folder */
+export function IconFolder({ size = 18, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <path d="M2.25 4.25H7.25L8.75 6H15.75V14.25H2.25Z" />
+    </svg>
+  );
+}
+
+/** Tier 1: New Folder */
+export function IconFolderPlus({ size = 16, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <path d="M2.25 4.25H7.25L8.75 6H15.75V14.25H2.25Z" />
+      <line x1="9" y1="8" x2="9" y2="12" />
+      <line x1="7" y1="10" x2="11" y2="10" />
+    </svg>
+  );
+}
+
+/** Tier 1: Checkmark */
+export function IconCheck({ size = 14, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <polyline points="3.5 9.25 7.25 13 14.5 5.25" />
+    </svg>
+  );
+}

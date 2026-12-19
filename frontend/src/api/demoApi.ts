@@ -21,6 +21,12 @@ import {
   TestStripItemInput,
   TestStripResponse,
   UploadProgress,
+  VaultBrowseResponse,
+  VaultDeleteResponse,
+  VaultDirEntry,
+  VaultImportResponse,
+  VaultRootRecord,
+  VaultUploadProgress,
   getStockMeta,
   normalizeDarkroomParams,
 } from "../types/api";
@@ -1635,6 +1641,90 @@ export class DemoFilmLabApi implements FilmLabApi {
       synced: true,
       filename: "00_contact_sheet.jpg",
       marks,
+    };
+  }
+
+  async getVaultRoots(): Promise<VaultRootRecord[]> {
+    return [
+      { id: "vault", label: "VAULT", writable: true, free_gb: 371.0, total_gb: 883.0 },
+      { id: "raw_files", label: "RAW ARCHIVE", writable: false, free_gb: 371.0, total_gb: 883.0 },
+    ];
+  }
+
+  async browseVault(rootId: string, path: string): Promise<VaultBrowseResponse> {
+    await wait(120);
+    return {
+      root_id: rootId,
+      root_label: rootId === "raw_files" ? "RAW ARCHIVE" : "VAULT",
+      writable: rootId === "vault",
+      current_path: path,
+      parent_path: path ? path.split("/").slice(0, -1).join("/") : null,
+      breadcrumbs: path
+        ? path.split("/").map((seg, i, arr) => ({
+            label: seg,
+            relpath: arr.slice(0, i + 1).join("/"),
+          }))
+        : [],
+      dirs: [],
+      files: [],
+      total_importable: 0,
+      total_unsupported: 0,
+    };
+  }
+
+  async mkdirVault(_rootId: string, parentPath: string, name: string): Promise<VaultDirEntry> {
+    const relpath = parentPath ? `${parentPath}/${name}` : name;
+    return { name, relpath, item_count: 0, is_empty: true };
+  }
+
+  async deleteVaultItems(_rootId: string, paths: string[]): Promise<VaultDeleteResponse> {
+    return { deleted: paths, errors: [] };
+  }
+
+  async uploadVaultFilesSerial(
+    _rootId: string,
+    _targetDir: string,
+    files: File[],
+    onProgress?: (progress: VaultUploadProgress) => void
+  ): Promise<{ uploaded: number; skippedExisting: number }> {
+    for (let i = 0; i < files.length; i += 1) {
+      onProgress?.({
+        fileIndex: i + 1,
+        totalFiles: files.length,
+        filename: files[i].name,
+        chunkIndex: 1,
+        totalChunks: 1,
+        statusLabel: `DEMO UPLOAD ${i + 1}/${files.length}`,
+      });
+      await wait(80);
+    }
+    return { uploaded: files.length, skippedExisting: 0 };
+  }
+
+  async importFromVault(
+    rollId: string,
+    _rootId: string,
+    paths: string[]
+  ): Promise<VaultImportResponse> {
+    await wait(120);
+    return {
+      imported: 0,
+      skipped_duplicates: 0,
+      rejected: paths.length,
+      hardlinked_count: 0,
+      target_roll_ids: [rollId],
+      overflow_created: false,
+      items: paths.map((p) => ({
+        relpath: p,
+        name: p.split("/").pop() || p,
+        status: "rejected",
+        frame_id: null,
+        frame_number: null,
+        target_roll_id: null,
+        target_roll_title: null,
+        hardlinked: false,
+        reason: "DEMO_MODE",
+      })),
     };
   }
 }

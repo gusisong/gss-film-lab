@@ -20,6 +20,13 @@ import {
   TestStripResponse,
   UploadInitResponse,
   UploadProgress,
+  VaultBrowseResponse,
+  VaultDeleteResponse,
+  VaultDirEntry,
+  VaultImportResponse,
+  VaultRootRecord,
+  VaultUploadInitResponse,
+  VaultUploadProgress,
 } from "../types/api";
 import { DemoFilmLabApi } from "./demoApi";
 
@@ -76,6 +83,17 @@ export interface FilmLabApi {
   unlockCircuitBreaker(): Promise<ModalStatusResponse>;
   simulateBudgetThreshold(ratio: 0.82 | 0.92): Promise<ModalStatusResponse>;
   getStorageStatus(): Promise<StorageStatusResponse>;
+  getVaultRoots(): Promise<VaultRootRecord[]>;
+  browseVault(rootId: string, path: string, rollId?: string): Promise<VaultBrowseResponse>;
+  mkdirVault(rootId: string, parentPath: string, name: string): Promise<VaultDirEntry>;
+  deleteVaultItems(rootId: string, paths: string[]): Promise<VaultDeleteResponse>;
+  uploadVaultFilesSerial(
+    rootId: string,
+    targetDir: string,
+    files: File[],
+    onProgress?: (progress: VaultUploadProgress) => void
+  ): Promise<{ uploaded: number; skippedExisting: number }>;
+  importFromVault(rollId: string, rootId: string, paths: string[]): Promise<VaultImportResponse>;
 }
 
 const naturalCollator = new Intl.Collator(undefined, {
@@ -461,6 +479,131 @@ export class HttpFilmLabApi implements FilmLabApi {
       }`,
       { method: "POST" }
     );
+  }
+
+  getVaultRoots(): Promise<VaultRootRecord[]> {
+    return jsonFetch<VaultRootRecord[]>("/api/v1/vault/roots");
+  }
+
+  browseVault(rootId: string, path: string, rollId?: string): Promise<VaultBrowseResponse> {
+    const params = new URLSearchParams({ root: rootId, path });
+    if (rollId) params.set("roll_id", rollId);
+    return jsonFetch<VaultBrowseResponse>(`/api/v1/vault/browse?${params.toString()}`);
+  }
+
+  mkdirVault(rootId: string, parentPath: string, name: string): Promise<VaultDirEntry> {
+    return jsonFetch<VaultDirEntry>("/api/v1/vault/mkdir", {
+      method: "POST",
+      body: JSON.stringify({ root_id: rootId, parent_path: parentPath, name }),
+    });
+  }
+
+  deleteVaultItems(rootId: string, paths: string[]): Promise<VaultDeleteResponse> {
+    return jsonFetch<VaultDeleteResponse>("/api/v1/vault/delete", {
+      method: "POST",
+      body: JSON.stringify({ root_id: rootId, paths }),
+    });
+  }
+
+  async uploadVaultFilesSerial(
+    rootId: string,
+    targetDir: string,
+    files: File[],
+    onProgress?: (progress: VaultUploadProgress) => void
+  ): Promise<{ uploaded: number; skippedExisting: number }> {
+    const ordered = sortFilesNaturally(files);
+    let uploaded = 0;
+    let skippedExisting = 0;
+
+    let wakeLock: { release: () => Promise<void> } | null = null;
+    try {
+      const nav = navigator as Navigator & {
+        wakeLock?: { request: (type: "screen") => Promise<{ release: () => Promise<void> }> };
+      };
+      if (nav.wakeLock) {
+        wakeLock = await nav.wakeLock.request("screen");
+      }
+    } catch {
+      wakeLock = null;
+    }
+
+    try {
+      for (let fileIdx = 0; fileIdx < ordered.length; fileIdx += 1) {
+        const file = ordered[fileIdx];
+        onProgress?.({
+          fileIndex: fileIdx + 1,
+          totalFiles: ordered.length,
+          filename: file.name,
+          chunkIndex: 0,
+          totalChunks: 1,
+          statusLabel: `INIT ${fileIdx + 1}/${ordered.length} · ${file.name}`,
+        });
+
+        const initResp = await jsonFetch<VaultUploadInitResponse>("/api/v1/vault/uploads/init", {
+          method: "POST",
+          body: JSON.stringify({
+            root_id: rootId,
+            target_dir: targetDir,
+            filename: file.name,
+            total_size: file.size,
+          }),
+        });
+
+        if (initResp.status === "exists") {
+          skippedExisting += 1;
+          continue;
+        }
+        if (!initResp.session_id) {
+          throw new Error(`Vault upload init missing session_id for ${file.name}`);
+        }
+
+        const already = new Set(initResp.uploaded_chunks);
+        for (let c = 0; c < initResp.total_chunks; c += 1) {
+          if (already.has(c)) continue;
+          const start = c * initResp.chunk_size;
+          const end = Math.min(file.size, start + initResp.chunk_size);
+          const slice = file.slice(start, end);
+          const putResp = await fetch(
+            `/api/v1/vault/uploads/${encodeURIComponent(initResp.session_id)}/chunks/${c}`,
+            {
+              method: "PUT",
+              credentials: "include",
+              headers: { "Content-Type": "application/octet-stream" },
+              body: slice,
+            }
+          );
+          if (!putResp.ok) {
+            throw new Error(`Vault chunk ${c + 1}/${initResp.total_chunks} failed: ${await putResp.text()}`);
+          }
+          onProgress?.({
+            fileIndex: fileIdx + 1,
+            totalFiles: ordered.length,
+            filename: file.name,
+            chunkIndex: c + 1,
+            totalChunks: initResp.total_chunks,
+            statusLabel: `UPLOAD ${fileIdx + 1}/${ordered.length} · ${c + 1}/${initResp.total_chunks}`,
+          });
+        }
+
+        await jsonFetch<unknown>(
+          `/api/v1/vault/uploads/${encodeURIComponent(initResp.session_id)}/complete`,
+          { method: "POST" }
+        );
+        uploaded += 1;
+      }
+      return { uploaded, skippedExisting };
+    } finally {
+      if (wakeLock) {
+        await wakeLock.release().catch(() => {});
+      }
+    }
+  }
+
+  importFromVault(rollId: string, rootId: string, paths: string[]): Promise<VaultImportResponse> {
+    return jsonFetch<VaultImportResponse>("/api/v1/vault/import", {
+      method: "POST",
+      body: JSON.stringify({ roll_id: rollId, root_id: rootId, paths }),
+    });
   }
 }
 

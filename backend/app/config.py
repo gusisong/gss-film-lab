@@ -28,6 +28,14 @@ def _env_float(name: str, default: float) -> float:
     return float(raw.strip())
 
 
+@dataclass(frozen=True)
+class VaultRoot:
+    id: str
+    label: str
+    path: Path
+    writable: bool
+
+
 @dataclass
 class Settings:
     app_env: str
@@ -74,6 +82,8 @@ class Settings:
     ai_advisor_timeout_seconds: int = 150
     modal_staging_cache_ttl_seconds: int = 2700
     house_calibration_path: Path | None = None
+    raw_archive_dir: Path | None = None
+    vault_cache_ttl_days: int = 30
 
     @property
     def db_dir(self) -> Path:
@@ -98,6 +108,34 @@ class Settings:
     @property
     def immich_prints_dir(self) -> Path:
         return self.data_root / "immich-prints"
+
+    @property
+    def vault_dir(self) -> Path:
+        return self.data_root / "vault"
+
+    @property
+    def vault_cache_dir(self) -> Path:
+        return self.data_root / "vault_cache"
+
+    def get_vault_roots(self) -> list[VaultRoot]:
+        roots = [
+            VaultRoot(
+                id="vault",
+                label="VAULT",
+                path=self.vault_dir,
+                writable=True,
+            )
+        ]
+        if self.raw_archive_dir is not None and self.raw_archive_dir.is_dir():
+            roots.append(
+                VaultRoot(
+                    id="raw_files",
+                    label="RAW ARCHIVE",
+                    path=self.raw_archive_dir,
+                    writable=False,
+                )
+            )
+        return roots
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -191,4 +229,10 @@ class Settings:
                 if (raw_cal := os.environ.get("HOUSE_CALIBRATION_PATH", "").strip())
                 else None
             ),
+            raw_archive_dir=(
+                Path(raw_arch).resolve()
+                if (raw_arch := os.environ.get("RAW_ARCHIVE_DIR", "").strip())
+                else None
+            ),
+            vault_cache_ttl_days=max(1, _env_int("VAULT_CACHE_TTL_DAYS", 30)),
         )

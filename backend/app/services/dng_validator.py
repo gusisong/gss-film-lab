@@ -5,13 +5,20 @@ Zero heavy local RAW decoding or film rendering runs on mac-server (Redline #1).
 
 from __future__ import annotations
 
+import functools
 import io
 import struct
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 from PIL import Image, ImageEnhance, ImageOps
+
+SUPPORTED_RAW_EXTENSIONS: frozenset[str] = frozenset(
+    {".dng", ".arw", ".raf", ".cr2", ".cr3", ".nef", ".orf", ".rw2", ".pef", ".srw"}
+)
+_MAX_EMBEDDED_PREVIEW_BYTES = 15 * 1024 * 1024
+_MAX_TAG_READ_BYTES = 4096
 
 # Camera validation rules extensible for future bodies (ADR-011).
 CAMERA_DNG_RULES: dict[str, set[tuple[int, int]]] = {
@@ -69,6 +76,19 @@ class DngMetadata:
     captured_at: str
     embedded_preview_jpeg: bytes | None
     orientation: int = 1
+
+
+@dataclass(frozen=True)
+class RawFileInspection:
+    ext: str
+    importable: bool
+    unsupported_reason: str | None
+    camera_model: str
+    captured_at: str
+    has_preview: bool
+    orientation: int
+    preview_offset: int
+    preview_length: int
 
 
 def _read_tag_value(
@@ -176,6 +196,421 @@ def _extract_jpeg_from_ifds(data: bytes, ifd_list: list[dict[int, Any]]) -> byte
     mid_res = [c for c in candidates if 800 <= c[0] <= 2500]
     pool = mid_res if mid_res else candidates
     return max(pool, key=lambda item: len(item[1]))[1]
+
+
+def _read_tag_value_fp(
+    fp: BinaryIO, file_size: int, endian: str, tag_type: int, count: int, value_offset_bytes: bytes
+) -> Any:
+    unit_size = _TYPE_SIZES.get(tag_type, 1)
+    total_bytes = unit_size * count
+    if total_bytes <= 0:
+        return None
+    if total_bytes <= 4:
+        raw = value_offset_bytes[:total_bytes]
+    else:
+        if total_bytes > _MAX_TAG_READ_BYTES:
+            return None
+        offset = struct.unpack(f"{endian}I", value_offset_bytes)[0]
+        if offset <= 0 or offset + total_bytes > file_size:
+            return None
+        cur = fp.tell()
+        fp.seek(offset)
+        raw = fp.read(total_bytes)
+        fp.seek(cur)
+        if len(raw) < total_bytes:
+            return None
+
+    if tag_type == 2:  # ASCII
+        return raw.split(b"\x00", 1)[0].decode("utf-8", errors="replace").strip()
+    if tag_type == 1:  # BYTE
+        return list(raw)
+    if tag_type == 3:  # SHORT
+        vals = struct.unpack(f"{endian}{count}H", raw)
+        return vals[0] if count == 1 else list(vals)
+    if tag_type == 4:  # LONG
+        vals = struct.unpack(f"{endian}{count}I", raw)
+        return vals[0] if count == 1 else list(vals)
+    if tag_type == 5 and len(raw) >= 8:  # RATIONAL
+        num, den = struct.unpack(f"{endian}2I", raw[:8])
+        return (num, den)
+    return raw
+
+
+_FAST_PARSE_TAGS: frozenset[int] = frozenset(
+    {
+        _TAG_IMAGE_WIDTH,
+        _TAG_IMAGE_LENGTH,
+        _TAG_COMPRESSION,
+        _TAG_PHOTOMETRIC,
+        _TAG_MAKE,
+        _TAG_MODEL,
+        _TAG_STRIP_OFFSETS,
+        _TAG_ORIENTATION,
+        _TAG_STRIP_BYTE_COUNTS,
+        _TAG_SUB_IFDS,
+        _TAG_JPEG_INTERCHANGE_FORMAT,
+        _TAG_JPEG_INTERCHANGE_LENGTH,
+        _TAG_EXIF_IFD_POINTER,
+        _TAG_DATETIME_ORIGINAL,
+        _TAG_DNG_VERSION,
+    }
+)
+
+
+def _parse_ifd_fp(
+    fp: BinaryIO, file_size: int, endian: str, offset: int
+) -> tuple[dict[int, Any], int]:
+    if offset <= 0 or offset + 2 > file_size:
+        return {}, 0
+    fp.seek(offset)
+    count_raw = fp.read(2)
+    if len(count_raw) < 2:
+        return {}, 0
+    num_entries = struct.unpack(f"{endian}H", count_raw)[0]
+    if num_entries <= 0 or num_entries > 4096:
+        return {}, 0
+    entries_bytes = fp.read(num_entries * 12)
+    if len(entries_bytes) < num_entries * 12:
+        num_entries = len(entries_bytes) // 12
+    next_ifd_raw = fp.read(4)
+    next_ifd = struct.unpack(f"{endian}I", next_ifd_raw)[0] if len(next_ifd_raw) == 4 else 0
+
+    tags: dict[int, Any] = {}
+    for i in range(num_entries):
+        entry = entries_bytes[i * 12 : (i + 1) * 12]
+        tag_id, tag_type, count = struct.unpack(f"{endian}HHI", entry[:8])
+        if tag_id not in _FAST_PARSE_TAGS:
+            continue
+        tags[tag_id] = _read_tag_value_fp(fp, file_size, endian, tag_type, count, entry[8:12])
+    return tags, next_ifd
+
+
+def _is_jpeg_soi_at(fp: BinaryIO, file_size: int, offset: int, length: int) -> bool:
+    if offset <= 0 or length <= 100 or length > _MAX_EMBEDDED_PREVIEW_BYTES:
+        return False
+    if offset + length > file_size:
+        return False
+    fp.seek(offset)
+    return fp.read(2) == b"\xff\xd8"
+
+
+def _find_preview_span_fp(
+    fp: BinaryIO, file_size: int, ifd_list: list[dict[int, Any]]
+) -> tuple[int, int]:
+    candidates: list[tuple[int, int, int]] = []  # (width, offset, length)
+    for tags in ifd_list:
+        w = tags.get(_TAG_IMAGE_WIDTH)
+        width = int(w) if isinstance(w, int) and w > 0 else 0
+
+        off = tags.get(_TAG_JPEG_INTERCHANGE_FORMAT)
+        length = tags.get(_TAG_JPEG_INTERCHANGE_LENGTH)
+        if isinstance(off, int) and isinstance(length, int) and _is_jpeg_soi_at(fp, file_size, off, length):
+            candidates.append((width, off, length))
+
+        strip_off = tags.get(_TAG_STRIP_OFFSETS)
+        strip_len = tags.get(_TAG_STRIP_BYTE_COUNTS)
+        compression = tags.get(_TAG_COMPRESSION)
+        photometric = tags.get(_TAG_PHOTOMETRIC)
+        if (
+            isinstance(strip_off, int)
+            and isinstance(strip_len, int)
+            and photometric != 32803
+            and compression in (6, 7)
+            and _is_jpeg_soi_at(fp, file_size, strip_off, strip_len)
+        ):
+            candidates.append((width, strip_off, strip_len))
+
+    if not candidates:
+        return 0, 0
+    mid_res = [c for c in candidates if 800 <= c[0] <= 2500]
+    pool = mid_res if mid_res else candidates
+    _, best_off, best_len = max(pool, key=lambda item: item[2])
+    return best_off, best_len
+
+
+def _inspect_raw_file_cached(path_str: str, mtime_ns: int, file_size: int) -> RawFileInspection:
+    del mtime_ns  # part of LRU cache key
+    path = Path(path_str)
+    ext = path.suffix.lstrip(".").upper()
+    is_dng = ext == "DNG"
+
+    try:
+        with path.open("rb") as fp:
+            # Fujifilm RAF header: magic "FUJIFILMCCD-RAW " + JPEG offset/len at bytes 84..92
+            if ext == "RAF":
+                header = fp.read(160)
+                if len(header) >= 92 and header[:16] == b"FUJIFILMCCD-RAW ":
+                    jpeg_off, jpeg_len = struct.unpack(">II", header[84:92])
+                    has_prev = _is_jpeg_soi_at(fp, file_size, jpeg_off, jpeg_len)
+                    return RawFileInspection(
+                        ext=ext,
+                        importable=False,
+                        unsupported_reason="UNSUPPORTED_FORMAT",
+                        camera_model="Fujifilm",
+                        captured_at="",
+                        has_preview=has_prev,
+                        orientation=1,
+                        preview_offset=jpeg_off if has_prev else 0,
+                        preview_length=jpeg_len if has_prev else 0,
+                    )
+                return RawFileInspection(
+                    ext=ext,
+                    importable=False,
+                    unsupported_reason="UNSUPPORTED_FORMAT",
+                    camera_model="Fujifilm",
+                    captured_at="",
+                    has_preview=False,
+                    orientation=1,
+                    preview_offset=0,
+                    preview_length=0,
+                )
+
+            if file_size < 16:
+                return RawFileInspection(
+                    ext=ext,
+                    importable=False,
+                    unsupported_reason="CORRUPTED" if is_dng else "UNSUPPORTED_FORMAT",
+                    camera_model="",
+                    captured_at="",
+                    has_preview=False,
+                    orientation=1,
+                    preview_offset=0,
+                    preview_length=0,
+                )
+
+            magic = fp.read(4)
+            if magic == b"II\x2a\x00":
+                endian = "<"
+            elif magic == b"MM\x00\x2a":
+                endian = ">"
+            else:
+                return RawFileInspection(
+                    ext=ext,
+                    importable=False,
+                    unsupported_reason="NOT_VALID_DNG" if is_dng else "UNSUPPORTED_FORMAT",
+                    camera_model="",
+                    captured_at="",
+                    has_preview=False,
+                    orientation=1,
+                    preview_offset=0,
+                    preview_length=0,
+                )
+
+            ifd0_off_raw = fp.read(4)
+            if len(ifd0_off_raw) < 4:
+                return RawFileInspection(
+                    ext=ext,
+                    importable=False,
+                    unsupported_reason="CORRUPTED" if is_dng else "UNSUPPORTED_FORMAT",
+                    camera_model="",
+                    captured_at="",
+                    has_preview=False,
+                    orientation=1,
+                    preview_offset=0,
+                    preview_length=0,
+                )
+            ifd0_offset = struct.unpack(f"{endian}I", ifd0_off_raw)[0]
+            ifd0, ifd1_offset = _parse_ifd_fp(fp, file_size, endian, ifd0_offset)
+            if not ifd0:
+                return RawFileInspection(
+                    ext=ext,
+                    importable=False,
+                    unsupported_reason="CORRUPTED" if is_dng else "UNSUPPORTED_FORMAT",
+                    camera_model="",
+                    captured_at="",
+                    has_preview=False,
+                    orientation=1,
+                    preview_offset=0,
+                    preview_length=0,
+                )
+
+            all_ifds: list[dict[int, Any]] = [ifd0]
+            visited: set[int] = {ifd0_offset}
+            next_off = ifd1_offset
+            # Follow IFD chain safely (bounded to avoid malformed cycles)
+            for _ in range(8):
+                if not next_off or next_off in visited or next_off >= file_size:
+                    break
+                visited.add(next_off)
+                ifd_n, next_off = _parse_ifd_fp(fp, file_size, endian, next_off)
+                if not ifd_n:
+                    break
+                all_ifds.append(ifd_n)
+
+            # Follow SubIFDs
+            sub_queue: list[int] = []
+            sub_ifds = ifd0.get(_TAG_SUB_IFDS)
+            if isinstance(sub_ifds, list):
+                sub_queue.extend(x for x in sub_ifds if isinstance(x, int) and x > 0)
+            elif isinstance(sub_ifds, int) and sub_ifds > 0:
+                sub_queue.append(sub_ifds)
+
+            for sub_off in sub_queue[:16]:
+                if sub_off in visited or sub_off >= file_size:
+                    continue
+                visited.add(sub_off)
+                sub_tags, _ = _parse_ifd_fp(fp, file_size, endian, sub_off)
+                if sub_tags:
+                    all_ifds.append(sub_tags)
+
+            exif_tags: dict[int, Any] = {}
+            exif_off = ifd0.get(_TAG_EXIF_IFD_POINTER)
+            if isinstance(exif_off, int) and 0 < exif_off < file_size:
+                exif_tags, _ = _parse_ifd_fp(fp, file_size, endian, exif_off)
+
+            make = str(ifd0.get(_TAG_MAKE, "") or "").strip()
+            model = str(ifd0.get(_TAG_MODEL, "") or "").strip()
+            camera_model = (
+                f"{make} {model}".strip()
+                if make and not model.upper().startswith(make.upper())
+                else (model or make)
+            )
+            captured_at = str(exif_tags.get(_TAG_DATETIME_ORIGINAL, "") or "").strip()
+            raw_orientation = ifd0.get(_TAG_ORIENTATION, 1)
+            orientation = (
+                int(raw_orientation)
+                if isinstance(raw_orientation, int) and 1 <= raw_orientation <= 8
+                else 1
+            )
+            prev_off, prev_len = _find_preview_span_fp(fp, file_size, all_ifds)
+            has_preview = prev_len > 0
+
+            if not is_dng:
+                return RawFileInspection(
+                    ext=ext,
+                    importable=False,
+                    unsupported_reason="UNSUPPORTED_FORMAT",
+                    camera_model=camera_model,
+                    captured_at=captured_at,
+                    has_preview=has_preview,
+                    orientation=orientation,
+                    preview_offset=prev_off,
+                    preview_length=prev_len,
+                )
+
+            if _TAG_DNG_VERSION not in ifd0:
+                return RawFileInspection(
+                    ext=ext,
+                    importable=False,
+                    unsupported_reason="NOT_VALID_DNG",
+                    camera_model=camera_model,
+                    captured_at=captured_at,
+                    has_preview=has_preview,
+                    orientation=orientation,
+                    preview_offset=prev_off,
+                    preview_length=prev_len,
+                )
+
+            upper_cam = camera_model.upper()
+            is_known_m10 = upper_cam in CAMERA_DNG_RULES or "LEICA M10" in upper_cam
+            if not is_known_m10:
+                return RawFileInspection(
+                    ext=ext,
+                    importable=False,
+                    unsupported_reason="UNSUPPORTED_CAMERA",
+                    camera_model=camera_model,
+                    captured_at=captured_at,
+                    has_preview=has_preview,
+                    orientation=orientation,
+                    preview_offset=prev_off,
+                    preview_length=prev_len,
+                )
+
+            dims: list[tuple[int, int]] = []
+            for tags in all_ifds:
+                w = tags.get(_TAG_IMAGE_WIDTH)
+                h = tags.get(_TAG_IMAGE_LENGTH)
+                if isinstance(w, int) and isinstance(h, int) and w > 0 and h > 0:
+                    dims.append((w, h))
+
+            allowed_dims = CAMERA_DNG_RULES.get(upper_cam, CAMERA_DNG_RULES["LEICA_M10_DEFAULT"])
+            matched = any((w, h) in allowed_dims or (h, w) in allowed_dims for w, h in dims)
+            return RawFileInspection(
+                ext=ext,
+                importable=matched,
+                unsupported_reason=None if matched else "UNSUPPORTED_DIMENSIONS",
+                camera_model=camera_model or "Leica M10",
+                captured_at=captured_at,
+                has_preview=has_preview,
+                orientation=orientation,
+                preview_offset=prev_off,
+                preview_length=prev_len,
+            )
+    except OSError:
+        return RawFileInspection(
+            ext=ext,
+            importable=False,
+            unsupported_reason="CORRUPTED",
+            camera_model="",
+            captured_at="",
+            has_preview=False,
+            orientation=1,
+            preview_offset=0,
+            preview_length=0,
+        )
+
+
+_inspect_raw_file_lru = functools.lru_cache(maxsize=2048)(_inspect_raw_file_cached)
+
+
+def inspect_raw_file_fast(path: Path) -> RawFileInspection:
+    """Inspect a RAW/DNG file via seek-only header reads with bounded in-memory LRU caching."""
+    try:
+        st = path.stat()
+    except OSError:
+        return RawFileInspection(
+            ext=path.suffix.lstrip(".").upper(),
+            importable=False,
+            unsupported_reason="CORRUPTED",
+            camera_model="",
+            captured_at="",
+            has_preview=False,
+            orientation=1,
+            preview_offset=0,
+            preview_length=0,
+        )
+    return _inspect_raw_file_lru(str(path), st.st_mtime_ns, st.st_size)
+
+
+def render_raw_preview_jpeg_fast(
+    path: Path,
+    *,
+    long_edge: int = 320,
+    quality: int = 80,
+) -> bytes | None:
+    """Seek-extract embedded JPEG preview from DNG/ARW/RAF/etc. and resize without full RAW decode."""
+    info = inspect_raw_file_fast(path)
+    if not info.has_preview or info.preview_length <= 0:
+        return None
+    try:
+        with path.open("rb") as fp:
+            fp.seek(info.preview_offset)
+            preview_bytes = fp.read(info.preview_length)
+        if len(preview_bytes) < 100 or preview_bytes[:2] != b"\xff\xd8":
+            return None
+        with Image.open(io.BytesIO(preview_bytes)) as src:
+            icc = src.info.get("icc_profile")
+            exif_obj = src.getexif()
+            had_exif_orient = 0x0112 in exif_obj and exif_obj[0x0112] != 1
+            transposed = ImageOps.exif_transpose(src)
+            oriented = _apply_ifd_orientation_if_needed(
+                transposed, info.orientation, had_exif_orient
+            )
+            if oriented.mode != "RGB":
+                oriented = oriented.convert("RGB")
+            oriented.thumbnail((long_edge, long_edge), Image.Resampling.LANCZOS)
+            buf = io.BytesIO()
+            save_kwargs: dict[str, Any] = {
+                "format": "JPEG",
+                "quality": quality,
+                "optimize": True,
+            }
+            if icc:
+                save_kwargs["icc_profile"] = icc
+            oriented.save(buf, **save_kwargs)
+            return buf.getvalue()
+    except Exception:
+        return None
 
 
 def validate_and_inspect_dng(dng_path: Path) -> DngMetadata:

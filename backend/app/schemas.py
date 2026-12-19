@@ -607,3 +607,131 @@ class StorageStatusResponse(BaseModel):
     free_gb: float
     min_free_gb: float
     low_disk_halted: bool
+
+
+class VaultRootRecord(BaseModel):
+    id: str
+    label: str
+    writable: bool
+    free_gb: float
+    total_gb: float
+
+
+class VaultBreadcrumb(BaseModel):
+    label: str
+    relpath: str
+
+
+class VaultDirEntry(BaseModel):
+    name: str
+    relpath: str
+    item_count: int
+    is_empty: bool
+
+
+class VaultFileEntry(BaseModel):
+    name: str
+    relpath: str
+    ext: str
+    size_bytes: int
+    mtime_ns: int
+    importable: bool
+    unsupported_reason: str | None = None
+    camera_model: str = ""
+    captured_at: str = ""
+    has_preview: bool = False
+    thumb_url: str | None = None
+    preview_url: str | None = None
+    imported_in_roll: bool = False
+    imported_in_other_roll: bool = False
+
+
+class VaultBrowseResponse(BaseModel):
+    root_id: str
+    root_label: str
+    writable: bool
+    current_path: str
+    parent_path: str | None = None
+    breadcrumbs: list[VaultBreadcrumb]
+    dirs: list[VaultDirEntry]
+    files: list[VaultFileEntry]
+    total_importable: int
+    total_unsupported: int
+
+
+class VaultMkdirRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    root_id: str = "vault"
+    parent_path: str = ""
+    name: str = Field(..., min_length=1, max_length=120)
+
+
+class VaultDeleteRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    root_id: str = "vault"
+    paths: list[str] = Field(..., min_length=1, max_length=500)
+
+
+class VaultDeleteResponse(BaseModel):
+    deleted: list[str]
+    errors: list[dict[str, str]]
+
+
+class VaultUploadInitRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    root_id: str = "vault"
+    target_dir: str = ""
+    filename: str = Field(..., min_length=1, max_length=255)
+    total_size: int = Field(..., gt=0)
+
+
+class VaultUploadInitResponse(BaseModel):
+    status: Literal["created", "resumed", "exists"]
+    session_id: str | None = None
+    relpath: str
+    chunk_size: int
+    total_chunks: int
+    uploaded_chunks: list[int] = Field(default_factory=list)
+
+
+class VaultUploadChunkResponse(BaseModel):
+    session_id: str
+    chunk_index: int
+    received_bytes: int
+    uploaded_chunks: list[int]
+
+
+class VaultUploadCompleteResponse(BaseModel):
+    relpath: str
+    name: str
+    size_bytes: int
+    mtime_ns: int
+
+
+class VaultImportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    roll_id: str
+    root_id: str = "vault"
+    paths: list[str] = Field(..., min_length=1, max_length=500)
+
+
+class VaultImportItemResult(BaseModel):
+    relpath: str
+    name: str
+    status: Literal["imported", "duplicate", "rejected"]
+    frame_id: str | None = None
+    frame_number: str | None = None
+    target_roll_id: str | None = None
+    target_roll_title: str | None = None
+    hardlinked: bool = False
+    reason: str | None = None
+
+
+class VaultImportResponse(BaseModel):
+    imported: int
+    skipped_duplicates: int
+    rejected: int
+    hardlinked_count: int
+    target_roll_ids: list[str]
+    overflow_created: bool
+    items: list[VaultImportItemResult]

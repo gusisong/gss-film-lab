@@ -279,6 +279,11 @@ export function App() {
     return { uploaded: res.uploaded, skippedDuplicates: res.skippedDuplicates };
   };
 
+  const handleVaultImported = async () => {
+    if (!activeRoll) return;
+    await Promise.all([refreshActiveRoll(activeRoll.id), refreshGlobals()]);
+  };
+
   const showClosedCabinet = !doorOpen && !activeRoll;
 
   return (
@@ -357,6 +362,7 @@ export function App() {
             onPrintRoll={handlePrintRoll}
             onDeleteRollRaw={handleDeleteRollRaw}
             onUploadFiles={handleUploadFiles}
+            onVaultImported={handleVaultImported}
           />
         ) : homeView === "shadowbox" ? (
           <ShadowboxView

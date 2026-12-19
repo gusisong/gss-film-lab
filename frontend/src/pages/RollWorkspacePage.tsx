@@ -6,6 +6,7 @@ import {
   IconContactSheet,
   IconMore,
   IconPencil,
+  IconPlus,
   IconPrintFrame24M,
   IconShieldAlert,
   IconSleeve6x6,
@@ -22,14 +23,17 @@ import {
   RollDetail,
   StockId,
   UploadProgress,
+  VaultImportResponse,
   getStockMeta,
 } from "../types/api";
 import { ContactSheetExportModal } from "../components/ContactSheetExportModal";
 import { DarkroomToast } from "../components/DarkroomToast";
 import { FilmStockDrawer } from "../components/FilmStockDrawer";
 import { FilmStripModal, StripSlot } from "../components/FilmStripModal";
+import { LoadSourceSheet } from "../components/LoadSourceSheet";
 import { PrinterNoteDrawer } from "../components/PrinterNoteDrawer";
 import { PrintLightboxModal } from "../components/PrintLightboxModal";
+import { ServerVaultDrawer } from "../components/ServerVaultDrawer";
 import { TestStripModal } from "../components/TestStripModal";
 import { DryingRoomPanel } from "../components/workspace/DryingRoomPanel";
 import { PrintFileSleeveView } from "../components/workspace/PrintFileSleeveView";
@@ -69,6 +73,7 @@ interface RollWorkspacePageProps {
     files: File[],
     onProgress: (p: UploadProgress) => void
   ) => Promise<{ uploaded: number; skippedDuplicates: number }>;
+  onVaultImported: (result: VaultImportResponse) => Promise<void>;
 }
 
 export function RollWorkspacePage({
@@ -85,6 +90,7 @@ export function RollWorkspacePage({
   onPrintRoll,
   onDeleteRollRaw,
   onUploadFiles,
+  onVaultImported,
 }: RollWorkspacePageProps) {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("contact");
   const [stripIndex, setStripIndex] = useState<number | null>(null);
@@ -101,6 +107,8 @@ export function RollWorkspacePage({
   const [showPrinterNote, setShowPrinterNote] = useState(false);
   const [showTestStrip, setShowTestStrip] = useState(false);
   const [showContactSheet, setShowContactSheet] = useState(false);
+  const [showLoadSource, setShowLoadSource] = useState(false);
+  const [showServerVault, setShowServerVault] = useState(false);
   const [aiRecommendation, setAiRecommendation] = useState<AiRollRecommendation | null>(
     roll.ai_recommendation ?? null
   );
@@ -157,6 +165,8 @@ export function RollWorkspacePage({
     showPrinterNote ||
     showTestStrip ||
     showContactSheet ||
+    showLoadSource ||
+    showServerVault ||
     showRenameModal ||
     showPurgeConfirm ||
     showDiscardConfirm ||
@@ -894,6 +904,21 @@ export function RollWorkspacePage({
 
                 {showOverflow && (
                   <div className="overflow-menu mono" role="menu">
+                    {!roll.raw_purged && (
+                      <button
+                        type="button"
+                        className="overflow-item"
+                        onClick={() => {
+                          setShowOverflow(false);
+                          blurActiveElement();
+                          playMechanicalSound("detent");
+                          setShowLoadSource(true);
+                        }}
+                      >
+                        <IconPlus size={14} />
+                        <span>LOAD DNG</span>
+                      </button>
+                    )}
                     {!roll.raw_purged && roll.total_frames > 0 && (
                       <button
                         type="button"
@@ -1012,7 +1037,11 @@ export function RollWorkspacePage({
           nextLoadSlot={nextLoadSlot}
           emergingIds={emergingIds}
           lightboxPlateRef={lightboxPlateRef}
-          onOpenFileInput={() => fileInputRef.current?.click()}
+          onOpenFileInput={() => {
+            blurActiveElement();
+            playMechanicalSound("detent");
+            setShowLoadSource(true);
+          }}
           onOpenStripAt={openStripAt}
           onOpenPrinterNote={() => setShowPrinterNote(true)}
           onOpenDevStockDrawer={() => {
@@ -1204,6 +1233,38 @@ export function RollWorkspacePage({
         }}
         onSubmitDeleteRoll={(e) => void handleConfirmDeleteRoll(e)}
         onCloseDeleteRollModal={() => setShowDeleteRollModal(false)}
+      />
+
+      <LoadSourceSheet
+        open={showLoadSource}
+        onSelectLocal={() => {
+          setShowLoadSource(false);
+          fileInputRef.current?.click();
+        }}
+        onSelectServerVault={() => {
+          setShowLoadSource(false);
+          setShowServerVault(true);
+        }}
+        onClose={() => setShowLoadSource(false)}
+      />
+
+      <ServerVaultDrawer
+        open={showServerVault}
+        rollId={roll.id}
+        rollTitle={roll.title}
+        remainingSlots={Math.max(0, roll.max_frames - maxFrameIndex)}
+        onImported={async (res) => {
+          await onVaultImported(res);
+          const parts = [`IMPORTED ${res.imported}`];
+          if (res.skipped_duplicates > 0) parts.push(`${res.skipped_duplicates} DUP`);
+          if (res.rejected > 0) parts.push(`${res.rejected} SKIP`);
+          if (res.overflow_created) parts.push("AUTO-SPLIT");
+          setNotice({
+            kind: res.rejected > 0 && res.imported === 0 ? "warn" : "info",
+            text: parts.join(" · "),
+          });
+        }}
+        onClose={() => setShowServerVault(false)}
       />
 
       <DarkroomToast

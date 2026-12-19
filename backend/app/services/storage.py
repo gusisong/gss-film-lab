@@ -50,6 +50,8 @@ def ensure_data_dirs(settings: Settings) -> None:
         settings.tmp_uploads_dir,
         settings.profiles_dir,
         settings.immich_prints_dir,
+        settings.vault_dir,
+        settings.vault_cache_dir,
     ):
         path.mkdir(parents=True, exist_ok=True)
 
@@ -283,6 +285,34 @@ def cleanup_empty_rolls(db: Session, settings: Settings) -> int:
         db.commit()
         for slug in slugs_to_delete:
             delete_roll_directories(settings, slug)
+    return removed
+
+
+def cleanup_vault_cache(settings: Settings) -> int:
+    """Prune stale Server Vault thumbnail cache files and expired vault_* chunked upload dirs."""
+    removed = 0
+    now = datetime.now(UTC)
+
+    if settings.vault_cache_dir.exists():
+        cache_cutoff_ts = (now - timedelta(days=settings.vault_cache_ttl_days)).timestamp()
+        for entry in settings.vault_cache_dir.iterdir():
+            if not entry.is_file():
+                continue
+            with contextlib.suppress(OSError):
+                if entry.stat().st_mtime < cache_cutoff_ts:
+                    entry.unlink()
+                    removed += 1
+
+    if settings.tmp_uploads_dir.exists():
+        upload_cutoff_ts = (now - timedelta(hours=settings.upload_session_ttl_hours)).timestamp()
+        for entry in settings.tmp_uploads_dir.iterdir():
+            if not entry.is_dir() or not entry.name.startswith("vault_"):
+                continue
+            with contextlib.suppress(OSError):
+                if entry.stat().st_mtime < upload_cutoff_ts:
+                    shutil.rmtree(entry, ignore_errors=True)
+                    removed += 1
+
     return removed
 
 
