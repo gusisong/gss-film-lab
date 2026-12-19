@@ -21,8 +21,11 @@ import {
   IconCheck,
   IconDeviceUpload,
   IconFolder,
+  IconLock,
   IconLoupe10x,
+  IconNext,
   IconRefresh,
+  IconSelectBox,
   IconTimeline,
 } from "./icons/EtchedIcons";
 
@@ -50,10 +53,26 @@ function formatUnsupportedBadge(file: VaultFileEntry): string {
   return file.ext;
 }
 
-function formatExifShort(file: VaultFileEntry): string {
+function formatCapturedDateTime(raw: string): string {
+  const trimmed = (raw || "").trim();
+  if (!trimmed) return "";
+  const fullMatch = trimmed.match(/^(\d{4})[:.-](\d{2})[:.-](\d{2})[ T](\d{2}:\d{2})/);
+  if (fullMatch) {
+    return `${fullMatch[1]}.${fullMatch[2]}.${fullMatch[3]} ${fullMatch[4]}`;
+  }
+  const dateOnly = trimmed.match(/^(\d{4})[:.-](\d{2})[:.-](\d{2})/);
+  if (dateOnly) {
+    return `${dateOnly[1]}.${dateOnly[2]}.${dateOnly[3]}`;
+  }
+  return trimmed;
+}
+
+function formatPreviewSubline(file: VaultFileEntry): string {
   const parts: string[] = [];
-  if (file.camera_model) parts.push(file.camera_model);
-  if (file.captured_at) parts.push(file.captured_at.slice(0, 16).replace(/:/g, "."));
+  const cam = (file.camera_label || file.camera_model || "").trim();
+  if (cam) parts.push(cam);
+  const dt = formatCapturedDateTime(file.captured_at);
+  if (dt) parts.push(dt);
   parts.push(formatSizeMb(file.size_bytes));
   return parts.join(" · ");
 }
@@ -96,7 +115,28 @@ export function ServerVaultDrawer({
   const [selectedPaths, setSelectedPaths] = useState<string[]>([]);
   const [previewIdx, setPreviewIdx] = useState<number | null>(null);
   const [previewZoom, setPreviewZoom] = useState(false);
+  const [slideDir, setSlideDir] = useState<"prev" | "next" | null>(null);
   const [failedThumbPaths, setFailedThumbPaths] = useState<Record<string, boolean>>({});
+
+  const stageImgWrapRef = useRef<HTMLDivElement | null>(null);
+  const swipedRecentlyRef = useRef(false);
+  const swipeStateRef = useRef<{
+    active: boolean;
+    startX: number;
+    startY: number;
+    startTime: number;
+    lockedAxis: "h" | "v" | null;
+    dragDx: number;
+    rafId: number | null;
+  }>({
+    active: false,
+    startX: 0,
+    startY: 0,
+    startTime: 0,
+    lockedAxis: null,
+    dragDx: 0,
+    rafId: null,
+  });
 
   const innerOverlayOpen = previewIdx !== null;
   useBottomDrawerDrag({
@@ -289,10 +329,15 @@ export function ServerVaultDrawer({
   const handleJumpToDay = (dateKey: string) => {
     playMechanicalSound("detent");
     setCollapsedDays((prev) => ({ ...prev, [dateKey]: false }));
-    const el = daySectionRefs.current[dateKey];
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
+    requestAnimationFrame(() => {
+      const scrollEl = scrollRef.current;
+      const el = daySectionRefs.current[dateKey];
+      if (scrollEl && el) {
+        const targetTop =
+          scrollEl.scrollTop + (el.getBoundingClientRect().top - scrollEl.getBoundingClientRect().top);
+        scrollEl.scrollTo({ top: Math.max(0, Math.round(targetTop)), behavior: "smooth" });
+      }
+    });
   };
 
   const handleImport = async () => {
@@ -318,7 +363,156 @@ export function ServerVaultDrawer({
     blurActiveElement();
     playMechanicalSound("detent");
     setPreviewZoom(false);
+    setSlideDir(null);
     setPreviewIdx(idx);
+  };
+
+  const stepPreview = useCallback(
+    (dir: "prev" | "next") => {
+      setPreviewIdx((cur) => {
+        if (cur === null) return null;
+        const next = dir === "next" ? cur + 1 : cur - 1;
+        if (next < 0 || next >= previewableFiles.length) return cur;
+        playMechanicalSound("detent");
+        setPreviewZoom(false);
+        setSlideDir(dir);
+        return next;
+      });
+    },
+    [previewableFiles.length]
+  );
+
+  // Preload adjacent 1200px previews for instant swipe/button navigation
+  useEffect(() => {
+    if (previewIdx === null) return;
+    const urls = [
+      previewableFiles[previewIdx - 1]?.preview_url,
+      previewableFiles[previewIdx + 1]?.preview_url,
+    ];
+    for (const url of urls) {
+      if (url) {
+        const img = new Image();
+        img.src = url;
+      }
+    }
+  }, [previewIdx, previewableFiles]);
+
+  // Desktop keyboard navigation inside preview lightbox
+  useEffect(() => {
+    if (previewIdx === null) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        stepPreview("prev");
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        stepPreview("next");
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        setPreviewIdx(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [previewIdx, stepPreview]);
+
+  const handleStageTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (previewZoom || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const st = swipeStateRef.current;
+    if (st.rafId !== null) {
+      cancelAnimationFrame(st.rafId);
+      st.rafId = null;
+    }
+    st.active = true;
+    st.startX = t.clientX;
+    st.startY = t.clientY;
+    st.startTime = performance.now();
+    st.lockedAxis = null;
+    st.dragDx = 0;
+    if (stageImgWrapRef.current) {
+      stageImgWrapRef.current.style.transition = "none";
+    }
+  };
+
+  const handleStageTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    const st = swipeStateRef.current;
+    if (!st.active || previewZoom || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const dx = t.clientX - st.startX;
+    const dy = t.clientY - st.startY;
+    if (st.lockedAxis === null) {
+      if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) {
+        st.lockedAxis = "h";
+      } else if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
+        st.lockedAxis = "v";
+      } else {
+        return;
+      }
+    }
+    if (st.lockedAxis !== "h") return;
+    st.dragDx = dx;
+    const atEdge =
+      (dx > 0 && (previewIdx ?? 0) <= 0) ||
+      (dx < 0 && (previewIdx ?? 0) >= previewableFiles.length - 1);
+    const effectiveDx = atEdge ? Math.tanh(dx / 180) * 64 : dx;
+    if (st.rafId !== null) cancelAnimationFrame(st.rafId);
+    st.rafId = requestAnimationFrame(() => {
+      if (stageImgWrapRef.current) {
+        stageImgWrapRef.current.style.transform = `translate3d(${effectiveDx.toFixed(1)}px, 0, 0)`;
+      }
+      st.rafId = null;
+    });
+  };
+
+  const handleStageTouchEnd = () => {
+    const st = swipeStateRef.current;
+    if (!st.active) return;
+    st.active = false;
+    if (st.rafId !== null) {
+      cancelAnimationFrame(st.rafId);
+      st.rafId = null;
+    }
+    const wrap = stageImgWrapRef.current;
+    if (st.lockedAxis === "h") {
+      swipedRecentlyRef.current = true;
+      window.setTimeout(() => {
+        swipedRecentlyRef.current = false;
+      }, 240);
+      const dt = Math.max(1, performance.now() - st.startTime);
+      const velocity = Math.abs(st.dragDx) / dt;
+      const shouldCommit = Math.abs(st.dragDx) > 56 || velocity > 0.45;
+      const canPrev = (previewIdx ?? 0) > 0;
+      const canNext = (previewIdx ?? 0) < previewableFiles.length - 1;
+      if (shouldCommit && st.dragDx < 0 && canNext) {
+        if (wrap) {
+          wrap.style.transition = "";
+          wrap.style.transform = "";
+        }
+        stepPreview("next");
+        return;
+      }
+      if (shouldCommit && st.dragDx > 0 && canPrev) {
+        if (wrap) {
+          wrap.style.transition = "";
+          wrap.style.transform = "";
+        }
+        stepPreview("prev");
+        return;
+      }
+      if (wrap) {
+        wrap.style.transition = "transform 180ms cubic-bezier(0.2, 0, 0, 1)";
+        wrap.style.transform = "translate3d(0, 0, 0)";
+        window.setTimeout(() => {
+          if (stageImgWrapRef.current === wrap && !swipeStateRef.current.active) {
+            wrap.style.transition = "";
+            wrap.style.transform = "";
+          }
+        }, 190);
+      }
+    }
+    st.lockedAxis = null;
+    st.dragDx = 0;
   };
 
   const renderFileTile = (file: VaultFileEntry) => {
@@ -771,15 +965,22 @@ export function ServerVaultDrawer({
               <div className="vault-preview-topbar mono" onClick={(e) => e.stopPropagation()}>
                 <button
                   type="button"
-                  className="vault-icon-btn"
+                  className="vault-preview-back-btn"
                   aria-label="Close Preview"
                   onClick={() => setPreviewIdx(null)}
                 >
                   <IconBack size={18} />
                 </button>
                 <div className="vault-preview-meta">
-                  <span className="vault-preview-name">{activePreviewFile.name}</span>
-                  <span className="vault-preview-exif">{formatExifShort(activePreviewFile)}</span>
+                  <div className="vault-preview-title-row">
+                    <span className="vault-preview-name">
+                      {stripFileExtension(activePreviewFile.name)}
+                    </span>
+                    <span className="vault-preview-ext-badge">{activePreviewFile.ext}</span>
+                  </div>
+                  <span className="vault-preview-exif">
+                    {formatPreviewSubline(activePreviewFile)}
+                  </span>
                 </div>
                 <span className="vault-preview-counter">
                   {previewIdx + 1}/{previewableFiles.length}
@@ -787,66 +988,115 @@ export function ServerVaultDrawer({
               </div>
 
               <div
-                className="vault-preview-stage"
+                className={`vault-preview-stage ${previewZoom ? "is-zoomed" : ""}`}
+                onTouchStart={handleStageTouchStart}
+                onTouchMove={handleStageTouchMove}
+                onTouchEnd={handleStageTouchEnd}
+                onTouchCancel={handleStageTouchEnd}
                 onClick={(e) => {
                   e.stopPropagation();
+                  if (swipedRecentlyRef.current) return;
                   setPreviewZoom((z) => !z);
                 }}
               >
-                <img
-                  src={activePreviewFile.preview_url!}
-                  alt={activePreviewFile.name}
-                  className={`vault-preview-img ${previewZoom ? "is-zoomed" : ""}`}
-                />
+                <div
+                  key={activePreviewFile.relpath}
+                  ref={stageImgWrapRef}
+                  className={`vault-preview-slide-wrap ${
+                    slideDir === "next"
+                      ? "is-enter-next"
+                      : slideDir === "prev"
+                        ? "is-enter-prev"
+                        : ""
+                  }`}
+                >
+                  <img
+                    src={activePreviewFile.preview_url!}
+                    alt={activePreviewFile.name}
+                    draggable={false}
+                    className={`vault-preview-img ${previewZoom ? "is-zoomed" : ""}`}
+                  />
+                </div>
               </div>
 
               <div className="vault-preview-bottombar mono" onClick={(e) => e.stopPropagation()}>
-                <button
-                  type="button"
-                  className="vault-text-chip mono"
-                  disabled={previewIdx <= 0}
-                  onClick={() => {
-                    setPreviewZoom(false);
-                    setPreviewIdx((i) => (i !== null && i > 0 ? i - 1 : i));
-                  }}
+                <div
+                  className={`vault-preview-selection-brow ${
+                    selectedPaths.length > 0 ? "is-active" : "is-empty"
+                  }`}
+                  aria-live="polite"
                 >
-                  PREV
-                </button>
+                  <span>
+                    {selectedPaths.length} SEL
+                    {overflowRolls > 0 && (
+                      <em className="vault-split-note">
+                        {" "}
+                        · +{overflowRolls} {overflowRolls === 1 ? "ROLL" : "ROLLS"}
+                      </em>
+                    )}
+                  </span>
+                </div>
 
-                {activePreviewFile.importable && !activePreviewFile.imported_in_roll ? (
+                <div className="vault-preview-controls-row">
                   <button
                     type="button"
-                    className={`vault-action-btn mono ${
-                      selectedSet.has(activePreviewFile.relpath) ? "is-selected-toggle" : ""
-                    }`}
-                    onClick={() => toggleSelectImport(activePreviewFile.relpath)}
+                    className="vault-preview-nav-btn"
+                    aria-label="Previous Photo"
+                    disabled={previewIdx <= 0}
+                    onClick={() => stepPreview("prev")}
                   >
-                    <IconCheck size={14} />
-                    <span>
-                      {selectedSet.has(activePreviewFile.relpath) ? "SELECTED" : "SELECT"}
-                    </span>
+                    <IconBack size={18} />
                   </button>
-                ) : (
-                  <span className="vault-status-pill is-warn mono">
-                    {activePreviewFile.imported_in_roll
-                      ? "IN ROLL"
-                      : formatUnsupportedBadge(activePreviewFile)}
-                  </span>
-                )}
 
-                <button
-                  type="button"
-                  className="vault-text-chip mono"
-                  disabled={previewIdx >= previewableFiles.length - 1}
-                  onClick={() => {
-                    setPreviewZoom(false);
-                    setPreviewIdx((i) =>
-                      i !== null && i < previewableFiles.length - 1 ? i + 1 : i
-                    );
-                  }}
-                >
-                  NEXT
-                </button>
+                  {activePreviewFile.importable && !activePreviewFile.imported_in_roll ? (
+                    <button
+                      type="button"
+                      className={`vault-preview-select-btn ${
+                        selectedSet.has(activePreviewFile.relpath) ? "is-selected" : ""
+                      }`}
+                      aria-label={
+                        selectedSet.has(activePreviewFile.relpath)
+                          ? "Deselect Photo"
+                          : "Select Photo"
+                      }
+                      aria-pressed={selectedSet.has(activePreviewFile.relpath)}
+                      onClick={() => toggleSelectImport(activePreviewFile.relpath)}
+                    >
+                      <IconSelectBox
+                        size={19}
+                        checked={selectedSet.has(activePreviewFile.relpath)}
+                      />
+                      {activePreviewFile.imported_in_other_roll &&
+                        !selectedSet.has(activePreviewFile.relpath) && (
+                          <span className="vault-preview-loaded-dot" aria-hidden="true" />
+                        )}
+                    </button>
+                  ) : activePreviewFile.imported_in_roll ? (
+                    <span
+                      className="vault-preview-status-plate is-in-roll"
+                      aria-label="Already in Roll"
+                    >
+                      <IconSelectBox size={19} checked />
+                    </span>
+                  ) : (
+                    <span
+                      className="vault-preview-status-plate is-locked"
+                      aria-label={`Unsupported ${activePreviewFile.ext}`}
+                    >
+                      <IconLock size={17} />
+                    </span>
+                  )}
+
+                  <button
+                    type="button"
+                    className="vault-preview-nav-btn"
+                    aria-label="Next Photo"
+                    disabled={previewIdx >= previewableFiles.length - 1}
+                    onClick={() => stepPreview("next")}
+                  >
+                    <IconNext size={18} />
+                  </button>
+                </div>
               </div>
             </div>,
             document.body

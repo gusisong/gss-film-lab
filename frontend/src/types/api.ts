@@ -916,6 +916,7 @@ export interface VaultFileEntry {
   importable: boolean;
   unsupported_reason: string | null;
   camera_model: string;
+  camera_label?: string;
   captured_at: string;
   capture_date?: string;
   sha256?: string | null;

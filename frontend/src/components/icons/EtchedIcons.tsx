@@ -29,6 +29,30 @@ export function IconBack({ size = 18, className, ...rest }: EtchedIconProps) {
   );
 }
 
+/** Tier 1: Next chevron (>) */
+export function IconNext({ size = 18, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <polyline points="6.5 3.5 12 9 6.5 14.5" />
+    </svg>
+  );
+}
+
+/** Tier 1: Tactile rounded-square select box (hollow or checked inside) */
+export function IconSelectBox({
+  size = 18,
+  checked = false,
+  className,
+  ...rest
+}: EtchedIconProps & { checked?: boolean }) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <rect x="2.75" y="2.75" width="12.5" height="12.5" rx="2.25" />
+      {checked && <polyline points="5.75 9.25 8.1 11.6 12.5 6.8" strokeWidth={1.85} />}
+    </svg>
+  );
+}
+
 /** Tier 1: Overflow menu (···) */
 export function IconMore({ size = 18, className, ...rest }: EtchedIconProps) {
   return (

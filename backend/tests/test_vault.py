@@ -15,6 +15,7 @@ from sqlalchemy import inspect
 
 from app.config import Settings
 from app.db import create_sqlite_engine
+from app.services.dng_validator import inspect_raw_file_fast
 from app.services.raw_library import sweep_inbox, sync_raw_library_index
 from tests.conftest import build_synthetic_m10_dng, upload_dng_via_api
 
@@ -67,12 +68,62 @@ def _build_synthetic_sony_arw(captured_at: str = "2024:03:07 15:20:10") -> bytes
     return b"II\x2a\x00" + struct.pack("<I", ifd0_off) + ifd0 + exif + make_b + model_b + dt_b + preview
 
 
-def _build_synthetic_fuji_raf() -> bytes:
+def _build_exif_app1_segment(
+    make: str = "FUJIFILM",
+    model: str = "X100V",
+    captured_at: str = "2021:11:02 20:43:23",
+    orientation: int = 6,
+) -> bytes:
+    make_b = make.encode("ascii") + b"\x00"
+    model_b = model.encode("ascii") + b"\x00"
+    dt_b = captured_at.encode("ascii") + b"\x00"
+    ifd0_off = 8
+    exif_off = 80
+    cursor = 112
+    make_off = cursor
+    cursor += len(make_b)
+    model_off = cursor
+    cursor += len(model_b)
+    dt_off = cursor
+
+    def entry(tag: int, typ: int, count: int, val: int) -> bytes:
+        return struct.pack("<HHII", tag, typ, count, val)
+
+    ifd0_entries = sorted(
+        [
+            entry(0x010F, 2, len(make_b), make_off),
+            entry(0x0110, 2, len(model_b), model_off),
+            entry(0x0112, 3, 1, orientation),
+            entry(0x8769, 4, 1, exif_off),
+        ],
+        key=lambda b: struct.unpack("<H", b[:2])[0],
+    )
+    exif_entries = [entry(0x9003, 2, len(dt_b), dt_off)]
+    ifd0 = struct.pack("<H", len(ifd0_entries)) + b"".join(ifd0_entries) + struct.pack("<I", 0)
+    ifd0 = ifd0.ljust(exif_off - ifd0_off, b"\x00")
+    exif = struct.pack("<H", len(exif_entries)) + b"".join(exif_entries) + struct.pack("<I", 0)
+    exif = exif.ljust(make_off - exif_off, b"\x00")
+    tiff = b"II\x2a\x00" + struct.pack("<I", ifd0_off) + ifd0 + exif + make_b + model_b + dt_b
+    payload = b"Exif\x00\x00" + tiff
+    return b"\xff\xe1" + struct.pack(">H", len(payload) + 2) + payload
+
+
+def _build_synthetic_fuji_raf(
+    *,
+    with_app1_exif: bool = False,
+    captured_at: str = "2021:11:02 20:43:23",
+    orientation: int = 6,
+) -> bytes:
     """Minimal Fujifilm RAF header with embedded JPEG at bytes 84..92."""
     preview = _build_synthetic_jpeg((200, 133), (40, 160, 110))
+    if with_app1_exif:
+        app1 = _build_exif_app1_segment(captured_at=captured_at, orientation=orientation)
+        preview = preview[:2] + app1 + preview[2:]
     jpeg_off = 160
     header = bytearray(160)
     header[0:16] = b"FUJIFILMCCD-RAW "
+    if with_app1_exif:
+        header[28:33] = b"X100V"
     struct.pack_into(">II", header, 84, jpeg_off, len(preview))
     return bytes(header) + preview
 
@@ -310,3 +361,35 @@ def test_sync_prunes_deleted_files_and_supports_browse(
     with client.app.state.session_factory() as db:
         s2 = sync_raw_library_index(db, test_settings, sweep_first=False)
     assert s2.pruned == 1
+
+
+def test_fujifilm_raf_app1_exif_extraction(
+    client: TestClient, test_settings: Settings
+) -> None:
+    lib_root = test_settings.effective_raw_library_dir
+    day_dir = lib_root / "Image" / "2021" / "2021-11-02"
+    day_dir.mkdir(parents=True, exist_ok=True)
+    raf_path = day_dir / "DSCF0005.RAF"
+    raf_path.write_bytes(
+        _build_synthetic_fuji_raf(
+            with_app1_exif=True,
+            captured_at="2021:11:02 20:43:23",
+            orientation=6,
+        )
+    )
+
+    info = inspect_raw_file_fast(raf_path)
+    assert info.camera_model == "FUJIFILM X100V"
+    assert info.captured_at == "2021:11:02 20:43:23"
+    assert info.orientation == 6
+    assert info.has_preview is True
+    assert info.importable is False
+
+    tl = client.get("/api/v1/vault/timeline", params={"sync": "true"}).json()
+    assert tl["total_files"] == 1
+    assert tl["cameras"][0]["label"] == "FUJIFILM X100V"
+    entry = tl["days"][0]["files"][0]
+    assert entry["camera_model"] == "FUJIFILM X100V"
+    assert entry["camera_label"] == "FUJIFILM X100V"
+    assert entry["capture_date"] == "2021-11-02"
+    assert entry["captured_at"] == "2021:11:02 20:43:23"

@@ -308,6 +308,7 @@ def _make_file_entry(
         importable=importable,
         unsupported_reason=unsupported_reason,
         camera_model=camera_model,
+        camera_label=normalize_camera_label(camera_model),
         captured_at=captured_at,
         capture_date=capture_date,
         sha256=sha256,

@@ -36,6 +36,7 @@ _TAG_MODEL = 0x0110
 _TAG_STRIP_OFFSETS = 0x0111
 _TAG_ORIENTATION = 0x0112
 _TAG_STRIP_BYTE_COUNTS = 0x0117
+_TAG_DATETIME = 0x0132
 _TAG_SUB_IFDS = 0x014A
 _TAG_JPEG_INTERCHANGE_FORMAT = 0x0201
 _TAG_JPEG_INTERCHANGE_LENGTH = 0x0202
@@ -44,6 +45,7 @@ _TAG_EXPOSURE_TIME = 0x829A
 _TAG_FNUMBER = 0x829D
 _TAG_ISO_SPEED = 0x8827
 _TAG_DATETIME_ORIGINAL = 0x9003
+_TAG_DATETIME_DIGITIZED = 0x9004
 _TAG_LENS_MODEL = 0xA434
 _TAG_DNG_VERSION = 0xC612
 
@@ -247,11 +249,13 @@ _FAST_PARSE_TAGS: frozenset[int] = frozenset(
         _TAG_STRIP_OFFSETS,
         _TAG_ORIENTATION,
         _TAG_STRIP_BYTE_COUNTS,
+        _TAG_DATETIME,
         _TAG_SUB_IFDS,
         _TAG_JPEG_INTERCHANGE_FORMAT,
         _TAG_JPEG_INTERCHANGE_LENGTH,
         _TAG_EXIF_IFD_POINTER,
         _TAG_DATETIME_ORIGINAL,
+        _TAG_DATETIME_DIGITIZED,
         _TAG_DNG_VERSION,
     }
 )
@@ -328,6 +332,85 @@ def _find_preview_span_fp(
     return best_off, best_len
 
 
+def _extract_jpeg_app1_exif(
+    fp: BinaryIO, file_size: int, jpeg_off: int, jpeg_len: int
+) -> tuple[str, str, int]:
+    """Seek into an embedded JPEG and parse its APP1 Exif TIFF block without full decoding."""
+    if jpeg_off <= 0 or jpeg_len < 4 or jpeg_off >= file_size:
+        return "", "", 1
+    fp.seek(jpeg_off)
+    buf = fp.read(min(jpeg_len, 65536))
+    if len(buf) < 4 or buf[:2] != b"\xff\xd8":
+        return "", "", 1
+
+    pos = 2
+    buf_len = len(buf)
+    while pos < buf_len:
+        if buf[pos] != 0xFF:
+            pos += 1
+            continue
+        while pos < buf_len and buf[pos] == 0xFF:
+            pos += 1
+        if pos >= buf_len:
+            break
+        marker = buf[pos]
+        pos += 1
+        if marker in (0xD9, 0xDA):  # EOI or SOS
+            break
+        if marker == 0x01 or 0xD0 <= marker <= 0xD8:
+            continue
+        if pos + 2 > buf_len:
+            break
+        seg_len = struct.unpack(">H", buf[pos : pos + 2])[0]
+        if seg_len < 2 or pos + seg_len > buf_len:
+            break
+        payload = buf[pos + 2 : pos + seg_len]
+        pos += seg_len
+
+        if marker == 0xE1 and payload.startswith(b"Exif\x00\x00"):
+            tiff_bytes = payload[6:]
+            if len(tiff_bytes) < 8:
+                continue
+            magic = tiff_bytes[:4]
+            if magic == b"II\x2a\x00":
+                endian = "<"
+            elif magic == b"MM\x00\x2a":
+                endian = ">"
+            else:
+                continue
+            ifd0_offset = struct.unpack(f"{endian}I", tiff_bytes[4:8])[0]
+            tfp = io.BytesIO(tiff_bytes)
+            ifd0, _ = _parse_ifd_fp(tfp, len(tiff_bytes), endian, ifd0_offset)
+            if not ifd0:
+                continue
+            exif_tags: dict[int, Any] = {}
+            exif_off = ifd0.get(_TAG_EXIF_IFD_POINTER)
+            if isinstance(exif_off, int) and 0 < exif_off < len(tiff_bytes):
+                exif_tags, _ = _parse_ifd_fp(tfp, len(tiff_bytes), endian, exif_off)
+
+            make = str(ifd0.get(_TAG_MAKE, "") or "").strip()
+            model = str(ifd0.get(_TAG_MODEL, "") or "").strip()
+            camera_model = (
+                f"{make} {model}".strip()
+                if make and not model.upper().startswith(make.upper())
+                else (model or make)
+            )
+            captured_at = str(
+                exif_tags.get(_TAG_DATETIME_ORIGINAL)
+                or exif_tags.get(_TAG_DATETIME_DIGITIZED)
+                or ifd0.get(_TAG_DATETIME)
+                or ""
+            ).strip()
+            raw_orientation = ifd0.get(_TAG_ORIENTATION, 1)
+            orientation = (
+                int(raw_orientation)
+                if isinstance(raw_orientation, int) and 1 <= raw_orientation <= 8
+                else 1
+            )
+            return camera_model, captured_at, orientation
+    return "", "", 1
+
+
 def _inspect_raw_file_cached(path_str: str, mtime_ns: int, file_size: int) -> RawFileInspection:
     del mtime_ns  # part of LRU cache key
     path = Path(path_str)
@@ -336,20 +419,39 @@ def _inspect_raw_file_cached(path_str: str, mtime_ns: int, file_size: int) -> Ra
 
     try:
         with path.open("rb") as fp:
-            # Fujifilm RAF header: magic "FUJIFILMCCD-RAW " + JPEG offset/len at bytes 84..92
+            # Fujifilm RAF header: magic "FUJIFILMCCD-RAW ", model at 28..60, JPEG offset/len at 84..92
             if ext == "RAF":
                 header = fp.read(160)
                 if len(header) >= 92 and header[:16] == b"FUJIFILMCCD-RAW ":
                     jpeg_off, jpeg_len = struct.unpack(">II", header[84:92])
                     has_prev = _is_jpeg_soi_at(fp, file_size, jpeg_off, jpeg_len)
+                    camera_model = ""
+                    captured_at = ""
+                    orientation = 1
+                    if has_prev:
+                        camera_model, captured_at, orientation = _extract_jpeg_app1_exif(
+                            fp, file_size, jpeg_off, jpeg_len
+                        )
+                    if not camera_model:
+                        hdr_model = (
+                            header[28:60].split(b"\x00", 1)[0].decode("ascii", errors="ignore").strip()
+                        )
+                        if hdr_model:
+                            camera_model = (
+                                hdr_model
+                                if hdr_model.upper().startswith("FUJI")
+                                else f"FUJIFILM {hdr_model}"
+                            )
+                        else:
+                            camera_model = "FUJIFILM"
                     return RawFileInspection(
                         ext=ext,
                         importable=False,
                         unsupported_reason="UNSUPPORTED_FORMAT",
-                        camera_model="Fujifilm",
-                        captured_at="",
+                        camera_model=camera_model,
+                        captured_at=captured_at,
                         has_preview=has_prev,
-                        orientation=1,
+                        orientation=orientation,
                         preview_offset=jpeg_off if has_prev else 0,
                         preview_length=jpeg_len if has_prev else 0,
                     )
@@ -357,7 +459,7 @@ def _inspect_raw_file_cached(path_str: str, mtime_ns: int, file_size: int) -> Ra
                     ext=ext,
                     importable=False,
                     unsupported_reason="UNSUPPORTED_FORMAT",
-                    camera_model="Fujifilm",
+                    camera_model="FUJIFILM",
                     captured_at="",
                     has_preview=False,
                     orientation=1,
@@ -465,7 +567,12 @@ def _inspect_raw_file_cached(path_str: str, mtime_ns: int, file_size: int) -> Ra
                 if make and not model.upper().startswith(make.upper())
                 else (model or make)
             )
-            captured_at = str(exif_tags.get(_TAG_DATETIME_ORIGINAL, "") or "").strip()
+            captured_at = str(
+                exif_tags.get(_TAG_DATETIME_ORIGINAL)
+                or exif_tags.get(_TAG_DATETIME_DIGITIZED)
+                or ifd0.get(_TAG_DATETIME)
+                or ""
+            ).strip()
             raw_orientation = ifd0.get(_TAG_ORIENTATION, 1)
             orientation = (
                 int(raw_orientation)

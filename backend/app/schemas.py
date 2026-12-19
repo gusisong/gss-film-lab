@@ -638,6 +638,7 @@ class VaultFileEntry(BaseModel):
     importable: bool
     unsupported_reason: str | None = None
     camera_model: str = ""
+    camera_label: str = ""
     captured_at: str = ""
     capture_date: str = ""
     sha256: str | None = None
