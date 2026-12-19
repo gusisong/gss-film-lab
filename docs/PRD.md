@@ -260,11 +260,11 @@ print_dirty ──(点击「重冲此张 24MP」)──────────�
 
 ### 6.6 RAW Library（统一权威 `RawFiles` 总库、自动归档与时间轴选片）
 * `GET /api/v1/vault/roots`：返回唯一只读权威根 `raw_library`（`/raw_library`，对应宿主机 `~/RawFiles`）。
-* `GET /api/v1/vault/timeline?roll_id=...&filter=all|new&sync=true`：按需立即巡检 `~/RawFiles/_Inbox/` 自动归档至 `Image/YYYY/YYYY-MM-DD/`（全局 `SHA-256` 去重、撞名加 `_<sha8>`），返回按拍摄日期倒序分组的 RAW 资产列表与 `IN ROLL`/`LOADED` 状态（`filter=new` 自动隐藏已入卷资产）。
-* `GET /api/v1/vault/browse?root=raw_library&path=...&roll_id=...`：只读浏览 `RawFiles/` 物理目录树（`Image/`、`Scan/`、`_Inbox/`），与时间轴共用 `SHA-256` 1:1 状态匹配。
-* `GET /api/v1/vault/thumb?root=raw_library&path=...&size=320|1200&v=...`：按需 `seek()` 提取内嵌彩色 JPEG 预览并落盘缓存至 `/data/vault_cache/`（全局 `Semaphore(2)` 限流）。
+* `GET /api/v1/vault/timeline?roll_id=...&filter=all|new&camera=...&sync=true`：按需立即巡检 `~/RawFiles/_Inbox/` 自动归档至 `Image/YYYY/YYYY-MM-DD/`（全局 `SHA-256` 去重、撞名加 `_<sha8>`），返回按拍摄日期倒序分组的 RAW 资产列表、归一化多相机筛选列表（含 `camera_label` 与 `FUJIFILM X100V` 等完整短名）及 `IN ROLL`/`LOADED` 状态（`filter=new` 自动隐藏已入卷资产）。
+* `GET /api/v1/vault/browse?root=raw_library&path=...&roll_id=...&camera=...`：只读浏览 `RawFiles/` 物理目录树（`Image/`、`Scan/`、`_Inbox/`），与时间轴共用 `SHA-256` 1:1 状态匹配及多相机过滤。
+* `GET /api/v1/vault/thumb?root=raw_library&path=...&size=320|1200&v=...`：按需 `seek()` 提取内嵌彩色 JPEG 预览并落盘缓存至 `/data/vault_cache/`（全局 `Semaphore(2)` 限流）；Fujifilm `.RAF` 同步经 `APP1 Exif` 纯 `seek()` 解析真实机型、拍摄时间与方向。
 * `POST /api/v1/vault/import`：批量将选中 Leica M10 DNG 按自然排序导入目标卷（同卷严格按 `SHA-256` 禁重，跨卷允许重选冲扫，共用 36 帧拆卷与潜影生成）。
-* *注*：`POST /api/v1/uploads/{session_id}/complete`（手机应急直传）自动将原片同步归档至 `RawFiles/Image/YYYY/YYYY-MM-DD/`；Film Lab 前端对 `RawFiles` 严格只读，不提供删除原片或建目录写接口。
+* *注*：`POST /api/v1/uploads/{session_id}/complete`（手机应急直传，仅由 `RAW LIBRARY` 顶栏无文字硬件微键触发）自动将原片同步归档至 `RawFiles/Image/YYYY/YYYY-MM-DD/`；Film Lab 前端对 `RawFiles` 严格只读，不提供删除原片或建目录写接口。1200px 放大预览灯箱支持横向滑动切图与动效、相邻帧预加载、紧凑两行元数据顶栏及 `□`/`☑` 等高拟物底栏 + 常驻超薄 `N SEL · +N ROLL(S)` 眉栏。
 
 ---
 

@@ -113,6 +113,11 @@
 - **EXIF 与 `recipe.json` 完整溯源**：24MP `sRGB` ICC 终稿经 `ExifTool` 完整继承机身/镜头 EXIF，并落盘伴生 `.recipe.json`（含 `engine_commit` 与 `profile_hash`）。
 - **按需 `35MM` / `PAPER` 交付与 Immich 零空间导出**：Print Box 默认直存 `FULL` 无齿孔纯净母版至 Apple 相册，支持单张按需切换后台低优先级预合成的 `35MM` 齿孔版（Pillow 全分辨率合成与实时预览 1:1 一致）与 `PAPER` 相纸白边版；`~/film-lab-data/immich-prints/<roll_slug>/` 通过同盘 POSIX 硬链接单向对接 Immich External Library。
 
+### 统一 `RawFiles` 总库与旅行 SD 卡零流量入库（`ADR-030`）
+- **单一权威母带库（`~/RawFiles`）**：旅行途中通过 Tailscale SFTP / SMB 传回的原片统一落地 `~/RawFiles/_Inbox/`（Immich 外部库已配置 `**/_Inbox` / `**/_Inbox/**` 排除规则）。后台 60s 低功耗巡检与刷新同步（`raw_library.py`）将传输稳定文件原子归档至符合 Lightroom 规范的 `Image/YYYY/YYYY-MM-DD/` 目录，并执行全局 `SHA-256` 1:1 内容级去重与撞名 `_<sha8>` 防覆盖；手机端应急直传自动归档至同一目录体系。
+- **零解码 Seek EXIF 索引与多相机对齐**：基于 SQLite 持久化索引（`Alembic 0005_raw_library_index`），`dng_validator.py` 仅通过纯 `seek()` 提取 Leica M10 `.DNG`、Sony `.ARW` 与 Fujifilm `.RAF`（`APP1 Exif`，如 `FUJIFILM X100V`）的机型、拍摄时间、方向及内嵌彩色预览，宿主机零重型 RAW 解码。
+- **严格只读时间轴与 1200px 滑动检焦灯箱**：`RAW LIBRARY` 默认打开 `TIMELINE`（零缝隙吸顶日期条、`YY.MM.DD` 年月日精准速跳胶囊、横向多相机筛选条、`ALL`/`NEW` 过滤、`IN ROLL`/`LOADED` 区分态，并保留 `FOLDERS` 目录视图）；点击放大进入 Portal 1200px 检焦灯箱，支持 `1:1` 横向跟手滑切与方向动效、相邻帧预加载、紧凑两行元数据顶栏、常驻超薄 `N SEL · +N ROLL(S)` 装卷眉栏以及等高 `42px` 黑铬拟物按键（空心框 `□` → 香槟金 `☑`）。
+
 ### 成本账本熔断与安全删卷闭环
 - **Modal 账本与 80%/90% 熔断**：精确核算计算耗时、冷启动与缩容窗口摊销费用，支持官方账单对齐校准与 `90%` 自动熔断停机保护。
 - **GitHub 式非空整卷安全删除（`DELETE ROLL`）**：仅限卷详情右上角 `···` 菜单底部入口，拦截活跃任务（`409 ACTIVE_JOBS_RUNNING`）并要求严格输入完整卷名确认，单事务原子删库（完整保留 `modal_usage_ledger` 计费账本）后通过 `.deleting_<uuid>` 原子重命名清理磁盘目录。
@@ -171,7 +176,8 @@ PYTHONPATH=. .venv/bin/pytest modal_worker/tests/ -q
 ## 治理文档导航
 
 * [`docs/PRD.md`](./docs/PRD.md) — 产品需求规格、严格裁剪边界、REST v1 契约与验收标准
-* [`docs/DECISIONS.md`](./docs/DECISIONS.md) — 关键架构决策记录（`ADR-001` 至 `ADR-024`）
+* [`docs/DECISIONS.md`](./docs/DECISIONS.md) — 关键架构决策记录（`ADR-001` 至 `ADR-030`）
+* [`docs/ROADMAP_DESIGN_SYSTEM.md`](./docs/ROADMAP_DESIGN_SYSTEM.md) — Stage 3 待办：将 `RAW LIBRARY` 拟物设计语言与交互原语复用到全站界面
 * [`docs/PWA_UX_AND_QA_GUIDE.md`](./docs/PWA_UX_AND_QA_GUIDE.md) — PWA 零汉字光学器材美学、手势交互规范与 QA Gate 清单
 * [`docs/STAGE_2D7_SPEC.md`](./docs/STAGE_2D7_SPEC.md) — Stage 2D-7 暗房光学融合、PrintFile 35-6B、ISO 1007 纠偏与 4× 观片器规格说明书
 * [`docs/FILM_STOCK_BASELINE_AUDIT.md`](./docs/FILM_STOCK_BASELINE_AUDIT.md) — 27 款胶卷 `noahhaasis/negs` 基线审计、官方手册交叉检验与 Stage 2F/2G 标定报告归档（`docs/references/`）
@@ -188,5 +194,7 @@ PYTHONPATH=. .venv/bin/pytest modal_worker/tests/ -q
 | **阶段 2E（AI 阅卷手记与实测 QA）** | 整卷 `1260×840` 彩色联系表 + 中性盲测多模型容灾推荐（`PRINTER'S NOTE` + 自托管 `KingHwaOldSong` 棉纸手记）、3 分片并发上传、24MP Retina 灯箱重采样、Pillow 全分辨率 35mm 齿孔合成与平视暗盒 PWA 图标 | **已完成** |
 | **阶段 2F（全库 27 卷横向标定）** | 完成 Matrix A–G 78 帧实拍标定并锁定 `house_calibration.json` v`0.8.0-stage2f-calibrated`：Fuji C-41 统一 `kodak_portra_endura`、散射全开 + 4 卷光晕白名单、27 卷 35mm 颗粒阶梯、`print` 专属色噪收敛（`contact` 强制归零）、E-6 灯箱高反差基线、24MP `8×`/`5.5×` 1:1 放大灯箱与 AI 顾问提示词同步 | **已完成** |
 | **阶段 2G（日光卷与 M10 曝光对齐）** | 完成 Matrix H1–H4 61 帧日光卷横向标定并固化 `v0.9.0-stage2g-daylight-calibrated`（`WORKER_VERSION 0.5.0`）：Leica M10 `prep.exposure_ev` 对齐（负片 `+0.85` / 反转片 `+0.65`）、关闭负片 `print_render.glare` 灰雾并开启 `scanner.white_correction`、温和过曝透传（`+0.15/+0.25 EV`）、保留 `grain.blur=0.89` 有机颗粒并将全部评测文档归档至 `docs/references/` | **已完成** |
-| **阶段 2C** | `mac-server` 同步部署、SQLite 热备、`mock` 清理与 `immich-prints/` 硬链接核验已完成；待 iPhone / iPad 真机验收 → 发布 **`v1.0.0`** Tag | **进行中（待真机 QA）** |
-| **阶段 3** | 长周期冷热归档、推送通知与多镜头标定 | 规划预留 |
+| **阶段 2H–2M（暗房提效、年鉴与夜光标定）** | 实装原生 `film35-cli`、单帧三联 `Test Strip`、D50 PrintFile 35-6B 联系表导出与 Immich `00_contact_sheet.jpg` 封面同步、收藏柜 `OPTICS` 与出片率年鉴、Portal 灯箱与 120Hz `PRINT LOG`、CSS/组件模块化拆分与 iPhone `390×844` Playwright 冒烟守卫（`v1.0.0-rc1`）以及 Vision3 `500T`/`200T` 夜光定标 | **已完成** |
+| **统一 `RAW LIBRARY`（`ADR-030`）** | 打通 Tailscale SFTP/SMB `~/RawFiles/_Inbox/` 自动归档（`Image/YYYY/YYYY-MM-DD/`）、`Alembic 0005` `SHA-256` 1:1 去重索引、DNG/ARW/RAF（`APP1 Exif`）纯 Seek EXIF 解析、多相机时间轴与 1200px 滑切检焦灯箱，并配置 Immich `_Inbox` 排除规则 | **已完成（已上线）** |
+| **阶段 2C** | `mac-server` 同步部署、SQLite 热备、`mock` 清理与 `immich-prints/` 硬链接核验已完成；待最终 iPhone / iPad 真机验收 → 发布 **`v1.0.0`** Tag | **进行中（待真机 QA）** |
+| **阶段 3** | 全站拟物设计语言统一（[`docs/ROADMAP_DESIGN_SYSTEM.md`](./docs/ROADMAP_DESIGN_SYSTEM.md)）、长周期冷热归档、推送通知与多镜头标定 | 规划预留 |
