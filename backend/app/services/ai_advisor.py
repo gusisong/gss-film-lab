@@ -1,16 +1,18 @@
 """Stage 2E AI Darkroom Printer's Note service.
 
-Builds full-roll 3x3 color contact sheets (up to 4 x 1800x1200 JPEGs for 36 frames)
+Builds full-roll 3x3 color contact sheets (up to 4 x 1260x840 JPEGs for 36 frames)
 from local embedded DNG previews (zero Modal GPU cost, never exposed to frontend),
 aggregates EXIF shooting telemetry, and routes vision inference through Gemini AI Studio
-with model-chain + DeepSeek OpenAI-compatible automatic failover.
+with model-chain failover (gemini-4-helium -> gemini-4-hydrogen -> gemini-3.8-flash).
 """
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import io
 import json
+import logging
 import statistics
 import struct
 import time
@@ -35,6 +37,12 @@ from app.schemas import (
 )
 from app.serializers import parse_exif_datetime
 from app.services.dng_validator import extract_color_preview_image
+
+logger = logging.getLogger("app.ai_advisor")
+
+_TRANSIENT_RETRY_BACKOFF_SECONDS = 2.0
+_TRANSIENT_RETRY_MAX_ELAPSED_SECONDS = 45.0
+_RETRYABLE_STATUS_CODES: frozenset[int] = frozenset({429, 500, 502, 503, 504})
 
 _VALID_RATINGS: set[str] = {"box", "over_2_3", "over_1"}
 _RATING_ALIASES: dict[str, str] = {
@@ -541,7 +549,7 @@ def _build_system_and_user_prompts(
         '    "selection_logic": "中文（约120-170字）：横向阐明三款推荐卷（首选/次选/备选）的选型与互补逻辑，以及对应 EI/PUSH 显影参数如何实际改变色彩/反差/暗部细节与颗粒（胶卷名用**双星号**包裹）。"\n'
         "  },\n"
         '  "recommendations": [\n'
-        '    {"tier": "primary", "stock_id": "...", "exposure_rating": "box|over_2_3|over_1", "process_mode": "normal|push_1|push_2", "note_en": "2-3 rich darkroom sentences (45-65 words) detailing highlight rolloff, shadow mood, color/grain character, and why this EI/PUSH fits the roll; wrap stock name in **double asterisks**.", "note_zh": "3-4句充实的中文暗房点评（90-135字），具体说明该卷高光滚落、暗部层次、色域/肤色与颗粒氛围，以及对应 EI/PUSH 配方贴合本卷光线的依据；胶卷名用**双星号**包裹。"},\n'
+        '    {"tier": "primary", "stock_id": "...", "exposure_rating": "box|over_2_3|over_1", "process_mode": "normal|push_1|push_2", "note_en": "1-2 concise darkroom sentences (25-35 words max) capturing highlight/shadow mood, color/grain character, and why this EI/PUSH fits; wrap stock name in **double asterisks**.", "note_zh": "1-2句精炼中文暗房点评（48-68字以内），点明高光/暗部色彩颗粒气质与 EI/PUSH 配方贴合本卷光线的依据；胶卷名用**双星号**包裹。"},\n'
         '    {"tier": "character", ...},\n'
         '    {"tier": "alternate", ...}\n'
         "  ]\n"
@@ -561,16 +569,18 @@ def _build_system_and_user_prompts(
 
 
 def _gemini_thinking_config(model: str, thinking_level: str) -> dict[str, Any] | None:
-    lvl = (thinking_level or "low").strip().lower()
+    lvl = (thinking_level or "high").strip().lower()
     m = model.strip().lower()
     if m.startswith("gemini-2.5") or m.startswith("gemini-2.0"):
         budget_map = {"off": 0, "minimal": 512, "low": 1024, "medium": 4096, "high": 8192}
-        return {"thinkingBudget": budget_map.get(lvl, 1024)}
+        if lvl == "off":
+            return {"thinkingBudget": 0}
+        return {"thinkingBudget": budget_map.get(lvl, 8192), "includeThoughts": False}
     if lvl == "off":
         return None
     if lvl not in {"minimal", "low", "medium", "high"}:
-        lvl = "low"
-    return {"thinkingLevel": lvl}
+        lvl = "high"
+    return {"thinkingLevel": lvl, "includeThoughts": False}
 
 
 def _build_gemini_payload(
@@ -786,7 +796,16 @@ async def _call_gemini(
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     url = f"{settings.gemini_api_base}/models/{model}:generateContent"
     body = _build_gemini_payload(sheets, system_prompt, user_prompt, model, thinking_level)
-    client_kwargs: dict[str, Any] = {"timeout": settings.ai_advisor_timeout_seconds}
+    timeout = httpx.Timeout(
+        connect=15.0,
+        write=30.0,
+        read=float(settings.ai_advisor_timeout_seconds),
+        pool=15.0,
+    )
+    client_kwargs: dict[str, Any] = {
+        "timeout": timeout,
+        "limits": httpx.Limits(max_keepalive_connections=0),
+    }
     if settings.gemini_http_proxy:
         client_kwargs["proxy"] = settings.gemini_http_proxy
 
@@ -806,71 +825,40 @@ async def _call_gemini(
     if not candidates:
         raise ValueError(f"Gemini returned no candidates: {data}")
     parts = (candidates[0].get("content") or {}).get("parts") or []
-    text_chunks = [str(p.get("text", "")) for p in parts if isinstance(p, dict) and p.get("text")]
+    text_chunks = [
+        str(p.get("text", ""))
+        for p in parts
+        if isinstance(p, dict) and p.get("text") and not p.get("thought")
+    ]
     if not text_chunks:
-        raise ValueError("Gemini candidate had no text content.")
+        raise ValueError("Gemini candidate had no non-thought text content.")
     raw_text = "\n".join(text_chunks)
     parsed = _extract_json_object(raw_text)
     usage = data.get("usageMetadata") or {}
     return parsed, {"usage_metadata": usage, "raw_response_text": raw_text}
 
 
-async def _call_deepseek(
-    settings: Settings,
-    model: str,
-    thinking_level: str,
-    sheets: list[bytes],
-    system_prompt: str,
-    user_prompt: str,
-) -> tuple[dict[str, Any], dict[str, Any]]:
-    url = f"{settings.deepseek_api_base}/chat/completions"
-    user_content: list[dict[str, Any]] = [
-        {
-            "type": "image_url",
-            "image_url": {
-                "url": "data:image/jpeg;base64," + base64.b64encode(sheet).decode("ascii")
-            },
-        }
-        for sheet in sheets
-    ]
-    user_content.append({"type": "text", "text": user_prompt})
+def _is_retryable_gemini_error(exc: Exception) -> bool:
+    if isinstance(exc, (httpx.RemoteProtocolError, httpx.ConnectError, httpx.ConnectTimeout)):
+        return True
+    if isinstance(exc, httpx.HTTPStatusError):
+        return exc.response.status_code in _RETRYABLE_STATUS_CODES
+    return False
 
-    body: dict[str, Any] = {
-        "model": model,
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_content},
-        ],
-        "response_format": {"type": "json_object"},
-        "temperature": 0.7,
-        "stream": False,
-    }
-    lvl = (thinking_level or "low").strip().lower()
-    if lvl != "off":
-        body["thinking"] = {"type": "enabled"}
-        body["reasoning_effort"] = "low" if lvl == "minimal" else lvl
 
-    async with httpx.AsyncClient(timeout=settings.ai_advisor_timeout_seconds) as client:
-        resp = await client.post(
-            url,
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {settings.deepseek_api_key}",
-            },
-            json=body,
-        )
-        resp.raise_for_status()
-        data = resp.json()
-
-    choices = data.get("choices") or []
-    if not choices:
-        raise ValueError(f"DeepSeek returned no choices: {data}")
-    raw_content = str((choices[0].get("message") or {}).get("content", ""))
-    parsed = _extract_json_object(raw_content)
-    return parsed, {
-        "usage_metadata": data.get("usage") or {},
-        "raw_response_text": raw_content,
-    }
+def _format_attempt_error(exc: Exception) -> str:
+    if isinstance(exc, httpx.HTTPStatusError):
+        snippet = ""
+        try:
+            payload = exc.response.json()
+            err_msg = (payload.get("error") or {}).get("message")
+            if err_msg:
+                snippet = str(err_msg)
+        except Exception:
+            snippet = exc.response.text
+        snippet = " ".join(snippet.split())[:200]
+        return f"HTTP {exc.response.status_code}: {snippet}" if snippet else f"HTTP {exc.response.status_code}"
+    return f"{type(exc).__name__}: {exc}"
 
 
 def _mock_recommendation(sheet_count: int, frame_count: int) -> AiRollRecommendation:
@@ -911,15 +899,12 @@ def _mock_recommendation(sheet_count: int, frame_count: int) -> AiRollRecommenda
                 exposure_rating="over_2_3",
                 process_mode="normal",
                 note_en=(
-                    "Clean daylight highlights and subtle warm skin tones across these frames call for "
-                    "**Kodak Vision3 50D** rated two-thirds over. Its gentle film shoulder holds bright "
-                    "sky and white plaster wall detail without clipping, while subtle fine-grain midtones "
-                    "and low-contrast shadow lift suit Summicron 35mm micro-contrast effortlessly."
+                    "Rated two-thirds over, **Kodak Vision3 50D** softens harsh daylight skies "
+                    "while keeping shaded stone open with fine grain and warm skin tones."
                 ),
                 note_zh=(
-                    "整卷日照通透、墙面高光与暗部建筑阴影反差较大，最适合以 **Kodak Vision3 50D** 过曝两档分之二常冲定调。"
-                    "先在线性阶段把阴影稳稳抬离趾部，再依靠 2383 电影印片温和舒展的亮部肩区滚落护住晴空细节，"
-                    "细腻的 50D 银盐颗粒与干净肤色能完美承接 35mm 镜头的通透质感。"
+                    "以 **Kodak Vision3 50D** 过曝 2/3 档常冲，抬亮暗部层次并柔化晴空高光，"
+                    "细腻颗粒契合 35mm 通透质感。"
                 ),
             ),
             AiStockRecommendationItem(
@@ -928,13 +913,12 @@ def _mock_recommendation(sheet_count: int, frame_count: int) -> AiRollRecommenda
                 exposure_rating="box",
                 process_mode="normal",
                 note_en=(
-                    "If you want to step outside familiar emulsions, **Kodak Aerocolor 2460** brings crisp "
-                    "aerial clarity and neutral whites that make reds and foliage pop with architectural poise. "
-                    "Keeping it at box speed preserves decisive street contrast, clean blue skies, and punchy signage."
+                    "Mask-free **Kodak Aerocolor 2460** at box speed delivers crisp whites, "
+                    "clean blues, and punchy reds for a bright, modern street look."
                 ),
                 note_zh=(
-                    "若想跳出常规人像负片的安全区，不妨试试 **Kodak Aerocolor 2460**——无橙色色罩的航空负片自带清澈纯净的白平衡与明快色彩分离，"
-                    "原速常冲即可让街景里的朱红鸟居、交通标识与翠绿树影显得格外精神，为日常旅拍注入罕见的冷静现代电影气息。"
+                    "**Kodak Aerocolor 2460** 原速常冲自带清澈白平衡与明快色彩分离，"
+                    "让街景红蓝与绿意显得格外精神。"
                 ),
             ),
             AiStockRecommendationItem(
@@ -943,13 +927,12 @@ def _mock_recommendation(sheet_count: int, frame_count: int) -> AiRollRecommenda
                 exposure_rating="box",
                 process_mode="normal",
                 note_en=(
-                    "Stripping color away reveals strong geometric light and shadow cadence across the sheet; "
-                    "**Fujifilm Acros 100 II** delivers deep velvety blacks, sculptural silver separation, "
-                    "and nearly grainless micro-tonality in shaded stone and sunlit asphalt alike."
+                    "Stripping color away, **Fujifilm Acros 100 II** brings velvety blacks "
+                    "and nearly grainless silver separation to strong afternoon geometry."
                 ),
                 note_zh=(
-                    "抽离色彩后，这组底片袋上的桥洞斜影、斑马线线条与明暗几何非常耐看；用 **Fujifilm Acros 100 II** 原速常冲、"
-                    "配 Ilford 2 号 RC 纸显影，能完整保留如丝绒般深邃的黑位与极细银盐过渡，把复杂光比收拢为沉静克制的黑白小品。"
+                    "抽离色彩后，**Fujifilm Acros 100 II** 原速常冲保留丝绒般黑位与极细银盐阶调，"
+                    "收拢复杂光比。"
                 ),
             ),
         ],
@@ -987,87 +970,115 @@ async def recommend_roll_stocks(
     )
     thinking_level = thinking_level_override or settings.gemini_thinking_level
 
-    routes: list[tuple[str, str]] = []
-    if provider_override == "deepseek":
-        if not settings.deepseek_api_key:
-            raise AiAdvisorError("DEEPSEEK_API_KEY is not configured.")
-        routes.append(("deepseek", model_override or settings.deepseek_model))
-    elif provider_override == "gemini":
+    routes: list[str] = []
+    if provider_override == "gemini":
         if not settings.gemini_api_key:
             raise AiAdvisorError("GEMINI_API_KEY is not configured.")
-        routes.append(("gemini", model_override or settings.gemini_models[0]))
+        routes.append(model_override or settings.gemini_models[0])
     elif model_override:
-        if model_override.lower().startswith("deepseek"):
-            routes.append(("deepseek", model_override))
-        else:
-            routes.append(("gemini", model_override))
+        if not settings.gemini_api_key:
+            raise AiAdvisorError("GEMINI_API_KEY is not configured.")
+        routes.append(model_override)
     else:
-        gemini_routes = [
-            ("gemini", m) for m in settings.gemini_models if settings.gemini_api_key
-        ]
-        deepseek_routes = (
-            [("deepseek", settings.deepseek_model)] if settings.deepseek_api_key else []
-        )
-        if settings.ai_advisor_primary == "deepseek":
-            routes.extend(deepseek_routes)
-            routes.extend(gemini_routes)
-        else:
-            routes.extend(gemini_routes)
-            routes.extend(deepseek_routes)
+        if settings.gemini_api_key:
+            routes.extend(settings.gemini_models)
 
     if not routes:
-        raise AiAdvisorError(
-            "No AI advisor API keys configured (set GEMINI_API_KEY or DEEPSEEK_API_KEY)."
-        )
+        raise AiAdvisorError("GEMINI_API_KEY is not configured.")
+
+    payload_kb = round(sum(len(s) for s in sheets) / 1024.0, 1)
+    logger.info(
+        "AI advisor request start: roll=%r frames=%d sheets=%d payload_kb=%.1f "
+        "thinking_level=%s proxy=%s routes=%s",
+        roll_title,
+        len(frames),
+        len(sheets),
+        payload_kb,
+        thinking_level,
+        bool(settings.gemini_http_proxy),
+        routes,
+    )
 
     attempts: list[dict[str, Any]] = []
     t_start = time.monotonic()
-    for idx, (provider, model) in enumerate(routes):
-        t_call = time.monotonic()
-        try:
-            if provider == "gemini":
+    for model_idx, model in enumerate(routes):
+        for try_idx in range(2):
+            t_call = time.monotonic()
+            try:
                 raw_obj, meta = await _call_gemini(
                     settings, model, thinking_level, sheets, system_prompt, user_prompt
                 )
-            else:
-                raw_obj, meta = await _call_deepseek(
-                    settings, model, thinking_level, sheets, system_prompt, user_prompt
+                rec = _normalize_recommendations(
+                    raw_obj,
+                    provider_used="gemini",
+                    model_used=model,
+                    fallback_used=model_idx > 0,
+                    sheet_count=len(sheets),
+                    frame_count=len(frames),
                 )
-
-            rec = _normalize_recommendations(
-                raw_obj,
-                provider_used=provider,
-                model_used=model,
-                fallback_used=idx > 0,
-                sheet_count=len(sheets),
-                frame_count=len(frames),
-            )
-            attempts.append(
-                {
-                    "provider": provider,
-                    "model": model,
-                    "ok": True,
-                    "elapsed_s": round(time.monotonic() - t_call, 3),
+                elapsed_s = round(time.monotonic() - t_call, 3)
+                attempts.append(
+                    {
+                        "provider": "gemini",
+                        "model": model,
+                        "try": try_idx + 1,
+                        "ok": True,
+                        "elapsed_s": elapsed_s,
+                    }
+                )
+                logger.info(
+                    "AI advisor succeeded: roll=%r model=%s fallback=%s try=%d "
+                    "elapsed_s=%.2f total_s=%.2f usage=%s",
+                    roll_title,
+                    model,
+                    model_idx > 0,
+                    try_idx + 1,
+                    elapsed_s,
+                    round(time.monotonic() - t_start, 2),
+                    meta.get("usage_metadata"),
+                )
+                return rec, {
+                    "elapsed_seconds": round(time.monotonic() - t_start, 3),
+                    "attempts": attempts,
+                    "system_prompt": system_prompt,
+                    "user_prompt": user_prompt,
+                    **meta,
                 }
-            )
-            return rec, {
-                "elapsed_seconds": round(time.monotonic() - t_start, 3),
-                "attempts": attempts,
-                "system_prompt": system_prompt,
-                "user_prompt": user_prompt,
-                **meta,
-            }
-        except Exception as exc:
-            attempts.append(
-                {
-                    "provider": provider,
-                    "model": model,
-                    "ok": False,
-                    "error": f"{type(exc).__name__}: {exc}",
-                    "elapsed_s": round(time.monotonic() - t_call, 3),
-                }
-            )
-            continue
+            except Exception as exc:
+                elapsed_s = round(time.monotonic() - t_call, 3)
+                err_msg = _format_attempt_error(exc)
+                will_retry = (
+                    try_idx == 0
+                    and _is_retryable_gemini_error(exc)
+                    and elapsed_s < _TRANSIENT_RETRY_MAX_ELAPSED_SECONDS
+                )
+                attempts.append(
+                    {
+                        "provider": "gemini",
+                        "model": model,
+                        "try": try_idx + 1,
+                        "ok": False,
+                        "error": err_msg,
+                        "elapsed_s": elapsed_s,
+                    }
+                )
+                logger.warning(
+                    "AI advisor attempt failed: roll=%r model=%s try=%d elapsed_s=%.2f "
+                    "will_retry=%s error=%s",
+                    roll_title,
+                    model,
+                    try_idx + 1,
+                    elapsed_s,
+                    will_retry,
+                    err_msg,
+                )
+                if will_retry:
+                    if _TRANSIENT_RETRY_BACKOFF_SECONDS > 0:
+                        await asyncio.sleep(_TRANSIENT_RETRY_BACKOFF_SECONDS)
+                    continue
+                break
 
-    summary = "; ".join(f"{a['provider']}/{a['model']}: {a.get('error')}" for a in attempts)
+    summary = "; ".join(
+        f"{a['provider']}/{a['model']}#{a.get('try', 1)}: {a.get('error')}" for a in attempts
+    )
     raise AiAdvisorError(f"All AI advisor routes failed ({summary})")

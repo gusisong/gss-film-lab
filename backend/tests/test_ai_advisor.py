@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from app.config import Settings
+from app.services import ai_advisor
 from app.services.ai_advisor import (
     _build_gemini_payload,
     _build_system_and_user_prompts,
@@ -91,6 +92,8 @@ def test_color_contact_sheets_chunking_up_to_36_frames(tmp_path: Path) -> None:
     assert "+0.15 EV" in sys_prompt
     assert "0.11.0-stage2m-night-calibrated" in sys_prompt
     assert "Measured Luminance Telemetry" in sys_prompt
+    assert "25-35 words max" in sys_prompt
+    assert "48-68字以内" in sys_prompt
     assert "kodak_aerocolor_iv_2460 | Kodak Aerocolor 100 | C-41 Color Negative" in usr_prompt
 
 
@@ -137,35 +140,58 @@ def test_build_calibration_prompt_summary_reads_custom_json_and_falls_back(tmp_p
 
 
 def test_gemini_thinking_config_version_aware() -> None:
-    p3 = _build_gemini_payload(
-        [b"jpeg"], "sys", "usr", "gemini-4-hydrogen", "high"
+    for model in ("gemini-4-helium", "gemini-4-hydrogen", "gemini-3.8-flash"):
+        p = _build_gemini_payload([b"jpeg"], "sys", "usr", model, "high")
+        tc = p["generationConfig"]["thinkingConfig"]
+        assert tc == {"thinkingLevel": "high", "includeThoughts": False}
+        assert "thinkingBudget" not in tc
+
+    p25_high = _build_gemini_payload([b"jpeg"], "sys", "usr", "gemini-2.5-flash", "high")
+    assert p25_high["generationConfig"]["thinkingConfig"] == {
+        "thinkingBudget": 8192,
+        "includeThoughts": False,
+    }
+
+    p25_low = _build_gemini_payload([b"jpeg"], "sys", "usr", "gemini-2.5-flash", "low")
+    assert p25_low["generationConfig"]["thinkingConfig"] == {
+        "thinkingBudget": 1024,
+        "includeThoughts": False,
+    }
+
+
+def test_settings_defaults_helium_hydrogen_flash_no_deepseek(monkeypatch) -> None:
+    monkeypatch.delenv("GEMINI_MODEL", raising=False)
+    monkeypatch.delenv("GEMINI_THINKING_LEVEL", raising=False)
+    monkeypatch.delenv("AI_ADVISOR_PRIMARY", raising=False)
+    s = Settings.from_env()
+    assert s.gemini_models == (
+        "gemini-4-helium",
+        "gemini-4-hydrogen",
+        "gemini-3.8-flash",
     )
-    tc3 = p3["generationConfig"]["thinkingConfig"]
-    assert tc3 == {"thinkingLevel": "high"}
-    assert "includeThoughts" not in tc3
-    assert "thinkingBudget" not in tc3
+    assert s.gemini_thinking_level == "high"
+    assert s.ai_advisor_primary == "gemini"
+    assert not hasattr(s, "deepseek_api_key")
 
-    p25 = _build_gemini_payload([b"jpeg"], "sys", "usr", "gemini-2.5-flash", "low")
-    tc25 = p25["generationConfig"]["thinkingConfig"]
-    assert tc25 == {"thinkingBudget": 1024}
-    assert "thinkingLevel" not in tc25
+    monkeypatch.setenv("AI_ADVISOR_PRIMARY", "deepseek")
+    assert Settings.from_env().ai_advisor_primary == "gemini"
 
 
-def test_ai_advisor_failover_gemini_to_deepseek_and_e6_sanitization(
+def test_ai_advisor_gemini_chain_failover_retry_and_e6_sanitization(
     tmp_path: Path, monkeypatch
 ) -> None:
+    monkeypatch.setattr(ai_advisor, "_TRANSIENT_RETRY_BACKOFF_SECONDS", 0.0)
     settings = replace(
         Settings.from_env(),
         data_root=tmp_path,
         ai_advisor_primary="gemini",
         gemini_api_key="test-gemini-key",
-        gemini_models=("gemini-4-hydrogen", "gemini-3.8-flash"),
-        deepseek_api_key="test-deepseek-key",
-        deepseek_model="deepseek-flash",
+        gemini_models=("gemini-4-helium", "gemini-4-hydrogen", "gemini-3.8-flash"),
+        gemini_thinking_level="high",
     )
 
     calls: list[str] = []
-    deepseek_bodies: list[dict[str, object]] = []
+    bodies: list[dict[str, object]] = []
     orig_async_client = httpx.AsyncClient
 
     valid_json = json.dumps(
@@ -201,7 +227,7 @@ def test_ai_advisor_failover_gemini_to_deepseek_and_e6_sanitization(
                     "note_en": "Graphic shadows suit **Ilford HP5 Plus** pushed one stop.",
                     "note_zh": "光影几何感强，可用 **Ilford HP5 Plus** 迫冲一档。",
                 },
-            ]
+            ],
         }
     )
 
@@ -210,14 +236,29 @@ def test_ai_advisor_failover_gemini_to_deepseek_and_e6_sanitization(
             def _handler(request: httpx.Request) -> httpx.Response:
                 url = str(request.url)
                 calls.append(url)
+                bodies.append(json.loads(request.content.decode("utf-8")))
+                if "gemini-4-helium" in url:
+                    return httpx.Response(
+                        503,
+                        json={"error": {"message": "This model is currently experiencing high demand."}},
+                    )
                 if "gemini-4-hydrogen" in url:
-                    return httpx.Response(429, json={"error": {"message": "quota exceeded"}})
-                if "gemini-3.8-flash" in url:
                     raise httpx.ReadTimeout("timeout", request=request)
-                deepseek_bodies.append(json.loads(request.content.decode("utf-8")))
                 return httpx.Response(
                     200,
-                    json={"choices": [{"message": {"content": valid_json}}], "usage": {"total_tokens": 900}},
+                    json={
+                        "candidates": [
+                            {
+                                "content": {
+                                    "parts": [
+                                        {"thought": True, "text": "internal thought {broken json"},
+                                        {"text": valid_json},
+                                    ]
+                                }
+                            }
+                        ],
+                        "usageMetadata": {"totalTokenCount": 900},
+                    },
                 )
 
             kwargs["transport"] = httpx.MockTransport(_handler)
@@ -248,14 +289,20 @@ def test_ai_advisor_failover_gemini_to_deepseek_and_e6_sanitization(
         )
     )
 
-    assert len(calls) == 3
-    assert rec.provider_used == "deepseek"
-    assert rec.model_used == "deepseek-flash"
+    # helium retried once on fast 503, hydrogen NOT retried on ReadTimeout, 3.8-flash succeeds
+    assert len(calls) == 4
+    assert "gemini-4-helium" in calls[0]
+    assert "gemini-4-helium" in calls[1]
+    assert "gemini-4-hydrogen" in calls[2]
+    assert "gemini-3.8-flash" in calls[3]
+    for body in bodies:
+        gen_cfg = body["generationConfig"]
+        assert isinstance(gen_cfg, dict)
+        assert gen_cfg["thinkingConfig"] == {"thinkingLevel": "high", "includeThoughts": False}
+    assert rec.provider_used == "gemini"
+    assert rec.model_used == "gemini-3.8-flash"
     assert rec.fallback_used is True
-    assert len(meta["attempts"]) == 3
-    assert deepseek_bodies[0]["thinking"] == {"type": "enabled"}
-    assert deepseek_bodies[0]["reasoning_effort"] == "high"
-    assert deepseek_bodies[0]["stream"] is False
+    assert len(meta["attempts"]) == 4
     assert rec.master_journal is not None
     assert "ISO 100" in rec.master_journal.exposure_assessment
     assert rec.master_journal.frame_notes == []

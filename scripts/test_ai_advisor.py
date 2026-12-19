@@ -214,7 +214,7 @@ def main() -> None:
         "--provider",
         type=str,
         default=None,
-        choices=["gemini", "deepseek", "mock"],
+        choices=["gemini", "mock"],
         help="Force a single provider route",
     )
     parser.add_argument("--model", type=str, default=None, help="Override model ID")

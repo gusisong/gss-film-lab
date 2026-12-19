@@ -95,7 +95,7 @@ Powered by [`noahhaasis/negs`](https://github.com/noahhaasis/negs) (`spektrafilm
 
 ### AI Darkroom Printer's Note (`PRINTER'S NOTE` · Stage 2E)
 - **Zero-GPU Whole-Roll Visual Inspection**: Extracts embedded DNG previews locally into up to four `1260×840` 3×3 color contact sheets stamped with frame numbers and `MM-DD HH:MM` timestamps—zero Modal GPU spend.
-- **Unbiased Multi-Model Failover & Cache**: Uses neutral, zero-bias darkroom prompts with automatic failover (`gemini-4-hydrogen` → `gemini-3.8-flash` → `deepseek-flash`), cached in SQLite (`Alembic 0004_stage2e_ai_advisor`).
+- **Unbiased Multi-Model Failover & Cache**: Uses neutral, zero-bias darkroom prompts with automatic Gemini failover (`gemini-4-helium` → `gemini-4-hydrogen` → `gemini-3.8-flash`, `thinkingLevel=high`, `includeThoughts=false`), cached in SQLite (`Alembic 0004_stage2e_ai_advisor`).
 - **Tactile Card Deck & Tri-Fold Cotton Log**: Presents a snap deck (`CHARACTER` | `★ BEST MATCH` | `CONTRAST`), an unfoldable `240gsm` cotton-paper `DARKROOM PRINT LOG` (self-hosted 395-subset `KingHwaOldSong` with tri-fold crease lighting and per-frame EV/filter notes), and a three-state one-tap recipe apply bar (`DEV RECIPE` / `RE-ROLL` / `APPLIED`).
 
 ### PrintFile 35-6B Progressive Darkroom Workflow & Physical Cabinet Lock

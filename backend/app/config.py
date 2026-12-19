@@ -72,13 +72,14 @@ class Settings:
     modal_proxy_cooldown_seconds: int = 300
     ai_advisor_primary: str = "gemini"
     gemini_api_key: str = ""
-    gemini_models: tuple[str, ...] = ("gemini-4-hydrogen", "gemini-3.8-flash")
+    gemini_models: tuple[str, ...] = (
+        "gemini-4-helium",
+        "gemini-4-hydrogen",
+        "gemini-3.8-flash",
+    )
     gemini_api_base: str = "https://generativelanguage.googleapis.com/v1beta"
     gemini_thinking_level: str = "high"
     gemini_http_proxy: str = ""
-    deepseek_api_key: str = ""
-    deepseek_model: str = "deepseek-flash"
-    deepseek_api_base: str = "https://api.deepseek.com"
     ai_advisor_timeout_seconds: int = 150
     modal_staging_cache_ttl_seconds: int = 2700
     house_calibration_path: Path | None = None
@@ -134,12 +135,15 @@ class Settings:
         raw_immich_border = os.environ.get("IMMICH_EXPORT_BORDER", "none").strip().lower()
         immich_export_border = "35mm" if raw_immich_border == "35mm" else "none"
         raw_gemini_models = os.environ.get(
-            "GEMINI_MODEL", "gemini-4-hydrogen,gemini-3.8-flash"
+            "GEMINI_MODEL", "gemini-4-helium,gemini-4-hydrogen,gemini-3.8-flash"
         )
         gemini_models = tuple(m.strip() for m in raw_gemini_models.split(",") if m.strip()) or (
+            "gemini-4-helium",
             "gemini-4-hydrogen",
             "gemini-3.8-flash",
         )
+        raw_ai_primary = os.environ.get("AI_ADVISOR_PRIMARY", "gemini").strip().lower()
+        ai_advisor_primary = raw_ai_primary if raw_ai_primary in {"gemini", "mock"} else "gemini"
         raw_thinking = os.environ.get("GEMINI_THINKING_LEVEL", "high").strip().lower()
         gemini_thinking_level = (
             raw_thinking
@@ -194,8 +198,7 @@ class Settings:
             modal_proxy_cooldown_seconds=max(
                 10, _env_int("MODAL_PROXY_COOLDOWN_SECONDS", 300)
             ),
-            ai_advisor_primary=os.environ.get("AI_ADVISOR_PRIMARY", "gemini").strip().lower()
-            or "gemini",
+            ai_advisor_primary=ai_advisor_primary,
             gemini_api_key=os.environ.get("GEMINI_API_KEY", "").strip(),
             gemini_models=gemini_models,
             gemini_api_base=os.environ.get(
@@ -205,14 +208,6 @@ class Settings:
             .rstrip("/"),
             gemini_thinking_level=gemini_thinking_level,
             gemini_http_proxy=os.environ.get("GEMINI_HTTP_PROXY", "").strip(),
-            deepseek_api_key=os.environ.get("DEEPSEEK_API_KEY", "").strip(),
-            deepseek_model=os.environ.get("DEEPSEEK_MODEL", "deepseek-flash").strip()
-            or "deepseek-flash",
-            deepseek_api_base=os.environ.get(
-                "DEEPSEEK_API_BASE", "https://api.deepseek.com"
-            )
-            .strip()
-            .rstrip("/"),
             ai_advisor_timeout_seconds=max(
                 5, _env_int("AI_ADVISOR_TIMEOUT_SECONDS", 150)
             ),

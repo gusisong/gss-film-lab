@@ -307,3 +307,14 @@
   4. **低调拟物手机上传微键与空卷加载按钮精修**：移除全新空 6×6 底片袋右下角的手机上传按钮，统一收敛在 `RAW LIBRARY` 顶栏保留无文字的黑铬拉丝金属图标微键（`IconDeviceUpload`）；空卷中央加载键升级为无文字的 `62×62px` 阳极氧化暗铬拟物圆键（`+`）。
   5. **多相机 EXIF 零解码对齐与 1200px 检焦灯箱重构**：在 `dng_validator.py` 补齐 Fujifilm `.RAF` 内嵌 JPEG `APP1 Exif` 纯 `seek()` 解析（提取完整 `FUJIFILM X100V`、`DateTimeOriginal`/`DateTimeDigitized`/`DateTime` 与 `Orientation`）；为 `VaultFileEntry` 增加 `camera_label` 归一化短机型名。放大预览灯箱改为两行紧凑顶栏（格式微标上移至文件名旁、修正 `HH:MM` 冒号分隔符、最大化预览面积），支持 `1:1` 横向跟手滑切（`rAF` + `translate3d` + `tanh` 边缘阻尼）、方向滑入动效与相邻帧预加载；底栏统一为三颗 `42px` 等高黑铬拟物按键（`<` / 空心方框 `□` → 香槟金 `☑` / `>`，不可选态居中内凹锁定框/锁图标）配合常驻超薄装卷计数眉栏（`0 SEL` 暗灰、`≥1 SEL` 主色、超卷琥珀 `· +N ROLL(S)`）。跨界面的 `RAW LIBRARY` 视觉语言复用沉淀于 [`docs/ROADMAP_DESIGN_SYSTEM.md`](./ROADMAP_DESIGN_SYSTEM.md)。
 * **影响**：彻底实现全机唯一权威母带库、零范围差异、1:1 内容级去重与 Lightroom/Immich/SFTP/SMB 无缝协同；零新增常驻容器、零修改 `modal_worker/`。
+
+## ADR-031：AI 阅卷路由升级（Helium → Hydrogen → 3.8 Flash）、彻底移除 DeepSeek、iPhone 首屏免滚动与瞬态重试日志加固
+* **状态**：Accepted（2026-12-19）
+* **背景**：实测反馈暴露三项问题：（1）`PRINTER'S NOTE` 推荐卡双语点评在 iPhone 17 上超出首屏高度需上下滑动；（2）线上频繁触发 Gemini 失败并降级 DeepSeek。经排查 `mac-server` 日志、`verge-mihomo` 代理记录与容器内对照探测确认：代理通路本身正常（`GET /models` `0.48s`、`gemini-2.5-flash` `1.05s`），根因在于 Google 新模型高峰期瞬态 `503 UNAVAILABLE`、长思考静默期（~46–65s）经 `AI[台湾 08]` 代理节点触发 `RemoteProtocolError` 断连，以及后端静默吞异常无日志、无瞬态重试且 `mac-server/.env` 使用了未生效的旧变量名 `GEMINI_PRIMARY_MODEL`/`GEMINI_SECONDARY_MODEL`；（3）全仓库虽无前端思维链投射逻辑，但后端未显式传递 `includeThoughts: false` 且未过滤 `thought` 分片。
+* **决策**：
+  1. **移除 DeepSeek 兜底与清理密钥**：从 `config.py`、`ai_advisor.py`、`scripts/test_ai_advisor.py`、`.env.example` 及本机 / `mac-server` `.env` 彻底移除 DeepSeek 逻辑与 `DEEPSEEK_*` 密钥。
+  2. **升级 Gemini 优先级链与统一 `high` 思考**：路由默认链更新为 `gemini-4-helium` → `gemini-4-hydrogen` → `gemini-3.8-flash`，统一 `thinkingLevel="high"`，并修正 `mac-server/.env` 改用 `GEMINI_MODEL`。
+  3. **显式禁止思维链输出与分片过滤**：`thinkingConfig` 显式写入 `"includeThoughts": False`；`_call_gemini()` 提取文本时严格过滤 `not p.get("thought")`，防止思维链文本混入 JSON。
+  4. **瞬态重试、连接 hygiene 与结构化日志**：`_call_gemini()` 启用分层 `httpx.Timeout` 与 `max_keepalive_connections=0` 防复用半关闭代理连接；对快速（`< 45s`）瞬态故障（`429/500/502/503/504`、`RemoteProtocolError`、`ConnectError`/`ConnectTimeout`）在同模型退避 `2.0s` 重试 1 次，`ReadTimeout` 直接切下一模型；补充 `app.ai_advisor` 结构化日志（严禁打印 API Key）。
+  5. **iPhone 17 首屏免滚动卡片收束**：保留 `PRINT LOG` 三折棉纸长文不变，将单卡 `note_en` 收紧至 `25–35 words`、`note_zh` 收紧至 `48–68 字`，同步微调 `printer-note.css` 卡片内距与字号行距，并在 Playwright `390×844` 冒烟测试中增加零纵向溢出断言。
+* **影响**：AI 阅卷链路全量收束至 Gemini `high` 思考三模型链、iPhone 17 首屏一屏可读、失败可观测性完整闭环；同步将 `mac-server` Clash `AI`/`Proxies` 切换至美国低延迟节点；零修改 `modal_worker/` 与数据库结构。

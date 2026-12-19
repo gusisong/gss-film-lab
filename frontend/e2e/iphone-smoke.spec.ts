@@ -152,15 +152,23 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
 
     // Wait briefly for initial synchronous centering & layout settle
     const cardGeometry = await noteDialog.evaluate((dialog) => {
+      const body = dialog.querySelector<HTMLElement>(".printer-note-body");
       const card = dialog.querySelector<HTMLElement>(".printer-deck-card.is-active");
+      const foot = card?.querySelector<HTMLElement>(".printer-note-card-foot");
       const stripBtn = dialog.querySelector<HTMLElement>(".printer-note-strip-btn");
       const devBtn = dialog.querySelector<HTMLElement>(".printer-note-dev-btn");
+      const bRect = body?.getBoundingClientRect();
       const cRect = card?.getBoundingClientRect();
+      const fRect = foot?.getBoundingClientRect();
       const sRect = stripBtn?.getBoundingClientRect();
       const dRect = devBtn?.getBoundingClientRect();
       return {
         viewportMidX: window.innerWidth / 2,
         cardCenterX: cRect ? cRect.left + cRect.width / 2 : null,
+        bodyScrollH: body?.scrollHeight ?? 0,
+        bodyClientH: body?.clientHeight ?? 0,
+        bodyBottom: bRect?.bottom ?? 0,
+        cardFootBottom: fRect?.bottom ?? 0,
         stripW: sRect?.width ?? 0,
         stripH: sRect?.height ?? 0,
         devW: dRect?.width ?? 0,
@@ -169,6 +177,8 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
     });
     expect(cardGeometry.cardCenterX).not.toBeNull();
     expect(Math.abs(cardGeometry.cardCenterX! - cardGeometry.viewportMidX)).toBeLessThanOrEqual(24);
+    expect(cardGeometry.bodyScrollH).toBeLessThanOrEqual(cardGeometry.bodyClientH + 1);
+    expect(cardGeometry.cardFootBottom).toBeLessThanOrEqual(cardGeometry.bodyBottom + 1);
     expect(Math.abs(cardGeometry.stripW - cardGeometry.devW)).toBeLessThanOrEqual(2);
     expect(Math.abs(cardGeometry.stripH - cardGeometry.devH)).toBeLessThanOrEqual(2);
 
