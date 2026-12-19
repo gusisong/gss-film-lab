@@ -19,6 +19,7 @@ from app.db import Base, create_session_factory, create_sqlite_engine
 from app.routers import auth, frames, rolls, system, uploads, vault
 from app.services.border import BorderRunner
 from app.services.exif import ExifRunner
+from app.services.raw_library import ensure_raw_library_dirs, sync_raw_library_index
 from app.services.render_provider import RenderProvider, create_render_provider
 from app.services.render_queue import RenderQueue, reset_zombie_tasks_on_startup
 from app.services.storage import (
@@ -65,6 +66,31 @@ async def _orphan_chunk_gc_loop(app: FastAPI) -> None:
             logger.warning("Orphan upload GC error: %s", exc)
 
 
+async def _raw_library_sweep_loop(app: FastAPI) -> None:
+    """Periodic low-overhead sweep moving settled _Inbox files into RawFiles/Image/YYYY/YYYY-MM-DD/."""
+    cfg: Settings = app.state.settings
+    while True:
+        await asyncio.sleep(cfg.raw_library_sweep_interval_seconds)
+        try:
+            async with app.state.raw_library_lock:
+                with app.state.session_factory() as db:
+                    summary = await asyncio.to_thread(sync_raw_library_index, db, cfg)
+                    if (
+                        summary.sweep.archived
+                        or summary.sweep.duplicates_dropped
+                        or summary.pruned
+                    ):
+                        logger.info(
+                            "RawLibrary sweep: archived=%d dup_dropped=%d updated=%d pruned=%d",
+                            summary.sweep.archived,
+                            summary.sweep.duplicates_dropped,
+                            summary.indexed_added_or_updated,
+                            summary.pruned,
+                        )
+        except Exception as exc:
+            logger.warning("RawLibrary sweep error: %s", exc)
+
+
 def create_app(
     *,
     settings: Settings | None = None,
@@ -79,6 +105,7 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         ensure_data_dirs(cfg)
+        ensure_raw_library_dirs(cfg)
         engine = create_sqlite_engine(cfg.db_path)
         if init_schema:
             Base.metadata.create_all(bind=engine)
@@ -97,6 +124,7 @@ def create_app(
         app.state.engine = engine
         app.state.session_factory = session_factory
         app.state.render_queue = queue
+        app.state.raw_library_lock = asyncio.Lock()
 
         with session_factory() as db:
             summary = reset_zombie_tasks_on_startup(db)
@@ -106,12 +134,19 @@ def create_app(
             logger.info("Startup recovery complete: %s", summary)
 
         gc_task = asyncio.create_task(_orphan_chunk_gc_loop(app))
+        sweep_task = (
+            asyncio.create_task(_raw_library_sweep_loop(app)) if cfg.app_env != "test" else None
+        )
         try:
             yield
         finally:
             gc_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await gc_task
+            if sweep_task is not None:
+                sweep_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await sweep_task
             await queue.wait_idle()
             engine.dispose()
 

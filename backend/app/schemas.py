@@ -639,6 +639,8 @@ class VaultFileEntry(BaseModel):
     unsupported_reason: str | None = None
     camera_model: str = ""
     captured_at: str = ""
+    capture_date: str = ""
+    sha256: str | None = None
     has_preview: bool = False
     thumb_url: str | None = None
     preview_url: str | None = None
@@ -659,59 +661,28 @@ class VaultBrowseResponse(BaseModel):
     total_unsupported: int
 
 
-class VaultMkdirRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    root_id: str = "vault"
-    parent_path: str = ""
-    name: str = Field(..., min_length=1, max_length=120)
+class VaultTimelineDayGroup(BaseModel):
+    date_key: str
+    files: list[VaultFileEntry]
+    importable_count: int
+    new_importable_count: int
 
 
-class VaultDeleteRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    root_id: str = "vault"
-    paths: list[str] = Field(..., min_length=1, max_length=500)
-
-
-class VaultDeleteResponse(BaseModel):
-    deleted: list[str]
-    errors: list[dict[str, str]]
-
-
-class VaultUploadInitRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    root_id: str = "vault"
-    target_dir: str = ""
-    filename: str = Field(..., min_length=1, max_length=255)
-    total_size: int = Field(..., gt=0)
-
-
-class VaultUploadInitResponse(BaseModel):
-    status: Literal["created", "resumed", "exists"]
-    session_id: str | None = None
-    relpath: str
-    chunk_size: int
-    total_chunks: int
-    uploaded_chunks: list[int] = Field(default_factory=list)
-
-
-class VaultUploadChunkResponse(BaseModel):
-    session_id: str
-    chunk_index: int
-    received_bytes: int
-    uploaded_chunks: list[int]
-
-
-class VaultUploadCompleteResponse(BaseModel):
-    relpath: str
-    name: str
-    size_bytes: int
-    mtime_ns: int
+class VaultTimelineResponse(BaseModel):
+    root_label: str
+    inbox_pending_count: int
+    archived_on_sync: int
+    duplicates_dropped_on_sync: int
+    total_files: int
+    total_importable: int
+    total_unsupported: int
+    days: list[VaultTimelineDayGroup]
 
 
 class VaultImportRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     roll_id: str
-    root_id: str = "vault"
+    root_id: str = "raw_library"
     paths: list[str] = Field(..., min_length=1, max_length=500)
 
 

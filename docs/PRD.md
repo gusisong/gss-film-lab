@@ -258,13 +258,13 @@ print_dirty ──(点击「重冲此张 24MP」)──────────�
 * `POST /api/v1/modal/circuit-breaker/unlock`：在 90% 软件熔断或队列停机排查后手动恢复队列。
 * `GET /api/v1/system/storage`：返回宿主机 `DATA_ROOT` 总量、可用空间（GiB）及是否触发 `< 20 GiB` 熔断。
 
-### 6.6 Server Vault（双源目视选片与零流量本地导入）
-* `GET /api/v1/vault/roots`：列出可用存储根（可写 `vault`: `/data/vault`；只读 `raw_files`: `/import/raw_files`）与剩余空间。
-* `GET /api/v1/vault/browse?root=...&path=...&roll_id=...`：自然排序列出子目录与 `.DNG` / `.ARW` / `.RAF` 等 RAW 文件（纯 `seek()` 快速探测，`importable` 区分 Leica M10 真 DNG 与不可导入格式/机型，并标记 `imported_in_roll` / `imported_in_other_roll`）。
-* `GET /api/v1/vault/thumb?root=...&path=...&size=320|1200&v=...`：按需提取内嵌彩色 JPEG 预览并落盘缓存至 `/data/vault_cache/`（全局 `Semaphore(2)` 限流）。
-* `POST /api/v1/vault/mkdir` / `POST /api/v1/vault/delete`：仅限可写根新建子目录、删除文件或空目录（禁止删根与非空目录）。
-* `POST /api/v1/vault/uploads/init`、`PUT /api/v1/vault/uploads/{session_id}/chunks/{chunk_index}`、`POST /api/v1/vault/uploads/{session_id}/complete`：4 MiB 分片断点续传直传至指定可写 Vault 目录。
-* `POST /api/v1/vault/import`：批量将选中 Leica M10 DNG 按自然排序导入目标卷（同盘 `os.link()` 零空间硬链接，跨挂载点自动降级复制，共用 36 帧拆卷与去重）。
+### 6.6 RAW Library（统一权威 `RawFiles` 总库、自动归档与时间轴选片）
+* `GET /api/v1/vault/roots`：返回唯一只读权威根 `raw_library`（`/raw_library`，对应宿主机 `~/RawFiles`）。
+* `GET /api/v1/vault/timeline?roll_id=...&filter=all|new&sync=true`：按需立即巡检 `~/RawFiles/_Inbox/` 自动归档至 `Image/YYYY/YYYY-MM-DD/`（全局 `SHA-256` 去重、撞名加 `_<sha8>`），返回按拍摄日期倒序分组的 RAW 资产列表与 `IN ROLL`/`LOADED` 状态（`filter=new` 自动隐藏已入卷资产）。
+* `GET /api/v1/vault/browse?root=raw_library&path=...&roll_id=...`：只读浏览 `RawFiles/` 物理目录树（`Image/`、`Scan/`、`_Inbox/`），与时间轴共用 `SHA-256` 1:1 状态匹配。
+* `GET /api/v1/vault/thumb?root=raw_library&path=...&size=320|1200&v=...`：按需 `seek()` 提取内嵌彩色 JPEG 预览并落盘缓存至 `/data/vault_cache/`（全局 `Semaphore(2)` 限流）。
+* `POST /api/v1/vault/import`：批量将选中 Leica M10 DNG 按自然排序导入目标卷（同卷严格按 `SHA-256` 禁重，跨卷允许重选冲扫，共用 36 帧拆卷与潜影生成）。
+* *注*：`POST /api/v1/uploads/{session_id}/complete`（手机应急直传）自动将原片同步归档至 `RawFiles/Image/YYYY/YYYY-MM-DD/`；Film Lab 前端对 `RawFiles` 严格只读，不提供删除原片或建目录写接口。
 
 ---
 

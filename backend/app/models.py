@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     DateTime,
     Float,
@@ -176,6 +177,27 @@ class SystemState(Base):
 
     key: Mapped[str] = mapped_column(String(128), primary_key=True)
     value_json: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class RawLibraryAsset(Base):
+    """Persistent SHA-256 and EXIF index for the unified ~/RawFiles authoritative library."""
+
+    __tablename__ = "raw_library_assets"
+
+    relpath: Mapped[str] = mapped_column(String(512), primary_key=True)
+    sha256: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    file_size_bytes: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    mtime_ns: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    ext: Mapped[str] = mapped_column(String(16), nullable=False)
+    importable: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    unsupported_reason: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    camera_model: Mapped[str] = mapped_column(String(128), nullable=False, default="")
+    captured_at: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    capture_date: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    has_preview: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
     )

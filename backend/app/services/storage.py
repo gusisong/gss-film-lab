@@ -50,7 +50,6 @@ def ensure_data_dirs(settings: Settings) -> None:
         settings.tmp_uploads_dir,
         settings.profiles_dir,
         settings.immich_prints_dir,
-        settings.vault_dir,
         settings.vault_cache_dir,
     ):
         path.mkdir(parents=True, exist_ok=True)

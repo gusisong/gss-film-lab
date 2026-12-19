@@ -917,6 +917,8 @@ export interface VaultFileEntry {
   unsupported_reason: string | null;
   camera_model: string;
   captured_at: string;
+  capture_date?: string;
+  sha256?: string | null;
   has_preview: boolean;
   thumb_url: string | null;
   preview_url: string | null;
@@ -937,27 +939,22 @@ export interface VaultBrowseResponse {
   total_unsupported: number;
 }
 
-export interface VaultDeleteResponse {
-  deleted: string[];
-  errors: Array<{ path: string; reason: string }>;
+export interface VaultTimelineDayGroup {
+  date_key: string;
+  files: VaultFileEntry[];
+  importable_count: number;
+  new_importable_count: number;
 }
 
-export interface VaultUploadInitResponse {
-  status: "created" | "resumed" | "exists";
-  session_id: string | null;
-  relpath: string;
-  chunk_size: number;
-  total_chunks: number;
-  uploaded_chunks: number[];
-}
-
-export interface VaultUploadProgress {
-  fileIndex: number;
-  totalFiles: number;
-  filename: string;
-  chunkIndex: number;
-  totalChunks: number;
-  statusLabel: string;
+export interface VaultTimelineResponse {
+  root_label: string;
+  inbox_pending_count: number;
+  archived_on_sync: number;
+  duplicates_dropped_on_sync: number;
+  total_files: number;
+  total_importable: number;
+  total_unsupported: number;
+  days: VaultTimelineDayGroup[];
 }
 
 export interface VaultImportItemResult {

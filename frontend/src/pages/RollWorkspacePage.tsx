@@ -30,7 +30,6 @@ import { ContactSheetExportModal } from "../components/ContactSheetExportModal";
 import { DarkroomToast } from "../components/DarkroomToast";
 import { FilmStockDrawer } from "../components/FilmStockDrawer";
 import { FilmStripModal, StripSlot } from "../components/FilmStripModal";
-import { LoadSourceSheet } from "../components/LoadSourceSheet";
 import { PrinterNoteDrawer } from "../components/PrinterNoteDrawer";
 import { PrintLightboxModal } from "../components/PrintLightboxModal";
 import { ServerVaultDrawer } from "../components/ServerVaultDrawer";
@@ -107,7 +106,6 @@ export function RollWorkspacePage({
   const [showPrinterNote, setShowPrinterNote] = useState(false);
   const [showTestStrip, setShowTestStrip] = useState(false);
   const [showContactSheet, setShowContactSheet] = useState(false);
-  const [showLoadSource, setShowLoadSource] = useState(false);
   const [showServerVault, setShowServerVault] = useState(false);
   const [aiRecommendation, setAiRecommendation] = useState<AiRollRecommendation | null>(
     roll.ai_recommendation ?? null
@@ -165,7 +163,6 @@ export function RollWorkspacePage({
     showPrinterNote ||
     showTestStrip ||
     showContactSheet ||
-    showLoadSource ||
     showServerVault ||
     showRenameModal ||
     showPurgeConfirm ||
@@ -912,7 +909,7 @@ export function RollWorkspacePage({
                           setShowOverflow(false);
                           blurActiveElement();
                           playMechanicalSound("detent");
-                          setShowLoadSource(true);
+                          setShowServerVault(true);
                         }}
                       >
                         <IconPlus size={14} />
@@ -1040,8 +1037,9 @@ export function RollWorkspacePage({
           onOpenFileInput={() => {
             blurActiveElement();
             playMechanicalSound("detent");
-            setShowLoadSource(true);
+            setShowServerVault(true);
           }}
+          onTriggerDeviceUpload={() => fileInputRef.current?.click()}
           onOpenStripAt={openStripAt}
           onOpenPrinterNote={() => setShowPrinterNote(true)}
           onOpenDevStockDrawer={() => {
@@ -1235,24 +1233,12 @@ export function RollWorkspacePage({
         onCloseDeleteRollModal={() => setShowDeleteRollModal(false)}
       />
 
-      <LoadSourceSheet
-        open={showLoadSource}
-        onSelectLocal={() => {
-          setShowLoadSource(false);
-          fileInputRef.current?.click();
-        }}
-        onSelectServerVault={() => {
-          setShowLoadSource(false);
-          setShowServerVault(true);
-        }}
-        onClose={() => setShowLoadSource(false)}
-      />
-
       <ServerVaultDrawer
         open={showServerVault}
         rollId={roll.id}
         rollTitle={roll.title}
         remainingSlots={Math.max(0, roll.max_frames - maxFrameIndex)}
+        onTriggerDeviceUpload={() => fileInputRef.current?.click()}
         onImported={async (res) => {
           await onVaultImported(res);
           const parts = [`IMPORTED ${res.imported}`];

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 import math
 import shutil
 from pathlib import Path
@@ -37,7 +38,10 @@ from app.services.ingest import (
     ingest_dng_file_to_roll,
     safe_filename,
 )
+from app.services.raw_library import archive_file_to_raw_library
 from app.services.storage import ensure_min_free_disk
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/api/v1/uploads",
@@ -315,6 +319,19 @@ async def complete_upload(
         raise HTTPException(status_code=404, detail="Target roll no longer exists.")
 
     def _run_ingest() -> tuple[Frame, str, bool]:
+        # Auto-archive authoritative copy into RawFiles/Image/YYYY/YYYY-MM-DD/ before moving into roll
+        try:
+            archive_file_to_raw_library(
+                db,
+                settings,
+                merged_tmp,
+                sess.filename,
+                mode="copy",
+                precomputed_sha256=actual_sha,
+            )
+        except Exception as exc:
+            logger.warning("Auto-archive of uploaded %s failed (continuing ingest): %s", sess.filename, exc)
+
         res = ingest_dng_file_to_roll(
             db,
             settings,

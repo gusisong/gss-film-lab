@@ -297,12 +297,12 @@
   3. **iPhone `390×844` Playwright 冒烟测试与构建卫生**：补充根目录 `.dockerignore` 隔离 `.git`/`node_modules`/本地数据卷与测试产物；新增 `@playwright/test` + Demo Mode (`VITE_DEMO_MODE=true`) `390×844` 端到端测试套件（覆盖干燥箱门与收藏柜年鉴 `EMULSIONS`/`OPTICS`、PrintFile 改名与二级看片器、`24M` 晾片室与 Portal 灯箱视口定位、`PRINTER'S NOTE` 居中与 `PRINT LOG`/`TEST STRIP`、以及 35-6B 联系表 `IMMICH` 封面同步 Toast）。
 * **影响**：为合入 `main` 与后续在另一个 worktree 对齐夜光/黑白卷色彩参数奠定可维护的前端结构与自动化守卫；零修改 `modal_worker/` 且零数据库迁移。
 
-## ADR-030：旅行 SD 卡直传 `mac-server` 中转仓（Server Vault）与双源目视选片零流量导入
-* **状态**：Accepted（2026-12-19）
-* **背景**：海外旅行时经手机下载再上传 DNG 会受双向跨国带宽与 iPhone 本地存储限制；且排查 `mac-server` 现有 Samba 发现 `[SanDisk_1TB]` / `[PT_Data]` 配置为只读、`[RawFiles]` 缺失 Apple/iOS 所需的 `vfs_fruit` 扩展模块，同时 SMB 在 150–225ms 跨国 RTT 下缺乏断点续传。
+## ADR-030：统一权威 `RawFiles` 总库、`_Inbox` 自动按 Lightroom 规范归档、全局 `SHA-256` 1:1 去重与时间轴选片
+* **状态**：Accepted（2026-12-19；同日整合修订）
+* **背景**：独立中转仓 `vault` 与原有 Lightroom 历史库 `~/RawFiles`（已接入 `immich_safeguard.sh` 每日 SanDisk SSD 备份）并存会导致备份范围割裂与重复文件隐患；且手机应急上传若不回写权威总库，易产生“同一张照片不同文件名重复识别”。
 * **决策**：
-  1. **解耦写入与目录隔离**：新增独立可写中转仓 `~/film-lab-data/vault`（与 `rolls/` 同在 `/dev/sdb3` 挂载点、不进 Immich），并以只读方式叠加挂载 `~/RawFiles:/import/raw_files:ro`。大批量熄屏后台上传优先采用 iOS 原生 SFTP App 直连 `mac-server:22` `sshd`；同时提供幂等脚本 `scripts/fix_mac_server_smb.sh` 补齐 `vfs_fruit` 与可写共享 `[FilmLab_Vault]`，并在 PWA 内保留分片 `UPLOAD` 兜底。
-  2. **零全量读取的快速预览提取（严守红线 #1）**：在 `dng_validator.py` 实现基于 `file.seek()` 的 `inspect_raw_file_fast` / `render_raw_preview_jpeg_fast`，支持 Leica M10 `.DNG`（可导入）及非 M10 `.DNG` / `.ARW` / `.RAF` 等相机 RAW（展示内嵌彩色预览并标记不可导入），配合 `320px`/`1200px` 磁盘缓存（`/data/vault_cache`）、`Semaphore(2)` 并发限流与 LRU 内存索引缓存。
-  3. **共享入库与零空间硬链接**：抽离 `backend/app/services/ingest.py`，让本地分片上传与 `POST /api/v1/vault/import` 共用磁盘水位检查、真 DNG 校验、SHA-256 去重、36 张自动拆卷与潜影生成；同文件系统优先 `os.link()` 毫秒级零空间硬链接，跨挂载点（`EXDEV`）自动降级为 `shutil.copy2`。
-  4. **双源装片入口与零汉字暗房抽屉**：点击 `+ LOAD` / 空槽 `+` / `··· → LOAD DNG` 弹出 `LoadSourceSheet`（`LOCAL DEVICE` / `SERVER VAULT`），`ServerVaultDrawer` 提供多源切换、面包屑浏览、`NEW DIR`、`UPLOAD`、`MANAGE` 二次确认删除（仅限可写根文件与空目录）、3 列懒加载彩色缩略图网格、1200px 全屏检焦灯箱及批量 `IMPORT N`。
-* **影响**：彻底消除旅行选片时的双向手机流量与本地存储占用，零新增常驻容器、零数据库迁移、零修改 `modal_worker/`。
+  1. **单一权威总库与自动按 `YYYY/YYYY-MM-DD/` 归档**：废弃独立 `~/film-lab-data/vault/`，将 `~/RawFiles` 以 `/raw_library:rw` 挂载进容器。SFTP 与 SMB 统一投递至 `~/RawFiles/_Inbox/`（Immich `RawFiles` 外部库追加 `**/_Inbox/**` 与 `**/_Inbox` 排除规则）。后台 60s 低功耗巡检与前端刷新时触发 `raw_library.py`：仅处理稳定超过 `15s` 的文件，以纯 Python `seek()` 读 EXIF 机身当地日期，同盘原子移入 `Image/YYYY/YYYY-MM-DD/`（与 Lightroom 规范 100% 一致，全量享 SanDisk 每日冷备）。
+  2. **Alembic `0005_raw_library_index` 与全局 `SHA-256` 1:1 去重**：新增持久化索引表 `raw_library_assets`。归档时按内容 `SHA-256` 全局查重（对同字节大小历史文件惰性补算哈希）——重复件自动清理、撞名不同内容自动追加 `_<sha8>` 防覆盖；手机端应急直传完成时自动拷贝归档进 `Image/YYYY/YYYY-MM-DD/` 并入索引。
+  3. **前端严格只读与时间轴直达**：移除 `LoadSourceSheet`、`NEW DIR`/`MANAGE`/`DELETE` 写删接口与 UI；点击 `+ LOAD` / 空槽 `+` 直达 `RAW LIBRARY`（默认 `TIMELINE` 按拍摄日期倒序吸顶、`ALL`/`NEW` 过滤、`DAY ALL`/折叠/速跳胶囊，并保留 `FOLDERS` 目录树与 Portal 1200px 检焦灯箱）。同卷内严格按 `SHA-256` 禁重（`IN ROLL`）；跨卷标 `LOADED`（`NEW` 隐藏、`ALL` 允许重选另一款胶卷冲扫）。
+  4. **低调拟物手机上传微键**：在 `RAW LIBRARY` 顶栏与空 6×6 底片袋右下角放置无文字的黑铬拉丝金属图标微键（`IconDeviceUpload`），仅供偶尔单张应急直传并自动归档。
+* **影响**：彻底实现全机唯一权威母带库、零范围差异、1:1 内容级去重与 Lightroom/Immich/SFTP/SMB 无缝协同；零新增常驻容器、零修改 `modal_worker/`。

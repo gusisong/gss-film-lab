@@ -432,3 +432,30 @@ export function IconCheck({ size = 14, className, ...rest }: EtchedIconProps) {
     </svg>
   );
 }
+
+/** Tier 1: Timeline grouped date grid */
+export function IconTimeline({ size = 16, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <line x1="2.5" y1="3.5" x2="9.5" y2="3.5" />
+      <rect x="2.5" y="6" width="3.5" height="3" />
+      <rect x="7.25" y="6" width="3.5" height="3" />
+      <rect x="12" y="6" width="3.5" height="3" />
+      <line x1="2.5" y1="11.5" x2="8" y2="11.5" />
+      <rect x="2.5" y="13.5" width="3.5" height="2" />
+      <rect x="7.25" y="13.5" width="3.5" height="2" />
+    </svg>
+  );
+}
+
+/** Tier 1: Discreet tactile mobile/SD-card direct upload hardware emblem */
+export function IconDeviceUpload({ size = 16, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <rect x="4.5" y="2.25" width="9" height="13.5" />
+      <line x1="7.75" y1="13.25" x2="10.25" y2="13.25" />
+      <polyline points="6.75 7.5 9 5.25 11.25 7.5" />
+      <line x1="9" y1="5.25" x2="9" y2="10.25" />
+    </svg>
+  );
+}

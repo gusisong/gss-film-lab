@@ -22,11 +22,9 @@ import {
   TestStripResponse,
   UploadProgress,
   VaultBrowseResponse,
-  VaultDeleteResponse,
-  VaultDirEntry,
   VaultImportResponse,
   VaultRootRecord,
-  VaultUploadProgress,
+  VaultTimelineResponse,
   getStockMeta,
   normalizeDarkroomParams,
 } from "../types/api";
@@ -1646,17 +1644,90 @@ export class DemoFilmLabApi implements FilmLabApi {
 
   async getVaultRoots(): Promise<VaultRootRecord[]> {
     return [
-      { id: "vault", label: "VAULT", writable: true, free_gb: 371.0, total_gb: 883.0 },
-      { id: "raw_files", label: "RAW ARCHIVE", writable: false, free_gb: 371.0, total_gb: 883.0 },
+      { id: "raw_library", label: "RAW LIBRARY", writable: false, free_gb: 371.0, total_gb: 883.0 },
     ];
+  }
+
+  async getVaultTimeline(
+    _rollId?: string,
+    filter: "all" | "new" = "all"
+  ): Promise<VaultTimelineResponse> {
+    await wait(120);
+    const sample = (
+      dateKey: string,
+      name: string,
+      capturedAt: string,
+      loaded = false
+    ) => ({
+      name,
+      relpath: `Image/${dateKey.slice(0, 4)}/${dateKey}/${name}`,
+      ext: "DNG",
+      size_bytes: 31_000_000,
+      mtime_ns: 1797129915000000000,
+      importable: true,
+      unsupported_reason: null,
+      camera_model: "Leica Camera AG LEICA M10",
+      captured_at: capturedAt,
+      capture_date: dateKey,
+      sha256: null,
+      has_preview: false,
+      thumb_url: null,
+      preview_url: null,
+      imported_in_roll: false,
+      imported_in_other_roll: loaded,
+    });
+    const rawDays = [
+      {
+        date_key: "2026-07-26",
+        files: [
+          sample("2026-07-26", "L1000072.DNG", "2026:07:26 10:40:00", false),
+          sample("2026-07-26", "L1000089.DNG", "2026:07:26 11:06:00", true),
+        ],
+      },
+      {
+        date_key: "2026-07-25",
+        files: [sample("2026-07-25", "L1000051.DNG", "2026:07:25 16:20:00", false)],
+      },
+      {
+        date_key: "2026-07-24",
+        files: [sample("2026-07-24", "L1000012.DNG", "2026:07:24 09:15:00", true)],
+      },
+    ];
+    const days = rawDays
+      .map((d) => {
+        const files =
+          filter === "new"
+            ? d.files.filter((f) => !f.imported_in_roll && !f.imported_in_other_roll)
+            : d.files;
+        return {
+          date_key: d.date_key,
+          files,
+          importable_count: files.filter((f) => f.importable).length,
+          new_importable_count: files.filter(
+            (f) => f.importable && !f.imported_in_roll && !f.imported_in_other_roll
+          ).length,
+        };
+      })
+      .filter((d) => d.files.length > 0);
+    const total = days.reduce((acc, d) => acc + d.files.length, 0);
+    return {
+      root_label: "RAW LIBRARY",
+      inbox_pending_count: 0,
+      archived_on_sync: 0,
+      duplicates_dropped_on_sync: 0,
+      total_files: total,
+      total_importable: total,
+      total_unsupported: 0,
+      days,
+    };
   }
 
   async browseVault(rootId: string, path: string): Promise<VaultBrowseResponse> {
     await wait(120);
     return {
       root_id: rootId,
-      root_label: rootId === "raw_files" ? "RAW ARCHIVE" : "VAULT",
-      writable: rootId === "vault",
+      root_label: "RAW LIBRARY",
+      writable: false,
       current_path: path,
       parent_path: path ? path.split("/").slice(0, -1).join("/") : null,
       breadcrumbs: path
@@ -1665,40 +1736,13 @@ export class DemoFilmLabApi implements FilmLabApi {
             relpath: arr.slice(0, i + 1).join("/"),
           }))
         : [],
-      dirs: [],
+      dirs: path
+        ? []
+        : [{ name: "Image", relpath: "Image", item_count: 6, is_empty: false }],
       files: [],
       total_importable: 0,
       total_unsupported: 0,
     };
-  }
-
-  async mkdirVault(_rootId: string, parentPath: string, name: string): Promise<VaultDirEntry> {
-    const relpath = parentPath ? `${parentPath}/${name}` : name;
-    return { name, relpath, item_count: 0, is_empty: true };
-  }
-
-  async deleteVaultItems(_rootId: string, paths: string[]): Promise<VaultDeleteResponse> {
-    return { deleted: paths, errors: [] };
-  }
-
-  async uploadVaultFilesSerial(
-    _rootId: string,
-    _targetDir: string,
-    files: File[],
-    onProgress?: (progress: VaultUploadProgress) => void
-  ): Promise<{ uploaded: number; skippedExisting: number }> {
-    for (let i = 0; i < files.length; i += 1) {
-      onProgress?.({
-        fileIndex: i + 1,
-        totalFiles: files.length,
-        filename: files[i].name,
-        chunkIndex: 1,
-        totalChunks: 1,
-        statusLabel: `DEMO UPLOAD ${i + 1}/${files.length}`,
-      });
-      await wait(80);
-    }
-    return { uploaded: files.length, skippedExisting: 0 };
   }
 
   async importFromVault(

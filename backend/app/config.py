@@ -82,7 +82,9 @@ class Settings:
     ai_advisor_timeout_seconds: int = 150
     modal_staging_cache_ttl_seconds: int = 2700
     house_calibration_path: Path | None = None
-    raw_archive_dir: Path | None = None
+    raw_library_dir: Path | None = None
+    raw_library_inbox_settle_seconds: int = 15
+    raw_library_sweep_interval_seconds: int = 60
     vault_cache_ttl_days: int = 30
 
     @property
@@ -110,32 +112,22 @@ class Settings:
         return self.data_root / "immich-prints"
 
     @property
-    def vault_dir(self) -> Path:
-        return self.data_root / "vault"
+    def effective_raw_library_dir(self) -> Path:
+        return self.raw_library_dir or (self.data_root / "raw_library")
 
     @property
     def vault_cache_dir(self) -> Path:
         return self.data_root / "vault_cache"
 
     def get_vault_roots(self) -> list[VaultRoot]:
-        roots = [
+        return [
             VaultRoot(
-                id="vault",
-                label="VAULT",
-                path=self.vault_dir,
-                writable=True,
+                id="raw_library",
+                label="RAW LIBRARY",
+                path=self.effective_raw_library_dir,
+                writable=False,
             )
         ]
-        if self.raw_archive_dir is not None and self.raw_archive_dir.is_dir():
-            roots.append(
-                VaultRoot(
-                    id="raw_files",
-                    label="RAW ARCHIVE",
-                    path=self.raw_archive_dir,
-                    writable=False,
-                )
-            )
-        return roots
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -229,10 +221,16 @@ class Settings:
                 if (raw_cal := os.environ.get("HOUSE_CALIBRATION_PATH", "").strip())
                 else None
             ),
-            raw_archive_dir=(
-                Path(raw_arch).resolve()
-                if (raw_arch := os.environ.get("RAW_ARCHIVE_DIR", "").strip())
+            raw_library_dir=(
+                Path(raw_lib).resolve()
+                if (raw_lib := os.environ.get("RAW_LIBRARY_DIR", "").strip())
                 else None
+            ),
+            raw_library_inbox_settle_seconds=max(
+                0, _env_int("RAW_LIBRARY_INBOX_SETTLE_SECONDS", 15)
+            ),
+            raw_library_sweep_interval_seconds=max(
+                10, _env_int("RAW_LIBRARY_SWEEP_INTERVAL_SECONDS", 60)
             ),
             vault_cache_ttl_days=max(1, _env_int("VAULT_CACHE_TTL_DAYS", 30)),
         )
