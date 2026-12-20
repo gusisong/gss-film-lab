@@ -118,6 +118,13 @@
 - **零解码 Seek EXIF 索引与多相机对齐**：基于 SQLite 持久化索引（`Alembic 0005_raw_library_index`），`dng_validator.py` 仅通过纯 `seek()` 提取 Leica M10 `.DNG`、Sony `.ARW` 与 Fujifilm `.RAF`（`APP1 Exif`，如 `FUJIFILM X100V`）的机型、拍摄时间、方向及内嵌彩色预览，宿主机零重型 RAW 解码。
 - **严格只读时间轴与 1200px 滑动检焦灯箱**：`RAW LIBRARY` 默认打开 `TIMELINE`（零缝隙吸顶日期条、`YY.MM.DD` 年月日精准速跳胶囊、横向多相机筛选条、`ALL`/`NEW` 过滤、`IN ROLL`/`LOADED` 区分态，并保留 `FOLDERS` 目录视图）；点击放大进入 Portal 1200px 检焦灯箱，支持 `1:1` 横向跟手滑切与方向动效、相邻帧预加载、紧凑两行元数据顶栏、常驻超薄 `N SEL · +N ROLL(S)` 装卷眉栏以及等高 `42px` 黑铬拟物按键（空心框 `□` → 香槟金 `☑`）。
 
+### iOS PWA 锁屏推送与全链路后端异步化（`ADR-033`）
+- **零配置标准 Web Push**：基于 VAPID ES256（`pywebpush` + `cryptography`），未配置 `.env` 密钥时自动生成 P-256 密钥对并持久化至 SQLite（`Alembic 0006_ios_pwa_push_and_async_jobs`），默认使用符合 Apple APNs 校验的公网顶级域 `mailto:` subject。
+- **Push-Only Service Worker（`/sw.js`）**：零 `fetch` 缓存拦截，后端以 `Cache-Control: no-cache` 下发，严格遵循 Apple `userVisibleOnly` 必弹规范，支持熄屏与 5G 后台稳定触达。
+- **整卷聚合与 6 项持久化开关**：通过 `RenderBatch` 将整卷 `DEV`、`RE-ROLL` 与 `PRINT` 聚合为**每批 1 条汇总推送**（跳过单帧 `PROOF` 与全量 `superseded`），对 80%/90% 预算与 `401/402/403` 熔断告警做去重保护，并在状态抽屉内置 6 项持久化事件开关（`roll_develop`、`roll_print`、`frame_print`、`ai_note`、`test_strip`、`system_alert`）。
+- **简洁排版与深链直达**：采用简洁 Title/Sentence Case 主动换行文案（去除重复 `FILM LAB` 前缀，适配 iOS 系统自带的 `from Film Lab` 标注），点击通知可直达对应卷或单帧（兼容锁屏 PIN 解锁后自动跳转）。
+- **全链路后端异步化（`BackgroundJobManager`）**：将 `PRINTER'S NOTE` AI 阅卷推荐、6 卷 `TEST STRIP` 试条与 `RAW LIBRARY` 批量导入（静默轮询进度，不发推送）全部迁至 `background_jobs` 后台异步队列，支持启动自检僵尸任务重置与 `DELETE ROLL` 的 `409 ACTIVE_JOBS_RUNNING` 安全拦截。
+
 ### 成本账本熔断与安全删卷闭环
 - **Modal 账本与 80%/90% 熔断**：精确核算计算耗时、冷启动与缩容窗口摊销费用，支持官方账单对齐校准与 `90%` 自动熔断停机保护。
 - **GitHub 式非空整卷安全删除（`DELETE ROLL`）**：仅限卷详情右上角 `···` 菜单底部入口，拦截活跃任务（`409 ACTIVE_JOBS_RUNNING`）并要求严格输入完整卷名确认，单事务原子删库（完整保留 `modal_usage_ledger` 计费账本）后通过 `.deleting_<uuid>` 原子重命名清理磁盘目录。

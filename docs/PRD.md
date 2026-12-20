@@ -19,7 +19,7 @@
 ### 1.2 分期边界（严禁 P2 功能提前塞入 P0/P1）
 * **P0（架构地基）**：仓库与治理、SQLite WAL + Alembic、`RenderProvider` 抽象 + `ModalRenderProvider`、Proxy Auth + 二进制直传 + `job_id` 幂等、真 DNG 校验与 SHA-256 去重、磁盘 20GB 水位熔断、僵尸任务重置与 24h 分片 GC、Docker 日志轮转、`ExifTool` 回写与 `recipe.json`、统一 `sRGB` ICC、Modal 四态灯与三层余额防线、前后端解耦 + Design Tokens 层、核心暗房三段式界面。
 * **P1（出行实战 + 下一阶段）**：iOS/iPadOS `standalone` PWA（`Film Lab`）+ 3 套定制桌面 Icon 选型与深色 Splash Screen、全暗房零汉字与 Leica 字体栈（`LeicaSans`/`LG1050` 本地插槽 + `D-DIN`）、物理防潮柜门锁 4 位 PIN 自动解锁（`DryCabinetDoorOverlay`）、零占位 `Pull-to-Load` 下拉装卷与 3 列干燥箱/方案 A 玻璃显影缸、单页零滚动暗盒收藏柜与全局档案统计铭牌、60s 西德图录复古视觉与 180ms 红蜡笔挑片交互、单卷 `<= 36` 张物理上限与超量自动拆卷（按文件名自然递增排序、追加自动顺延、`MAX+1` 不重排帧号）、方案 B「安全灯微弱单色潜影」未显影态（本地抽 DNG 内嵌预览零 Modal 耗时）、PrintFile 35-6B 6×6 虚拟无酸底片袋接触印相与物理 `CUT` 空槽、统一 120Hz ISO 1007 观片器与 `DarkroomControls`、24MP 晾片绳灯箱与默认无齿孔纯净全画幅母版输出（支持对个别照片按需单张切换 `35MM` 齿孔版或 `PAPER` 相纸白边版）、`immich-prints/` 零空间 POSIX 硬链接单向导出、任意阶段 `ADD DNG`/`DEV +N`、`RE-ROLL` 整卷换卷与滤镜清洗、空盒 `DISCARD` 与非空 `DELETE ROLL`、iOS Screen Wake Lock + 严格单分片（4MB）串行低内存读取器 + 指纹断点续传、成片双通道交付（`navigator.share` + 整卷终稿 ZIP）、每日 `VACUUM INTO` 热备脚本、Tailscale Serve 自动 HTTPS + 90 天 Cookie 4 位数字 PIN 鉴权，以及 **Stage 2E AI 阅卷选卷**（结合整卷画面内容、机身/镜头 EXIF、拍摄时间与 27 款胶卷特性输出 1 个最佳推荐 + 2 个备选推荐）。
-* **P2（长周期演进，首版仅预留数据结构与接口位，不实现业务逻辑）**：10x 放大镜按需「6 卷试条」单解码批处理对比（1200px 优先路由 8 vCPU CPU，24MP 终稿走 T4 GPU）、`archived` 冷热分层归档（清理 `raw/` 保留画廊成片与记录）、Bark/ntfy/Telegram Webhook 主动推送、GitHub Actions 自动单测 CI、按镜头（如 `11879` / `11891`）统计出片率与差异化标定。
+* **P2（长周期演进，首版仅预留数据结构与接口位，不实现业务逻辑）**：10x 放大镜按需「6 卷试条」单解码批处理对比（1200px 优先路由 8 vCPU CPU，24MP 终稿走 T4 GPU）、`archived` 冷热分层归档（清理 `raw/` 保留画廊成片与记录）、第三方 Bark/ntfy/Telegram Webhook 主动推送（*注：原生 iOS PWA Web Push 与全链路后台异步化已按 `ADR-033` 提前交付*）、GitHub Actions 自动单测 CI、按镜头（如 `11879` / `11891`）统计出片率与差异化标定。
 
 ---
 
@@ -266,6 +266,18 @@ print_dirty ──(点击「重冲此张 24MP」)──────────�
 * `POST /api/v1/vault/import`：批量将选中 Leica M10 DNG 按自然排序导入目标卷（同卷严格按 `SHA-256` 禁重，跨卷允许重选冲扫，共用 36 帧拆卷与潜影生成）。
 * *注*：`POST /api/v1/uploads/{session_id}/complete`（手机应急直传，仅由 `RAW LIBRARY` 顶栏无文字硬件微键触发）自动将原片同步归档至 `RawFiles/Image/YYYY/YYYY-MM-DD/`；Film Lab 前端对 `RawFiles` 严格只读，不提供删除原片或建目录写接口。1200px 放大预览灯箱支持横向滑动切图与动效、相邻帧预加载、紧凑两行元数据顶栏及 `□`/`☑` 等高拟物底栏 + 常驻超薄 `N SEL · +N ROLL(S)` 眉栏。
 
+### 6.7 Web Push 通知与后台异步任务（Push & Background Jobs · `ADR-033`）
+* `GET /api/v1/push/config`：返回 VAPID 公钥（若 `.env` 未显式配置，后端自动生成 P-256 密钥对并持久化至 `system_state["vapid_keypair"]`；默认 `VAPID_SUBJECT=mailto:gss-film-lab@users.noreply.github.com` 兼容 Apple APNs 校验）。
+* `POST /api/v1/push/subscriptions` / `DELETE /api/v1/push/subscriptions`：注册或注销当前设备的 Web Push 订阅（端点、加密密钥 `p256dh`/`auth` 及独立推送偏好）。
+* `GET /api/v1/push/subscriptions/status`：查询当前订阅状态及 6 项事件开关偏好。
+* `PATCH /api/v1/push/subscriptions/preferences`：持久化更新 6 项推送事件开关（`roll_develop`、`roll_print`、`frame_print`、`ai_note`、`test_strip`、`system_alert`；第三梯队 `_Inbox` 自动归档不纳入推送）。
+* `POST /api/v1/push/test`：向当前订阅发送一条真实锁屏测试推送，用于真机链路验收。
+* `GET /api/v1/jobs/active` / `GET /api/v1/jobs/{job_id}`：查询后台异步任务列表与单任务进度/结果（基于 `background_jobs` 表，`Alembic 0006_ios_pwa_push_and_async_jobs`；应用启动自动重置僵尸任务）。
+* `POST /api/v1/rolls/{roll_id}/ai-recommend/async`：异步提交整卷 `PRINTER'S NOTE` AI 阅卷手记生成，完成后推送结果摘要并附带深链。
+* `POST /api/v1/frames/{frame_id}/test-strip/async`：异步提交单帧 6 卷试条对比任务，完成后推送摘要并附带深链。
+* `POST /api/v1/vault/import/async`：异步批量导入 `RawFiles` 选中原片至目标卷（静默后台执行、前端轮询进度，不发送锁屏推送）。
+* *推送约束*：采用 Push-Only `/sw.js`（零 `fetch` 缓存拦截，`Cache-Control: no-cache`，满足 Apple `userVisibleOnly` 必弹要求）；全量推送无前台抑制心跳；`RenderBatch` 配合原子 `notified: 0 → 1` 将整卷 `DEV` / `RE-ROLL` / `PRINT` 聚合为 **1 条汇总通知**（单帧 `PROOF` 与全量 `superseded` 跳过）；80%/90% 预算预警与 `401/402/403` 停机告警按解锁/跨月去重；文案采用简洁 Title/Sentence Case 主动换行排版（去除重复 `FILM LAB` 前缀，点击直达对应卷/帧，兼容锁屏 PIN 解锁后跳转）。
+
 ---
 
 ## 7. 存储目录规范与长周期运维要求
@@ -329,3 +341,4 @@ film-lab-data/
   * **阶段 2F（全库 27 款胶卷横向物理标定与 24MP 检焦升级，已完成）**：依据 [`docs/FILM_STOCK_BASELINE_AUDIT.md`](./FILM_STOCK_BASELINE_AUDIT.md) 完成 Matrix A–G（78 帧 M10 实拍横向评测）与 `house_calibration.json` v`0.8.0-stage2f-calibrated` 固化：Fuji C-41 统一切换 `kodak_portra_endura`、全系乳剂散射 + 4 卷背反射红光晕白名单（`cinestill_400d/800t`、`harman_phoenix_200`、`kodak_aerocolor_iv_2460`）、27 卷 35mm 银盐颗粒阶梯在 `normal`/`push` 全模式生效、`24MP print` 专属色噪收敛（`contact` 强制归 `0.0` 保持 ~2s 速度）、E-6 观片台对比基线、保留放大机中灰自动补偿；前端 `PrintLightboxModal` 升级至 `8×` 捏合与 `1× → 2.6× → 5.5×` 双击 1:1 颗粒检视，并同步 `ai_advisor.py` 暗房物理基准。
   * **阶段 2G（日光卷与 Leica M10 曝光对齐标定，已完成）**：基于 Matrix H1–H4（61 帧日光彩负/电影负片/E-6 反转片实测）固化 `house_calibration.json` v`0.9.0-stage2g-daylight-calibrated`（`WORKER_VERSION = 0.5.0`）：引入 `prep.exposure_ev` 校准 Leica M10 线性 RAW 入口（负片 `+0.85 EV` / 反转片 `+0.65 EV`）、关闭负片 `print_render.glare` 并开启 `scanner.white_correction` 根治灰雾与纸白发暗、配置 `exposure_rating_print_lift_ev`（`+0.15 / +0.25 EV`）呈现柔和清淡过曝感、保留 `grain.blur = 0.89` 有机染料云形态，并将 Stage 2F/2G 全部评测报告归档于 `docs/references/`。
   * **阶段 2C（宿主机部署、真机 QA Gate 与 `v1.0.0` 发布）**：部署更新后的 `mac-server` 统一容器与每日 `VACUUM INTO` 定时热备，核验 `immich-prints/` 硬链接导出；iPhone/iPad 通过 Tailscale Serve HTTPS 安装为 `Film Lab`，逐项通过真机实测后发布 `v1.0.0` Tag。
+* **阶段 3（提前实施 · `ADR-033`，已完成）**：原生 iOS PWA Web Push 锁屏推送与全链路后端异步化落地（`Alembic 0006_ios_pwa_push_and_async_jobs`）。完成 VAPID ES256 自动生成与持久化（修复 `Vapid.from_pem` 反序列化及 Apple APNs 拒收 `.local` 域名的 `403 BadJwtToken` 问题）、Push-Only `/sw.js`（零 `fetch` 拦截 + `no-cache`）、`RenderBatch` 整卷单条聚合推送、6 项事件持久化开关、简洁 Title Case 锁屏通知排版与深链跳转、`BackgroundJobManager` 异步化改造（`ai-recommend` / `test-strip` / `vault/import`）及活跃任务 `409` 删除拦截；后端 `63/63`、Playwright `390×844` `7/7` 及 iPhone 实机锁屏推送验收通过并已合入 `main`。
