@@ -163,7 +163,7 @@ def test_authentic_velvia_50_profile_and_no_custom_builder() -> None:
 
 def test_house_calibration_negs_stage0_baseline() -> None:
     cal = load_calibration()
-    assert cal["version"] == "0.12.0-stage2n-resolution-datasheet-calibrated"
+    assert cal["version"] == "0.13.0-stage2o-dye-cloud-e6-lightbox-calibrated"
     assert cal["film_format_mm"] == 36.0
     assert cal["raw_decode"]["wb_mode"] == "as_shot"
     assert cal["raw_decode"]["lens_correction_enabled"] is False
@@ -184,11 +184,20 @@ def test_house_calibration_negs_stage0_baseline() -> None:
         "scatter_spatial_scale": 1.0,
         "halation_amount": 0.0,
     }
+    assert cal["negative_defaults"]["grain"] == {
+        "micro_structure": [8.0, 350.0],
+        "mult_usm_amount": 0.9,
+    }
     assert cal["negative_defaults"]["scanner"]["white_correction"] is True
     assert cal["negative_defaults"]["scanner"]["black_correction"] is False
     assert cal["negative_defaults"]["scanner"]["chroma_noise_reduction"] == 0.0
+    assert cal["negative_defaults"]["scanner"]["unsharp_mask"] == [0.7, 0.45]
     assert cal["negative_defaults"]["auto_exposure"] is False
-    assert cal["positive_defaults"]["prep_exposure_ev"] == 0.65
+    assert cal["positive_defaults"]["prep_exposure_ev"] == 0.95
+    assert cal["positive_defaults"]["grain"] == {
+        "micro_structure": [8.0, 600.0],
+        "mult_usm_amount": 0.9,
+    }
     assert cal["exposure_rating_print_lift_ev"] == {
         "box": 0.0,
         "over_2_3": 0.15,
@@ -205,6 +214,7 @@ def test_house_calibration_negs_stage0_baseline() -> None:
     assert cal["positive_defaults"]["scanner"]["white_correction"] is True
     assert cal["positive_defaults"]["scanner"]["black_correction"] is False
     assert cal["positive_defaults"]["scanner"]["chroma_noise_reduction"] == 0.0
+    assert cal["positive_defaults"]["scanner"]["unsharp_mask"] == [0.7, 0.45]
     assert cal["stock_rms_granularity"]["kodak_ektar_100"] == [4.0, 4.0, 4.0]
     assert cal["stock_rms_granularity"]["kodak_portra_160"] == [3.5, 3.5, 3.5]
     assert cal["stock_rms_granularity"]["kodak_portra_400"] == [4.5, 4.5, 4.5]
@@ -297,6 +307,8 @@ def test_build_spektrafilm_runtime_params_negs_mapping() -> None:
     assert rt_norm["io"]["scan_film"] is False
     assert rt_norm["film_render"]["grain"] == {
         "active": True,
+        "micro_structure": [8.0, 350.0],
+        "mult_usm_amount": 0.9,
         "rms_granularity": [3.5, 3.5, 3.5],
     }
     assert rt_norm["film_render"]["density_curves_morph"] == {"active": False}
@@ -305,6 +317,7 @@ def test_build_spektrafilm_runtime_params_negs_mapping() -> None:
         "black_correction": False,
         "chroma_noise_reduction": 0.0,
         "chroma_noise_radius_um": 40.0,
+        "unsharp_mask": [0.7, 0.45],
     }
 
     # Negative overexposed +1 stop (+0.25 EV gentle airy print lift), +1 EV frame brightness, push_2, BPM 1/8, 80A filter, 24MP print
@@ -336,6 +349,8 @@ def test_build_spektrafilm_runtime_params_negs_mapping() -> None:
     }
     assert rt_push["film_render"]["grain"] == {
         "active": True,
+        "micro_structure": [8.0, 350.0],
+        "mult_usm_amount": 0.9,
         "rms_granularity": [6.75, 6.75, 6.75],
     }
     assert rt_push["film_render"]["halation"] == {
@@ -354,6 +369,7 @@ def test_build_spektrafilm_runtime_params_negs_mapping() -> None:
         "black_correction": False,
         "chroma_noise_reduction": 0.0,
         "chroma_noise_radius_um": 40.0,
+        "unsharp_mask": [0.7, 0.45],
     }
 
     # Positive film locks out negative rating/push and forces scan_film=True
@@ -366,7 +382,7 @@ def test_build_spektrafilm_runtime_params_negs_mapping() -> None:
         output_mode="contact",
     )
     rt_provia = build_spektrafilm_runtime_params(provia, cal, as_shot_kelvin=3200.0)
-    assert rt_provia["prep"] == {"exposure_ev": 0.65}
+    assert rt_provia["prep"] == {"exposure_ev": 0.95}
     assert rt_provia["print_render"] == {}
     assert rt_provia["io"]["scan_film"] is True
     # Relative Mired shift from 3200K tungsten: -131 mireds -> ~5509K (warmer than 3200K)
@@ -379,9 +395,12 @@ def test_build_spektrafilm_runtime_params_negs_mapping() -> None:
     assert rt_provia["scanner"]["white_correction"] is True
     assert rt_provia["scanner"]["black_correction"] is False
     assert rt_provia["scanner"]["chroma_noise_reduction"] == 0.0
+    assert rt_provia["scanner"]["unsharp_mask"] == [0.7, 0.45]
     assert rt_provia["film_render"]["density_curves_morph"] == {"active": False}
     assert rt_provia["film_render"]["grain"] == {
         "active": True,
+        "micro_structure": [8.0, 600.0],
+        "mult_usm_amount": 0.9,
         "rms_granularity": [8.0, 8.0, 8.0],
     }
     assert rt_provia["film_render"]["glare"]["active"] is False
@@ -479,6 +498,29 @@ def test_stage2f_all_27_stocks_push_granularity_and_halation_gatekeeping() -> No
         assert hal["scatter_amount"] == 0.30, stock_id
         assert hal["scatter_spatial_scale"] == 1.0, stock_id
         assert hal["halation_amount"] == expected_halation.get(stock_id, 0.0), stock_id
+
+
+def test_stage2o_dye_cloud_clumping_usm_and_e6_lightbox_baseline() -> None:
+    cal = load_calibration()
+    pos_stocks = {"fuji_provia_100f", "kodak_ektachrome_e100", "fuji_velvia_50"}
+    assert len(STOCK_CATALOG) == 27
+    for stock_id, meta in STOCK_CATALOG.items():
+        rt = build_spektrafilm_runtime_params(
+            RenderParams(stock=stock_id, output_mode="print"),  # type: ignore[arg-type]
+            cal,
+        )
+        gr = rt["film_render"]["grain"]
+        sc = rt["scanner"]
+        assert gr["mult_usm_amount"] == 0.9, stock_id
+        assert sc["unsharp_mask"] == [0.7, 0.45], stock_id
+        assert sc["white_correction"] is True, stock_id
+        if stock_id in pos_stocks:
+            assert meta.is_positive is True, stock_id
+            assert rt["prep"]["exposure_ev"] == 0.95, stock_id
+            assert gr["micro_structure"] == [8.0, 600.0], stock_id
+        else:
+            assert meta.is_positive is False, stock_id
+            assert gr["micro_structure"] == [8.0, 350.0], stock_id
 
 
 def test_scanner_chroma_noise_reduction_defaults_and_stock_overrides() -> None:
@@ -680,7 +722,7 @@ def test_stage2g_prep_print_render_and_rating_lift_hooks() -> None:
     assert rt_def["enlarger"]["print_exposure"] == pytest.approx(round(2.0 ** (-0.15), 6))
 
     rt_pos_def = build_spektrafilm_runtime_params(RenderParams(stock="fuji_provia_100f"), cal_default)
-    assert rt_pos_def["prep"] == {"exposure_ev": 0.65}
+    assert rt_pos_def["prep"] == {"exposure_ev": 0.95}
     assert rt_pos_def["print_render"] == {}
 
     cal_over = load_calibration(

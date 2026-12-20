@@ -90,7 +90,8 @@ def test_color_contact_sheets_chunking_up_to_36_frames(tmp_path: Path) -> None:
     assert "harman_phoenix_200" in sys_prompt
     assert "prep.exposure_ev" in sys_prompt
     assert "+0.15 EV" in sys_prompt
-    assert "0.12.0-stage2n-resolution-datasheet-calibrated" in sys_prompt
+    assert "0.13.0-stage2o-dye-cloud-e6-lightbox-calibrated" in sys_prompt
+    assert "+0.95 EV E-6" in sys_prompt
     assert "Measured Luminance Telemetry" in sys_prompt
     assert "340-390 characters" in sys_prompt
     assert "145-170字" in sys_prompt
