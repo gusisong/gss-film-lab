@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -716,3 +716,82 @@ class VaultImportResponse(BaseModel):
     target_roll_ids: list[str]
     overflow_created: bool
     items: list[VaultImportItemResult]
+
+
+class PushEventPreferences(BaseModel):
+    roll_develop: bool = True
+    roll_print: bool = True
+    frame_print: bool = True
+    ai_note: bool = True
+    test_strip: bool = True
+    system_alert: bool = True
+
+
+class PushSubscriptionKeys(BaseModel):
+    p256dh: str = Field(..., min_length=16, max_length=256)
+    auth: str = Field(..., min_length=8, max_length=128)
+
+
+class PushSubscribeRequest(BaseModel):
+    endpoint: str = Field(..., min_length=8, max_length=1024)
+    keys: PushSubscriptionKeys
+    device_label: str = Field(default="", max_length=120)
+    user_agent: str = Field(default="", max_length=255)
+    enabled: bool = True
+    preferences: PushEventPreferences | None = None
+
+
+class PushPreferencesPatchRequest(BaseModel):
+    endpoint: str | None = Field(default=None, max_length=1024)
+    enabled: bool | None = None
+    preferences: PushEventPreferences | None = None
+
+
+class PushUnsubscribeRequest(BaseModel):
+    endpoint: str = Field(..., min_length=8, max_length=1024)
+
+
+class PushTestRequest(BaseModel):
+    endpoint: str | None = Field(default=None, max_length=1024)
+
+
+class PushConfigResponse(BaseModel):
+    enabled: bool
+    vapid_public_key: str
+    subscription_count: int
+    default_preferences: PushEventPreferences
+
+
+class PushSubscriptionStatusResponse(BaseModel):
+    subscribed: bool
+    enabled: bool
+    device_label: str = ""
+    subscription_count: int
+    preferences: PushEventPreferences
+    last_success_at: str | None = None
+    last_error: str | None = None
+
+
+class PushTestResponse(BaseModel):
+    attempted: int
+    delivered: int
+    expired_removed: int
+    errors: list[str] = Field(default_factory=list)
+
+
+BackgroundJobKind = Literal["ai_recommend", "test_strip", "vault_import"]
+BackgroundJobStatus = Literal["queued", "running", "succeeded", "failed"]
+
+
+class BackgroundJobRecord(BaseModel):
+    id: str
+    kind: BackgroundJobKind
+    roll_id: str
+    frame_id: str | None = None
+    status: BackgroundJobStatus
+    progress_done: int = 0
+    progress_total: int = 0
+    result: dict[str, Any] | None = None
+    error_message: str | None = None
+    created_at: str
+    updated_at: str

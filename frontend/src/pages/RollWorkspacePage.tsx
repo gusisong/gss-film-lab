@@ -15,6 +15,7 @@ import {
 import { DevelopRollOptions, filmLabApi } from "../api/client";
 import {
   AiRollRecommendation,
+  BackgroundJobRecord,
   BorderMode,
   DarkroomParams,
   ExposureRating,
@@ -26,6 +27,7 @@ import {
   VaultImportResponse,
   getStockMeta,
 } from "../types/api";
+import { ParsedDeepLink } from "../utils/pushNotifications";
 import { ContactSheetExportModal } from "../components/ContactSheetExportModal";
 import { DarkroomToast } from "../components/DarkroomToast";
 import { FilmStockDrawer } from "../components/FilmStockDrawer";
@@ -54,6 +56,8 @@ import {
 interface RollWorkspacePageProps {
   roll: RollDetail;
   isDemoMode: boolean;
+  deepLinkIntent?: ParsedDeepLink | null;
+  onConsumeDeepLink?: () => void;
   onBack: () => void;
   onRenameRoll: (title: string) => Promise<void>;
   onToggleSelection: (frame: FrameRecord) => Promise<void>;
@@ -78,6 +82,8 @@ interface RollWorkspacePageProps {
 export function RollWorkspacePage({
   roll,
   isDemoMode,
+  deepLinkIntent = null,
+  onConsumeDeepLink,
   onBack,
   onRenameRoll,
   onToggleSelection,
@@ -112,6 +118,11 @@ export function RollWorkspacePage({
   );
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
+  const [activeAiJobId, setActiveAiJobId] = useState<string | null>(null);
+  const [testStripDeepLinkFrameId, setTestStripDeepLinkFrameId] = useState<string | null>(null);
+  const [activeImportJob, setActiveImportJob] =
+    useState<BackgroundJobRecord<VaultImportResponse> | null>(null);
+  const [activeImportJobId, setActiveImportJobId] = useState<string | null>(null);
   const [showRenameModal, setShowRenameModal] = useState(false);
   const [renameValue, setRenameValue] = useState(roll.title);
   const [showPurgeConfirm, setShowPurgeConfirm] = useState(false);
@@ -240,6 +251,197 @@ export function RollWorkspacePage({
     setAiRecommendation(roll.ai_recommendation ?? null);
     setAiError(null);
   }, [roll.ai_recommendation, roll.id]);
+
+  // Apply push notification deep link (tab switch / Printer's Note / Test Strip frame focus).
+  useEffect(() => {
+    if (!deepLinkIntent || deepLinkIntent.rollId !== roll.id) return;
+    if (deepLinkIntent.tab) {
+      setActiveTab(deepLinkIntent.tab);
+    }
+    if (deepLinkIntent.drawer === "note") {
+      setShowPrinterNote(true);
+    } else if (deepLinkIntent.drawer === "test-strip") {
+      setTestStripDeepLinkFrameId(deepLinkIntent.frameId ?? null);
+      setShowTestStrip(true);
+    }
+    onConsumeDeepLink?.();
+  }, [deepLinkIntent, onConsumeDeepLink, roll.id]);
+
+  // Discover any active async jobs for this roll on mount or when returning from screen lock.
+  useEffect(() => {
+    let cancelled = false;
+    const discover = async () => {
+      try {
+        const active = await filmLabApi.listActiveJobs(roll.id);
+        if (cancelled) return;
+        const aiJob = active.find((j) => j.kind === "ai_recommend");
+        if (aiJob) {
+          setActiveAiJobId(aiJob.id);
+          setAiLoading(true);
+          setAiError(null);
+        }
+        const importJob = active.find((j) => j.kind === "vault_import") as
+          | BackgroundJobRecord<VaultImportResponse>
+          | undefined;
+        if (importJob) {
+          setActiveImportJob(importJob);
+          setActiveImportJobId(importJob.id);
+        }
+      } catch {
+        // Ignore transient discovery errors
+      }
+    };
+    void discover();
+    const onVis = () => {
+      if (document.visibilityState === "visible") void discover();
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      cancelled = true;
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [roll.id]);
+
+  // Recover in-flight or just-completed AI note when opening Printer's Note drawer.
+  useEffect(() => {
+    if (!showPrinterNote || activeAiJobId || aiRecommendation) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const latest = await filmLabApi.getLatestAiRecommendJob(roll.id);
+        if (cancelled || !latest) return;
+        if (latest.status === "queued" || latest.status === "running") {
+          setActiveAiJobId(latest.id);
+          setAiLoading(true);
+          setAiError(null);
+        } else if (latest.status === "succeeded" && latest.result) {
+          setAiRecommendation(latest.result);
+        }
+      } catch {
+        // Ignore transient lookup errors
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeAiJobId, aiRecommendation, roll.id, showPrinterNote]);
+
+  // Poll active async AI Printer's Note job (continues safely even if user locks screen / closes drawer).
+  useEffect(() => {
+    if (!activeAiJobId) return;
+    let cancelled = false;
+    let timerId: number | null = null;
+    const controller = new AbortController();
+
+    const pollOnce = async () => {
+      try {
+        const job = await filmLabApi.getBackgroundJob<AiRollRecommendation>(
+          activeAiJobId,
+          controller.signal
+        );
+        if (cancelled || controller.signal.aborted) return;
+        if (job.status === "succeeded" && job.result) {
+          setAiRecommendation(job.result);
+          setAiLoading(false);
+          setActiveAiJobId(null);
+          return;
+        }
+        if (job.status === "failed") {
+          setAiError(job.error_message || "AI recommendation failed.");
+          setAiLoading(false);
+          setActiveAiJobId(null);
+          return;
+        }
+      } catch (err) {
+        if (cancelled || controller.signal.aborted) return;
+        if (err instanceof DOMException && err.name === "AbortError") return;
+      }
+      if (!cancelled && !controller.signal.aborted) {
+        timerId = window.setTimeout(() => void pollOnce(), 1500);
+      }
+    };
+
+    const onVis = () => {
+      if (document.visibilityState === "visible") {
+        if (timerId !== null) window.clearTimeout(timerId);
+        void pollOnce();
+      }
+    };
+    document.addEventListener("visibilitychange", onVis);
+    timerId = window.setTimeout(() => void pollOnce(), 1000);
+    return () => {
+      cancelled = true;
+      if (timerId !== null) window.clearTimeout(timerId);
+      controller.abort();
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [activeAiJobId]);
+
+  // Poll active async RAW Library batch import job and auto-refresh roll upon completion.
+  useEffect(() => {
+    if (!activeImportJobId) return;
+    let cancelled = false;
+    let timerId: number | null = null;
+    const controller = new AbortController();
+
+    const finishImport = async (job: BackgroundJobRecord<VaultImportResponse>) => {
+      setActiveImportJob(null);
+      setActiveImportJobId(null);
+      if (job.status === "succeeded" && job.result) {
+        const res = job.result;
+        await onVaultImported(res);
+        const parts = [`IMPORTED ${res.imported}`];
+        if (res.skipped_duplicates > 0) parts.push(`${res.skipped_duplicates} DUP`);
+        if (res.rejected > 0) parts.push(`${res.rejected} SKIP`);
+        if (res.overflow_created) parts.push("AUTO-SPLIT");
+        setNotice({
+          kind: res.rejected > 0 && res.imported === 0 ? "warn" : "info",
+          text: parts.join(" · "),
+        });
+      } else if (job.status === "failed") {
+        setNotice({
+          kind: "warn",
+          text: job.error_message || "RAW import failed.",
+        });
+      }
+    };
+
+    const pollOnce = async () => {
+      try {
+        const job = await filmLabApi.getBackgroundJob<VaultImportResponse>(
+          activeImportJobId,
+          controller.signal
+        );
+        if (cancelled || controller.signal.aborted) return;
+        if (job.status === "succeeded" || job.status === "failed") {
+          await finishImport(job);
+          return;
+        }
+        setActiveImportJob(job);
+      } catch (err) {
+        if (cancelled || controller.signal.aborted) return;
+        if (err instanceof DOMException && err.name === "AbortError") return;
+      }
+      if (!cancelled && !controller.signal.aborted) {
+        timerId = window.setTimeout(() => void pollOnce(), 1200);
+      }
+    };
+
+    const onVis = () => {
+      if (document.visibilityState === "visible") {
+        if (timerId !== null) window.clearTimeout(timerId);
+        void pollOnce();
+      }
+    };
+    document.addEventListener("visibilitychange", onVis);
+    timerId = window.setTimeout(() => void pollOnce(), 900);
+    return () => {
+      cancelled = true;
+      if (timerId !== null) window.clearTimeout(timerId);
+      controller.abort();
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [activeImportJobId, onVaultImported]);
 
   useEffect(() => {
     const newlyEmerged: string[] = [];
@@ -399,11 +601,20 @@ export function RollWorkspacePage({
       setAiLoading(true);
       setAiError(null);
       try {
-        const res = await filmLabApi.recommendRollStocks(roll.id, forceRefresh);
-        setAiRecommendation(res);
+        const job = await filmLabApi.startAiRecommendJob(roll.id, forceRefresh);
+        if (job.status === "succeeded" && job.result) {
+          setAiRecommendation(job.result);
+          setAiLoading(false);
+          setActiveAiJobId(null);
+        } else if (job.status === "failed") {
+          setAiError(job.error_message || "AI recommendation failed.");
+          setAiLoading(false);
+          setActiveAiJobId(null);
+        } else {
+          setActiveAiJobId(job.id);
+        }
       } catch (err) {
         setAiError(err instanceof Error ? err.message : String(err));
-      } finally {
         setAiLoading(false);
       }
     },
@@ -1137,9 +1348,15 @@ export function RollWorkspacePage({
         currentProcessMode={roll.process_mode}
         rawPurged={roll.raw_purged}
         busy={!!busyLabel}
-        onRunTestStrip={(frameId, items) => filmLabApi.runFrameTestStrip(frameId, items)}
+        initialFrameId={testStripDeepLinkFrameId}
+        onStartTestStripJob={(frameId, items) => filmLabApi.startTestStripJob(frameId, items)}
+        onGetLatestTestStripJob={(frameId) => filmLabApi.getLatestTestStripJob(frameId)}
+        onGetBackgroundJob={(jobId, signal) => filmLabApi.getBackgroundJob(jobId, signal)}
         onApplyRecipe={handlePrinterNoteDevelop}
-        onClose={() => setShowTestStrip(false)}
+        onClose={() => {
+          setTestStripDeepLinkFrameId(null);
+          setShowTestStrip(false);
+        }}
       />
 
       {/* PrintFile 35-6B Archival Contact Sheet Export */}
@@ -1237,23 +1454,29 @@ export function RollWorkspacePage({
         rollId={roll.id}
         rollTitle={roll.title}
         remainingSlots={Math.max(0, roll.max_frames - maxFrameIndex)}
+        activeImportJob={activeImportJob}
         onTriggerDeviceUpload={() => fileInputRef.current?.click()}
-        onImported={async (res) => {
-          await onVaultImported(res);
-          const parts = [`IMPORTED ${res.imported}`];
-          if (res.skipped_duplicates > 0) parts.push(`${res.skipped_duplicates} DUP`);
-          if (res.rejected > 0) parts.push(`${res.rejected} SKIP`);
-          if (res.overflow_created) parts.push("AUTO-SPLIT");
+        onStartImportJob={(job) => {
+          setActiveImportJob(job);
+          setActiveImportJobId(job.id);
           setNotice({
-            kind: res.rejected > 0 && res.imported === 0 ? "warn" : "info",
-            text: parts.join(" · "),
+            kind: "info",
+            text: `IMPORTING ${job.progress_done}/${job.progress_total}`,
           });
         }}
         onClose={() => setShowServerVault(false)}
       />
 
       <DarkroomToast
-        message={notice}
+        message={
+          activeImportJob &&
+          (activeImportJob.status === "queued" || activeImportJob.status === "running")
+            ? {
+                kind: "info",
+                text: `IMPORTING ${activeImportJob.progress_done}/${activeImportJob.progress_total}`,
+              }
+            : notice
+        }
         bottomOffset="calc(78px + var(--safe-bottom))"
         onDismiss={() => setNotice(null)}
       />

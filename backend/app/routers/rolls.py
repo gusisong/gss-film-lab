@@ -17,11 +17,12 @@ from sqlalchemy.orm import Session, selectinload
 from app.auth import get_settings, require_auth
 from app.config import Settings
 from app.db import get_db
-from app.models import RenderJob, Roll, UploadSession
+from app.models import BackgroundJob, RenderJob, Roll, UploadSession
 from app.schemas import (
     AiRecommendRollRequest,
     AiRollRecommendation,
     ApplyStockRequest,
+    BackgroundJobRecord,
     ContactSheetImmichSyncResponse,
     CreateRollRequest,
     DarkroomParams,
@@ -45,6 +46,7 @@ from app.services.ai_advisor import (
     collect_roll_scene_telemetry,
     recommend_roll_stocks,
 )
+from app.services.background_jobs import BackgroundJobManager
 from app.services.border import unlink_cached_borders
 from app.services.contact_sheet import ensure_roll_contact_sheet
 from app.services.render_queue import RenderQueue
@@ -69,6 +71,10 @@ _SAFE_ARCNAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
 
 def _get_queue(request: Request) -> RenderQueue:
     return request.app.state.render_queue
+
+
+def _get_job_manager(request: Request) -> BackgroundJobManager:
+    return request.app.state.job_manager
 
 
 def _load_roll_or_404(db: Session, roll_id: str) -> Roll:
@@ -187,7 +193,18 @@ def delete_roll(
             )
             is not None
         )
-        if has_active_frame or has_active_render_job or has_active_upload:
+        has_active_bg_job = (
+            db.scalar(
+                select(BackgroundJob.id)
+                .where(
+                    BackgroundJob.roll_id == roll.id,
+                    BackgroundJob.status.in_(("queued", "running")),
+                )
+                .limit(1)
+            )
+            is not None
+        )
+        if has_active_frame or has_active_render_job or has_active_upload or has_active_bg_job:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="ACTIVE_JOBS_RUNNING",
@@ -248,6 +265,19 @@ def develop_roll(
         if f.status in ("latent_ready", "failed", "halted") and f.raw_relpath
     ]
     batch_size = max(1, len(targets))
+    batch_id = (
+        queue.create_batch(
+            db,
+            roll=roll,
+            kind="develop",
+            stock_id=norm_roll.stock,
+            exposure_rating=norm_roll.exposure_rating,
+            process_mode=norm_roll.process_mode,
+            total_jobs=len(targets),
+        )
+        if targets
+        else None
+    )
     for frame in targets:
         current = DarkroomParams.model_validate(json.loads(frame.params_json))
         updated = current.model_copy(
@@ -262,6 +292,7 @@ def develop_roll(
             output_mode="contact",
             params=updated,
             batch_size=batch_size,
+            batch_id=batch_id,
         )
 
     db.expire_all()
@@ -321,6 +352,19 @@ def apply_stock_to_roll(
     db.commit()
 
     batch_size = max(1, len(targets))
+    batch_id = (
+        queue.create_batch(
+            db,
+            roll=roll,
+            kind="reroll",
+            stock_id=norm_roll.stock,
+            exposure_rating=norm_roll.exposure_rating,
+            process_mode=norm_roll.process_mode,
+            total_jobs=len(targets),
+        )
+        if targets
+        else None
+    )
     for frame in targets:
         current = DarkroomParams.model_validate(json.loads(frame.params_json))
         updated = current.model_copy(
@@ -335,6 +379,7 @@ def apply_stock_to_roll(
             output_mode="contact",
             params=updated,
             batch_size=batch_size,
+            batch_id=batch_id,
         )
 
     db.expire_all()
@@ -361,6 +406,19 @@ def print_roll(
         and (f.print_relpath is None or f.print_dirty or f.status in ("failed", "halted"))
     ]
     batch_size = max(1, len(targets))
+    batch_id = (
+        queue.create_batch(
+            db,
+            roll=roll,
+            kind="print_roll",
+            stock_id=roll.default_stock,
+            exposure_rating=roll.exposure_rating,
+            process_mode=roll.process_mode,
+            total_jobs=len(targets),
+        )
+        if targets
+        else None
+    )
     for frame in targets:
         params = DarkroomParams.model_validate(json.loads(frame.params_json)).normalized()
         queue.enqueue(
@@ -368,6 +426,7 @@ def print_roll(
             output_mode="print",
             params=params,
             batch_size=batch_size,
+            batch_id=batch_id,
         )
 
     db.expire_all()
@@ -546,6 +605,40 @@ async def ai_recommend_roll_stocks(
     roll.ai_recommendation_json = recommendation.model_dump_json()
     db.commit()
     return recommendation
+
+
+@router.post(
+    "/{roll_id}/ai-recommend/async",
+    response_model=BackgroundJobRecord,
+    dependencies=[Depends(require_auth)],
+)
+def start_ai_recommend_async(
+    roll_id: str,
+    request: Request,
+    payload: AiRecommendRollRequest = Body(default_factory=AiRecommendRollRequest),
+    db: Session = Depends(get_db),
+) -> BackgroundJobRecord:
+    """Enqueue AI Printer's Note generation so users can lock their screen safely."""
+    manager = _get_job_manager(request)
+    return manager.submit_ai_recommend(
+        db,
+        roll_id=roll_id,
+        force_refresh=payload.force_refresh,
+    )
+
+
+@router.get(
+    "/{roll_id}/ai-recommend/job",
+    response_model=BackgroundJobRecord | None,
+    dependencies=[Depends(require_auth)],
+)
+def get_latest_ai_recommend_job(
+    roll_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> BackgroundJobRecord | None:
+    manager = _get_job_manager(request)
+    return manager.get_latest_job(db, kind="ai_recommend", roll_id=roll_id)
 
 
 @router.delete("/{roll_id}/raw", dependencies=[Depends(require_auth)])

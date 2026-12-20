@@ -23,6 +23,7 @@ from app.config import Settings, VaultRoot
 from app.db import get_db
 from app.models import Frame, RawLibraryAsset, Roll
 from app.schemas import (
+    BackgroundJobRecord,
     VaultBreadcrumb,
     VaultBrowseResponse,
     VaultCameraOption,
@@ -35,6 +36,7 @@ from app.schemas import (
     VaultTimelineDayGroup,
     VaultTimelineResponse,
 )
+from app.services.background_jobs import BackgroundJobManager
 from app.services.dng_validator import (
     SUPPORTED_RAW_EXTENSIONS,
     InvalidDngValidationError,
@@ -809,4 +811,20 @@ async def import_from_vault(
         target_roll_ids=target_roll_ids,
         overflow_created=overflow_created,
         items=items,
+    )
+
+
+@router.post("/import/async", response_model=BackgroundJobRecord)
+def start_import_from_vault_async(
+    payload: VaultImportRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> BackgroundJobRecord:
+    """Enqueue RAW Library batch import in the background (silent, progress-polled)."""
+    manager: BackgroundJobManager = request.app.state.job_manager
+    return manager.submit_vault_import(
+        db,
+        roll_id=payload.roll_id,
+        root_id=payload.root_id,
+        paths=payload.paths,
     )

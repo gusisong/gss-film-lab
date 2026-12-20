@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   AiStockRecommendationItem,
+  BackgroundJobRecord,
   ExposureRating,
   FrameRecord,
   ProcessMode,
@@ -23,7 +24,18 @@ interface TestStripModalProps {
   currentProcessMode: ProcessMode;
   rawPurged?: boolean;
   busy?: boolean;
-  onRunTestStrip: (frameId: string, items: TestStripItemInput[]) => Promise<TestStripResponse>;
+  initialFrameId?: string | null;
+  onStartTestStripJob: (
+    frameId: string,
+    items: TestStripItemInput[]
+  ) => Promise<BackgroundJobRecord<TestStripResponse>>;
+  onGetLatestTestStripJob: (
+    frameId: string
+  ) => Promise<BackgroundJobRecord<TestStripResponse> | null>;
+  onGetBackgroundJob: (
+    jobId: string,
+    signal?: AbortSignal
+  ) => Promise<BackgroundJobRecord<TestStripResponse>>;
   onApplyRecipe: (payload: {
     stock: StockId;
     exposure_rating: ExposureRating;
@@ -64,7 +76,10 @@ export function TestStripModal({
   currentProcessMode,
   rawPurged = false,
   busy = false,
-  onRunTestStrip,
+  initialFrameId = null,
+  onStartTestStripJob,
+  onGetLatestTestStripJob,
+  onGetBackgroundJob,
   onApplyRecipe,
   onClose,
 }: TestStripModalProps) {
@@ -92,25 +107,112 @@ export function TestStripModal({
   const [activeIdx, setActiveIdx] = useState(1);
   const [viewMode, setViewMode] = useState<"single" | "three_up">("single");
   const [running, setRunning] = useState(false);
+  const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [stripCache, setStripCache] = useState<Record<string, TestStripResponse>>({});
   const touchStartXRef = useRef<number | null>(null);
 
   useEffect(() => {
     setStripCache({});
+    setActiveJobId(null);
+    setRunning(false);
     setError(null);
   }, [recipeSignature]);
 
   useEffect(() => {
     if (!open) return;
     const defaultFrame = pickDefaultAnchorFrame(orderedFrames);
+    const preferredFrame =
+      initialFrameId && orderedFrames.some((f) => f.id === initialFrameId)
+        ? initialFrameId
+        : null;
     setAnchorFrameId((prev) =>
-      prev && orderedFrames.some((f) => f.id === prev) ? prev : defaultFrame?.id ?? null
+      preferredFrame ??
+      (prev && orderedFrames.some((f) => f.id === prev) ? prev : defaultFrame?.id ?? null)
     );
     const primaryIdx = normalizedRecipes.findIndex((r) => r.tier === "primary");
     setActiveIdx(primaryIdx >= 0 ? primaryIdx : 0);
     setError(null);
-  }, [normalizedRecipes, open, orderedFrames]);
+  }, [initialFrameId, normalizedRecipes, open, orderedFrames]);
+
+  // Recover in-flight or recently completed async test-strip job when opening or switching frame.
+  useEffect(() => {
+    if (!open || !anchorFrameId || stripCache[anchorFrameId]) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const latest = await onGetLatestTestStripJob(anchorFrameId);
+        if (cancelled || !latest) return;
+        if (latest.status === "queued" || latest.status === "running") {
+          setActiveJobId(latest.id);
+          setRunning(true);
+        } else if (latest.status === "succeeded" && latest.result) {
+          const res = latest.result;
+          setStripCache((prev) => ({ ...prev, [anchorFrameId]: res }));
+          const pIdx = res.variants.findIndex((v) => v.tier === "primary");
+          setActiveIdx(pIdx >= 0 ? pIdx : 0);
+        }
+      } catch {
+        // Ignore transient lookup errors
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [anchorFrameId, onGetLatestTestStripJob, open, stripCache]);
+
+  // Poll active async test-strip job + immediate refresh on returning from screen lock.
+  useEffect(() => {
+    if (!open || !activeJobId) return;
+    let cancelled = false;
+    let timerId: number | null = null;
+    const controller = new AbortController();
+
+    const pollOnce = async () => {
+      try {
+        const job = await onGetBackgroundJob(activeJobId, controller.signal);
+        if (cancelled || controller.signal.aborted) return;
+        if (job.status === "succeeded" && job.result) {
+          const targetFrameId = job.frame_id ?? anchorFrameId;
+          if (targetFrameId) {
+            setStripCache((prev) => ({ ...prev, [targetFrameId]: job.result! }));
+          }
+          const pIdx = job.result.variants.findIndex((v) => v.tier === "primary");
+          setActiveIdx(pIdx >= 0 ? pIdx : 0);
+          setActiveJobId(null);
+          setRunning(false);
+          return;
+        }
+        if (job.status === "failed") {
+          setError(job.error_message || "Test strip render failed.");
+          setActiveJobId(null);
+          setRunning(false);
+          return;
+        }
+      } catch (err) {
+        if (cancelled || controller.signal.aborted) return;
+        if (err instanceof DOMException && err.name === "AbortError") return;
+      }
+      if (!cancelled && !controller.signal.aborted) {
+        timerId = window.setTimeout(() => void pollOnce(), 1500);
+      }
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        if (timerId !== null) window.clearTimeout(timerId);
+        void pollOnce();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    timerId = window.setTimeout(() => void pollOnce(), 1000);
+    return () => {
+      cancelled = true;
+      if (timerId !== null) window.clearTimeout(timerId);
+      controller.abort();
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [activeJobId, anchorFrameId, onGetBackgroundJob, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -173,13 +275,20 @@ export function TestStripModal({
           process_mode: meta.supportsPushProcess ? r.process_mode : "normal",
         };
       });
-      const res = await onRunTestStrip(anchorFrame.id, items);
-      setStripCache((prev) => ({ ...prev, [anchorFrame.id]: res }));
-      const pIdx = res.variants.findIndex((v) => v.tier === "primary");
-      setActiveIdx(pIdx >= 0 ? pIdx : 0);
+      const job = await onStartTestStripJob(anchorFrame.id, items);
+      if (job.status === "succeeded" && job.result) {
+        setStripCache((prev) => ({ ...prev, [anchorFrame.id]: job.result! }));
+        const pIdx = job.result.variants.findIndex((v) => v.tier === "primary");
+        setActiveIdx(pIdx >= 0 ? pIdx : 0);
+        setRunning(false);
+      } else if (job.status === "failed") {
+        setError(job.error_message || "Test strip render failed.");
+        setRunning(false);
+      } else {
+        setActiveJobId(job.id);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
-    } finally {
       setRunning(false);
     }
   };
@@ -196,7 +305,7 @@ export function TestStripModal({
           type="button"
           className="topbar-icon-btn"
           aria-label="Close Test Strip"
-          disabled={running || busy}
+          disabled={busy}
           onClick={() => {
             playMechanicalSound("detent");
             onClose();

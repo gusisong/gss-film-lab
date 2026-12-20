@@ -16,9 +16,11 @@ from fastapi.responses import FileResponse
 from app import __version__
 from app.config import Settings
 from app.db import Base, create_session_factory, create_sqlite_engine
-from app.routers import auth, frames, rolls, system, uploads, vault
+from app.routers import auth, frames, jobs, push, rolls, system, uploads, vault
+from app.services.background_jobs import BackgroundJobManager
 from app.services.border import BorderRunner
 from app.services.exif import ExifRunner
+from app.services.push import MockPushSender, PushSender, PushService, WebPushSender
 from app.services.raw_library import ensure_raw_library_dirs, sync_raw_library_index
 from app.services.render_provider import RenderProvider, create_render_provider
 from app.services.render_queue import RenderQueue, reset_zombie_tasks_on_startup
@@ -97,6 +99,7 @@ def create_app(
     provider: RenderProvider | None = None,
     exif_runner: ExifRunner | None = None,
     border_runner: BorderRunner | None = None,
+    push_sender: PushSender | None = None,
     init_schema: bool = False,
 ) -> FastAPI:
     cfg = settings or Settings.from_env()
@@ -111,19 +114,39 @@ def create_app(
             Base.metadata.create_all(bind=engine)
         session_factory = create_session_factory(engine)
         active_provider = provider or create_render_provider(cfg)
+        active_push_sender = push_sender or (
+            MockPushSender() if cfg.app_env == "test" else WebPushSender()
+        )
+        push_service = PushService(
+            settings=cfg,
+            session_factory=session_factory,
+            sender=active_push_sender,
+        )
         queue = RenderQueue(
             settings=cfg,
             session_factory=session_factory,
             provider=active_provider,
             exif_runner=exif_runner,
             border_runner=border_runner,
+            push_service=push_service,
         )
-        queue.bind_loop(asyncio.get_running_loop())
+        job_manager = BackgroundJobManager(
+            settings=cfg,
+            session_factory=session_factory,
+            render_queue=queue,
+            push_service=push_service,
+        )
+        running_loop = asyncio.get_running_loop()
+        push_service.bind_loop(running_loop)
+        queue.bind_loop(running_loop)
+        job_manager.bind_loop(running_loop)
 
         app.state.settings = cfg
         app.state.engine = engine
         app.state.session_factory = session_factory
+        app.state.push_service = push_service
         app.state.render_queue = queue
+        app.state.job_manager = job_manager
         app.state.raw_library_lock = asyncio.Lock()
 
         with session_factory() as db:
@@ -147,7 +170,9 @@ def create_app(
                 sweep_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await sweep_task
+            await job_manager.wait_idle()
             await queue.wait_idle()
+            await push_service.wait_idle()
             engine.dispose()
 
     app = FastAPI(
@@ -160,6 +185,8 @@ def create_app(
     app.include_router(uploads.router)
     app.include_router(vault.router)
     app.include_router(frames.router)
+    app.include_router(jobs.router)
+    app.include_router(push.router)
     app.include_router(system.router)
 
     _mount_spa_if_available(app, cfg.frontend_dist_dir)
@@ -189,7 +216,7 @@ def _mount_spa_if_available(app: FastAPI, frontend_dist_dir: Path | None) -> Non
             if candidate.is_file():
                 if normalized.startswith("assets/"):
                     cache_control = "public, max-age=31536000, immutable"
-                elif normalized in {"index.html", "manifest.webmanifest"}:
+                elif normalized in {"index.html", "manifest.webmanifest", "sw.js"}:
                     cache_control = "no-cache"
                 else:
                     cache_control = "public, max-age=86400"

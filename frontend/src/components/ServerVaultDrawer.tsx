@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { filmLabApi } from "../api/client";
 import { useBottomDrawerDrag } from "../hooks/useBottomDrawerDrag";
 import {
+  BackgroundJobRecord,
   VaultBrowseResponse,
   VaultCameraOption,
   VaultFileEntry,
@@ -35,7 +36,8 @@ interface ServerVaultDrawerProps {
   rollTitle: string;
   remainingSlots: number;
   onTriggerDeviceUpload: () => void;
-  onImported: (result: VaultImportResponse) => Promise<void>;
+  onStartImportJob: (job: BackgroundJobRecord<VaultImportResponse>) => void;
+  activeImportJob?: BackgroundJobRecord<VaultImportResponse> | null;
   onClose: () => void;
 }
 
@@ -91,7 +93,8 @@ export function ServerVaultDrawer({
   rollTitle: _rollTitle,
   remainingSlots,
   onTriggerDeviceUpload,
-  onImported,
+  onStartImportJob,
+  activeImportJob = null,
   onClose,
 }: ServerVaultDrawerProps) {
   void _rollTitle;
@@ -344,11 +347,11 @@ export function ServerVaultDrawer({
     if (selectedPaths.length === 0 || busyLabel) return;
     blurActiveElement();
     playMechanicalSound("switch");
-    setBusyLabel(`IMPORT ${selectedPaths.length}`);
+    setBusyLabel(`QUEUE ${selectedPaths.length}`);
     setError(null);
     try {
-      const res = await filmLabApi.importFromVault(rollId, "raw_library", selectedPaths);
-      await onImported(res);
+      const job = await filmLabApi.startVaultImportJob(rollId, "raw_library", selectedPaths);
+      onStartImportJob(job);
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -943,11 +946,15 @@ export function ServerVaultDrawer({
           <button
             type="button"
             className="vault-action-btn mono"
-            disabled={selectedPaths.length === 0 || !!busyLabel}
+            disabled={selectedPaths.length === 0 || !!busyLabel || !!activeImportJob}
             onClick={() => void handleImport()}
           >
             <span className="load-source-dot" aria-hidden="true" />
-            <span>{busyLabel ?? `IMPORT ${selectedPaths.length}`}</span>
+            <span>
+              {activeImportJob
+                ? `IMPORTING ${activeImportJob.progress_done}/${activeImportJob.progress_total}`
+                : busyLabel ?? `IMPORT ${selectedPaths.length}`}
+            </span>
           </button>
         </footer>
 

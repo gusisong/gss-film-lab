@@ -1,20 +1,58 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useCallback, useEffect, useState } from "react";
 import {
   Activity,
   AlertTriangle,
+  Bell,
+  BellOff,
   ExternalLink,
   HardDrive,
+  Send,
   ShieldCheck,
   Unlock,
   Volume2,
   VolumeX,
 } from "lucide-react";
-import { ModalStatusResponse, StorageStatusResponse } from "../types/api";
+import { filmLabApi } from "../api/client";
+import {
+  ModalStatusResponse,
+  PushEventKey,
+  PushEventPreferences,
+  PushSubscriptionStatusResponse,
+  StorageStatusResponse,
+} from "../types/api";
 import {
   isMechanicalSoundEnabled,
   playMechanicalSound,
   setMechanicalSoundEnabled,
 } from "../utils/mechanicalAudio";
+import {
+  detectDeviceLabel,
+  getCurrentPushSubscription,
+  getNotificationPermission,
+  isIosDevice,
+  isStandalonePwa,
+  isWebPushSupported,
+  subscribeDevicePush,
+  unsubscribeDevicePush,
+} from "../utils/pushNotifications";
+
+const DEFAULT_PUSH_PREFS: PushEventPreferences = {
+  roll_develop: true,
+  roll_print: true,
+  frame_print: true,
+  ai_note: true,
+  test_strip: true,
+  system_alert: true,
+};
+
+const PUSH_EVENT_ITEMS: Array<{ key: PushEventKey; code: string; desc: string }> = [
+  { key: "roll_develop", code: "DEV / RE-ROLL", desc: "整卷显影与换卷完成汇总" },
+  { key: "roll_print", code: "24M PRINT", desc: "整卷批量 24MP 精冲完成" },
+  { key: "frame_print", code: "SINGLE 24M", desc: "单张 24MP 放大精冲完成" },
+  { key: "ai_note", code: "PRINTER'S NOTE", desc: "AI 暗房阅卷手记完成" },
+  { key: "test_strip", code: "TEST STRIP", desc: "单帧三联光谱试条完成" },
+  { key: "system_alert", code: "ALERT / HALT", desc: "预算 80%/90% 熔断与异常告警" },
+];
 
 interface LabStatusPageProps {
   modalStatus: ModalStatusResponse;
@@ -62,6 +100,160 @@ export function LabStatusPage({
   );
   const [selectedIcon, setSelectedIcon] = useState("A");
   const [mechSoundOn, setMechSoundOn] = useState<boolean>(() => isMechanicalSoundEnabled());
+  const [pushLoading, setPushLoading] = useState(true);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushEndpoint, setPushEndpoint] = useState<string | null>(null);
+  const [pushVapidKey, setPushVapidKey] = useState<string>("");
+  const [pushServerEnabled, setPushServerEnabled] = useState(true);
+  const [pushStatus, setPushStatus] = useState<PushSubscriptionStatusResponse>({
+    subscribed: false,
+    enabled: false,
+    device_label: "",
+    subscription_count: 0,
+    preferences: DEFAULT_PUSH_PREFS,
+    last_success_at: null,
+    last_error: null,
+  });
+  const [pushNotice, setPushNotice] = useState<string | null>(null);
+
+  const loadPushState = useCallback(async () => {
+    setPushLoading(true);
+    try {
+      const cfg = await filmLabApi.getPushConfig();
+      setPushServerEnabled(cfg.enabled);
+      setPushVapidKey(cfg.vapid_public_key);
+      let endpoint: string | undefined;
+      if (!isDemoMode && isWebPushSupported()) {
+        const sub = await getCurrentPushSubscription();
+        if (sub) {
+          endpoint = sub.endpoint;
+          setPushEndpoint(sub.endpoint);
+        } else {
+          setPushEndpoint(null);
+        }
+      }
+      const st = await filmLabApi.getPushStatus(endpoint);
+      setPushStatus(st);
+    } catch (err) {
+      setPushNotice(err instanceof Error ? err.message : "读取推送配置失败");
+    } finally {
+      setPushLoading(false);
+    }
+  }, [isDemoMode]);
+
+  useEffect(() => {
+    void loadPushState();
+  }, [loadPushState]);
+
+  const togglePushMaster = async () => {
+    if (pushBusy) return;
+    setPushBusy(true);
+    setPushNotice(null);
+    try {
+      if (isDemoMode) {
+        const nextEnabled = !pushStatus.enabled;
+        const st = await filmLabApi.updatePushPreferences({
+          enabled: nextEnabled,
+          preferences: pushStatus.preferences,
+        });
+        setPushStatus(st);
+        playMechanicalSound(nextEnabled ? "switch" : "detent");
+        setPushNotice(nextEnabled ? "演示模式：已开启锁屏推送" : "演示模式：已关闭锁屏推送");
+        return;
+      }
+
+      if (!pushServerEnabled) {
+        setPushNotice("后端未启用 Web Push（PUSH_ENABLED=false）。");
+        return;
+      }
+
+      if (pushStatus.enabled && pushEndpoint) {
+        const unsubEndpoint = await unsubscribeDevicePush();
+        if (unsubEndpoint) {
+          await filmLabApi.deletePushSubscription(unsubEndpoint);
+        }
+        setPushEndpoint(null);
+        const st = await filmLabApi.getPushStatus();
+        setPushStatus(st);
+        playMechanicalSound("detent");
+        setPushNotice("已关闭本机推送订阅。");
+        return;
+      }
+
+      if (!pushVapidKey) {
+        setPushNotice("缺少 VAPID 公钥，请刷新重试。");
+        return;
+      }
+
+      const sub = await subscribeDevicePush(pushVapidKey);
+      const json = sub.toJSON();
+      const p256dh = json.keys?.p256dh ?? "";
+      const auth = json.keys?.auth ?? "";
+      if (!p256dh || !auth) {
+        throw new Error("未能读取设备推送密钥，请重试。");
+      }
+      const st = await filmLabApi.savePushSubscription({
+        endpoint: sub.endpoint,
+        keys: { p256dh, auth },
+        device_label: detectDeviceLabel(),
+        user_agent: navigator.userAgent || "",
+        enabled: true,
+        preferences: pushStatus.preferences,
+      });
+      setPushEndpoint(sub.endpoint);
+      setPushStatus(st);
+      playMechanicalSound("switch");
+      setPushNotice("本机已订阅 iOS 锁屏推送。");
+    } catch (err) {
+      setPushNotice(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const togglePushEventPref = async (key: PushEventKey) => {
+    const nextPrefs: PushEventPreferences = {
+      ...pushStatus.preferences,
+      [key]: !pushStatus.preferences[key],
+    };
+    setPushStatus((prev) => ({ ...prev, preferences: nextPrefs }));
+    playMechanicalSound("detent");
+    try {
+      const st = await filmLabApi.updatePushPreferences({
+        endpoint: pushEndpoint ?? undefined,
+        preferences: nextPrefs,
+      });
+      setPushStatus(st);
+    } catch (err) {
+      setPushNotice(err instanceof Error ? err.message : "保存偏好失败");
+    }
+  };
+
+  const handleSendTestPush = async () => {
+    if (pushBusy) return;
+    setPushBusy(true);
+    setPushNotice(null);
+    try {
+      const res = await filmLabApi.sendTestPush(pushEndpoint ?? undefined);
+      if (res.delivered > 0) {
+        playMechanicalSound("latch");
+        setPushNotice(`测试推送已送达 ${res.delivered}/${res.attempted} 台设备。`);
+      } else if (res.attempted === 0) {
+        setPushNotice("当前没有已启用的订阅设备。");
+      } else {
+        setPushNotice(`推送失败：${res.errors[0] || "未知错误"}`);
+      }
+      const st = await filmLabApi.getPushStatus(pushEndpoint ?? undefined);
+      setPushStatus(st);
+    } catch (err) {
+      setPushNotice(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const isIosNonStandalone = !isDemoMode && isIosDevice() && !isStandalonePwa();
+  const notifPerm = isDemoMode ? "granted" : getNotificationPermission();
 
   const toggleMechSound = () => {
     const next = !mechSoundOn;
@@ -308,6 +500,77 @@ export function LabStatusPage({
         <p className="status-pref-note">
           滚珠拨轮跨档、下拉装卷锁止与实体按键击发时输出极轻 Web Audio 机械脉冲（默认开启，遵循静音拨片）。
         </p>
+      </div>
+
+      {/* iOS PWA Web Push Preferences */}
+      <div className="panel status-pref-row" style={{ marginTop: "var(--space-4)" }}>
+        <div className="status-card-head">
+          <div className="status-card-title">
+            {pushStatus.enabled ? <Bell size={15} /> : <BellOff size={15} />}
+            <span>iOS 后台推送通知</span>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={pushStatus.enabled}
+            disabled={pushLoading || pushBusy || isIosNonStandalone}
+            className={`btn btn-sm mono ${pushStatus.enabled ? "btn-primary" : ""}`}
+            onClick={() => void togglePushMaster()}
+          >
+            {pushBusy ? "处理中..." : pushStatus.enabled ? "已开启" : "已关闭"}
+          </button>
+        </div>
+
+        <p className="status-pref-note">
+          {isIosNonStandalone
+            ? "请先在 Safari 点击「分享 → 添加到主屏幕」，从桌面独立 PWA 打开后即可开启锁屏推送。"
+            : notifPerm === "denied"
+              ? "系统已拦截通知权限，请前往 iOS「设置 → 通知 → Film Lab」重新允许。"
+              : "全量推送（含锁屏与 5G 网络），整卷显影/精冲严格按批次汇总为 1 条通知。"}
+        </p>
+
+        <div className="push-meta-row mono">
+          <span>
+            {pushStatus.subscription_count > 0
+              ? `已绑定 ${pushStatus.subscription_count} 台设备`
+              : "暂未绑定设备"}
+          </span>
+          <button
+            type="button"
+            className="btn btn-sm"
+            disabled={pushBusy || (!isDemoMode && pushStatus.subscription_count === 0)}
+            onClick={() => void handleSendTestPush()}
+          >
+            <Send size={13} />
+            <span>发送测试推送</span>
+          </button>
+        </div>
+
+        {pushNotice && <div className="push-notice-line">{pushNotice}</div>}
+
+        <div className="push-pref-list" aria-label="推送事件开关">
+          {PUSH_EVENT_ITEMS.map((item) => {
+            const on = Boolean(pushStatus.preferences[item.key]);
+            return (
+              <div key={item.key} className="push-pref-item">
+                <div className="push-pref-copy">
+                  <span className="push-pref-code mono">{item.code}</span>
+                  <span className="push-pref-desc">{item.desc}</span>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-label={item.code}
+                  aria-checked={on}
+                  className={`btn btn-sm mono push-pref-toggle ${on ? "btn-primary" : ""}`}
+                  onClick={() => void togglePushEventPref(item.key)}
+                >
+                  {on ? "开" : "关"}
+                </button>
+              </div>
+            );
+          })}
+        </div>
       </div>
 
       {/* PWA Desktop Icon Reference (Dev-only) */}

@@ -6,12 +6,17 @@
 import {
   AiRollRecommendation,
   ArchiveStatsResponse,
+  BackgroundJobRecord,
   ContactSheetImmichSyncResponse,
   DarkroomParams,
   ExposureRating,
   FrameRecord,
   ModalStatusResponse,
   ProcessMode,
+  PushConfigResponse,
+  PushEventPreferences,
+  PushSubscriptionStatusResponse,
+  PushTestResponse,
   RollDetail,
   RollSummary,
   StockId,
@@ -94,6 +99,50 @@ export interface FilmLabApi {
     camera?: string
   ): Promise<VaultBrowseResponse>;
   importFromVault(rollId: string, rootId: string, paths: string[]): Promise<VaultImportResponse>;
+  getPushConfig(): Promise<PushConfigResponse>;
+  getPushStatus(endpoint?: string): Promise<PushSubscriptionStatusResponse>;
+  savePushSubscription(payload: {
+    endpoint: string;
+    keys: { p256dh: string; auth: string };
+    device_label: string;
+    user_agent: string;
+    enabled: boolean;
+    preferences?: PushEventPreferences;
+  }): Promise<PushSubscriptionStatusResponse>;
+  updatePushPreferences(payload: {
+    endpoint?: string;
+    enabled?: boolean;
+    preferences?: PushEventPreferences;
+  }): Promise<PushSubscriptionStatusResponse>;
+  deletePushSubscription(endpoint: string): Promise<{ removed: boolean; subscription_count: number }>;
+  sendTestPush(endpoint?: string): Promise<PushTestResponse>;
+  startAiRecommendJob(
+    rollId: string,
+    forceRefresh?: boolean
+  ): Promise<BackgroundJobRecord<AiRollRecommendation>>;
+  getLatestAiRecommendJob(
+    rollId: string
+  ): Promise<BackgroundJobRecord<AiRollRecommendation> | null>;
+  startTestStripJob(
+    frameId: string,
+    items: TestStripItemInput[]
+  ): Promise<BackgroundJobRecord<TestStripResponse>>;
+  getLatestTestStripJob(
+    frameId: string
+  ): Promise<BackgroundJobRecord<TestStripResponse> | null>;
+  startVaultImportJob(
+    rollId: string,
+    rootId: string,
+    paths: string[]
+  ): Promise<BackgroundJobRecord<VaultImportResponse>>;
+  getBackgroundJob<T = Record<string, unknown>>(
+    jobId: string,
+    signal?: AbortSignal
+  ): Promise<BackgroundJobRecord<T>>;
+  listActiveJobs(
+    rollId?: string,
+    signal?: AbortSignal
+  ): Promise<BackgroundJobRecord[]>;
 }
 
 const naturalCollator = new Intl.Collator(undefined, {
@@ -513,6 +562,138 @@ export class HttpFilmLabApi implements FilmLabApi {
     return jsonFetch<VaultImportResponse>("/api/v1/vault/import", {
       method: "POST",
       body: JSON.stringify({ roll_id: rollId, root_id: rootId, paths }),
+    });
+  }
+
+  getPushConfig(): Promise<PushConfigResponse> {
+    return jsonFetch<PushConfigResponse>("/api/v1/push/config");
+  }
+
+  getPushStatus(endpoint?: string): Promise<PushSubscriptionStatusResponse> {
+    const params = new URLSearchParams();
+    if (endpoint) params.set("endpoint", endpoint);
+    const qs = params.toString();
+    return jsonFetch<PushSubscriptionStatusResponse>(
+      `/api/v1/push/subscriptions/status${qs ? `?${qs}` : ""}`
+    );
+  }
+
+  savePushSubscription(payload: {
+    endpoint: string;
+    keys: { p256dh: string; auth: string };
+    device_label: string;
+    user_agent: string;
+    enabled: boolean;
+    preferences?: PushEventPreferences;
+  }): Promise<PushSubscriptionStatusResponse> {
+    return jsonFetch<PushSubscriptionStatusResponse>("/api/v1/push/subscriptions", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  updatePushPreferences(payload: {
+    endpoint?: string;
+    enabled?: boolean;
+    preferences?: PushEventPreferences;
+  }): Promise<PushSubscriptionStatusResponse> {
+    return jsonFetch<PushSubscriptionStatusResponse>("/api/v1/push/subscriptions/preferences", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  }
+
+  deletePushSubscription(
+    endpoint: string
+  ): Promise<{ removed: boolean; subscription_count: number }> {
+    return jsonFetch<{ removed: boolean; subscription_count: number }>(
+      "/api/v1/push/subscriptions",
+      {
+        method: "DELETE",
+        body: JSON.stringify({ endpoint }),
+      }
+    );
+  }
+
+  sendTestPush(endpoint?: string): Promise<PushTestResponse> {
+    return jsonFetch<PushTestResponse>("/api/v1/push/test", {
+      method: "POST",
+      body: JSON.stringify(endpoint ? { endpoint } : {}),
+    });
+  }
+
+  startAiRecommendJob(
+    rollId: string,
+    forceRefresh = false
+  ): Promise<BackgroundJobRecord<AiRollRecommendation>> {
+    return jsonFetch<BackgroundJobRecord<AiRollRecommendation>>(
+      `/api/v1/rolls/${encodeURIComponent(rollId)}/ai-recommend/async`,
+      {
+        method: "POST",
+        body: JSON.stringify({ force_refresh: forceRefresh }),
+      }
+    );
+  }
+
+  getLatestAiRecommendJob(
+    rollId: string
+  ): Promise<BackgroundJobRecord<AiRollRecommendation> | null> {
+    return jsonFetch<BackgroundJobRecord<AiRollRecommendation> | null>(
+      `/api/v1/rolls/${encodeURIComponent(rollId)}/ai-recommend/job`
+    );
+  }
+
+  startTestStripJob(
+    frameId: string,
+    items: TestStripItemInput[]
+  ): Promise<BackgroundJobRecord<TestStripResponse>> {
+    return jsonFetch<BackgroundJobRecord<TestStripResponse>>(
+      `/api/v1/frames/${encodeURIComponent(frameId)}/test-strip/async`,
+      {
+        method: "POST",
+        body: JSON.stringify({ items }),
+      }
+    );
+  }
+
+  getLatestTestStripJob(
+    frameId: string
+  ): Promise<BackgroundJobRecord<TestStripResponse> | null> {
+    return jsonFetch<BackgroundJobRecord<TestStripResponse> | null>(
+      `/api/v1/frames/${encodeURIComponent(frameId)}/test-strip/job`
+    );
+  }
+
+  startVaultImportJob(
+    rollId: string,
+    rootId: string,
+    paths: string[]
+  ): Promise<BackgroundJobRecord<VaultImportResponse>> {
+    return jsonFetch<BackgroundJobRecord<VaultImportResponse>>("/api/v1/vault/import/async", {
+      method: "POST",
+      body: JSON.stringify({ roll_id: rollId, root_id: rootId, paths }),
+    });
+  }
+
+  getBackgroundJob<T = Record<string, unknown>>(
+    jobId: string,
+    signal?: AbortSignal
+  ): Promise<BackgroundJobRecord<T>> {
+    return jsonFetch<BackgroundJobRecord<T>>(
+      `/api/v1/jobs/${encodeURIComponent(jobId)}`,
+      { signal }
+    );
+  }
+
+  listActiveJobs(
+    rollId?: string,
+    signal?: AbortSignal
+  ): Promise<BackgroundJobRecord[]> {
+    const params = new URLSearchParams();
+    if (rollId) params.set("roll_id", rollId);
+    const qs = params.toString();
+    return jsonFetch<BackgroundJobRecord[]>(`/api/v1/jobs/active${qs ? `?${qs}` : ""}`, {
+      signal,
     });
   }
 }

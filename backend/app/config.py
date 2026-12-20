@@ -88,6 +88,11 @@ class Settings:
     raw_library_inbox_settle_seconds: int = 15
     raw_library_sweep_interval_seconds: int = 60
     vault_cache_ttl_days: int = 30
+    push_enabled: bool = True
+    vapid_public_key: str = ""
+    vapid_private_key: str = ""
+    vapid_subject: str = "mailto:lab@gss-film-lab.local"
+    push_http_proxy: str = ""
 
     @property
     def db_dir(self) -> Path:
@@ -231,4 +236,12 @@ class Settings:
                 10, _env_int("RAW_LIBRARY_SWEEP_INTERVAL_SECONDS", 60)
             ),
             vault_cache_ttl_days=max(1, _env_int("VAULT_CACHE_TTL_DAYS", 30)),
+            push_enabled=_env_bool("PUSH_ENABLED", True),
+            vapid_public_key=os.environ.get("VAPID_PUBLIC_KEY", "").strip(),
+            vapid_private_key=os.environ.get("VAPID_PRIVATE_KEY", "").strip(),
+            vapid_subject=os.environ.get(
+                "VAPID_SUBJECT", "mailto:lab@gss-film-lab.local"
+            ).strip()
+            or "mailto:lab@gss-film-lab.local",
+            push_http_proxy=os.environ.get("PUSH_HTTP_PROXY", "").strip(),
         )

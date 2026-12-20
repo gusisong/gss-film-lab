@@ -141,6 +141,7 @@ class RenderJob(Base):
     frame_id: Mapped[str] = mapped_column(
         String(32), ForeignKey("frames.id", ondelete="CASCADE"), index=True, nullable=False
     )
+    batch_id: Mapped[str | None] = mapped_column(String(48), index=True, nullable=True)
     output_mode: Mapped[str] = mapped_column(String(16), nullable=False)
     generation: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     params_json: Mapped[str] = mapped_column(Text, nullable=False)
@@ -198,6 +199,71 @@ class RawLibraryAsset(Base):
     captured_at: Mapped[str] = mapped_column(String(64), nullable=False, default="")
     capture_date: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
     has_preview: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class PushSubscription(Base):
+    """Persisted iOS/desktop Web Push subscription and per-event delivery preferences."""
+
+    __tablename__ = "push_subscriptions"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    endpoint: Mapped[str] = mapped_column(String(1024), unique=True, nullable=False)
+    p256dh: Mapped[str] = mapped_column(String(256), nullable=False)
+    auth: Mapped[str] = mapped_column(String(128), nullable=False)
+    device_label: Mapped[str] = mapped_column(String(120), nullable=False, default="")
+    user_agent: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    preferences_json: Mapped[str] = mapped_column(Text, nullable=False)
+    last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+
+class RenderBatch(Base):
+    """Aggregates one user-triggered DEV/RE-ROLL/PRINT/24M dispatch for single-summary push."""
+
+    __tablename__ = "render_batches"
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True, default=new_id)
+    roll_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("rolls.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    kind: Mapped[str] = mapped_column(String(24), nullable=False)
+    roll_title: Mapped[str] = mapped_column(String(120), nullable=False)
+    stock_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    exposure_rating: Mapped[str] = mapped_column(String(32), nullable=False, default="box")
+    process_mode: Mapped[str] = mapped_column(String(32), nullable=False, default="normal")
+    frame_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    frame_number: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    total_jobs: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    notified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class BackgroundJob(Base):
+    """Persisted async job for Printer's Note AI, Test Strip, and RAW Library batch imports."""
+
+    __tablename__ = "background_jobs"
+
+    id: Mapped[str] = mapped_column(String(48), primary_key=True, default=new_id)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    roll_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("rolls.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    frame_id: Mapped[str | None] = mapped_column(String(32), index=True, nullable=True)
+    dedup_key: Mapped[str] = mapped_column(String(160), index=True, nullable=False)
+    status: Mapped[str] = mapped_column(String(24), index=True, nullable=False, default="queued")
+    progress_done: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    progress_total: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    result_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
     )

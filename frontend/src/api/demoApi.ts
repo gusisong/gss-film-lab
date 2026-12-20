@@ -8,12 +8,17 @@ import {
   ArchiveLensStat,
   ArchiveStatsResponse,
   ArchiveStockStat,
+  BackgroundJobRecord,
   ContactSheetImmichSyncResponse,
   DarkroomParams,
   ExposureRating,
   FrameRecord,
   ModalStatusResponse,
   ProcessMode,
+  PushConfigResponse,
+  PushEventPreferences,
+  PushSubscriptionStatusResponse,
+  PushTestResponse,
   RollDetail,
   RollSummary,
   StockId,
@@ -1783,5 +1788,213 @@ export class DemoFilmLabApi implements FilmLabApi {
         reason: "DEMO_MODE",
       })),
     };
+  }
+
+  private readonly demoPushStorageKey = "filmlab_demo_push_prefs_v1";
+  private readonly demoJobs = new Map<string, BackgroundJobRecord<unknown>>();
+
+  private readDemoPushState(): { enabled: boolean; preferences: PushEventPreferences } {
+    const defaults: PushEventPreferences = {
+      roll_develop: true,
+      roll_print: true,
+      frame_print: true,
+      ai_note: true,
+      test_strip: true,
+      system_alert: true,
+    };
+    try {
+      const raw = window.localStorage.getItem(this.demoPushStorageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw) as {
+          enabled?: boolean;
+          preferences?: Partial<PushEventPreferences>;
+        };
+        return {
+          enabled: parsed.enabled ?? true,
+          preferences: { ...defaults, ...(parsed.preferences ?? {}) },
+        };
+      }
+    } catch {
+      // Ignore storage errors in sandboxed contexts
+    }
+    return { enabled: true, preferences: defaults };
+  }
+
+  private writeDemoPushState(state: { enabled: boolean; preferences: PushEventPreferences }): void {
+    try {
+      window.localStorage.setItem(this.demoPushStorageKey, JSON.stringify(state));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  async getPushConfig(): Promise<PushConfigResponse> {
+    const state = this.readDemoPushState();
+    return {
+      enabled: true,
+      vapid_public_key: "DEMO_VAPID_PUBLIC_KEY",
+      subscription_count: state.enabled ? 1 : 0,
+      default_preferences: state.preferences,
+    };
+  }
+
+  async getPushStatus(): Promise<PushSubscriptionStatusResponse> {
+    const state = this.readDemoPushState();
+    return {
+      subscribed: state.enabled,
+      enabled: state.enabled,
+      device_label: "iPhone · DEMO",
+      subscription_count: state.enabled ? 1 : 0,
+      preferences: state.preferences,
+      last_success_at: state.enabled ? new Date().toISOString() : null,
+      last_error: null,
+    };
+  }
+
+  async savePushSubscription(payload: {
+    endpoint: string;
+    keys: { p256dh: string; auth: string };
+    device_label: string;
+    user_agent: string;
+    enabled: boolean;
+    preferences?: PushEventPreferences;
+  }): Promise<PushSubscriptionStatusResponse> {
+    const prev = this.readDemoPushState();
+    const next = {
+      enabled: payload.enabled,
+      preferences: payload.preferences ?? prev.preferences,
+    };
+    this.writeDemoPushState(next);
+    return this.getPushStatus();
+  }
+
+  async updatePushPreferences(payload: {
+    endpoint?: string;
+    enabled?: boolean;
+    preferences?: PushEventPreferences;
+  }): Promise<PushSubscriptionStatusResponse> {
+    const prev = this.readDemoPushState();
+    const next = {
+      enabled: payload.enabled ?? prev.enabled,
+      preferences: payload.preferences ?? prev.preferences,
+    };
+    this.writeDemoPushState(next);
+    return this.getPushStatus();
+  }
+
+  async deletePushSubscription(): Promise<{ removed: boolean; subscription_count: number }> {
+    const prev = this.readDemoPushState();
+    this.writeDemoPushState({ ...prev, enabled: false });
+    return { removed: true, subscription_count: 0 };
+  }
+
+  async sendTestPush(): Promise<PushTestResponse> {
+    await wait(120);
+    return { attempted: 1, delivered: 1, expired_removed: 0, errors: [] };
+  }
+
+  async startAiRecommendJob(
+    rollId: string,
+    forceRefresh = false
+  ): Promise<BackgroundJobRecord<AiRollRecommendation>> {
+    const res = await this.recommendRollStocks(rollId, forceRefresh);
+    const now = new Date().toISOString();
+    const rec: BackgroundJobRecord<AiRollRecommendation> = {
+      id: `demo-ai-${rollId}-${Date.now()}`,
+      kind: "ai_recommend",
+      roll_id: rollId,
+      frame_id: null,
+      status: "succeeded",
+      progress_done: 4,
+      progress_total: 4,
+      result: res,
+      error_message: null,
+      created_at: now,
+      updated_at: now,
+    };
+    this.demoJobs.set(rec.id, rec);
+    return rec;
+  }
+
+  async getLatestAiRecommendJob(
+    rollId: string
+  ): Promise<BackgroundJobRecord<AiRollRecommendation> | null> {
+    const matches = Array.from(this.demoJobs.values()).filter(
+      (j) => j.kind === "ai_recommend" && j.roll_id === rollId
+    );
+    return (matches[matches.length - 1] as BackgroundJobRecord<AiRollRecommendation>) ?? null;
+  }
+
+  async startTestStripJob(
+    frameId: string,
+    items: TestStripItemInput[]
+  ): Promise<BackgroundJobRecord<TestStripResponse>> {
+    const res = await this.runFrameTestStrip(frameId, items);
+    const roll = this.rolls.find((r) => r.frames.some((f) => f.id === frameId));
+    const now = new Date().toISOString();
+    const rec: BackgroundJobRecord<TestStripResponse> = {
+      id: `demo-strip-${frameId}-${Date.now()}`,
+      kind: "test_strip",
+      roll_id: roll?.id ?? "",
+      frame_id: frameId,
+      status: "succeeded",
+      progress_done: items.length,
+      progress_total: items.length,
+      result: res,
+      error_message: null,
+      created_at: now,
+      updated_at: now,
+    };
+    this.demoJobs.set(rec.id, rec);
+    return rec;
+  }
+
+  async getLatestTestStripJob(
+    frameId: string
+  ): Promise<BackgroundJobRecord<TestStripResponse> | null> {
+    const matches = Array.from(this.demoJobs.values()).filter(
+      (j) => j.kind === "test_strip" && j.frame_id === frameId
+    );
+    return (matches[matches.length - 1] as BackgroundJobRecord<TestStripResponse>) ?? null;
+  }
+
+  async startVaultImportJob(
+    rollId: string,
+    rootId: string,
+    paths: string[]
+  ): Promise<BackgroundJobRecord<VaultImportResponse>> {
+    const res = await this.importFromVault(rollId, rootId, paths);
+    const now = new Date().toISOString();
+    const rec: BackgroundJobRecord<VaultImportResponse> = {
+      id: `demo-import-${rollId}-${Date.now()}`,
+      kind: "vault_import",
+      roll_id: rollId,
+      frame_id: null,
+      status: "succeeded",
+      progress_done: paths.length,
+      progress_total: paths.length,
+      result: res,
+      error_message: null,
+      created_at: now,
+      updated_at: now,
+    };
+    this.demoJobs.set(rec.id, rec);
+    return rec;
+  }
+
+  async getBackgroundJob<T = Record<string, unknown>>(
+    jobId: string
+  ): Promise<BackgroundJobRecord<T>> {
+    const found = this.demoJobs.get(jobId);
+    if (!found) {
+      throw new Error("Job not found.");
+    }
+    return found as BackgroundJobRecord<T>;
+  }
+
+  async listActiveJobs(): Promise<BackgroundJobRecord[]> {
+    return Array.from(this.demoJobs.values()).filter(
+      (j) => j.status === "queued" || j.status === "running"
+    ) as BackgroundJobRecord[];
   }
 }

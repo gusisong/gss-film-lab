@@ -20,6 +20,7 @@ from app.config import Settings
 from app.db import get_db
 from app.models import Frame, Roll
 from app.schemas import (
+    BackgroundJobRecord,
     BorderMode,
     DarkroomParams,
     FrameRecord,
@@ -29,6 +30,7 @@ from app.schemas import (
     TestStripVariantResult,
 )
 from app.serializers import serialize_frame
+from app.services.background_jobs import BackgroundJobManager
 from app.services.border import (
     resolve_border_35mm_assets_dir,
     resolve_print_serving_path,
@@ -50,6 +52,10 @@ router = APIRouter(
 
 def _get_queue(request: Request) -> RenderQueue:
     return request.app.state.render_queue
+
+
+def _get_job_manager(request: Request) -> BackgroundJobManager:
+    return request.app.state.job_manager
 
 
 def _get_frame_or_404(db: Session, frame_id: str) -> Frame:
@@ -162,13 +168,30 @@ def print_single_frame(
     """Explicitly enqueue/re-print the 24MP master JPEG for a single frame."""
     frame = _get_frame_or_404(db, frame_id)
     _ensure_frame_mutable(db, frame)
+    roll = db.get(Roll, frame.roll_id)
     params = DarkroomParams.model_validate(json.loads(frame.params_json)).normalized()
     queue = _get_queue(request)
+    queue.ensure_dispatch_allowed(db)
+    batch_id = (
+        queue.create_batch(
+            db,
+            roll=roll,
+            kind="print_frame",
+            stock_id=params.stock,
+            exposure_rating=params.exposure_rating,
+            process_mode=params.process_mode,
+            total_jobs=1,
+            frame=frame,
+        )
+        if roll is not None
+        else None
+    )
     queue.enqueue(
         frame_id=frame.id,
         output_mode="print",
         params=params,
         batch_size=1,
+        batch_id=batch_id,
     )
     db.refresh(frame)
     return serialize_frame(frame)
@@ -503,3 +526,25 @@ async def get_frame_test_strip_image(
         media_type="image/jpeg",
         headers={"Cache-Control": "private, max-age=86400"},
     )
+
+
+@router.post("/{frame_id}/test-strip/async", response_model=BackgroundJobRecord)
+def start_frame_test_strip_async(
+    frame_id: str,
+    payload: TestStripRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> BackgroundJobRecord:
+    """Enqueue 3-stock test strip rendering in the background (with Push notification)."""
+    manager = _get_job_manager(request)
+    return manager.submit_test_strip(db, frame_id=frame_id, items=payload.items)
+
+
+@router.get("/{frame_id}/test-strip/job", response_model=BackgroundJobRecord | None)
+def get_latest_frame_test_strip_job(
+    frame_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> BackgroundJobRecord | None:
+    manager = _get_job_manager(request)
+    return manager.get_latest_job(db, kind="test_strip", frame_id=frame_id)

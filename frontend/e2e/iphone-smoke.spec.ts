@@ -248,4 +248,33 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
     await expect(page.locator(".canister-card").first()).toBeVisible();
     errors.assertZeroErrors();
   });
+
+  test("Modal Status Drawer iOS Push Preferences Persist Across Reload", async ({ page }) => {
+    const errors = attachErrorGuards(page);
+    await openDryCabinet(page);
+
+    await page.getByRole("button", { name: /Modal Channel/i }).click();
+    const statusDialog = page.getByRole("dialog", { name: "Modal Channel and Ledger" });
+    await expect(statusDialog).toBeVisible();
+    await expect(statusDialog.getByText("iOS 后台推送通知")).toBeVisible();
+
+    const singlePrintSwitch = statusDialog.getByRole("switch", { name: "SINGLE 24M" });
+    await expect(singlePrintSwitch).toHaveAttribute("aria-checked", "true");
+    await singlePrintSwitch.click();
+    await expect(singlePrintSwitch).toHaveAttribute("aria-checked", "false");
+
+    const overflowStatus = await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth
+    );
+    expect(overflowStatus).toBe(true);
+
+    // Reload PWA and verify persisted preference remains off
+    await openDryCabinet(page);
+    await page.getByRole("button", { name: /Modal Channel/i }).click();
+    const statusDialogAfter = page.getByRole("dialog", { name: "Modal Channel and Ledger" });
+    await expect(
+      statusDialogAfter.getByRole("switch", { name: "SINGLE 24M" })
+    ).toHaveAttribute("aria-checked", "false");
+    errors.assertZeroErrors();
+  });
 });

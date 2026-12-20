@@ -11,11 +11,11 @@ from pathlib import Path
 from uuid import uuid4
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session, selectinload, sessionmaker
 
 from app.config import Settings
-from app.models import Frame, RenderJob, Roll, UploadSession
+from app.models import BackgroundJob, Frame, RenderBatch, RenderJob, Roll, UploadSession
 from app.schemas import STOCK_CATALOG, DarkroomParams
 from app.services.border import (
     BorderRunner,
@@ -32,6 +32,12 @@ from app.services.ledger import (
     record_ledger_entry,
     record_transient_failure,
     set_queue_halted,
+)
+from app.services.push import (
+    PushService,
+    build_frame_print_payload,
+    build_roll_develop_payload,
+    build_roll_print_payload,
 )
 from app.services.render_provider import (
     OutputMode,
@@ -83,11 +89,20 @@ def reset_zombie_tasks_on_startup(db: Session) -> dict[str, int]:
         job.error_message = "Interrupted by server restart."
         reset_jobs += 1
 
+    reset_bg_jobs = 0
+    for bg_job in db.scalars(
+        select(BackgroundJob).where(BackgroundJob.status.in_(("queued", "running")))
+    ).all():
+        bg_job.status = "failed"
+        bg_job.error_message = "Interrupted by server restart."
+        reset_bg_jobs += 1
+
     db.commit()
     return {
         "aborted_uploads": aborted_uploads,
         "reset_frames": reset_frames,
         "reset_jobs": reset_jobs,
+        "reset_background_jobs": reset_bg_jobs,
     }
 
 
@@ -102,12 +117,14 @@ class RenderQueue:
         provider: RenderProvider,
         exif_runner: ExifRunner | None = None,
         border_runner: BorderRunner | None = None,
+        push_service: PushService | None = None,
     ) -> None:
         self.settings = settings
         self.session_factory = session_factory
         self.provider = provider
         self.exif_runner = exif_runner
         self.border_runner = border_runner
+        self.push_service = push_service
         self._semaphore: asyncio.Semaphore | None = None
         self._border_semaphore: asyncio.Semaphore | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -144,6 +161,37 @@ class RenderQueue:
         self._futures.add(fut)
         fut.add_done_callback(self._futures.discard)
 
+    def create_batch(
+        self,
+        db: Session,
+        *,
+        roll: Roll,
+        kind: str,
+        stock_id: str,
+        exposure_rating: str,
+        process_mode: str,
+        total_jobs: int,
+        frame: Frame | None = None,
+    ) -> str:
+        """Persist a RenderBatch row so completion emits a single aggregated push notification."""
+        batch_id = f"batch-{uuid4().hex[:14]}"
+        batch = RenderBatch(
+            id=batch_id,
+            roll_id=roll.id,
+            kind=kind,
+            roll_title=roll.title,
+            stock_id=stock_id,
+            exposure_rating=exposure_rating,
+            process_mode=process_mode,
+            frame_id=frame.id if frame is not None else None,
+            frame_number=frame.frame_number if frame is not None else None,
+            total_jobs=max(1, total_jobs),
+            notified=False,
+        )
+        db.add(batch)
+        db.commit()
+        return batch_id
+
     def enqueue(
         self,
         *,
@@ -151,6 +199,7 @@ class RenderQueue:
         output_mode: OutputMode,
         params: DarkroomParams,
         batch_size: int = 1,
+        batch_id: str | None = None,
     ) -> str:
         """Persist queued RenderJob & bump optimistic render_generation, then schedule execution."""
         norm = params.normalized()
@@ -170,6 +219,7 @@ class RenderQueue:
                 RenderJob(
                     id=job_id,
                     frame_id=frame_id,
+                    batch_id=batch_id,
                     output_mode=output_mode,
                     generation=next_gen,
                     params_json=norm.model_dump_json(),
@@ -186,6 +236,7 @@ class RenderQueue:
                 generation=next_gen,
                 params=norm,
                 batch_size=max(1, batch_size),
+                batch_id=batch_id,
             )
         )
         return job_id
@@ -215,6 +266,7 @@ class RenderQueue:
         generation: int,
         params: DarkroomParams,
         batch_size: int,
+        batch_id: str | None = None,
     ) -> None:
         if self._semaphore is None:
             self._semaphore = asyncio.Semaphore(max(1, self.settings.modal_max_concurrency))
@@ -231,6 +283,87 @@ class RenderQueue:
                 )
             finally:
                 self._active_count = max(0, self._active_count - 1)
+                if batch_id is not None:
+                    self._finalize_batch_if_done(batch_id)
+
+    def _finalize_batch_if_done(self, batch_id: str) -> None:
+        if self.push_service is None:
+            return
+        with self.session_factory() as db:
+            remaining = db.scalar(
+                select(RenderJob.id)
+                .where(
+                    RenderJob.batch_id == batch_id,
+                    RenderJob.status.in_(("queued", "running")),
+                )
+                .limit(1)
+            )
+            if remaining is not None:
+                return
+            claim = db.execute(
+                update(RenderBatch)
+                .where(RenderBatch.id == batch_id, RenderBatch.notified.is_(False))
+                .values(notified=True)
+            )
+            db.commit()
+            if claim.rowcount != 1:
+                return
+            batch = db.get(RenderBatch, batch_id)
+            if batch is None or batch.kind == "reproof":
+                return
+            statuses = list(
+                db.scalars(
+                    select(RenderJob.status).where(RenderJob.batch_id == batch_id)
+                ).all()
+            )
+            if not statuses:
+                return
+            succeeded = sum(1 for s in statuses if s == "succeeded")
+            failed = sum(1 for s in statuses if s == "failed")
+            halted = sum(1 for s in statuses if s == "halted")
+            superseded = sum(1 for s in statuses if s == "superseded")
+            if superseded == len(statuses):
+                return
+            if halted > 0 and succeeded == 0 and failed == 0:
+                return
+            total = max(1, succeeded + failed + halted)
+
+            if batch.kind in ("develop", "reroll"):
+                payload = build_roll_develop_payload(
+                    kind=batch.kind,
+                    roll_id=batch.roll_id,
+                    roll_title=batch.roll_title,
+                    stock_id=batch.stock_id,
+                    exposure_rating=batch.exposure_rating,
+                    process_mode=batch.process_mode,
+                    ok_count=succeeded,
+                    fail_count=failed + halted,
+                    total_count=total,
+                )
+                keys = {"roll_develop"} | ({"system_alert"} if (failed + halted) > 0 else set())
+            elif batch.kind == "print_roll":
+                payload = build_roll_print_payload(
+                    roll_id=batch.roll_id,
+                    roll_title=batch.roll_title,
+                    ok_count=succeeded,
+                    fail_count=failed + halted,
+                    total_count=total,
+                )
+                keys = {"roll_print"} | ({"system_alert"} if (failed + halted) > 0 else set())
+            elif batch.kind == "print_frame":
+                ok = succeeded > 0 and (failed + halted) == 0
+                payload = build_frame_print_payload(
+                    roll_id=batch.roll_id,
+                    roll_title=batch.roll_title,
+                    frame_number=batch.frame_number or "",
+                    stock_id=batch.stock_id,
+                    succeeded=ok,
+                )
+                keys = {"frame_print"} | ({"system_alert"} if not ok else set())
+            else:
+                return
+
+        self.push_service.schedule_event(keys, payload)
 
     async def _execute_with_retries(
         self,
@@ -332,6 +465,8 @@ class RenderQueue:
                 with self.session_factory() as db:
                     set_queue_halted(db, str(exc))
                     self._mark_halted(db, job_id, frame_id, generation, str(exc))
+                    if self.push_service is not None:
+                        self.push_service.maybe_notify_queue_halt(db, exc.status_code, str(exc))
                 return
             except (RenderTransientError, Exception) as exc:
                 last_exc = exc
@@ -421,6 +556,8 @@ class RenderQueue:
                     cold_start_seconds=result.cold_start_seconds,
                     estimated_cost_usd=est_cost,
                 )
+                if self.push_service is not None:
+                    self.push_service.maybe_notify_budget_alerts(db)
                 return
 
             if output_mode == "contact":
@@ -520,6 +657,8 @@ class RenderQueue:
                 cold_start_seconds=result.cold_start_seconds,
                 estimated_cost_usd=est_cost,
             )
+            if self.push_service is not None:
+                self.push_service.maybe_notify_budget_alerts(db)
 
         post_s = round(time.perf_counter() - t_post0, 3)
         total_s = round(time.perf_counter() - t_job0, 3)

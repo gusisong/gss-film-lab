@@ -160,6 +160,7 @@ def unlock_circuit_breaker(db: Session, settings: Settings) -> ModalStatusRespon
     _set_state(db, f"{_STATE_UNLOCKED_PREFIX}{month}", {"unlocked": True})
     _delete_state(db, _STATE_QUEUE_HALTED)
     _delete_state(db, _STATE_LAST_DEGRADED)
+    _delete_state(db, "push_queue_halt_alerted")
     return get_modal_status(db, settings)
 
 

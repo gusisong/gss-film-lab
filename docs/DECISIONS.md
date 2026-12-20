@@ -328,3 +328,12 @@
   3. **Modal Volume 异步 `.aio()` 超时与队列外层看门狗**：生产路径切至 `modal 1.7.1` 原生 `.aio()`（保留 `_upload_sync` 等兼容单测），为上传（`60s`、`Semaphore(2)`）、锁等待（`65s`）、下载（`45s`）、清理（`15s`）加硬超时并将孤儿 GC 移出关键路径改为后台限时任务；`RenderQueue` 外层加 `asyncio.wait_for` 看门狗自动回收信号量并触发重试。
   4. **前端串行可取消轮询与返回防回弹**：`client.ts` 全读接口支持 `AbortSignal`；`App.tsx` 改用非重叠 `1.5s setTimeout` 串行轮询，引入 `navigationEpochRef` 与 `activeRollIdRef` 并在 `handleBackFromRoll()` 立即递增 epoch + `abort()`，丢弃一切过期响应。
 * **影响**：彻底消除多卷显影永久卡死与返回闪回，AI 阅卷常规延迟收束至 `25–45s`（最坏 `< 90s`），卡片视觉饱满度达标且零纵向滚动；零修改 `modal_worker/` 与数据库结构。
+
+## ADR-033：Stage 3 提前实施——iOS PWA Web Push 全量锁屏推送、批次聚合与全链路后端异步化
+* **状态**：Accepted（2026-12-20）
+* **背景**：iOS Standalone PWA 在用户熄屏或切换应用 ~15–30s 后会中断前台同步 `fetch` 请求；此前 `PRINTER'S NOTE`（AI 阅卷）、`TEST STRIP`（三联光谱试条）与 `RAW LIBRARY` 批量导入均由前端长连接等待，且整卷 `DEV`/`RE-ROLL`/`PRINT` 缺少完成汇总推送，容易引发误操作断连与反复亮屏守候。
+* **决策**：
+  1. **标准 Web Push（VAPID ES256 + `pywebpush`）与极简纯推送 Service Worker（`/sw.js`）**：新增 Alembic `0006_ios_pwa_push_and_async_jobs`（`push_subscriptions`、`render_batches`、`background_jobs` 与 `render_jobs.batch_id`）。若 `.env` 未提供 `VAPID_*`，首次启动自动生成 P-256 密钥对并持久化于 `system_state["vapid_keypair"]`。`/sw.js` 严格仅监听 `push` 与 `notificationclick`（**零 `fetch` 缓存拦截**，返回 `Cache-Control: no-cache`），并在每次 `push` 事件必然调用 `showNotification()` 以恪守 Apple `userVisibleOnly` 规则。
+  2. **全量推送、批次聚合与 6 项持久化个性化开关**：采用全量推送模式（不引入脆弱的前台心跳抑制）。`RenderQueue` 对整卷 `DEV`/`RE-ROLL`/`PRINT` 通过 `RenderBatch` 原子抢占 `notified: 0 → 1` **严格每批汇总只推 1 条**（单张 `PROOF` 与全 `superseded` 跳过；`401/402/403` 停机及月度 `80%/90%` 预算告警去重至解锁或跨月）。纳入第一/二梯队共 6 项事件（`roll_develop`、`roll_print`、`frame_print`、`ai_note`、`test_strip`、`system_alert`），排除第三梯队 `_Inbox` 自动归档推送；所有开关集中收归「通道与账本」抽屉并持久化至 SQLite。推送文案采用暗房极简英文机械风与 `\n` 主动换行，点击支持深链直达对应卷/晾片室/抽屉（含 PIN 解锁后无缝跳转）。
+  3. **统一 `BackgroundJobManager` 全链路后端异步化**：新增 `POST /rolls/{id}/ai-recommend/async`、`POST /frames/{id}/test-strip/async`、`POST /vault/import/async` 及 `GET /jobs/*` 轮询/发现端点（保留原同步端点兼容单测）；实现任务去重、缓存直出不重复推、`visibilitychange` 与重开抽屉自动续接、重启僵尸恢复及 `DELETE ROLL` `409 ACTIVE_JOBS_RUNNING` 保护。其中 `vault_import` 按决议保持静默无推送但支持关闭抽屉后台续跑与进度回显。
+* **影响**：彻底打通「发起耗时操作 → 立即熄屏/离网 5G → 收到换行英文机械风锁屏通知 → 点击直达对应暗房界面」闭环；零修改 `modal_worker/`，主暗房界面严格维持零汉字红线。

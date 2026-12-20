@@ -988,3 +988,61 @@ export interface VaultImportResponse {
   overflow_created: boolean;
   items: VaultImportItemResult[];
 }
+
+export type PushEventKey =
+  | "roll_develop"
+  | "roll_print"
+  | "frame_print"
+  | "ai_note"
+  | "test_strip"
+  | "system_alert";
+
+export interface PushEventPreferences {
+  roll_develop: boolean;
+  roll_print: boolean;
+  frame_print: boolean;
+  ai_note: boolean;
+  test_strip: boolean;
+  system_alert: boolean;
+}
+
+export interface PushConfigResponse {
+  enabled: boolean;
+  vapid_public_key: string;
+  subscription_count: number;
+  default_preferences: PushEventPreferences;
+}
+
+export interface PushSubscriptionStatusResponse {
+  subscribed: boolean;
+  enabled: boolean;
+  device_label: string;
+  subscription_count: number;
+  preferences: PushEventPreferences;
+  last_success_at: string | null;
+  last_error: string | null;
+}
+
+export interface PushTestResponse {
+  attempted: number;
+  delivered: number;
+  expired_removed: number;
+  errors: string[];
+}
+
+export type BackgroundJobKind = "ai_recommend" | "test_strip" | "vault_import";
+export type BackgroundJobStatus = "queued" | "running" | "succeeded" | "failed";
+
+export interface BackgroundJobRecord<T = Record<string, unknown>> {
+  id: string;
+  kind: BackgroundJobKind;
+  roll_id: string;
+  frame_id: string | null;
+  status: BackgroundJobStatus;
+  progress_done: number;
+  progress_total: number;
+  result: T | null;
+  error_message: string | null;
+  created_at: string;
+  updated_at: string;
+}

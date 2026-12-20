@@ -1308,3 +1308,69 @@ body::-webkit-scrollbar {
   }
 }
 
+/* Stage 3: iOS PWA Web Push Preferences Card */
+.push-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: var(--space-3);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.push-notice-line {
+  margin-top: var(--space-2);
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  background: rgba(217, 138, 43, 0.1);
+  border: 1px solid rgba(217, 138, 43, 0.28);
+  color: var(--accent-safelight-bright);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.push-pref-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: var(--space-3);
+}
+
+.push-pref-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+}
+
+.push-pref-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.push-pref-code {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--text-primary);
+}
+
+.push-pref-desc {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.push-pref-toggle {
+  flex-shrink: 0;
+  min-width: 44px;
+  justify-content: center;
+}
+
+
