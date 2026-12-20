@@ -492,8 +492,11 @@ def test_async_ai_note_test_strip_vault_import_and_delete_guard(
 def test_webpush_sender_uses_requests_session_for_proxy() -> None:
     from types import SimpleNamespace
 
-    from app.services.push import PushPayload, WebPushSender
+    from py_vapid import Vapid  # type: ignore[import-untyped]
 
+    from app.services.push import PushPayload, WebPushSender, generate_vapid_keypair
+
+    _pub, priv_pem = generate_vapid_keypair()
     captured: dict[str, object] = {}
 
     def _fake_webpush(**kwargs: object) -> object:
@@ -512,13 +515,65 @@ def test_webpush_sender_uses_requests_session_for_proxy() -> None:
                 tag="test",
                 url="/?drawer=status",
             ),
-            vapid_private_pem="FAKE_PEM",
+            vapid_private_pem=priv_pem,
             vapid_subject="mailto:lab@gss-film-lab.local",
             proxy_url="http://127.0.0.1:7897",
         )
     assert result.ok is True
+    assert isinstance(captured.get("vapid_private_key"), Vapid)
     assert "proxies" not in captured
     sess = captured.get("requests_session")
     assert sess is not None
     assert sess.proxies["https"] == "http://127.0.0.1:7897"  # type: ignore[attr-defined]
     assert sess.proxies["http"] == "http://127.0.0.1:7897"  # type: ignore[attr-defined]
+
+
+def test_webpush_sender_end_to_end_vapid_signing_and_encryption() -> None:
+    import base64
+    from types import SimpleNamespace
+
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    from app.services.push import PushPayload, WebPushSender, generate_vapid_keypair
+
+    vapid_pub, vapid_pem = generate_vapid_keypair()
+    client_key = ec.generate_private_key(ec.SECP256R1())
+    client_pub = client_key.public_key().public_bytes(
+        encoding=serialization.Encoding.X962,
+        format=serialization.PublicFormat.UncompressedPoint,
+    )
+    p256dh = base64.urlsafe_b64encode(client_pub).rstrip(b"=").decode("ascii")
+    auth = base64.urlsafe_b64encode(os.urandom(16)).rstrip(b"=").decode("ascii")
+
+    captured: dict[str, object] = {}
+
+    def _fake_post(endpoint: str, **kwargs: object) -> object:
+        captured["endpoint"] = endpoint
+        captured.update(kwargs)
+        return SimpleNamespace(status_code=201, text="", headers={})
+
+    sender = WebPushSender()
+    with patch("requests.post", side_effect=_fake_post):
+        result = sender.send(
+            endpoint="https://web.push.apple.com/fake-e2e",
+            p256dh=p256dh,
+            auth=auth,
+            payload=PushPayload(
+                title="FILM LAB · SIGNAL OK",
+                body="PUSH CHANNEL VERIFIED\nLOCK-SCREEN ALERTS ACTIVE",
+                tag="filmlab-test",
+                url="/?drawer=status",
+            ),
+            vapid_private_pem=vapid_pem,
+            vapid_subject="mailto:lab@gss-film-lab.local",
+        )
+    assert result.ok is True, result.error
+    headers = captured.get("headers")
+    assert isinstance(headers, dict)
+    auth_header = str(headers.get("Authorization") or "")
+    assert auth_header.startswith("vapid t=")
+    assert f"k={vapid_pub}" in auth_header
+    assert headers.get("Content-Encoding") == "aes128gcm"
+    data = captured.get("data")
+    assert isinstance(data, (bytes, bytearray)) and len(data) > 0

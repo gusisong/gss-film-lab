@@ -76,9 +76,19 @@ class WebPushSender:
         proxy_url: str = "",
     ) -> PushDeliveryResult:
         try:
+            from py_vapid import Vapid  # type: ignore[import-untyped]
             from pywebpush import WebPushException, webpush  # type: ignore[import-untyped]
         except ImportError as exc:
             return PushDeliveryResult(ok=False, status_code=500, error=f"pywebpush missing: {exc}")
+
+        try:
+            vapid_key = (
+                Vapid.from_pem(vapid_private_pem.encode("ascii"))
+                if "BEGIN" in vapid_private_pem
+                else Vapid.from_string(vapid_private_pem)
+            )
+        except Exception as exc:
+            return PushDeliveryResult(ok=False, status_code=500, error=f"Invalid VAPID key: {exc}")
 
         sub_info = {
             "endpoint": endpoint,
@@ -96,7 +106,7 @@ class WebPushSender:
         kwargs: dict[str, object] = {
             "subscription_info": sub_info,
             "data": data,
-            "vapid_private_key": vapid_private_pem,
+            "vapid_private_key": vapid_key,
             "vapid_claims": {"sub": vapid_subject},
             "ttl": 86400,
             "timeout": 15,
