@@ -91,7 +91,7 @@ class Settings:
     push_enabled: bool = True
     vapid_public_key: str = ""
     vapid_private_key: str = ""
-    vapid_subject: str = "mailto:lab@gss-film-lab.local"
+    vapid_subject: str = "mailto:gss-film-lab@users.noreply.github.com"
     push_http_proxy: str = ""
 
     @property
@@ -240,8 +240,8 @@ class Settings:
             vapid_public_key=os.environ.get("VAPID_PUBLIC_KEY", "").strip(),
             vapid_private_key=os.environ.get("VAPID_PRIVATE_KEY", "").strip(),
             vapid_subject=os.environ.get(
-                "VAPID_SUBJECT", "mailto:lab@gss-film-lab.local"
+                "VAPID_SUBJECT", "mailto:gss-film-lab@users.noreply.github.com"
             ).strip()
-            or "mailto:lab@gss-film-lab.local",
+            or "mailto:gss-film-lab@users.noreply.github.com",
             push_http_proxy=os.environ.get("PUSH_HTTP_PROXY", "").strip(),
         )

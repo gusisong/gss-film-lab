@@ -516,7 +516,7 @@ def test_webpush_sender_uses_requests_session_for_proxy() -> None:
                 url="/?drawer=status",
             ),
             vapid_private_pem=priv_pem,
-            vapid_subject="mailto:lab@gss-film-lab.local",
+            vapid_subject="mailto:gss-film-lab@users.noreply.github.com",
             proxy_url="http://127.0.0.1:7897",
         )
     assert result.ok is True
@@ -566,7 +566,7 @@ def test_webpush_sender_end_to_end_vapid_signing_and_encryption() -> None:
                 url="/?drawer=status",
             ),
             vapid_private_pem=vapid_pem,
-            vapid_subject="mailto:lab@gss-film-lab.local",
+            vapid_subject="mailto:gss-film-lab@users.noreply.github.com",
         )
     assert result.ok is True, result.error
     headers = captured.get("headers")
