@@ -6,6 +6,7 @@ import { IconDevTank, IconPlus, IconPrinterNote } from "../icons/EtchedIcons";
 import { RollDetail, StockMeta } from "../../types/api";
 import { blurActiveElement } from "../../utils/dom";
 import { playMechanicalSound } from "../../utils/mechanicalAudio";
+import { PilotLampState } from "../../utils/taskIndicators";
 
 interface PrintFileSleeveViewProps {
   roll: RollDetail;
@@ -13,6 +14,7 @@ interface PrintFileSleeveViewProps {
   stockCategory: StockMeta["category"];
   isUnexposed: boolean;
   hasAiRecommendation: boolean;
+  printerNoteLamp?: PilotLampState;
   busyLabel: string | null;
   selectedPendingPrintCount: number;
   sleeveRows: StripSlot[][];
@@ -42,6 +44,7 @@ export function PrintFileSleeveView({
   stockCategory,
   isUnexposed,
   hasAiRecommendation,
+  printerNoteLamp = null,
   busyLabel,
   selectedPendingPrintCount,
   sleeveRows,
@@ -391,6 +394,13 @@ export function PrintFileSleeveView({
             >
               <IconPrinterNote size={16} />
               <span>PRINTER&apos;S NOTE</span>
+              {printerNoteLamp && (
+                <span
+                  className={`btn-pilot-lamp pilot-lamp is-${printerNoteLamp}`}
+                  data-testid="printer-note-lamp"
+                  aria-hidden="true"
+                />
+              )}
             </button>
           )}
 

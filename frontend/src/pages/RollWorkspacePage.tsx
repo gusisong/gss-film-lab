@@ -15,6 +15,7 @@ import {
 import { DevelopRollOptions, filmLabApi } from "../api/client";
 import {
   AiRollRecommendation,
+  BackgroundJobKind,
   BackgroundJobRecord,
   BorderMode,
   DarkroomParams,
@@ -28,6 +29,7 @@ import {
   getStockMeta,
 } from "../types/api";
 import { ParsedDeepLink } from "../utils/pushNotifications";
+import { RollTaskIndicators } from "../utils/taskIndicators";
 import { ContactSheetExportModal } from "../components/ContactSheetExportModal";
 import { DarkroomToast } from "../components/DarkroomToast";
 import { FilmStockDrawer } from "../components/FilmStockDrawer";
@@ -56,6 +58,10 @@ import {
 interface RollWorkspacePageProps {
   roll: RollDetail;
   isDemoMode: boolean;
+  indicators?: RollTaskIndicators | null;
+  onMarkContactSeen?: (rollId: string, contactReadyCount: number) => void;
+  onMarkPrintsSeen?: (rollId: string, printReadyCount: number) => void;
+  onMarkJobKindSeen?: (rollId: string, kind: BackgroundJobKind) => void;
   deepLinkIntent?: ParsedDeepLink | null;
   onConsumeDeepLink?: () => void;
   onBack: () => void;
@@ -82,6 +88,10 @@ interface RollWorkspacePageProps {
 export function RollWorkspacePage({
   roll,
   isDemoMode,
+  indicators = null,
+  onMarkContactSeen,
+  onMarkPrintsSeen,
+  onMarkJobKindSeen,
   deepLinkIntent = null,
   onConsumeDeepLink,
   onBack,
@@ -251,6 +261,34 @@ export function RollWorkspacePage({
     setAiRecommendation(roll.ai_recommendation ?? null);
     setAiError(null);
   }, [roll.ai_recommendation, roll.id]);
+
+  // Clear pilot lamps as user views corresponding tabs/drawers.
+  useEffect(() => {
+    if (activeTab === "contact") {
+      onMarkContactSeen?.(roll.id, roll.contact_ready_count);
+    } else if (activeTab === "prints") {
+      onMarkPrintsSeen?.(roll.id, roll.print_ready_count);
+    }
+  }, [
+    activeTab,
+    onMarkContactSeen,
+    onMarkPrintsSeen,
+    roll.contact_ready_count,
+    roll.id,
+    roll.print_ready_count,
+  ]);
+
+  useEffect(() => {
+    if (showPrinterNote) {
+      onMarkJobKindSeen?.(roll.id, "ai_recommend");
+    }
+  }, [onMarkJobKindSeen, roll.id, showPrinterNote]);
+
+  useEffect(() => {
+    if (showTestStrip) {
+      onMarkJobKindSeen?.(roll.id, "test_strip");
+    }
+  }, [onMarkJobKindSeen, roll.id, showTestStrip]);
 
   // Apply push notification deep link (dismiss overlays, switch tab, open requested drawer).
   useEffect(() => {
@@ -1088,6 +1126,14 @@ export function RollWorkspacePage({
                 title="24M PRINT BOX"
               >
                 <IconPrintFrame24M size={18} />
+                {indicators?.print &&
+                  (indicators.print !== "ready" || activeTab !== "prints") && (
+                    <span
+                      className={`ws-tab-pilot-lamp pilot-lamp is-${indicators.print}`}
+                      data-testid="print-tab-lamp"
+                      aria-hidden="true"
+                    />
+                  )}
               </button>
             </div>
 
@@ -1248,6 +1294,7 @@ export function RollWorkspacePage({
           stockCategory={defaultMeta.category}
           isUnexposed={isUnexposed}
           hasAiRecommendation={aiRecommendation !== null}
+          printerNoteLamp={indicators?.aiNote ?? indicators?.testStrip ?? null}
           busyLabel={busyLabel}
           selectedPendingPrintCount={selectedPendingPrintCount}
           sleeveRows={sleeveRows}
@@ -1338,6 +1385,7 @@ export function RollWorkspacePage({
         loading={aiLoading}
         error={aiError}
         busy={!!busyLabel}
+        testStripLamp={indicators?.testStrip ?? null}
         onRequestRecommendation={handleRequestAiRecommendation}
         onOpenTestStrip={() => {
           setShowPrinterNote(false);

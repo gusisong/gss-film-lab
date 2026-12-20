@@ -53,6 +53,9 @@ const NAV_CACHE_NAME = "filmlab-nav-v1";
 const NAV_CACHE_KEY = "/__pending_nav__";
 
 self.addEventListener("notificationclick", (event) => {
+  if (typeof event.preventDefault === "function") {
+    event.preventDefault();
+  }
   event.notification.close();
   const targetUrl =
     event.notification.data && typeof event.notification.data.url === "string"

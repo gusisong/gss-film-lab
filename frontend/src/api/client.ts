@@ -141,7 +141,8 @@ export interface FilmLabApi {
   ): Promise<BackgroundJobRecord<T>>;
   listActiveJobs(
     rollId?: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    options?: { includeRecent?: boolean }
   ): Promise<BackgroundJobRecord[]>;
 }
 
@@ -687,10 +688,12 @@ export class HttpFilmLabApi implements FilmLabApi {
 
   listActiveJobs(
     rollId?: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    options?: { includeRecent?: boolean }
   ): Promise<BackgroundJobRecord[]> {
     const params = new URLSearchParams();
     if (rollId) params.set("roll_id", rollId);
+    if (options?.includeRecent) params.set("include_recent", "true");
     const qs = params.toString();
     return jsonFetch<BackgroundJobRecord[]>(`/api/v1/jobs/active${qs ? `?${qs}` : ""}`, {
       signal,

@@ -3,7 +3,12 @@
  * Synthesizes 4-8ms low-gain pulses on user interaction; zero external audio assets.
  */
 
-export type MechanicalSoundKind = "detent" | "latch" | "switch";
+export type MechanicalSoundKind =
+  | "detent"
+  | "latch"
+  | "switch"
+  | "timer_bell"
+  | "alert_chime";
 
 const STORAGE_KEY = "filmlab:mech_sound";
 
@@ -101,6 +106,77 @@ export function playMechanicalSound(kind: MechanicalSoundKind): void {
       osc2.start(now);
       osc1.stop(now + 0.0075);
       osc2.stop(now + 0.0075);
+      return;
+    }
+
+    if (kind === "timer_bell") {
+      // GraLab darkroom mechanical timer single brass ding (~240ms natural decay)
+      const fundamental = ctx.createOscillator();
+      const overtone = ctx.createOscillator();
+      const strike = ctx.createOscillator();
+      const strikeFilter = ctx.createBiquadFilter();
+      const bellGain = ctx.createGain();
+      const overtoneGain = ctx.createGain();
+      const strikeGain = ctx.createGain();
+
+      fundamental.type = "sine";
+      fundamental.frequency.setValueAtTime(1318.5, now);
+
+      overtone.type = "sine";
+      overtone.frequency.setValueAtTime(2637, now);
+
+      strike.type = "triangle";
+      strike.frequency.setValueAtTime(3950, now);
+      strikeFilter.type = "highpass";
+      strikeFilter.frequency.setValueAtTime(2400, now);
+
+      bellGain.gain.setValueAtTime(0.0001, now);
+      bellGain.gain.linearRampToValueAtTime(0.062, now + 0.004);
+      bellGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.25);
+
+      overtoneGain.gain.setValueAtTime(0.0001, now);
+      overtoneGain.gain.linearRampToValueAtTime(0.022, now + 0.003);
+      overtoneGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+
+      strikeGain.gain.setValueAtTime(0.03, now);
+      strikeGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.006);
+
+      fundamental.connect(bellGain);
+      bellGain.connect(ctx.destination);
+
+      overtone.connect(overtoneGain);
+      overtoneGain.connect(ctx.destination);
+
+      strike.connect(strikeFilter);
+      strikeFilter.connect(strikeGain);
+      strikeGain.connect(ctx.destination);
+
+      fundamental.start(now);
+      overtone.start(now);
+      strike.start(now);
+      fundamental.stop(now + 0.26);
+      overtone.stop(now + 0.15);
+      strike.stop(now + 0.007);
+      return;
+    }
+
+    if (kind === "alert_chime") {
+      // Subtle dual-tap damped mechanical warning (two 35ms pulses spaced 95ms apart)
+      for (const offset of [0, 0.095]) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        const t = now + offset;
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(340, t);
+        osc.frequency.exponentialRampToValueAtTime(220, t + 0.035);
+        gain.gain.setValueAtTime(0.0001, t);
+        gain.gain.linearRampToValueAtTime(0.055, t + 0.004);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.038);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.04);
+      }
       return;
     }
 

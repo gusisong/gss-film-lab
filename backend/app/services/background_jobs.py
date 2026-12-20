@@ -177,14 +177,14 @@ class BackgroundJobManager:
         if kind:
             stmt = stmt.where(BackgroundJob.kind == kind)
         if include_recent:
-            cutoff = datetime.now(UTC) - timedelta(minutes=10)
+            cutoff = datetime.now(UTC) - timedelta(hours=24)
             stmt = stmt.where(
                 BackgroundJob.status.in_(("queued", "running"))
                 | (BackgroundJob.updated_at >= cutoff)
             )
         else:
             stmt = stmt.where(BackgroundJob.status.in_(("queued", "running")))
-        stmt = stmt.order_by(BackgroundJob.created_at.desc())
+        stmt = stmt.order_by(BackgroundJob.created_at.desc()).limit(50)
         rows = db.scalars(stmt).all()
         return [serialize_background_job(r) for r in rows]
 

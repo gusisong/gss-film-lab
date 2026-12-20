@@ -7,9 +7,11 @@ import {
 } from "../types/api";
 import { formatRollMonthDay } from "../utils/dateFormat";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
+import { RollTaskIndicators } from "../utils/taskIndicators";
 
 interface CanisterCardProps {
   roll: RollSummary;
+  indicators?: RollTaskIndicators | null;
   onOpenRoll: (rollId: string) => void;
   onLongPress?: (roll: RollSummary, anchorEl: HTMLElement) => void;
   isQuickMenuOpen?: boolean;
@@ -56,6 +58,7 @@ function getActivityState(roll: RollSummary): {
 
 export function CanisterCard({
   roll,
+  indicators = null,
   onOpenRoll,
   onLongPress,
   isQuickMenuOpen = false,
@@ -187,12 +190,21 @@ export function CanisterCard({
       <div className="canister-stage">
         <span className="canister-cast-shadow" aria-hidden="true" />
         <span className="canister-contact-ao" aria-hidden="true" />
-        {activity && (
+        {(activity || indicators?.activeBackgroundLabel) && (
           <span
-            className={`canister-optical-spill is-${activity.mode}`}
+            className={`canister-optical-spill is-${activity?.mode ?? "developing"}`}
             aria-hidden="true"
           />
         )}
+        {indicators?.canisterLamp &&
+          (indicators.canisterLamp !== "running" ||
+            (!activity && !indicators.activeBackgroundLabel)) && (
+            <span
+              className={`canister-pilot-lamp pilot-lamp is-${indicators.canisterLamp}`}
+              data-testid={`canister-lamp-${roll.id}`}
+              aria-hidden="true"
+            />
+          )}
         {!reflectionHidden && (
           <img
             src={resolvedThumbWebp}
@@ -249,6 +261,15 @@ export function CanisterCard({
                   ).toFixed(4)})`,
                 }}
               />
+            </div>
+          </div>
+        ) : indicators?.activeBackgroundLabel ? (
+          <div className="canister-telemetry-strip is-developing" aria-live="polite">
+            <div className="canister-telemetry-row mono">
+              <span className="canister-telemetry-dot" aria-hidden="true" />
+              <span className="canister-telemetry-label">
+                {indicators.activeBackgroundLabel}
+              </span>
             </div>
           </div>
         ) : (

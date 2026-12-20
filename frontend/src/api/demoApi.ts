@@ -1992,9 +1992,18 @@ export class DemoFilmLabApi implements FilmLabApi {
     return found as BackgroundJobRecord<T>;
   }
 
-  async listActiveJobs(): Promise<BackgroundJobRecord[]> {
-    return Array.from(this.demoJobs.values()).filter(
-      (j) => j.status === "queued" || j.status === "running"
-    ) as BackgroundJobRecord[];
+  async listActiveJobs(
+    rollId?: string,
+    _signal?: AbortSignal,
+    options?: { includeRecent?: boolean }
+  ): Promise<BackgroundJobRecord[]> {
+    const all = Array.from(this.demoJobs.values()).filter((j) =>
+      rollId ? j.roll_id === rollId : true
+    );
+    const filtered = options?.includeRecent
+      ? all
+      : all.filter((j) => j.status === "queued" || j.status === "running");
+    filtered.sort((a, b) => b.created_at.localeCompare(a.created_at));
+    return filtered as BackgroundJobRecord[];
   }
 }

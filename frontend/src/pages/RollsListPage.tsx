@@ -9,9 +9,11 @@ import { ExposureRating, ProcessMode, RollSummary, StockId } from "../types/api"
 import { getRollYearMonth } from "../utils/dateFormat";
 import { blurActiveElement } from "../utils/dom";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
+import { RollTaskIndicators } from "../utils/taskIndicators";
 
 interface RollsListPageProps {
   rolls: RollSummary[];
+  rollIndicatorsById?: Record<string, RollTaskIndicators>;
   onOpenRoll: (rollId: string) => void;
   onCreateRoll: (input: CreateRollInput) => Promise<void>;
   onSwitchToShadowbox?: () => void;
@@ -87,6 +89,7 @@ interface QuickMenuState {
 
 export function RollsListPage({
   rolls,
+  rollIndicatorsById,
   onOpenRoll,
   onCreateRoll,
   onSwitchToShadowbox,
@@ -682,6 +685,7 @@ export function RollsListPage({
                                   <CanisterCard
                                     key={roll.id}
                                     roll={roll}
+                                    indicators={rollIndicatorsById?.[roll.id] ?? null}
                                     onOpenRoll={onOpenRoll}
                                     onLongPress={handleCardLongPress}
                                     isQuickMenuOpen={quickMenu?.roll.id === roll.id}

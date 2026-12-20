@@ -487,18 +487,29 @@ export function LabStatusPage({
             {mechSoundOn ? <Volume2 size={15} /> : <VolumeX size={15} />}
             <span>机械微声反馈</span>
           </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={mechSoundOn}
-            className={`btn btn-sm mono ${mechSoundOn ? "btn-primary" : ""}`}
-            onClick={toggleMechSound}
-          >
-            {mechSoundOn ? "已开启" : "已静音"}
-          </button>
+          <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+            <button
+              type="button"
+              className="btn btn-sm mono"
+              disabled={!mechSoundOn}
+              onClick={() => playMechanicalSound("timer_bell")}
+              title="试听暗房定时器完成提示音"
+            >
+              试听
+            </button>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={mechSoundOn}
+              className={`btn btn-sm mono ${mechSoundOn ? "btn-primary" : ""}`}
+              onClick={toggleMechSound}
+            >
+              {mechSoundOn ? "已开启" : "已静音"}
+            </button>
+          </div>
         </div>
         <p className="status-pref-note">
-          滚珠拨轮跨档、下拉装卷锁止与实体按键击发时输出极轻 Web Audio 机械脉冲（默认开启，遵循静音拨片）。
+          滚珠拨轮跨档、下拉装卷锁止与按键击发时输出极轻 Web Audio 机械脉冲；后台任务完成时响起暗房定时器轻叮（默认开启，遵循静音拨片）。
         </p>
       </div>
 

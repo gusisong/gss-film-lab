@@ -20,6 +20,7 @@ import {
 } from "./icons/EtchedIcons";
 import { blurActiveElement } from "../utils/dom";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
+import { PilotLampState } from "../utils/taskIndicators";
 
 interface PrinterNoteDrawerProps {
   open: boolean;
@@ -36,6 +37,7 @@ interface PrinterNoteDrawerProps {
   loading: boolean;
   error: string | null;
   busy?: boolean;
+  testStripLamp?: PilotLampState;
   onRequestRecommendation: (forceRefresh: boolean) => Promise<void>;
   onOpenTestStrip?: () => void;
   onDevelop: (payload: {
@@ -135,6 +137,7 @@ export function PrinterNoteDrawer({
   loading,
   error,
   busy = false,
+  testStripLamp = null,
   onRequestRecommendation,
   onOpenTestStrip,
   onDevelop,
@@ -780,6 +783,13 @@ export function PrinterNoteDrawer({
             >
               <IconTestStrip size={15} />
               <span>TEST STRIP</span>
+              {testStripLamp && (
+                <span
+                  className={`btn-pilot-lamp pilot-lamp is-${testStripLamp}`}
+                  data-testid="test-strip-lamp"
+                  aria-hidden="true"
+                />
+              )}
             </button>
           )}
           <button

@@ -312,12 +312,110 @@ body::-webkit-scrollbar {
 
 .lamp-dot.degraded {
   background: var(--state-degraded);
-  box-shadow: 0 0 8px rgba(224, 122, 47, 0.55);
+  box-shadow: 0 0 8px rgba(224, 122, 47, 0.72), 0 0 0 3px rgba(224, 122, 47, 0.16);
+  animation: alert-lamp-breathe 2.4s ease-in-out infinite;
 }
 
 .lamp-dot.halted {
   background: var(--state-halted);
-  box-shadow: 0 0 10px rgba(224, 60, 49, 0.65);
+  box-shadow: 0 0 10px rgba(224, 60, 49, 0.85), 0 0 0 3px rgba(224, 60, 49, 0.22);
+  animation: alert-lamp-breathe 1.6s ease-in-out infinite;
+}
+
+@keyframes alert-lamp-breathe {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.62;
+    transform: scale(0.92);
+  }
+}
+
+/* Darkroom Micro Pilot Lamps (5-6px physical instrument indicators) */
+.pilot-lamp {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  pointer-events: none;
+  flex-shrink: 0;
+}
+
+.pilot-lamp.is-running {
+  background: #d98a2b;
+  box-shadow: 0 0 7px rgba(217, 138, 43, 0.85);
+  animation: pilot-lamp-pulse 1.25s ease-in-out infinite;
+}
+
+.pilot-lamp.is-ready {
+  background: #5ec28b;
+  box-shadow: 0 0 6px rgba(94, 194, 139, 0.78), 0 0 0 1px rgba(18, 17, 15, 0.65);
+}
+
+.pilot-lamp.is-error {
+  background: #c83e31;
+  box-shadow: 0 0 7px rgba(200, 62, 49, 0.82), 0 0 0 1px rgba(18, 17, 15, 0.65);
+}
+
+.canister-stage {
+  position: relative;
+}
+
+.canister-pilot-lamp {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  z-index: 6;
+  width: 6.5px;
+  height: 6.5px;
+}
+
+.ws-mode-btn {
+  position: relative;
+}
+
+.ws-tab-pilot-lamp {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  width: 5.5px;
+  height: 5.5px;
+}
+
+.printer-note-trigger-btn,
+.printer-note-strip-btn {
+  position: relative;
+}
+
+.btn-pilot-lamp {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 5.5px;
+  height: 5.5px;
+}
+
+@keyframes pilot-lamp-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.38;
+    transform: scale(0.8);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pilot-lamp.is-running,
+  .lamp-dot.degraded,
+  .lamp-dot.halted {
+    animation: none;
+  }
 }
 
 @keyframes pulse-dot {

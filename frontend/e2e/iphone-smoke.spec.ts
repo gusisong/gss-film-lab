@@ -366,4 +366,61 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
 
     errors.assertZeroErrors();
   });
+
+  test("Darkroom pilot lamps light up for unread completions and clear on view", async ({
+    page,
+  }) => {
+    const errors = attachErrorGuards(page);
+    await openDryCabinet(page);
+
+    // First load must seed baseline with zero false-positive green lamps.
+    await expect(page.locator('[data-testid="canister-lamp-roll-kyoto-01"]')).toHaveCount(0);
+
+    // Simulate a newly finished 24MP print completed while the user was away.
+    await page.evaluate(() => {
+      const raw = window.localStorage.getItem("filmlab:seen_tasks_v1");
+      const parsed = raw ? JSON.parse(raw) : {};
+      const kyoto = parsed["roll-kyoto-01"] || {
+        contactReadyCount: 0,
+        printReadyCount: 0,
+        seenJobIds: [],
+      };
+      kyoto.printReadyCount = Math.max(0, (kyoto.printReadyCount || 0) - 1);
+      parsed["roll-kyoto-01"] = kyoto;
+      window.localStorage.setItem("filmlab:seen_tasks_v1", JSON.stringify(parsed));
+    });
+
+    await openDryCabinet(page);
+    const canisterLamp = page.locator('[data-testid="canister-lamp-roll-kyoto-01"]');
+    await expect(canisterLamp).toBeVisible();
+    await expect(canisterLamp).toHaveClass(/is-ready/);
+
+    // Enter Kyoto roll -> 24M Print Box tab carries jade-green ready lamp.
+    await page.locator(".canister-card", { hasText: /KYOTO/i }).first().click();
+    await expect(page.locator('[data-testid="sleeve-frame-01A"]')).toBeVisible();
+    const printTabLamp = page.locator('[data-testid="print-tab-lamp"]');
+    await expect(printTabLamp).toBeVisible();
+    await expect(printTabLamp).toHaveClass(/is-ready/);
+
+    // Viewing 24M Print Box clears the lamp both inside the roll and back in Dry Cabinet.
+    await page.getByRole("tab", { name: "24M Print Box" }).click();
+    await expect(printTabLamp).toHaveCount(0);
+    await page.getByRole("button", { name: "Back to Dry Cabinet" }).click();
+    await expect(page.locator(".canister-card").first()).toBeVisible();
+    await expect(page.locator('[data-testid="canister-lamp-roll-kyoto-01"]')).toHaveCount(0);
+
+    // Status drawer timer bell preview button works cleanly with zero errors.
+    await page.getByRole("button", { name: /Modal Channel/i }).click();
+    const statusDialog = page.getByRole("dialog", { name: "Modal Channel and Ledger" });
+    await expect(statusDialog).toBeVisible();
+    const previewBtn = statusDialog.getByRole("button", { name: "试听" });
+    await expect(previewBtn).toBeVisible();
+    await previewBtn.click();
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth
+    );
+    expect(overflow).toBe(true);
+    errors.assertZeroErrors();
+  });
 });

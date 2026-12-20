@@ -17,6 +17,8 @@ import {
 } from "./utils/pushNotifications";
 import {
   ArchiveStatsResponse,
+  BackgroundJobKind,
+  BackgroundJobRecord,
   DarkroomParams,
   ExposureRating,
   FrameRecord,
@@ -28,6 +30,18 @@ import {
   StorageStatusResponse,
   UploadProgress,
 } from "./types/api";
+import { playMechanicalSound } from "./utils/mechanicalAudio";
+import {
+  RollTaskIndicators,
+  SeenTasksMap,
+  computeRollTaskIndicators,
+  loadSeenTasks,
+  markRollContactSeen,
+  markRollKindJobsSeen,
+  markRollPrintsSeen,
+  saveSeenTasks,
+  syncBaselineForRolls,
+} from "./utils/taskIndicators";
 
 function rollHasInFlightTasks(roll: RollDetail | null): boolean {
   if (!roll) return false;
@@ -57,57 +71,194 @@ export function App() {
   const [activeRoll, setActiveRoll] = useState<RollDetail | null>(null);
   const [modalStatus, setModalStatus] = useState<ModalStatusResponse | null>(null);
   const [storageStatus, setStorageStatus] = useState<StorageStatusResponse | null>(null);
+  const [backgroundJobs, setBackgroundJobs] = useState<BackgroundJobRecord[]>([]);
+  const [seenTasks, setSeenTasks] = useState<SeenTasksMap>(() => loadSeenTasks());
   const [loading, setLoading] = useState(true);
   const [deepLinkIntent, setDeepLinkIntent] = useState<ParsedDeepLink | null>(null);
   const pendingDeepLinkRef = useRef<ParsedDeepLink | null>(null);
   const handledNavIdsRef = useRef<Set<string>>(new Set());
+  const observedRef = useRef<{
+    seeded: boolean;
+    rollCounts: Record<string, { contact: number; print: number }>;
+    jobStatuses: Record<string, string>;
+    modalAlertKey: string;
+    playedChimeKeys: Set<string>;
+  }>({
+    seeded: false,
+    rollCounts: {},
+    jobStatuses: {},
+    modalAlertKey: "",
+    playedChimeKeys: new Set(),
+  });
 
   const activeRollIdRef = useRef<string | null>(null);
   const navigationEpochRef = useRef(0);
   const pollAbortRef = useRef<AbortController | null>(null);
   activeRollIdRef.current = activeRoll?.id ?? null;
 
-  const refreshGlobals = useCallback(async (signal?: AbortSignal) => {
-    try {
-      const [rollsData, statsData, mStatus, sStatus] = await Promise.all([
-        filmLabApi.listRolls(signal),
-        filmLabApi.getArchiveStats(signal),
-        filmLabApi.getModalStatus(signal),
-        filmLabApi.getStorageStatus(signal),
-      ]);
-      if (signal?.aborted) return;
-      setRolls(rollsData);
-      setArchiveStats(statsData);
-      setModalStatus(mStatus);
-      setStorageStatus(sStatus);
-    } catch (err) {
-      if (isAbortError(err)) return;
-      throw err;
-    }
-  }, []);
+  const applyTaskSnapshots = useCallback(
+    (rollsData: RollSummary[], jobsData: BackgroundJobRecord[] | null, mStatus: ModalStatusResponse) => {
+      const safeJobs = jobsData ?? [];
+      setSeenTasks((prev) => {
+        const synced = syncBaselineForRolls(prev, rollsData, safeJobs);
+        if (synced.changed) saveSeenTasks(synced.map);
+        return synced.map;
+      });
 
-  const refreshActiveRoll = useCallback(async (rollId: string, signal?: AbortSignal) => {
-    const epoch = navigationEpochRef.current;
-    try {
-      const [detail, rollsData, statsData, mStatus] = await Promise.all([
-        filmLabApi.getRoll(rollId, signal),
-        filmLabApi.listRolls(signal),
-        filmLabApi.getArchiveStats(signal),
-        filmLabApi.getModalStatus(signal),
-      ]);
-      if (signal?.aborted) return;
-      setRolls(rollsData);
-      setArchiveStats(statsData);
-      setModalStatus(mStatus);
-      // Only commit activeRoll if user has NOT navigated away or switched rolls while in flight.
-      if (navigationEpochRef.current === epoch && activeRollIdRef.current === rollId) {
-        setActiveRoll(detail);
+      const obs = observedRef.current;
+      const alertKey =
+        mStatus.halted_90_triggered || mStatus.health_state === "halted"
+          ? "halted"
+          : mStatus.warn_80_triggered
+            ? "warn80"
+            : "";
+
+      if (!obs.seeded) {
+        obs.seeded = true;
+        for (const r of rollsData) {
+          obs.rollCounts[r.id] = {
+            contact: r.contact_ready_count,
+            print: r.print_ready_count,
+          };
+        }
+        for (const j of safeJobs) {
+          obs.jobStatuses[j.id] = j.status;
+        }
+        obs.modalAlertKey = alertKey;
+        return;
       }
-    } catch (err) {
-      if (isAbortError(err)) return;
-      throw err;
-    }
-  }, []);
+
+      let shouldBell = false;
+      let shouldAlert = false;
+
+      for (const r of rollsData) {
+        const prev = obs.rollCounts[r.id];
+        if (prev) {
+          if (r.contact_ready_count > prev.contact && r.developing_count === 0) {
+            const key = `dev:${r.id}:${r.contact_ready_count}`;
+            if (!obs.playedChimeKeys.has(key)) {
+              obs.playedChimeKeys.add(key);
+              shouldBell = true;
+            }
+          }
+          if (r.print_ready_count > prev.print && r.printing_count === 0) {
+            const key = `print:${r.id}:${r.print_ready_count}`;
+            if (!obs.playedChimeKeys.has(key)) {
+              obs.playedChimeKeys.add(key);
+              shouldBell = true;
+            }
+          }
+        }
+        obs.rollCounts[r.id] = {
+          contact: r.contact_ready_count,
+          print: r.print_ready_count,
+        };
+      }
+
+      if (jobsData !== null) {
+        for (const j of safeJobs) {
+          const prevStatus = obs.jobStatuses[j.id];
+          if (prevStatus !== j.status) {
+            if (
+              j.status === "succeeded" &&
+              (j.kind === "ai_recommend" || j.kind === "test_strip") &&
+              (prevStatus === "queued" || prevStatus === "running" || prevStatus === undefined)
+            ) {
+              const key = `job-ok:${j.id}`;
+              if (!obs.playedChimeKeys.has(key)) {
+                obs.playedChimeKeys.add(key);
+                shouldBell = true;
+              }
+            } else if (
+              j.status === "failed" &&
+              (prevStatus === "queued" || prevStatus === "running" || prevStatus === undefined)
+            ) {
+              const key = `job-err:${j.id}`;
+              if (!obs.playedChimeKeys.has(key)) {
+                obs.playedChimeKeys.add(key);
+                shouldAlert = true;
+              }
+            }
+          }
+          obs.jobStatuses[j.id] = j.status;
+        }
+      }
+
+      if (alertKey && alertKey !== obs.modalAlertKey) {
+        shouldAlert = true;
+      }
+      obs.modalAlertKey = alertKey;
+
+      if (obs.playedChimeKeys.size > 120) {
+        obs.playedChimeKeys.clear();
+      }
+
+      if (shouldAlert) {
+        playMechanicalSound("alert_chime");
+      } else if (shouldBell) {
+        playMechanicalSound("timer_bell");
+      }
+    },
+    []
+  );
+
+  const refreshGlobals = useCallback(
+    async (signal?: AbortSignal) => {
+      try {
+        const [rollsData, statsData, mStatus, sStatus, jobsData] = await Promise.all([
+          filmLabApi.listRolls(signal),
+          filmLabApi.getArchiveStats(signal),
+          filmLabApi.getModalStatus(signal),
+          filmLabApi.getStorageStatus(signal),
+          filmLabApi
+            .listActiveJobs(undefined, signal, { includeRecent: true })
+            .catch(() => null),
+        ]);
+        if (signal?.aborted) return;
+        setRolls(rollsData);
+        setArchiveStats(statsData);
+        setModalStatus(mStatus);
+        setStorageStatus(sStatus);
+        if (jobsData !== null) setBackgroundJobs(jobsData);
+        applyTaskSnapshots(rollsData, jobsData, mStatus);
+      } catch (err) {
+        if (isAbortError(err)) return;
+        throw err;
+      }
+    },
+    [applyTaskSnapshots]
+  );
+
+  const refreshActiveRoll = useCallback(
+    async (rollId: string, signal?: AbortSignal) => {
+      const epoch = navigationEpochRef.current;
+      try {
+        const [detail, rollsData, statsData, mStatus, jobsData] = await Promise.all([
+          filmLabApi.getRoll(rollId, signal),
+          filmLabApi.listRolls(signal),
+          filmLabApi.getArchiveStats(signal),
+          filmLabApi.getModalStatus(signal),
+          filmLabApi
+            .listActiveJobs(undefined, signal, { includeRecent: true })
+            .catch(() => null),
+        ]);
+        if (signal?.aborted) return;
+        setRolls(rollsData);
+        setArchiveStats(statsData);
+        setModalStatus(mStatus);
+        if (jobsData !== null) setBackgroundJobs(jobsData);
+        applyTaskSnapshots(rollsData, jobsData, mStatus);
+        // Only commit activeRoll if user has NOT navigated away or switched rolls while in flight.
+        if (navigationEpochRef.current === epoch && activeRollIdRef.current === rollId) {
+          setActiveRoll(detail);
+        }
+      } catch (err) {
+        if (isAbortError(err)) return;
+        throw err;
+      }
+    },
+    [applyTaskSnapshots]
+  );
 
   useEffect(() => {
     void (async () => {
@@ -131,14 +282,41 @@ export function App() {
     () => rolls.some((r) => r.developing_count > 0 || r.printing_count > 0),
     [rolls]
   );
+  const anyBackgroundJobBusy = useMemo(
+    () => backgroundJobs.some((j) => j.status === "queued" || j.status === "running"),
+    [backgroundJobs]
+  );
+  const rollIndicatorsById = useMemo<Record<string, RollTaskIndicators>>(() => {
+    const out: Record<string, RollTaskIndicators> = {};
+    for (const r of rolls) {
+      const rollJobs = backgroundJobs.filter((j) => j.roll_id === r.id);
+      out[r.id] = computeRollTaskIndicators(r, rollJobs, seenTasks);
+    }
+    return out;
+  }, [backgroundJobs, rolls, seenTasks]);
 
-  // Sequential non-overlapping 1.5s polling ONLY when current roll or shelf has in-flight tasks.
+  const handleMarkContactSeen = useCallback((rollId: string, contactReadyCount: number) => {
+    setSeenTasks((prev) => markRollContactSeen(prev, rollId, contactReadyCount));
+  }, []);
+
+  const handleMarkPrintsSeen = useCallback((rollId: string, printReadyCount: number) => {
+    setSeenTasks((prev) => markRollPrintsSeen(prev, rollId, printReadyCount));
+  }, []);
+
+  const handleMarkJobKindSeen = useCallback(
+    (rollId: string, kind: BackgroundJobKind) => {
+      setSeenTasks((prev) => markRollKindJobsSeen(prev, rollId, backgroundJobs, kind));
+    },
+    [backgroundJobs]
+  );
+
+  // Sequential non-overlapping 1.5s polling ONLY when current roll, shelf, or background job is active.
   // Aborts cleanly on navigation so stale responses never pull the user back into a closed roll.
   useEffect(() => {
     if (!authenticated) return;
     if (activeRollId) {
-      if (!activeRollBusy) return;
-    } else if (!anyShelfRollBusy) {
+      if (!activeRollBusy && !anyBackgroundJobBusy) return;
+    } else if (!anyShelfRollBusy && !anyBackgroundJobBusy) {
       return;
     }
 
@@ -181,6 +359,7 @@ export function App() {
     activeRollId,
     activeRollBusy,
     anyShelfRollBusy,
+    anyBackgroundJobBusy,
     refreshActiveRoll,
     refreshGlobals,
   ]);
@@ -580,6 +759,10 @@ export function App() {
             key={activeRoll.id}
             roll={activeRoll}
             isDemoMode={filmLabApi.isDemoMode}
+            indicators={rollIndicatorsById[activeRoll.id] ?? null}
+            onMarkContactSeen={handleMarkContactSeen}
+            onMarkPrintsSeen={handleMarkPrintsSeen}
+            onMarkJobKindSeen={handleMarkJobKindSeen}
             deepLinkIntent={
               deepLinkIntent && deepLinkIntent.rollId === activeRoll.id
                 ? deepLinkIntent
@@ -609,6 +792,7 @@ export function App() {
         ) : (
           <RollsListPage
             rolls={rolls}
+            rollIndicatorsById={rollIndicatorsById}
             onOpenRoll={(id) => void handleOpenRoll(id)}
             onCreateRoll={handleCreateRoll}
             onSwitchToShadowbox={() => setHomeView("shadowbox")}
