@@ -170,7 +170,7 @@ def test_vapid_autopromote_subscription_prefs_test_and_410_cleanup(
     assert data["delivered"] == 1
     assert data["expired_removed"] == 1
     assert push_sender.sent[-1][0] == ep_live
-    assert push_sender.sent[-1][1].title == "FILM LAB · SIGNAL OK"
+    assert push_sender.sent[-1][1].title == "Push Channel Ready"
     assert "\n" in push_sender.sent[-1][1].body
 
     after_status = tc.get("/api/v1/push/subscriptions/status", params={"endpoint": ep_gone})
@@ -208,9 +208,9 @@ def test_batch_aggregation_single_push_reproof_silent_and_pref_filter(
 
     assert len(push_sender.sent) == 1
     _, dev_msg = push_sender.sent[0]
-    assert dev_msg.title == "DEV READY"
+    assert dev_msg.title == "Roll Developed"
     assert "Kyoto Day 1" in dev_msg.body
-    assert "3/3 FRAMES DEVELOPED" in dev_msg.body
+    assert "Portra 400 (+⅔ EI) · 3/3 frames" in dev_msg.body
     assert "\n" in dev_msg.body
     assert dev_msg.url == f"/?roll={roll_id}&tab=contact"
 
@@ -236,8 +236,8 @@ def test_batch_aggregation_single_push_reproof_silent_and_pref_filter(
     _wait_all(tc)
     assert len(push_sender.sent) == 1
     _, print_msg = push_sender.sent[0]
-    assert print_msg.title == "24M PRINTS READY"
-    assert "3/3 MASTER PRINTS · IMMICH SYNCED" in print_msg.body
+    assert print_msg.title == "24MP Prints Ready"
+    assert "3/3 prints · Synced to Immich" in print_msg.body
     assert print_msg.url == f"/?roll={roll_id}&tab=prints"
 
     # Single-frame 24M pushes when frame_print=True
@@ -245,7 +245,7 @@ def test_batch_aggregation_single_push_reproof_silent_and_pref_filter(
     tc.post(f"/api/v1/frames/{frames[0]['id']}/print")
     _wait_all(tc)
     assert len(push_sender.sent) == 1
-    assert push_sender.sent[0][1].title.startswith("24M READY · #")
+    assert push_sender.sent[0][1].title.startswith("24MP Ready · #")
 
     # Disable frame_print preference -> subsequent single-frame 24M stays silent
     push_sender.sent.clear()
@@ -274,7 +274,7 @@ def test_batch_aggregation_single_push_reproof_silent_and_pref_filter(
     )
     _wait_all(tc)
     assert len(push_sender.sent) == 1
-    assert push_sender.sent[0][1].title == "RE-ROLL READY"
+    assert push_sender.sent[0][1].title == "Re-Roll Complete"
 
 
 def test_budget_and_queue_halt_alerts_are_deduplicated(
@@ -305,14 +305,14 @@ def test_budget_and_queue_halt_alerts_are_deduplicated(
 
     tc.post(f"/api/v1/rolls/{roll['id']}/develop", json={"stock": "kodak_portra_400"})
     _wait_all(tc)
-    budget_titles = [p.title for _, p in push_sender.sent if "BUDGET" in p.title]
-    assert budget_titles == ["BUDGET 80% · WARN"]
+    budget_titles = [p.title for _, p in push_sender.sent if "Budget" in p.title]
+    assert budget_titles == ["Modal Budget at 80%"]
 
     # Second render at same 82% level must NOT re-alert
     push_sender.sent.clear()
     tc.post(f"/api/v1/frames/{f['id']}/print")
     _wait_all(tc)
-    assert [p.title for _, p in push_sender.sent if "BUDGET" in p.title] == []
+    assert [p.title for _, p in push_sender.sent if "Budget" in p.title] == []
 
     # Simulate HTTP 402 queue halt -> alerts once, unlock clears dedup
     push_sender.sent.clear()
@@ -324,15 +324,18 @@ def test_budget_and_queue_halt_alerts_are_deduplicated(
     provider.render = _raise_402  # type: ignore[method-assign]
     tc.post(f"/api/v1/frames/{f['id']}/print")
     _wait_all(tc)
-    halt_titles = [p.title for _, p in push_sender.sent if "QUEUE HALTED" in p.title]
-    assert halt_titles == ["QUEUE HALTED · HTTP 402"]
+    halt_msgs = [p for _, p in push_sender.sent if p.title == "Render Queue Halted"]
+    assert len(halt_msgs) == 1
+    assert "HTTP 402" in halt_msgs[0].body
 
     provider.render = orig_render  # type: ignore[method-assign]
     assert tc.post("/api/v1/modal/circuit-breaker/unlock").status_code == 200
     with tc.app.state.session_factory() as db:  # type: ignore[union-attr]
         tc.app.state.push_service.maybe_notify_queue_halt(db, 401, "Bad key")  # type: ignore[union-attr]
     tc.app.state.push_service.wait_idle_sync()  # type: ignore[union-attr]
-    assert any(p.title == "QUEUE HALTED · HTTP 401" for _, p in push_sender.sent)
+    assert any(
+        p.title == "Render Queue Halted" and "HTTP 401" in p.body for _, p in push_sender.sent
+    )
 
 
 def test_async_ai_note_test_strip_vault_import_and_delete_guard(
@@ -419,7 +422,10 @@ def test_async_ai_note_test_strip_vault_import_and_delete_guard(
     assert ai_done["status"] == "succeeded"
     assert ai_done["result"]["recommendations"][0]["stock_id"] == "kodak_portra_400"
     assert any(
-        p.title == "PRINTER'S NOTE READY" and f"/?roll={roll_id}&drawer=note" == p.url
+        p.title == "Printer's Note Ready"
+        and "★ Portra 400 (+⅔ EI)" in p.body
+        and "Alt: Provia 100F · HP5 Plus" in p.body
+        and f"/?roll={roll_id}&drawer=note" == p.url
         for _, p in push_sender.sent
     )
 
@@ -445,7 +451,10 @@ def test_async_ai_note_test_strip_vault_import_and_delete_guard(
     assert strip_done["status"] == "succeeded"
     assert len(strip_done["result"]["variants"]) == 3
     assert any(
-        p.title.startswith("TEST STRIP READY · #") and f"&frame={frame_id}" in p.url
+        p.title.startswith("Test Strip #")
+        and p.title.endswith("Ready")
+        and "Provia 100F · Portra 400 · HP5 Plus" in p.body
+        and f"&frame={frame_id}" in p.url
         for _, p in push_sender.sent
     )
 

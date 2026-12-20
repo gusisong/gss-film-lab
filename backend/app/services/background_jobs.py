@@ -615,6 +615,7 @@ class BackgroundJobManager:
                         frame_id=frame_id,
                         frame_number=frame_number,
                         variant_count=len(variants),
+                        stock_ids=[v.stock for v in variants],
                     ),
                 )
         except RenderAuthError as exc:

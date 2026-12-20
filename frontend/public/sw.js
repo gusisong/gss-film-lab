@@ -11,8 +11,8 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("push", (event) => {
   let payload = {
-    title: "FILM LAB",
-    body: "DARKROOM UPDATE READY",
+    title: "Darkroom Update",
+    body: "New update ready",
     tag: "filmlab-generic",
     url: "/",
   };

@@ -289,7 +289,7 @@ def save_default_preferences(db: Session, prefs: PushEventPreferences) -> None:
 
 def _format_stock_short(stock_id: str) -> str:
     meta = STOCK_CATALOG.get(stock_id)
-    return (meta.short_name if meta else stock_id).upper()
+    return meta.short_name if meta else stock_id
 
 
 def _format_dial(exposure_rating: str, process_mode: str) -> str:
@@ -298,15 +298,17 @@ def _format_dial(exposure_rating: str, process_mode: str) -> str:
         parts.append("+⅔ EI")
     elif exposure_rating == "over_1":
         parts.append("+1 EI")
-    else:
-        parts.append("BOX")
     if process_mode == "push_1":
-        parts.append("PUSH +1")
+        parts.append("Push +1")
     elif process_mode == "push_2":
-        parts.append("PUSH +2")
-    else:
-        parts.append("N")
+        parts.append("Push +2")
     return " · ".join(parts)
+
+
+def _format_stock_recipe(stock_id: str, exposure_rating: str, process_mode: str) -> str:
+    stock = _format_stock_short(stock_id)
+    dial = _format_dial(exposure_rating, process_mode)
+    return f"{stock} ({dial})" if dial else stock
 
 
 def build_roll_develop_payload(
@@ -321,16 +323,18 @@ def build_roll_develop_payload(
     fail_count: int,
     total_count: int,
 ) -> PushPayload:
-    base_label = "RE-ROLL" if kind == "reroll" else "DEV"
-    title = f"{base_label} INCOMPLETE" if fail_count > 0 else f"{base_label} READY"
-    stock_line = f"{_format_stock_short(stock_id)} · {_format_dial(exposure_rating, process_mode)}"
-    if fail_count > 0:
-        count_line = f"{ok_count}/{total_count} OK · {fail_count} FAILED"
+    if kind == "reroll":
+        title = "Re-Roll Incomplete" if fail_count > 0 else "Re-Roll Complete"
     else:
-        count_line = f"{ok_count}/{total_count} FRAMES DEVELOPED"
+        title = "Develop Incomplete" if fail_count > 0 else "Roll Developed"
+    if fail_count > 0:
+        detail = f"{_format_stock_short(stock_id)} · {ok_count}/{total_count} ready, {fail_count} failed"
+    else:
+        recipe = _format_stock_recipe(stock_id, exposure_rating, process_mode)
+        detail = f"{recipe} · {ok_count}/{total_count} frames"
     return PushPayload(
         title=title,
-        body=f"{roll_title}\n{stock_line}\n{count_line}",
+        body=f"{roll_title}\n{detail}",
         tag=f"dev-{roll_id}",
         url=f"/?roll={roll_id}&tab=contact",
     )
@@ -344,11 +348,11 @@ def build_roll_print_payload(
     fail_count: int,
     total_count: int,
 ) -> PushPayload:
-    title = "24M PRINTS INCOMPLETE" if fail_count > 0 else "24M PRINTS READY"
+    title = "24MP Prints Incomplete" if fail_count > 0 else "24MP Prints Ready"
     if fail_count > 0:
-        detail = f"{ok_count}/{total_count} OK · {fail_count} FAILED"
+        detail = f"{ok_count}/{total_count} ready, {fail_count} failed"
     else:
-        detail = f"{ok_count}/{total_count} MASTER PRINTS · IMMICH SYNCED"
+        detail = f"{ok_count}/{total_count} prints · Synced to Immich"
     return PushPayload(
         title=title,
         body=f"{roll_title}\n{detail}",
@@ -368,14 +372,14 @@ def build_frame_print_payload(
     num = frame_number or "--"
     if succeeded:
         return PushPayload(
-            title=f"24M READY · #{num}",
-            body=f"{roll_title}\n{_format_stock_short(stock_id)} · 24MP MASTER SAVED",
+            title=f"24MP Ready · #{num}",
+            body=f"{roll_title}\n{_format_stock_short(stock_id)} · Synced to Immich",
             tag=f"frame-print-{roll_id}-{num}",
             url=f"/?roll={roll_id}&tab=prints",
         )
     return PushPayload(
-        title=f"24M FAILED · #{num}",
-        body=f"{roll_title}\n{_format_stock_short(stock_id)} · TAP TO RETRY",
+        title=f"24MP Failed · #{num}",
+        body=f"{roll_title}\n{_format_stock_short(stock_id)} · Open loupe to retry",
         tag=f"frame-print-{roll_id}-{num}",
         url=f"/?roll={roll_id}&tab=contact",
     )
@@ -390,8 +394,8 @@ def build_ai_note_payload(
 ) -> PushPayload:
     if error or recommendation is None:
         return PushPayload(
-            title="PRINTER'S NOTE FAILED",
-            body=f"{roll_title}\n{(error or 'AI REVIEW FAILED')[:80]}\nTAP TO RETRY",
+            title="Printer's Note Failed",
+            body=f"{roll_title}\nAI review failed · Tap to retry",
             tag=f"note-{roll_id}",
             url=f"/?roll={roll_id}&drawer=note",
         )
@@ -399,16 +403,19 @@ def build_ai_note_payload(
         (r for r in recommendation.recommendations if r.tier == "primary"),
         recommendation.recommendations[0] if recommendation.recommendations else None,
     )
+    lines = [roll_title]
     if primary is not None:
-        pick_line = (
-            f"★ {_format_stock_short(primary.stock_id)} · "
-            f"{_format_dial(primary.exposure_rating, primary.process_mode)}"
+        lines.append(
+            f"★ {_format_stock_recipe(primary.stock_id, primary.exposure_rating, primary.process_mode)}"
         )
+        alts = [r for r in recommendation.recommendations if r is not primary][:2]
+        if alts:
+            lines.append(f"Alt: {' · '.join(_format_stock_short(a.stock_id) for a in alts)}")
     else:
-        pick_line = "3 EMULSION RECIPES READY"
+        lines.append("3 film recipes ready")
     return PushPayload(
-        title="PRINTER'S NOTE READY",
-        body=f"{roll_title}\n{pick_line}\nTAP TO READ PRINT LOG",
+        title="Printer's Note Ready",
+        body="\n".join(lines),
         tag=f"note-{roll_id}",
         url=f"/?roll={roll_id}&drawer=note",
     )
@@ -421,19 +428,24 @@ def build_test_strip_payload(
     frame_id: str,
     frame_number: str,
     variant_count: int,
+    stock_ids: list[str] | None = None,
     error: str | None = None,
 ) -> PushPayload:
     num = frame_number or "--"
     if error:
         return PushPayload(
-            title=f"TEST STRIP FAILED · #{num}",
-            body=f"{roll_title}\n{error[:80]}\nTAP TO RETRY",
+            title=f"Test Strip #{num} Failed",
+            body=f"{roll_title}\nRender failed · Tap to retry",
             tag=f"strip-{frame_id}",
             url=f"/?roll={roll_id}&drawer=test-strip&frame={frame_id}",
         )
+    if stock_ids:
+        detail = " · ".join(_format_stock_short(s) for s in stock_ids[:3])
+    else:
+        detail = f"{variant_count} stocks rendered · Ready to compare"
     return PushPayload(
-        title=f"TEST STRIP READY · #{num}",
-        body=f"{roll_title}\n{variant_count} STOCKS RENDERED\nTAP TO COMPARE",
+        title=f"Test Strip #{num} Ready",
+        body=f"{roll_title}\n{detail}",
         tag=f"strip-{frame_id}",
         url=f"/?roll={roll_id}&drawer=test-strip&frame={frame_id}",
     )
@@ -448,24 +460,25 @@ def build_budget_alert_payload(
 ) -> PushPayload:
     if level == "halt_90":
         return PushPayload(
-            title="BUDGET 90% · LOCKED",
-            body=f"MODAL USED ${used_usd:.2f} / ${budget_usd:.0f}\nQUEUE LOCKED · OPEN LEDGER",
+            title="Modal Budget Locked",
+            body=f"Used ${used_usd:.2f} of ${budget_usd:.2f} (90% limit)\nRender queue paused · Open ledger",
             tag=f"alert-budget-{billing_month}-90",
             url="/?drawer=status",
         )
     return PushPayload(
-        title="BUDGET 80% · WARN",
-        body=f"MODAL USED ${used_usd:.2f} / ${budget_usd:.0f}\nAPPROACHING MONTHLY LIMIT",
+        title="Modal Budget at 80%",
+        body=f"Used ${used_usd:.2f} of ${budget_usd:.2f} this month\nApproaching monthly limit",
         tag=f"alert-budget-{billing_month}-80",
         url="/?drawer=status",
     )
 
 
 def build_queue_halt_payload(*, status_code: int | None, reason: str) -> PushPayload:
-    code_label = f"HTTP {status_code}" if status_code else "AUTH"
+    del reason
+    code_label = f"HTTP {status_code}" if status_code else "Auth"
     return PushPayload(
-        title=f"QUEUE HALTED · {code_label}",
-        body=f"{reason[:72]}\nOPEN LEDGER TO RESUME",
+        title="Render Queue Halted",
+        body=f"{code_label} · Quota or auth error\nOpen ledger to resume",
         tag="alert-queue-halt",
         url="/?drawer=status",
     )
@@ -473,8 +486,8 @@ def build_queue_halt_payload(*, status_code: int | None, reason: str) -> PushPay
 
 def build_test_payload() -> PushPayload:
     return PushPayload(
-        title="FILM LAB · SIGNAL OK",
-        body="PUSH CHANNEL VERIFIED\nLOCK-SCREEN ALERTS ACTIVE",
+        title="Push Channel Ready",
+        body="Lock-screen notifications active\nTap to open status ledger",
         tag="filmlab-test",
         url="/?drawer=status",
     )
