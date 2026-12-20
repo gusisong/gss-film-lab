@@ -248,3 +248,18 @@
   3. **AI 暗房选卷弱光遥测与时段纠偏（`ai_advisor.py`）**：将 `18–20` 时段改为中性 `Evening / Dusk-to-Night (18-20)` 消除夏季 `19:00` 误标 `Blue Hour` 偏置，接入轻量 `collect_roll_scene_telemetry()`（输出 `Measured Luminance Telemetry` 与 `As-Shot White Balance Telemetry`），并在 System Prompt 强化夜景 `box / push` 物理评级纪律。
 * **完整评测报告归档**：[`docs/references/STAGE2I_NIGHT_CALIBRATION_AND_AI_EVAL.md`](./references/STAGE2I_NIGHT_CALIBRATION_AND_AI_EVAL.md)。
 * **锁定配置版本**：`house_calibration.json` `0.11.0-stage2m-night-calibrated` · `WORKER_VERSION = 0.7.0`。
+
+---
+
+## 12. Stage 2N 24MP 空间分辨率（MTF）修复与全库 27 卷官方手册颗粒回归归档（2026-12-20 锁定）
+
+* **背景与根因**：比对 Leica M10 直出 `L1000260 (2).jpg` 与 FilmLab 24MP 终稿 `31A_L1000260_kodak_portra_400.jpg`（`v0.11.0`），远景文字频段（`0.12–0.18 / 0.18–0.25 / 0.25–0.35 cyc/px`）对齐交叉谱 MTF 传递率跌至 **`0.516 / 0.370 / 0.277`**。溯源 `noahhaasis/negs`（`91bf26d8`）与 `cuda_backend.rs` 证实三大叠加根因：
+  1. `scatter_amount = 1.0` 在 24MP（`pix_um = 6.024 µm/px`）下以 `~9.4 µm`（`1.56 px`）尾核涂抹 65%–78% 全图能量，将 MTF50 压至 `~27 cyc/mm`（且 `stock_film_render_overrides` 对 4 款防光晕卷冗余硬编码了 `scatter_amount: 1.0`）；
+  2. Stage 2H 将 11 款 C-41 卷 RMS 人为上调 `1.8×–2.65×`（偏离 Kodak/Fujifilm 官方手册与 `negs` `grain.toml`），联动放大了 `dye_cloud_sigma_px`；
+  3. 对静态彩负与 E-6 反转片额外开启 `CNR = 40–50`（`r = 40 µm`）抹平了原生彩色染料云团并模糊 `Cr` 文字边缘，同时使单张 24MP 耗时由 `~3.9s` 暴涨至 `~13.8s`（3.5× 慢/贵）。
+* **10 帧 Modal T4 实测消融结论（`L1000260.DNG`，总费用 `\$0.02026`）**：
+  1. **全局乳剂散射锁定 `A2`（`scatter_amount = 0.30, scatter_spatial_scale = 1.0`）**：远景文字 MTF 跃升至 **`1.058 / 0.858 / 0.691`**（提升 **2.05×–2.49×**），拟合 Kodak E-4050 手册并保留自然胶片滚降；同步清除 `stock_film_render_overrides` 中 4 款卷冗余写死的 `scatter_amount: 1.0`，确保全库 27 卷统一继承（仅保留背反射 `halation_amount` 白名单）。
+  2. **保留 `negs` 原生 `grain.blur = 0.89`**：实测 `0.70`（`A4`）使高频 `1px` 噪点暴增 ~2.3×、云团凝聚比 `3px/1px` 从 `2.43×` 跌至 `1.83×`。
+  3. **全库 27 卷严格回归官方手册 / `negs` `grain.toml` 真实 RMS**：`Portra 160: 3.5`、`Portra 400: 4.5`、`Portra 800: 6.0`、`Ektar 100: 4.0`、`Gold 200: 5.0`、`UltraMax 400: 6.0`、`Aerocolor IV: 8.5`、`Fuji Pro 400H / Superia 400 / C200: 4.0`、`Harman Phoenix 200: 9.5`；无官方手册的 `cinestill_400d` 按物理母体 Vision3 250D 对齐为 **`[10.0, 11.0, 18.0]`**；其余 15 款 E-6 / Vision3 / 800T / B&W 保持既有手册值。
+  4. **`CNR` 差异化锁定（兼顾真实染料云与 3.5× 提速降本）**：C-41（11 款）、E-6（3 款）、B&W（7 款）共 **21 款全部回归 `negs` 原生 `CNR = 0.0`**（单张 ~3.9s / `~$0.0009`，原生染料云团与远字 `Cr` 锐度最佳）；仅对 **6 款三通道非对称电影卷**（`Vision3 50D/200T/250D/500T` + `CineStill 400D/800T`）保留 `CNR = 65.0`（保留亮度银盐颗粒并收敛蓝层高 RMS 彩斑）。
+* **锁定配置版本**：`house_calibration.json` `0.12.0-stage2n-resolution-datasheet-calibrated` · `WORKER_VERSION = 0.8.0`。

@@ -163,7 +163,7 @@ def test_authentic_velvia_50_profile_and_no_custom_builder() -> None:
 
 def test_house_calibration_negs_stage0_baseline() -> None:
     cal = load_calibration()
-    assert cal["version"] == "0.11.0-stage2m-night-calibrated"
+    assert cal["version"] == "0.12.0-stage2n-resolution-datasheet-calibrated"
     assert cal["film_format_mm"] == 36.0
     assert cal["raw_decode"]["wb_mode"] == "as_shot"
     assert cal["raw_decode"]["lens_correction_enabled"] is False
@@ -180,12 +180,13 @@ def test_house_calibration_negs_stage0_baseline() -> None:
     assert cal["negative_defaults"]["print_render"] == {"glare": {"active": False}}
     assert cal["negative_defaults"]["halation"] == {
         "active": True,
-        "scatter_amount": 1.0,
+        "scatter_amount": 0.30,
+        "scatter_spatial_scale": 1.0,
         "halation_amount": 0.0,
     }
     assert cal["negative_defaults"]["scanner"]["white_correction"] is True
     assert cal["negative_defaults"]["scanner"]["black_correction"] is False
-    assert cal["negative_defaults"]["scanner"]["chroma_noise_reduction"] == 50.0
+    assert cal["negative_defaults"]["scanner"]["chroma_noise_reduction"] == 0.0
     assert cal["negative_defaults"]["auto_exposure"] is False
     assert cal["positive_defaults"]["prep_exposure_ev"] == 0.65
     assert cal["exposure_rating_print_lift_ev"] == {
@@ -195,19 +196,27 @@ def test_house_calibration_negs_stage0_baseline() -> None:
     }
     assert cal["positive_defaults"]["halation"] == {
         "active": True,
-        "scatter_amount": 1.0,
+        "scatter_amount": 0.30,
+        "scatter_spatial_scale": 1.0,
         "halation_amount": 0.0,
     }
     assert cal["positive_defaults"]["glare"]["active"] is False
     assert cal["positive_defaults"]["auto_exposure"] is False
     assert cal["positive_defaults"]["scanner"]["white_correction"] is True
     assert cal["positive_defaults"]["scanner"]["black_correction"] is False
-    assert cal["positive_defaults"]["scanner"]["chroma_noise_reduction"] == 40.0
-    assert cal["stock_rms_granularity"]["kodak_ektar_100"] == [6.2, 6.2, 6.2]
-    assert cal["stock_rms_granularity"]["kodak_portra_160"] == [7.2, 7.2, 7.2]
-    assert cal["stock_rms_granularity"]["kodak_portra_400"] == [9.8, 9.8, 9.8]
-    assert cal["stock_rms_granularity"]["fuji_pro_400h"] == [8.8, 8.8, 8.8]
-    assert cal["stock_rms_granularity"]["kodak_ultramax_400"] == [11.8, 11.8, 11.8]
+    assert cal["positive_defaults"]["scanner"]["chroma_noise_reduction"] == 0.0
+    assert cal["stock_rms_granularity"]["kodak_ektar_100"] == [4.0, 4.0, 4.0]
+    assert cal["stock_rms_granularity"]["kodak_portra_160"] == [3.5, 3.5, 3.5]
+    assert cal["stock_rms_granularity"]["kodak_portra_400"] == [4.5, 4.5, 4.5]
+    assert cal["stock_rms_granularity"]["fuji_pro_400h"] == [4.0, 4.0, 4.0]
+    assert cal["stock_rms_granularity"]["fuji_superia_xtra_400"] == [4.0, 4.0, 4.0]
+    assert cal["stock_rms_granularity"]["fuji_c200"] == [4.0, 4.0, 4.0]
+    assert cal["stock_rms_granularity"]["kodak_gold_200"] == [5.0, 5.0, 5.0]
+    assert cal["stock_rms_granularity"]["kodak_portra_800"] == [6.0, 6.0, 6.0]
+    assert cal["stock_rms_granularity"]["kodak_ultramax_400"] == [6.0, 6.0, 6.0]
+    assert cal["stock_rms_granularity"]["kodak_aerocolor_iv_2460"] == [8.5, 8.5, 8.5]
+    assert cal["stock_rms_granularity"]["harman_phoenix_200"] == [9.5, 9.5, 9.5]
+    assert cal["stock_rms_granularity"]["cinestill_400d"] == [10.0, 11.0, 18.0]
     assert cal["process_mode_presets"]["push_2"]["gamma_factor"] == 1.30
     assert cal["process_mode_presets"]["push_2"]["rms_scale"] == 1.50
     assert set(cal["stock_film_render_overrides"].keys()) == {
@@ -288,7 +297,7 @@ def test_build_spektrafilm_runtime_params_negs_mapping() -> None:
     assert rt_norm["io"]["scan_film"] is False
     assert rt_norm["film_render"]["grain"] == {
         "active": True,
-        "rms_granularity": [7.2, 7.2, 7.2],
+        "rms_granularity": [3.5, 3.5, 3.5],
     }
     assert rt_norm["film_render"]["density_curves_morph"] == {"active": False}
     assert rt_norm["scanner"] == {
@@ -327,11 +336,12 @@ def test_build_spektrafilm_runtime_params_negs_mapping() -> None:
     }
     assert rt_push["film_render"]["grain"] == {
         "active": True,
-        "rms_granularity": [14.7, 14.7, 14.7],
+        "rms_granularity": [6.75, 6.75, 6.75],
     }
     assert rt_push["film_render"]["halation"] == {
         "active": True,
-        "scatter_amount": 1.0,
+        "scatter_amount": 0.30,
+        "scatter_spatial_scale": 1.0,
         "halation_amount": 0.0,
     }
     # Relative Mired shift from default 5500K as-shot: +131 mireds -> ~3197K (cooler)
@@ -342,7 +352,7 @@ def test_build_spektrafilm_runtime_params_negs_mapping() -> None:
     assert rt_push["scanner"] == {
         "white_correction": True,
         "black_correction": False,
-        "chroma_noise_reduction": 50.0,
+        "chroma_noise_reduction": 0.0,
         "chroma_noise_radius_um": 40.0,
     }
 
@@ -377,7 +387,8 @@ def test_build_spektrafilm_runtime_params_negs_mapping() -> None:
     assert rt_provia["film_render"]["glare"]["active"] is False
     assert rt_provia["film_render"]["halation"] == {
         "active": True,
-        "scatter_amount": 1.0,
+        "scatter_amount": 0.30,
+        "scatter_spatial_scale": 1.0,
         "halation_amount": 0.0,
     }
 
@@ -416,29 +427,36 @@ def test_stage2f_all_27_stocks_push_granularity_and_halation_gatekeeping() -> No
                 assert v2 == pytest.approx(round(base_v * 1.50, 3))
                 assert v2 > v1 > v0
 
-    # Strict 35mm C-41 grain ladder ordering
+    # Strict datasheet grain ordering check (C-41 Kodak + Fuji + Harman)
     c41_ladder = [
-        "kodak_ektar_100",
         "kodak_portra_160",
-        "fuji_pro_400h",
-        "fuji_c200",
+        "kodak_ektar_100",
         "kodak_portra_400",
         "kodak_gold_200",
-        "fuji_superia_xtra_400",
         "kodak_portra_800",
-        "kodak_ultramax_400",
+        "kodak_aerocolor_iv_2460",
         "harman_phoenix_200",
     ]
     ladder_vals = [cal["stock_rms_granularity"][s][0] for s in c41_ladder]
     assert ladder_vals == sorted(ladder_vals)
     assert len(set(ladder_vals)) == len(c41_ladder)
 
-    # Three-channel asymmetric cinema grain preserved under PUSH
+    # Fujifilm C-41 still negatives match official AF3-207U RMS = 4.0
+    for fuji_neg in ("fuji_pro_400h", "fuji_superia_xtra_400", "fuji_c200"):
+        assert cal["stock_rms_granularity"][fuji_neg] == [4.0, 4.0, 4.0]
+
+    # Three-channel asymmetric cinema grain preserved under PUSH (incl. 400D aligned to 250D)
     v250_p1 = build_spektrafilm_runtime_params(
         RenderParams(stock="kodak_vision3_250d", process_mode="push_1"),
         cal,
     )
     assert v250_p1["film_render"]["grain"]["rms_granularity"] == [12.5, 13.75, 22.5]
+
+    cs400_p1 = build_spektrafilm_runtime_params(
+        RenderParams(stock="cinestill_400d", process_mode="push_1"),
+        cal,
+    )
+    assert cs400_p1["film_render"]["grain"]["rms_granularity"] == [12.5, 13.75, 22.5]
 
     trix_p1 = build_spektrafilm_runtime_params(
         RenderParams(stock="kodak_trix_400", process_mode="push_1"),
@@ -446,21 +464,21 @@ def test_stage2f_all_27_stocks_push_granularity_and_halation_gatekeeping() -> No
     )
     assert trix_p1["film_render"]["grain"]["rms_granularity"] == [21.25, 21.25, 21.25]
 
-    # Halation gatekeeping: scatter on all, back-reflection halation only on un-remjet/weak-AHU stocks
-    for hal_stock in ("cinestill_400d", "cinestill_800t", "harman_phoenix_200"):
-        rt = build_spektrafilm_runtime_params(RenderParams(stock=hal_stock), cal)  # type: ignore[arg-type]
-        assert rt["film_render"]["halation"]["active"] is True
-        assert rt["film_render"]["halation"]["scatter_amount"] == 1.0
-        assert rt["film_render"]["halation"]["halation_amount"] == 1.0
-
-    rt_aero = build_spektrafilm_runtime_params(RenderParams(stock="kodak_aerocolor_iv_2460"), cal)
-    assert rt_aero["film_render"]["halation"]["halation_amount"] == 0.5
-
-    for clean_stock in ("kodak_portra_400", "fuji_pro_400h", "kodak_gold_200", "kodak_trix_400"):
-        rt = build_spektrafilm_runtime_params(RenderParams(stock=clean_stock), cal)  # type: ignore[arg-type]
-        assert rt["film_render"]["halation"]["active"] is True
-        assert rt["film_render"]["halation"]["scatter_amount"] == 1.0
-        assert rt["film_render"]["halation"]["halation_amount"] == 0.0
+    # Stage 2N regression: ALL 27 stocks inherit scatter_amount=0.30 @ 1.0,
+    # while back-reflection halation whitelist stays strictly intact
+    expected_halation = {
+        "cinestill_400d": 1.0,
+        "cinestill_800t": 1.0,
+        "harman_phoenix_200": 1.0,
+        "kodak_aerocolor_iv_2460": 0.5,
+    }
+    for stock_id in STOCK_CATALOG:
+        rt = build_spektrafilm_runtime_params(RenderParams(stock=stock_id), cal)  # type: ignore[arg-type]
+        hal = rt["film_render"]["halation"]
+        assert hal["active"] is True
+        assert hal["scatter_amount"] == 0.30, stock_id
+        assert hal["scatter_spatial_scale"] == 1.0, stock_id
+        assert hal["halation_amount"] == expected_halation.get(stock_id, 0.0), stock_id
 
 
 def test_scanner_chroma_noise_reduction_defaults_and_stock_overrides() -> None:
@@ -473,35 +491,22 @@ def test_scanner_chroma_noise_reduction_defaults_and_stock_overrides() -> None:
         )
         assert rt_contact["scanner"]["chroma_noise_reduction"] == 0.0
 
-    # 24MP Print applies calibrated per-stock chroma_noise_reduction
-    expected_print_cnr = {
-        "kodak_portra_160": 50.0,
-        "kodak_portra_400": 50.0,
-        "fuji_pro_400h": 50.0,
-        "cinestill_400d": 50.0,
-        "harman_phoenix_200": 45.0,
-        "cinestill_800t": 65.0,
-        "kodak_vision3_50d": 65.0,
-        "kodak_vision3_200t": 65.0,
-        "kodak_vision3_250d": 65.0,
-        "kodak_vision3_500t": 65.0,
-        "fuji_provia_100f": 40.0,
-        "kodak_ektachrome_e100": 40.0,
-        "fuji_velvia_50": 40.0,
-        "ilford_fp4_plus": 0.0,
-        "ilford_hp5_plus": 0.0,
-        "ilford_delta_3200": 0.0,
-        "kodak_tmax_100": 0.0,
-        "kodak_trix_400": 0.0,
-        "kodak_double_x_5222": 0.0,
-        "fuji_acros_100_ii": 0.0,
+    # 24MP Print: ONLY the 6 asymmetric cinema stocks keep CNR = 65.0; all other 21 stocks use native CNR = 0.0
+    cinema_cnr_stocks = {
+        "cinestill_400d",
+        "cinestill_800t",
+        "kodak_vision3_50d",
+        "kodak_vision3_200t",
+        "kodak_vision3_250d",
+        "kodak_vision3_500t",
     }
-    for stock_id, expected_cnr in expected_print_cnr.items():
+    for stock_id in STOCK_CATALOG:
         rt_print = build_spektrafilm_runtime_params(
             RenderParams(stock=stock_id, output_mode="print"),  # type: ignore[arg-type]
             cal,
         )
-        assert rt_print["scanner"]["chroma_noise_reduction"] == expected_cnr
+        expected_cnr = 65.0 if stock_id in cinema_cnr_stocks else 0.0
+        assert rt_print["scanner"]["chroma_noise_reduction"] == expected_cnr, stock_id
         assert rt_print["scanner"]["chroma_noise_radius_um"] == 40.0
 
 

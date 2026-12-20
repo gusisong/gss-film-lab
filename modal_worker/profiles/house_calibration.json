@@ -1,5 +1,5 @@
 {
-  "version": "0.11.0-stage2m-night-calibrated",
+  "version": "0.12.0-stage2n-resolution-datasheet-calibrated",
   "camera_baseline": "Leica M10",
   "lens_baseline": "Summicron-M 35mm f/2 ASPH (11879)",
   "film_format_mm": 36.0,
@@ -86,13 +86,14 @@
     },
     "halation": {
       "active": true,
-      "scatter_amount": 1.0,
+      "scatter_amount": 0.30,
+      "scatter_spatial_scale": 1.0,
       "halation_amount": 0.0
     },
     "scanner": {
       "white_correction": true,
       "black_correction": false,
-      "chroma_noise_reduction": 50.0,
+      "chroma_noise_reduction": 0.0,
       "chroma_noise_radius_um": 40.0
     }
   },
@@ -108,7 +109,8 @@
     "prep_exposure_ev": 0.65,
     "halation": {
       "active": true,
-      "scatter_amount": 1.0,
+      "scatter_amount": 0.30,
+      "scatter_spatial_scale": 1.0,
       "halation_amount": 0.0
     },
     "glare": {
@@ -118,26 +120,26 @@
       "white_correction": true,
       "black_correction": false,
       "black_level": 0.01,
-      "chroma_noise_reduction": 40.0,
+      "chroma_noise_reduction": 0.0,
       "chroma_noise_radius_um": 40.0
     }
   },
   "stock_rms_granularity": {
-    "kodak_portra_160": [7.2, 7.2, 7.2],
-    "kodak_portra_400": [9.8, 9.8, 9.8],
-    "kodak_portra_800": [11.0, 11.0, 11.0],
-    "kodak_ektar_100": [6.2, 6.2, 6.2],
-    "kodak_gold_200": [10.2, 10.2, 10.2],
-    "kodak_ultramax_400": [11.8, 11.8, 11.8],
-    "kodak_aerocolor_iv_2460": [9.5, 9.5, 9.5],
-    "fuji_pro_400h": [8.8, 8.8, 8.8],
-    "fuji_superia_xtra_400": [10.6, 10.6, 10.6],
-    "fuji_c200": [9.2, 9.2, 9.2],
-    "harman_phoenix_200": [13.0, 13.0, 13.0],
+    "kodak_portra_160": [3.5, 3.5, 3.5],
+    "kodak_portra_400": [4.5, 4.5, 4.5],
+    "kodak_portra_800": [6.0, 6.0, 6.0],
+    "kodak_ektar_100": [4.0, 4.0, 4.0],
+    "kodak_gold_200": [5.0, 5.0, 5.0],
+    "kodak_ultramax_400": [6.0, 6.0, 6.0],
+    "kodak_aerocolor_iv_2460": [8.5, 8.5, 8.5],
+    "fuji_pro_400h": [4.0, 4.0, 4.0],
+    "fuji_superia_xtra_400": [4.0, 4.0, 4.0],
+    "fuji_c200": [4.0, 4.0, 4.0],
+    "harman_phoenix_200": [9.5, 9.5, 9.5],
     "fuji_provia_100f": [8.0, 8.0, 8.0],
     "kodak_ektachrome_e100": [8.0, 8.0, 8.0],
     "fuji_velvia_50": [9.0, 9.0, 9.0],
-    "cinestill_400d": [9.5, 10.5, 15.0],
+    "cinestill_400d": [10.0, 11.0, 18.0],
     "cinestill_800t": [9.0, 13.0, 30.0],
     "kodak_vision3_50d": [7.0, 7.0, 12.0],
     "kodak_vision3_250d": [10.0, 11.0, 18.0],
@@ -226,35 +228,31 @@
     "cinestill_400d": {
       "halation": {
         "active": true,
-        "scatter_amount": 1.0,
         "halation_amount": 1.0
       }
     },
     "cinestill_800t": {
       "halation": {
         "active": true,
-        "scatter_amount": 1.0,
         "halation_amount": 1.0
       }
     },
     "harman_phoenix_200": {
       "halation": {
         "active": true,
-        "scatter_amount": 1.0,
         "halation_amount": 1.0
       }
     },
     "kodak_aerocolor_iv_2460": {
       "halation": {
         "active": true,
-        "scatter_amount": 1.0,
         "halation_amount": 0.5
       }
     }
   },
   "stock_scanner_overrides": {
-    "harman_phoenix_200": {
-      "chroma_noise_reduction": 45.0
+    "cinestill_400d": {
+      "chroma_noise_reduction": 65.0
     },
     "cinestill_800t": {
       "chroma_noise_reduction": 65.0
@@ -270,27 +268,6 @@
     },
     "kodak_vision3_500t": {
       "chroma_noise_reduction": 65.0
-    },
-    "ilford_fp4_plus": {
-      "chroma_noise_reduction": 0.0
-    },
-    "ilford_hp5_plus": {
-      "chroma_noise_reduction": 0.0
-    },
-    "ilford_delta_3200": {
-      "chroma_noise_reduction": 0.0
-    },
-    "kodak_tmax_100": {
-      "chroma_noise_reduction": 0.0
-    },
-    "kodak_trix_400": {
-      "chroma_noise_reduction": 0.0
-    },
-    "kodak_double_x_5222": {
-      "chroma_noise_reduction": 0.0
-    },
-    "fuji_acros_100_ii": {
-      "chroma_noise_reduction": 0.0
     }
   }
 }

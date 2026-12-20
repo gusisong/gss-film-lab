@@ -328,3 +328,12 @@
   3. **Modal Volume 异步 `.aio()` 超时与队列外层看门狗**：生产路径切至 `modal 1.7.1` 原生 `.aio()`（保留 `_upload_sync` 等兼容单测），为上传（`60s`、`Semaphore(2)`）、锁等待（`65s`）、下载（`45s`）、清理（`15s`）加硬超时并将孤儿 GC 移出关键路径改为后台限时任务；`RenderQueue` 外层加 `asyncio.wait_for` 看门狗自动回收信号量并触发重试。
   4. **前端串行可取消轮询与返回防回弹**：`client.ts` 全读接口支持 `AbortSignal`；`App.tsx` 改用非重叠 `1.5s setTimeout` 串行轮询，引入 `navigationEpochRef` 与 `activeRollIdRef` 并在 `handleBackFromRoll()` 立即递增 epoch + `abort()`，丢弃一切过期响应。
 * **影响**：彻底消除多卷显影永久卡死与返回闪回，AI 阅卷常规延迟收束至 `25–45s`（最坏 `< 90s`），卡片视觉饱满度达标且零纵向滚动；零修改 `modal_worker/` 与数据库结构。
+
+## ADR-033：Stage 2N 24MP 空间分辨率（MTF）修复与全库 27 卷官方手册颗粒/`CNR` 基线锁定
+* **状态**：Accepted（2026-12-20）
+* **背景**：实拍对比 `L1000260` Leica M10 直出与 FilmLab 24MP 成片发现远处文字分辨率显著下降（`0.12–0.18 cyc/px` MTF 仅 `0.516`）；复核发现系 Stage 2F/2H 叠加的 `scatter_amount = 1.0`（24MP 下 `~9.4 µm` 尾核涂抹 65%–78% 能量）、11 款 C-41 卷人为上调 RMS（`1.8×–2.65×`）及全系开启 `CNR = 40–50`（抹平彩色染料云且令 GPU 耗时从 `3.9s` 暴涨至 `13.8s`）所致。
+* **决策**：
+  1. 全局 `negative_defaults.halation` 与 `positive_defaults.halation` 锁定 `scatter_amount = 0.30, scatter_spatial_scale = 1.0`（远字 MTF 提升至 `1.058 / 0.858 / 0.691`），并移除 `stock_film_render_overrides` 中 4 款卷冗余写死的 `scatter_amount: 1.0`（保留各自背反射 `halation_amount` 白名单）。
+  2. 保留 `negs` 原生 `grain.blur = 0.89`（维持 `3px/1px ≈ 2.43×` 有机云团凝聚比），全部 27 卷 RMS 严格回归官方技术手册与 `negs` `grain.toml` 标尺（无官方手册的 `cinestill_400d` 对齐物理母体 Vision3 250D `[10.0, 11.0, 18.0]`）。
+  3. 仅 6 款非对称颗粒电影卷（`Vision3` 四款 + `CineStill 400D/800T`）保留 24MP `CNR = 65.0`，其余 21 款（C-41 / E-6 / B&W）全部回归 `negs` 原生 `CNR = 0.0`（恢复原生染料云团、`Cr` 锐度，并提速/降本约 `3.5×`）。
+* **影响**：`house_calibration.json` 升级至 `0.12.0-stage2n-resolution-datasheet-calibrated`，`WORKER_VERSION = 0.8.0`；云端重新 `modal deploy modal_worker/app.py` 生效，无需重建 `mac-server` 镜像或迁移数据库。
