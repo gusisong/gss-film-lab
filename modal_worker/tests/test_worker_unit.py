@@ -163,7 +163,7 @@ def test_authentic_velvia_50_profile_and_no_custom_builder() -> None:
 
 def test_house_calibration_negs_stage0_baseline() -> None:
     cal = load_calibration()
-    assert cal["version"] == "0.13.0-stage2o-dye-cloud-e6-lightbox-calibrated"
+    assert cal["version"] == "0.13.1-stage2o-p1-grain-usm-restored"
     assert cal["film_format_mm"] == 36.0
     assert cal["raw_decode"]["wb_mode"] == "as_shot"
     assert cal["raw_decode"]["lens_correction_enabled"] is False
@@ -186,7 +186,7 @@ def test_house_calibration_negs_stage0_baseline() -> None:
     }
     assert cal["negative_defaults"]["grain"] == {
         "micro_structure": [8.0, 350.0],
-        "mult_usm_amount": 0.9,
+        "mult_usm_amount": 1.5,
     }
     assert cal["negative_defaults"]["scanner"]["white_correction"] is True
     assert cal["negative_defaults"]["scanner"]["black_correction"] is False
@@ -196,7 +196,7 @@ def test_house_calibration_negs_stage0_baseline() -> None:
     assert cal["positive_defaults"]["prep_exposure_ev"] == 0.95
     assert cal["positive_defaults"]["grain"] == {
         "micro_structure": [8.0, 600.0],
-        "mult_usm_amount": 0.9,
+        "mult_usm_amount": 1.5,
     }
     assert cal["exposure_rating_print_lift_ev"] == {
         "box": 0.0,
@@ -308,7 +308,7 @@ def test_build_spektrafilm_runtime_params_negs_mapping() -> None:
     assert rt_norm["film_render"]["grain"] == {
         "active": True,
         "micro_structure": [8.0, 350.0],
-        "mult_usm_amount": 0.9,
+        "mult_usm_amount": 1.5,
         "rms_granularity": [3.5, 3.5, 3.5],
     }
     assert rt_norm["film_render"]["density_curves_morph"] == {"active": False}
@@ -350,7 +350,7 @@ def test_build_spektrafilm_runtime_params_negs_mapping() -> None:
     assert rt_push["film_render"]["grain"] == {
         "active": True,
         "micro_structure": [8.0, 350.0],
-        "mult_usm_amount": 0.9,
+        "mult_usm_amount": 1.5,
         "rms_granularity": [6.75, 6.75, 6.75],
     }
     assert rt_push["film_render"]["halation"] == {
@@ -400,7 +400,7 @@ def test_build_spektrafilm_runtime_params_negs_mapping() -> None:
     assert rt_provia["film_render"]["grain"] == {
         "active": True,
         "micro_structure": [8.0, 600.0],
-        "mult_usm_amount": 0.9,
+        "mult_usm_amount": 1.5,
         "rms_granularity": [8.0, 8.0, 8.0],
     }
     assert rt_provia["film_render"]["glare"]["active"] is False
@@ -511,7 +511,7 @@ def test_stage2o_dye_cloud_clumping_usm_and_e6_lightbox_baseline() -> None:
         )
         gr = rt["film_render"]["grain"]
         sc = rt["scanner"]
-        assert gr["mult_usm_amount"] == 0.9, stock_id
+        assert gr["mult_usm_amount"] == 1.5, stock_id
         assert sc["unsharp_mask"] == [0.7, 0.45], stock_id
         assert sc["white_correction"] is True, stock_id
         if stock_id in pos_stocks:
