@@ -49,27 +49,58 @@ self.addEventListener("push", (event) => {
   event.waitUntil(self.registration.showNotification(payload.title, options));
 });
 
+const NAV_CACHE_NAME = "filmlab-nav-v1";
+const NAV_CACHE_KEY = "/__pending_nav__";
+
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const targetUrl =
     event.notification.data && typeof event.notification.data.url === "string"
       ? event.notification.data.url
       : "/";
+  const absoluteUrl = new URL(targetUrl, self.location.origin).href;
+  const navId = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
   event.waitUntil(
-    self.clients
-      .matchAll({ type: "window", includeUncontrolled: true })
-      .then((windowClients) => {
-        for (const client of windowClients) {
-          if ("focus" in client && client.url.startsWith(self.location.origin)) {
-            client.postMessage({ type: "FILMLAB_NAVIGATE", url: targetUrl });
-            return client.focus();
-          }
+    (async () => {
+      // Persist intent BEFORE focus/postMessage so iOS WebKit wakeup never loses the target URL.
+      try {
+        const cache = await caches.open(NAV_CACHE_NAME);
+        await cache.put(
+          NAV_CACHE_KEY,
+          new Response(JSON.stringify({ id: navId, url: targetUrl, ts: Date.now() }), {
+            headers: { "Content-Type": "application/json" },
+          })
+        );
+      } catch {
+        // Never block window focus/open if Cache Storage is unavailable.
+      }
+
+      const windowClients = await self.clients.matchAll({
+        type: "window",
+        includeUncontrolled: true,
+      });
+      const sameOrigin = windowClients.filter((client) =>
+        client.url.startsWith(self.location.origin)
+      );
+      sameOrigin.sort((a, b) => {
+        const score = (c) =>
+          (c.focused ? 2 : 0) + (c.visibilityState === "visible" ? 1 : 0);
+        return score(b) - score(a);
+      });
+
+      const targetClient = sameOrigin[0];
+      if (targetClient) {
+        if ("focus" in targetClient) {
+          await targetClient.focus().catch(() => {});
         }
-        if (self.clients.openWindow) {
-          return self.clients.openWindow(targetUrl);
-        }
-        return undefined;
-      })
+        targetClient.postMessage({ type: "FILMLAB_NAVIGATE", id: navId, url: targetUrl });
+        return;
+      }
+
+      if (self.clients.openWindow) {
+        await self.clients.openWindow(absoluteUrl);
+      }
+    })()
   );
 });

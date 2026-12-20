@@ -9,6 +9,8 @@ import { RollsListPage } from "./pages/RollsListPage";
 import { blurActiveElement } from "./utils/dom";
 import {
   ParsedDeepLink,
+  clearPendingSwNavigation,
+  consumePendingSwNavigation,
   ensurePushServiceWorker,
   isWebPushSupported,
   parseDeepLinkUrl,
@@ -58,6 +60,7 @@ export function App() {
   const [loading, setLoading] = useState(true);
   const [deepLinkIntent, setDeepLinkIntent] = useState<ParsedDeepLink | null>(null);
   const pendingDeepLinkRef = useRef<ParsedDeepLink | null>(null);
+  const handledNavIdsRef = useRef<Set<string>>(new Set());
 
   const activeRollIdRef = useRef<string | null>(null);
   const navigationEpochRef = useRef(0);
@@ -226,18 +229,6 @@ export function App() {
     }
   }, []);
 
-  // Capture initial deep link URL (from iOS lock-screen push notification tap) & register push-only SW.
-  useEffect(() => {
-    const initialLink = parseDeepLinkUrl(window.location.href);
-    if (initialLink) {
-      pendingDeepLinkRef.current = initialLink;
-      window.history.replaceState({}, "", "/");
-    }
-    if (!filmLabApi.isDemoMode && isWebPushSupported()) {
-      void ensurePushServiceWorker();
-    }
-  }, []);
-
   const applyDeepLink = useCallback(
     async (link: ParsedDeepLink) => {
       if (link.drawer === "status") {
@@ -256,6 +247,48 @@ export function App() {
     [handleOpenRoll]
   );
 
+  const handleIncomingDeepLink = useCallback(
+    (rawUrl: string, navId?: string) => {
+      if (navId) {
+        if (handledNavIdsRef.current.has(navId)) return;
+        handledNavIdsRef.current.add(navId);
+        if (handledNavIdsRef.current.size > 50) {
+          const oldest = handledNavIdsRef.current.values().next().value;
+          if (oldest !== undefined) handledNavIdsRef.current.delete(oldest);
+        }
+      }
+      const parsed = parseDeepLinkUrl(rawUrl);
+      if (!parsed) return;
+      if (authenticated && !loading) {
+        setDoorOpen(true);
+        void applyDeepLink(parsed);
+      } else {
+        pendingDeepLinkRef.current = parsed;
+      }
+    },
+    [applyDeepLink, authenticated, loading]
+  );
+
+  const handleIncomingDeepLinkRef = useRef(handleIncomingDeepLink);
+  handleIncomingDeepLinkRef.current = handleIncomingDeepLink;
+
+  // Capture initial deep link URL (from iOS lock-screen push notification tap) & register push-only SW.
+  useEffect(() => {
+    const initialLink = parseDeepLinkUrl(window.location.href);
+    if (initialLink) {
+      pendingDeepLinkRef.current = initialLink;
+      window.history.replaceState({}, "", "/");
+      void clearPendingSwNavigation();
+    } else {
+      void consumePendingSwNavigation().then((pending) => {
+        if (pending) handleIncomingDeepLinkRef.current(pending.url, pending.id);
+      });
+    }
+    if (!filmLabApi.isDemoMode && isWebPushSupported()) {
+      void ensurePushServiceWorker();
+    }
+  }, []);
+
   // Consume pending deep link once authenticated and initial data loaded.
   useEffect(() => {
     if (!authenticated || loading) return;
@@ -266,24 +299,40 @@ export function App() {
     void applyDeepLink(pending);
   }, [applyDeepLink, authenticated, loading]);
 
+  // Pull durable SW navigation intent when PWA resumes from iOS background/lock-screen.
+  useEffect(() => {
+    const checkPendingNav = () => {
+      void consumePendingSwNavigation().then((pending) => {
+        if (pending) handleIncomingDeepLink(pending.url, pending.id);
+      });
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        checkPendingNav();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("focus", checkPendingNav);
+    window.addEventListener("pageshow", checkPendingNav);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("focus", checkPendingNav);
+      window.removeEventListener("pageshow", checkPendingNav);
+    };
+  }, [handleIncomingDeepLink]);
+
   // Handle notificationclick messages from /sw.js while app window is already open.
   useEffect(() => {
     if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
     const onSwMessage = (event: MessageEvent) => {
-      const data = event.data as { type?: string; url?: string } | null;
+      const data = event.data as { type?: string; id?: string; url?: string } | null;
       if (!data || data.type !== "FILMLAB_NAVIGATE" || typeof data.url !== "string") return;
-      const parsed = parseDeepLinkUrl(data.url);
-      if (!parsed) return;
-      if (authenticated && !loading) {
-        setDoorOpen(true);
-        void applyDeepLink(parsed);
-      } else {
-        pendingDeepLinkRef.current = parsed;
-      }
+      void clearPendingSwNavigation();
+      handleIncomingDeepLink(data.url, typeof data.id === "string" ? data.id : undefined);
     };
     navigator.serviceWorker.addEventListener("message", onSwMessage);
     return () => navigator.serviceWorker.removeEventListener("message", onSwMessage);
-  }, [applyDeepLink, authenticated, loading]);
+  }, [handleIncomingDeepLink]);
 
   const handleBackFromRoll = () => {
     navigationEpochRef.current += 1;

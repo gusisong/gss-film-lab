@@ -252,17 +252,27 @@ export function RollWorkspacePage({
     setAiError(null);
   }, [roll.ai_recommendation, roll.id]);
 
-  // Apply push notification deep link (tab switch / Printer's Note / Test Strip frame focus).
+  // Apply push notification deep link (dismiss overlays, switch tab, open requested drawer).
   useEffect(() => {
     if (!deepLinkIntent || deepLinkIntent.rollId !== roll.id) return;
+    setStripIndex(null);
+    setPrintLightboxIndex(null);
+    setStockDrawerMode(null);
+    setShowContactSheet(false);
+    setShowServerVault(false);
+    setShowRenameModal(false);
+    setShowPurgeConfirm(false);
+    setShowDiscardConfirm(false);
+    setShowDeleteRollModal(false);
     if (deepLinkIntent.tab) {
       setActiveTab(deepLinkIntent.tab);
     }
-    if (deepLinkIntent.drawer === "note") {
-      setShowPrinterNote(true);
-    } else if (deepLinkIntent.drawer === "test-strip") {
+    setShowPrinterNote(deepLinkIntent.drawer === "note");
+    if (deepLinkIntent.drawer === "test-strip") {
       setTestStripDeepLinkFrameId(deepLinkIntent.frameId ?? null);
       setShowTestStrip(true);
+    } else {
+      setShowTestStrip(false);
     }
     onConsumeDeepLink?.();
   }, [deepLinkIntent, onConsumeDeepLink, roll.id]);

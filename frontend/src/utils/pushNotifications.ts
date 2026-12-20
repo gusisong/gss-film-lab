@@ -66,6 +66,7 @@ export async function ensurePushServiceWorker(): Promise<ServiceWorkerRegistrati
       scope: "/",
       updateViaCache: "none",
     });
+    void reg.update().catch(() => {});
     return reg;
   } catch {
     return null;
@@ -117,6 +118,51 @@ export async function unsubscribeDevicePush(): Promise<string | null> {
   const endpoint = existing.endpoint;
   await existing.unsubscribe().catch(() => {});
   return endpoint;
+}
+
+const PENDING_NAV_CACHE = "filmlab-nav-v1";
+const PENDING_NAV_KEY = "/__pending_nav__";
+const PENDING_NAV_TTL_MS = 60_000;
+
+export interface PendingSwNavigation {
+  id: string;
+  url: string;
+  ts: number;
+}
+
+export async function consumePendingSwNavigation(): Promise<PendingSwNavigation | null> {
+  if (typeof caches === "undefined") return null;
+  try {
+    const cache = await caches.open(PENDING_NAV_CACHE);
+    const resp = await cache.match(PENDING_NAV_KEY);
+    if (!resp) return null;
+    await cache.delete(PENDING_NAV_KEY).catch(() => {});
+    const parsed = (await resp.json()) as Partial<PendingSwNavigation> | null;
+    if (
+      !parsed ||
+      typeof parsed.id !== "string" ||
+      typeof parsed.url !== "string" ||
+      typeof parsed.ts !== "number"
+    ) {
+      return null;
+    }
+    if (Date.now() - parsed.ts > PENDING_NAV_TTL_MS) {
+      return null;
+    }
+    return { id: parsed.id, url: parsed.url, ts: parsed.ts };
+  } catch {
+    return null;
+  }
+}
+
+export async function clearPendingSwNavigation(): Promise<void> {
+  if (typeof caches === "undefined") return;
+  try {
+    const cache = await caches.open(PENDING_NAV_CACHE);
+    await cache.delete(PENDING_NAV_KEY);
+  } catch {
+    // Safe no-op if Cache Storage is unavailable.
+  }
 }
 
 export interface ParsedDeepLink {

@@ -277,4 +277,93 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
     ).toHaveAttribute("aria-checked", "false");
     errors.assertZeroErrors();
   });
+
+  test("Push deep link resumes from SW cache handoff and dismisses blocking overlays", async ({
+    page,
+  }) => {
+    const errors = attachErrorGuards(page);
+    await openDryCabinet(page);
+
+    // 1. Simulate iOS wakeup where postMessage was dropped: only Cache Storage holds intent.
+    await page.evaluate(async () => {
+      const cache = await caches.open("filmlab-nav-v1");
+      await cache.put(
+        "/__pending_nav__",
+        new Response(
+          JSON.stringify({ id: "nav-status-1", url: "/?drawer=status", ts: Date.now() }),
+          { headers: { "Content-Type": "application/json" } }
+        )
+      );
+      window.dispatchEvent(new Event("focus"));
+    });
+
+    const statusDialog = page.getByRole("dialog", { name: "Modal Channel and Ledger" });
+    await expect(statusDialog).toBeVisible({ timeout: 5000 });
+
+    const remainingAfterConsume = await page.evaluate(async () => {
+      const cache = await caches.open("filmlab-nav-v1");
+      return Boolean(await cache.match("/__pending_nav__"));
+    });
+    expect(remainingAfterConsume).toBe(false);
+
+    // Close status drawer and open Kyoto roll with a blocking Printer's Note overlay.
+    await page.keyboard.press("Escape");
+    await expect(statusDialog).toBeHidden();
+
+    const kyotoCanister = page.locator(".canister-card", { hasText: /KYOTO/i }).first();
+    await kyotoCanister.click();
+    await expect(page.locator('[data-testid="sleeve-frame-01A"]')).toBeVisible();
+
+    await page.getByRole("button", { name: /PRINTER'S NOTE/i }).click();
+    const noteDialog = page.getByRole("dialog", { name: "Printer's Note" });
+    await expect(noteDialog).toBeVisible();
+
+    // 2. Deep link to Print Box must dismiss Printer's Note and switch to prints tab.
+    await page.evaluate(async () => {
+      const cache = await caches.open("filmlab-nav-v1");
+      await cache.put(
+        "/__pending_nav__",
+        new Response(
+          JSON.stringify({
+            id: "nav-prints-2",
+            url: "/?roll=roll-kyoto-01&tab=prints",
+            ts: Date.now(),
+          }),
+          { headers: { "Content-Type": "application/json" } }
+        )
+      );
+      window.dispatchEvent(new Event("focus"));
+    });
+
+    await expect(noteDialog).toBeHidden({ timeout: 5000 });
+    await expect(page.getByRole("tab", { name: "24M Print Box" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+
+    // 3. Replaying same navId must be deduplicated cleanly (stay on Print Box).
+    await page.evaluate(async () => {
+      const cache = await caches.open("filmlab-nav-v1");
+      await cache.put(
+        "/__pending_nav__",
+        new Response(
+          JSON.stringify({
+            id: "nav-prints-2",
+            url: "/?roll=roll-kyoto-01&drawer=note",
+            ts: Date.now(),
+          }),
+          { headers: { "Content-Type": "application/json" } }
+        )
+      );
+      window.dispatchEvent(new Event("focus"));
+    });
+    await page.waitForTimeout(300);
+    await expect(noteDialog).toBeHidden();
+    await expect(page.getByRole("tab", { name: "24M Print Box" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+
+    errors.assertZeroErrors();
+  });
 });
