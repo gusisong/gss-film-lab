@@ -337,3 +337,22 @@
   2. **全量推送、批次聚合与 6 项持久化个性化开关**：采用全量推送模式（不引入脆弱的前台心跳抑制）。`RenderQueue` 对整卷 `DEV`/`RE-ROLL`/`PRINT` 通过 `RenderBatch` 原子抢占 `notified: 0 → 1` **严格每批汇总只推 1 条**（单张 `PROOF` 与全 `superseded` 跳过；`401/402/403` 停机及月度 `80%/90%` 预算告警去重至解锁或跨月）。纳入第一/二梯队共 6 项事件（`roll_develop`、`roll_print`、`frame_print`、`ai_note`、`test_strip`、`system_alert`），排除第三梯队 `_Inbox` 自动归档推送；所有开关集中收归「通道与账本」抽屉并持久化至 SQLite。推送文案采用暗房极简英文机械风与 `\n` 主动换行，点击支持深链直达对应卷/晾片室/抽屉（含 PIN 解锁后无缝跳转）。
   3. **统一 `BackgroundJobManager` 全链路后端异步化**：新增 `POST /rolls/{id}/ai-recommend/async`、`POST /frames/{id}/test-strip/async`、`POST /vault/import/async` 及 `GET /jobs/*` 轮询/发现端点（保留原同步端点兼容单测）；实现任务去重、缓存直出不重复推、`visibilitychange` 与重开抽屉自动续接、重启僵尸恢复及 `DELETE ROLL` `409 ACTIVE_JOBS_RUNNING` 保护。其中 `vault_import` 按决议保持静默无推送但支持关闭抽屉后台续跑与进度回显。
 * **影响**：彻底打通「发起耗时操作 → 立即熄屏/离网 5G → 收到换行英文机械风锁屏通知 → 点击直达对应暗房界面」闭环；零修改 `modal_worker/`，主暗房界面严格维持零汉字红线。
+
+## ADR-034：Stage 2N 24MP 空间分辨率（MTF）修复与全库 27 卷官方手册颗粒/`CNR` 基线锁定
+* **状态**：Accepted（2026-12-20）
+* **背景**：实拍对比 `L1000260` Leica M10 直出与 FilmLab 24MP 成片发现远处文字分辨率显著下降（`0.12–0.18 cyc/px` MTF 仅 `0.516`）；复核发现系 Stage 2F/2H 叠加的 `scatter_amount = 1.0`（24MP 下 `~9.4 µm` 尾核涂抹 65%–78% 能量）、11 款 C-41 卷人为上调 RMS（`1.8×–2.65×`）及全系开启 `CNR = 40–50`（抹平彩色染料云且令 GPU 耗时从 `3.9s` 暴涨至 `13.8s`）所致。
+* **决策**：
+  1. 全局 `negative_defaults.halation` 与 `positive_defaults.halation` 锁定 `scatter_amount = 0.30, scatter_spatial_scale = 1.0`（远字 MTF 提升至 `1.058 / 0.858 / 0.691`），并移除 `stock_film_render_overrides` 中 4 款卷冗余写死的 `scatter_amount: 1.0`（保留各自背反射 `halation_amount` 白名单）。
+  2. 保留 `negs` 原生 `grain.blur = 0.89`（维持 `3px/1px ≈ 2.43×` 有机云团凝聚比），全部 27 卷 RMS 严格回归官方技术手册与 `negs` `grain.toml` 标尺（无官方手册的 `cinestill_400d` 对齐物理母体 Vision3 250D `[10.0, 11.0, 18.0]`）。
+  3. 仅 6 款非对称颗粒电影卷（`Vision3` 四款 + `CineStill 400D/800T`）保留 24MP `CNR = 65.0`，其余 21 款（C-41 / E-6 / B&W）全部回归 `negs` 原生 `CNR = 0.0`（恢复原生染料云团、`Cr` 锐度，并提速/降本约 `3.5×`）。
+* **影响**：`house_calibration.json` 升级至 `0.12.0-stage2n-resolution-datasheet-calibrated`，`WORKER_VERSION = 0.8.0`；云端重新 `modal deploy modal_worker/app.py` 生效，无需重建 `mac-server` 镜像或迁移数据库。
+
+## ADR-035：Stage 2O 染料云团形态（`micro_structure`）、自然扫描锐度（`USM 0.45`）与 E-6 灯箱曝光基线（`+0.95 EV`）定标
+* **状态**：Accepted（2026-12-20）
+* **背景**：比对真实胶片扫描件（精益 8100 135 `5207`/`5219`、GTX980 6×6 `Gold 200`/`Provia 100F`）及 Round 1/2 共 32 张 24MP 全图渲染（`L1000260` 与人像 `L1000287/290/293`）发现：（1）`v0.8.0` 的 `micro_structure = [0.2, 30.0]` 低于 24MP 激活阈值（`> 301.2 nm`），且默认双层 USM 叠加导致高频负自相关振铃；（2）`E-6` 反转片 `prep_exposure_ev = +0.65 EV` 比 Leica 直出中灰低约 `6.4–6.6 L*`，压暗肤色与高光通透感并掩盖原生暗部蓝紫层次。
+* **决策**：
+  1. **`modal_worker/pipeline.py` 支持默认 `grain` 字典透传**：在负片与正片分支均将 `negative_defaults.grain` / `positive_defaults.grain` 通过 `_deep_merge` 合并至 `film_render.grain`（仍严格保持 100% 原生 `noahhaasis/negs` 参数映射，零自定义像素后处理）。
+  2. **24 款负片统一 `subtle` 染料云团 + 自然锐度**：`negative_defaults.grain = {"micro_structure": [8.0, 350.0], "mult_usm_amount": 0.9}`，`negative_defaults.scanner.unsharp_mask = [0.7, 0.45]`（含 C-41、电影负片与 B&W，消除负振铃且避免 RA-4 放大出彩噪）。
+  3. **3 款 E-6 反转片 `M5` 染料云团 + `+0.95 EV` 灯箱基线**：`positive_defaults.prep_exposure_ev = 0.95`，保留 `scanner.white_correction = true` 与 `as_shot` WB（`ADR-006`），`positive_defaults.grain = {"micro_structure": [8.0, 600.0], "mult_usm_amount": 0.9}`，`positive_defaults.scanner.unsharp_mask = [0.7, 0.45]`；实测街景与 3 帧人像均 `0.0%` 死白溢出，白墙与肤色明快自然。
+  4. **同步 AI 顾问提示词默认值**：`backend/app/services/ai_advisor.py` 将 E-6 `prep.exposure_ev` 回退值由 `+0.65 EV` 同步为 `+0.95 EV`。
+* **影响**：`house_calibration.json` 升级至 `0.13.0-stage2o-dye-cloud-e6-lightbox-calibrated`，`WORKER_VERSION = 0.9.0`；同步部署 `modal_worker` 与 `mac-server` 统一容器（更新容器内 `/app/house_calibration.json` 与 `ai_advisor.py`）。

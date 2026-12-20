@@ -248,3 +248,32 @@
   3. **AI 暗房选卷弱光遥测与时段纠偏（`ai_advisor.py`）**：将 `18–20` 时段改为中性 `Evening / Dusk-to-Night (18-20)` 消除夏季 `19:00` 误标 `Blue Hour` 偏置，接入轻量 `collect_roll_scene_telemetry()`（输出 `Measured Luminance Telemetry` 与 `As-Shot White Balance Telemetry`），并在 System Prompt 强化夜景 `box / push` 物理评级纪律。
 * **完整评测报告归档**：[`docs/references/STAGE2I_NIGHT_CALIBRATION_AND_AI_EVAL.md`](./references/STAGE2I_NIGHT_CALIBRATION_AND_AI_EVAL.md)。
 * **锁定配置版本**：`house_calibration.json` `0.11.0-stage2m-night-calibrated` · `WORKER_VERSION = 0.7.0`。
+
+---
+
+## 12. Stage 2N 24MP 空间分辨率（MTF）修复与全库 27 卷官方手册颗粒回归归档（2026-12-20 锁定）
+
+* **背景与根因**：比对 Leica M10 直出 `L1000260 (2).jpg` 与 FilmLab 24MP 终稿 `31A_L1000260_kodak_portra_400.jpg`（`v0.11.0`），远景文字频段（`0.12–0.18 / 0.18–0.25 / 0.25–0.35 cyc/px`）对齐交叉谱 MTF 传递率跌至 **`0.516 / 0.370 / 0.277`**。溯源 `noahhaasis/negs`（`91bf26d8`）与 `cuda_backend.rs` 证实三大叠加根因：
+  1. `scatter_amount = 1.0` 在 24MP（`pix_um = 6.024 µm/px`）下以 `~9.4 µm`（`1.56 px`）尾核涂抹 65%–78% 全图能量，将 MTF50 压至 `~27 cyc/mm`（且 `stock_film_render_overrides` 对 4 款防光晕卷冗余硬编码了 `scatter_amount: 1.0`）；
+  2. Stage 2H 将 11 款 C-41 卷 RMS 人为上调 `1.8×–2.65×`（偏离 Kodak/Fujifilm 官方手册与 `negs` `grain.toml`），联动放大了 `dye_cloud_sigma_px`；
+  3. 对静态彩负与 E-6 反转片额外开启 `CNR = 40–50`（`r = 40 µm`）抹平了原生彩色染料云团并模糊 `Cr` 文字边缘，同时使单张 24MP 耗时由 `~3.9s` 暴涨至 `~13.8s`（3.5× 慢/贵）。
+* **10 帧 Modal T4 实测消融结论（`L1000260.DNG`，总费用 `\$0.02026`）**：
+  1. **全局乳剂散射锁定 `A2`（`scatter_amount = 0.30, scatter_spatial_scale = 1.0`）**：远景文字 MTF 跃升至 **`1.058 / 0.858 / 0.691`**（提升 **2.05×–2.49×**），拟合 Kodak E-4050 手册并保留自然胶片滚降；同步清除 `stock_film_render_overrides` 中 4 款卷冗余写死的 `scatter_amount: 1.0`，确保全库 27 卷统一继承（仅保留背反射 `halation_amount` 白名单）。
+  2. **保留 `negs` 原生 `grain.blur = 0.89`**：实测 `0.70`（`A4`）使高频 `1px` 噪点暴增 ~2.3×、云团凝聚比 `3px/1px` 从 `2.43×` 跌至 `1.83×`。
+  3. **全库 27 卷严格回归官方手册 / `negs` `grain.toml` 真实 RMS**：`Portra 160: 3.5`、`Portra 400: 4.5`、`Portra 800: 6.0`、`Ektar 100: 4.0`、`Gold 200: 5.0`、`UltraMax 400: 6.0`、`Aerocolor IV: 8.5`、`Fuji Pro 400H / Superia 400 / C200: 4.0`、`Harman Phoenix 200: 9.5`；无官方手册的 `cinestill_400d` 按物理母体 Vision3 250D 对齐为 **`[10.0, 11.0, 18.0]`**；其余 15 款 E-6 / Vision3 / 800T / B&W 保持既有手册值。
+  4. **`CNR` 差异化锁定（兼顾真实染料云与 3.5× 提速降本）**：C-41（11 款）、E-6（3 款）、B&W（7 款）共 **21 款全部回归 `negs` 原生 `CNR = 0.0`**（单张 ~3.9s / `~$0.0009`，原生染料云团与远字 `Cr` 锐度最佳）；仅对 **6 款三通道非对称电影卷**（`Vision3 50D/200T/250D/500T` + `CineStill 400D/800T`）保留 `CNR = 65.0`（保留亮度银盐颗粒并收敛蓝层高 RMS 彩斑）。
+* **锁定配置版本**：`house_calibration.json` `0.12.0-stage2n-resolution-datasheet-calibrated` · `WORKER_VERSION = 0.8.0`。
+
+---
+
+## 13. Stage 2O（24MP 染料云团形态、自然锐度与 E-6 灯箱曝光基线定标，2026-12-20）
+
+* **实拍真片与全图矩阵依据**：
+  * 对照真实胶片扫描件（精益 8100：`5207` 135、`5219` 135；EPSON GTX980：`Gold 200` 6×6、`Provia 100F` 6×6 共 10 张，全部经 XMP 核验零锐化/零降噪/零加颗粒），确认 24MP 下 `v0.8.0` 颗粒感偏弱且存在负自相关振铃（`ac_r3 = -0.058`）的根因在于 `grain.micro_structure` 默认 `[0.2, 30.0]` 未跨越 24MP 激活阈值（`clump_nm * 0.001 / 6.024 > 0.05` ⇒ **`clump_nm > 301.2 nm`**），且双层 USM 叠加过锐；
+  * Round 1（13 张 24MP 全图，`L1000260.DNG`）检验不同 `micro_structure` 云团尺度；Round 2（19 张 24MP 全图，`L1000260.DNG` + 人像 `L1000287 / L1000290 / L1000293.DNG`，总算力 `90.9s` / `\$0.02514`）定稿 USM、黑白 400 对照与 E-6 灯箱曝光/白点校正。
+* **最终锁定参数**：
+  1. **负片统一启用 `subtle` 染料云团（全部 24 款：C-41 / 电影负片 / B&W）**：`negative_defaults.grain = {"micro_structure": [8.0, 350.0], "mult_usm_amount": 0.9}`，跨越 `301.2 nm` 激活阈值，彻底消除高频负自相关振铃（如 `5207` `[0.514, +0.107, -0.003]`、`Portra 400` `[0.639, +0.287, +0.113]`、`HP5+` `[0.6388, +0.1584, +0.0112]`），避免高反差 RA-4 相纸（`γ ≈ 2.1`）放大较大 `clump_nm`（`450–700 nm`）导致的色块噪点，且不模糊图像本身。
+  2. **E-6 反转片启用极细 `M5` 染料云团（全部 3 款：`Provia 100F` / `Ektachrome E100` / `Velvia 50`）**：`positive_defaults.grain = {"micro_structure": [8.0, 600.0], "mult_usm_amount": 0.9}`（E-6 无 RA-4 高反差二次放大，600 nm 云团柔和细腻、零彩噪）。
+  3. **全局自然扫描锐度**：`negative_defaults.scanner.unsharp_mask` 与 `positive_defaults.scanner.unsharp_mask` 统一锁定 **`[0.7, 0.45]`**（`H_Y[0.12-0.18]`: `Portra 400 0.9359`、`5207 0.8730`），以综合胶片观感优先取代轻微过锐。
+  4. **E-6 观片灯箱曝光基准与白点校正**：保持 `as_shot` WB（`ADR-006`）不变，将 `positive_defaults.prep_exposure_ev` 由 `+0.65 EV` 抬升至 **`+0.95 EV`** 并保留 **`scanner.white_correction = true`**。`L1000260` 与 3 帧人像 DNG 实测全部 **`0.0%` 死白溢出**（`L1000287` 白瓷砖墙 `L*: 60.9 → 66.7`、肤色 `L*: 46.0 → 52.2`；`L1000290` `Provia`/`E100` 肤色清透自然且暗部呈现干净蓝紫层次 `a=+3.82, b=-4.92` / `a=+4.10, b=-5.60`）。对比确认关闭 `white_correction` 会令高光发灰（`p99` 下降 `3.1–3.8 L*`）且削弱肤色红润度。
+* **锁定配置版本**：`house_calibration.json` `0.13.0-stage2o-dye-cloud-e6-lightbox-calibrated` · `WORKER_VERSION = 0.9.0`。

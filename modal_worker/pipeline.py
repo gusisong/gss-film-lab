@@ -285,6 +285,9 @@ def build_spektrafilm_runtime_params(
             enlarger_params = _deep_merge(enlarger_params, enlarger_overrides)
 
         grain_cfg: dict[str, Any] = {"active": True}
+        raw_default_grain = neg_defaults.get("grain")
+        if isinstance(raw_default_grain, dict):
+            grain_cfg = _deep_merge(grain_cfg, raw_default_grain)
         grain_blur = neg_defaults.get("grain_blur")
         if grain_blur is not None:
             grain_cfg["blur"] = float(grain_blur)
@@ -343,6 +346,9 @@ def build_spektrafilm_runtime_params(
         }
         enlarger_params = {}
         pos_grain_cfg: dict[str, Any] = {"active": True}
+        raw_pos_default_grain = pos_defaults.get("grain")
+        if isinstance(raw_pos_default_grain, dict):
+            pos_grain_cfg = _deep_merge(pos_grain_cfg, raw_pos_default_grain)
         grain_blur = pos_defaults.get("grain_blur")
         if grain_blur is not None:
             pos_grain_cfg["blur"] = float(grain_blur)

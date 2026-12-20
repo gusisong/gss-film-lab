@@ -406,7 +406,7 @@ def build_calibration_prompt_summary(calibration_path: Path | None = None) -> st
         return (
             "3. House Lab Physical Print & Film Calibration Baseline:\n"
             "   - Leica M10 RAW alignment & glare-free paper calibration: negative prep.exposure_ev (+0.85 EV), "
-            "E-6 slide prep.exposure_ev (+0.65 EV), Fuji C-41 & Vision3 Tungsten (500T/200T) prep offset (+0.15 EV), negative viewing glare disabled, scanner white_correction enabled.\n"
+            "E-6 slide prep.exposure_ev (+0.95 EV), Fuji C-41 & Vision3 Tungsten (500T/200T) prep offset (+0.15 EV), negative viewing glare disabled, scanner white_correction enabled.\n"
             "   - Print papers & E-6 scanning: Kodak/CineStill/Harman C-41 negatives print on Kodak Portra Endura (`kodak_portra_endura`); "
             "Fujifilm C-41 negatives (fuji_pro_400h, fuji_superia_xtra_400, fuji_c200) print on Fujifilm Crystal Archive Type II (`fujifilm_crystal_archive_typeii`); "
             "Kodak Vision3 ECN-2 stocks print on Kodak 2383 (`kodak_2383`); all 7 B&W stocks print on Ilford Multigrade RC Deluxe Grade 2 (`ilford_mgrc_deluxe_grade2`); E-6 slides use SCAN_FILM.\n"
@@ -426,7 +426,7 @@ def build_calibration_prompt_summary(calibration_path: Path | None = None) -> st
     neg_defaults = cal.get("negative_defaults") or {}
     pos_defaults = cal.get("positive_defaults") or {}
     neg_prep = float(neg_defaults.get("prep_exposure_ev", 0.85))
-    pos_prep = float(pos_defaults.get("prep_exposure_ev", 0.65))
+    pos_prep = float(pos_defaults.get("prep_exposure_ev", 0.95))
     prep_offsets = cal.get("stock_prep_exposure_offsets_ev") or {}
     prep_offset_desc = (
         ", ".join(f"{sid} ({_format_signed_ev(float(ev))})" for sid, ev in prep_offsets.items())
