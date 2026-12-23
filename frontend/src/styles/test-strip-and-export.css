@@ -1,7 +1,10 @@
 /* Stage 2I: Single-Frame 3-Stock Darkroom Test Strip Comparator */
 .test-strip-backdrop {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--app-vh);
   z-index: 95;
   display: flex;
   flex-direction: column;
@@ -406,7 +409,10 @@
 /* Stage 2I: PrintFile 35-6B Contact Sheet Export Modal */
 .contact-sheet-modal-backdrop {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--app-vh);
   z-index: 94;
   display: flex;
   flex-direction: column;

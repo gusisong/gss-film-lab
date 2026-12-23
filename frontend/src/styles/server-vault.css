@@ -60,7 +60,7 @@
 /* RAW LIBRARY 88dvh Drawer */
 .vault-drawer-sheet {
   width: min(720px, 100vw);
-  height: 88dvh;
+  height: calc(var(--app-vh) * 0.88);
 }
 
 .vault-header {
@@ -757,7 +757,10 @@
 /* Full-screen 1200px Preview Lightbox */
 .vault-preview-backdrop {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--app-vh);
   z-index: calc(var(--z-modal) + 20);
   background: #141210;
   display: flex;

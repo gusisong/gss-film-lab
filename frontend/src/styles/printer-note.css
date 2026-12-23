@@ -9,7 +9,7 @@
 }
 
 .printer-note-sheet {
-  max-height: 88dvh;
+  max-height: calc(var(--app-vh) * 0.88);
   display: flex;
   flex-direction: column;
 }

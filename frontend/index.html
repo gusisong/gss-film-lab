@@ -20,7 +20,11 @@
       html, body { background: #12110F; margin: 0; }
       #boot-splash {
         position: fixed;
-        inset: 0;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 100vh;
+        height: 100dvh;
         z-index: 9999;
         display: flex;
         align-items: center;
@@ -46,6 +50,9 @@
       @keyframes boot-breathe {
         0%, 100% { opacity: 0.35; }
         50% { opacity: 0.95; }
+      }
+      @media (display-mode: standalone), (display-mode: fullscreen) {
+        #boot-splash { height: 100vh; }
       }
       @media (prefers-reduced-motion: reduce) {
         #boot-splash { transition: none; }

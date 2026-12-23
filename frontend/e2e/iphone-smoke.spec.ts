@@ -119,6 +119,10 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
     expect(stripBox).not.toBeNull();
     expect(stripBox!.width).toBeGreaterThanOrEqual(389);
     expect(stripBox!.height).toBeGreaterThanOrEqual(840);
+    const appVhValue = await page.evaluate(() =>
+      getComputedStyle(document.documentElement).getPropertyValue("--app-vh").trim()
+    );
+    expect(appVhValue).not.toBe("");
 
     // 2-line Leica top header (short stock name · frame · YY/MM/DD HH:MM / EXIF), no STRIP or C-41
     const topbarText = (await stripModal.locator(".l2-top-engraving").innerText()).replace(/\s+/g, " ");

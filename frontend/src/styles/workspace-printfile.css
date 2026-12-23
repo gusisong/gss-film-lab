@@ -6,16 +6,18 @@
   display: flex;
   flex-direction: column;
   gap: 0;
-  min-height: 100dvh;
+  min-height: var(--app-vh);
 }
 
 .roll-workspace.is-contact-locked {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
   z-index: 20;
   width: 100%;
-  height: 100dvh;
-  max-height: 100dvh;
+  height: var(--app-vh);
+  max-height: var(--app-vh);
   overflow: hidden;
   overscroll-behavior: none;
   touch-action: pan-x;
@@ -321,7 +323,7 @@
   width: min(
     calc(100% - 16px),
     520px,
-    calc((100dvh - 188px - var(--safe-top) - var(--safe-bottom)) * 925 / 1094)
+    calc((var(--app-vh) - 188px - var(--safe-top) - var(--safe-bottom)) * 925 / 1094)
   );
   aspect-ratio: 925 / 1094;
   flex: 0 0 auto;
@@ -1196,7 +1198,10 @@
 /* 24MP Full-Resolution Pinch-Zoom Print Lightbox Modal */
 .print-lb-backdrop {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--app-vh);
   z-index: calc(var(--z-modal) + 5);
   background: #100f0d;
   display: flex;
@@ -1303,21 +1308,21 @@
 }
 
 .print-lb-35mm-stage.is-landscape {
-  width: min(88vw, 640px, calc((100dvh - 208px - var(--safe-top) - var(--safe-bottom)) * 38 / 35));
+  width: min(88vw, 640px, calc((var(--app-vh) - 208px - var(--safe-top) - var(--safe-bottom)) * 38 / 35));
   aspect-ratio: 38 / 35;
 }
 
 .print-lb-35mm-stage.is-portrait {
-  width: min(88vw, 640px, calc((100dvh - 208px - var(--safe-top) - var(--safe-bottom)) * 35 / 38));
+  width: min(88vw, 640px, calc((var(--app-vh) - 208px - var(--safe-top) - var(--safe-bottom)) * 35 / 38));
   aspect-ratio: 35 / 38;
 }
 
 .print-lb-backdrop.is-clean .print-lb-35mm-stage.is-landscape {
-  width: min(92vw, 720px, calc((100dvh - 64px - var(--safe-top) - var(--safe-bottom)) * 38 / 35));
+  width: min(92vw, 720px, calc((var(--app-vh) - 64px - var(--safe-top) - var(--safe-bottom)) * 38 / 35));
 }
 
 .print-lb-backdrop.is-clean .print-lb-35mm-stage.is-portrait {
-  width: min(92vw, 720px, calc((100dvh - 64px - var(--safe-top) - var(--safe-bottom)) * 35 / 38));
+  width: min(92vw, 720px, calc((var(--app-vh) - 64px - var(--safe-top) - var(--safe-bottom)) * 35 / 38));
 }
 
 .print-lb-photo-frame {
@@ -1354,7 +1359,7 @@
 .print-lb-img {
   display: block;
   max-width: min(84vw, 620px);
-  max-height: calc(100dvh - 208px - var(--safe-top) - var(--safe-bottom));
+  max-height: calc(var(--app-vh) - 208px - var(--safe-top) - var(--safe-bottom));
   width: auto;
   height: auto;
   object-fit: contain;
@@ -1398,7 +1403,7 @@
 }
 
 .print-lb-backdrop.is-clean .print-lb-img {
-  max-height: calc(100dvh - 64px - var(--safe-top) - var(--safe-bottom));
+  max-height: calc(var(--app-vh) - 64px - var(--safe-top) - var(--safe-bottom));
 }
 
 .print-lb-backdrop.is-clean .print-lb-img.is-35mm-img {
