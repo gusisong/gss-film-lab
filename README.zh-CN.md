@@ -85,13 +85,13 @@
 
 ## 核心亮点
 
-### 物理光谱引擎（`noahhaasis/negs`）—— 27 + 1 款真实胶卷（`v0.13.0-stage2o` / `WORKER 0.9.0`）
+### 物理光谱引擎（`noahhaasis/negs`）—— 27 + 1 款真实胶卷（`v0.13.1-stage2o-p1` / `WORKER 0.9.1`）
 基于 [`noahhaasis/negs`](https://github.com/noahhaasis/negs)（`spektrafilm-rs`）实现 16-bit LibRaw 线性解码与实测胶卷/相纸特性曲线拟合，并完成 78 帧 Leica M10 Matrix A–G 全库横向定标：
 - **E-6 · 反转片（3 款）**：Fujifilm Provia 100F、Fujifilm Velvia 50、Kodak Ektachrome E100（透射正片 `SCAN_FILM` D50 灯箱质感）
 - **C-41 · 彩负（11 款）**：Kodak Portra 160 / 400 / 800、Ektar 100、Gold 200、Ultramax 400、Aerocolor 2460、Fujifilm Pro 400H、Superia X-Tra 400、Fuji C200、Harman Phoenix 200（全系 C-41 彩负统一配对柔和反差 `kodak_portra_endura` 相纸）
 - **CINE · 电影卷（6 款）**：CineStill 400D / 800T（配 `kodak_portra_endura`）、Kodak Vision3 50D (5203) / 250D (5207) / 200T (5213) / 500T (5219)（ECN-2 配 `kodak_2383`）
 - **B&W · 黑白银盐（7 款）**：Ilford FP4 Plus / HP5 Plus / Delta 3200、Kodak T-MAX 100 / Tri-X 400 / Double-X 5222、Fujifilm Acros 100 II（配 `ilford_mgrc_deluxe_grade2`）
-- **Stage 2N–2O 标定纪律**：全局乳剂散射锁定 `scatter_amount=0.30 @ 1.0`（24MP 远景文字 MTF 由 `0.516` 恢复至 `1.058`）；Pass 2 背反射红光晕严格限于无碳层 / 弱防光晕白名单（`CineStill 400D/800T`、`Harman Phoenix 200`、`Kodak Aerocolor 2460`）；全库 27 卷严格回归官方 35mm 手册 RMS（`normal`/`push_1 1.25×`/`push_2 1.50×`，`CineStill 400D` 对齐 `250D`）；21 款非电影卷回归原生 `CNR = 0.0`（仅 6 款非对称电影卷保留 `CNR = 65.0`，提速降本约 `3.5×`）；启用真实染料云团（24 款负片 `micro_structure [8.0, 350.0]`、3 款 E-6 `[8.0, 600.0]`、`mult_usm_amount = 0.9`、`scanner.unsharp_mask = [0.7, 0.45]`）；E-6 反转片灯箱曝光基线升级至 `prep_exposure_ev = +0.95 EV`（保留 `white_correction = true`，`0.0%` 死白溢出）。
+- **Stage 2N–2O 标定纪律**：全局乳剂散射锁定 `scatter_amount=0.30 @ 1.0`（24MP 远景文字 MTF 由 `0.516` 恢复至 `1.058`）；Pass 2 背反射红光晕严格限于无碳层 / 弱防光晕白名单（`CineStill 400D/800T`、`Harman Phoenix 200`、`Kodak Aerocolor 2460`）；全库 27 卷严格回归官方 35mm 手册 RMS（`normal`/`push_1 1.25×`/`push_2 1.50×`，`CineStill 400D` 对齐 `250D`）；21 款非电影卷回归原生 `CNR = 0.0`（仅 6 款非对称电影卷保留 `CNR = 65.0`，提速降本约 `3.5×`）；启用真实染料云团（24 款负片 `micro_structure [8.0, 350.0]`、3 款 E-6 `[8.0, 600.0]`、保留原生 `mult_usm_amount = 1.5`、`scanner.unsharp_mask = [0.7, 0.45]`）；E-6 反转片灯箱曝光基线升级至 `prep_exposure_ev = +0.95 EV`（保留 `white_correction = true`，`0.0%` 死白溢出）。
 
 ### AI 暗房阅卷手记（`PRINTER'S NOTE` · Stage 2E）
 - **零 GPU 成本整卷视觉巡检**：直接由本地嵌入式 DNG 预览拼接最多 4 张 `1260×840` 3×3 彩色联系表（叠加帧号与 `MM-DD HH:MM` 拍摄时间角标），零 Modal 算力消耗。
@@ -202,7 +202,7 @@ PYTHONPATH=. .venv/bin/pytest modal_worker/tests/ -q
 | **阶段 2F（全库 27 卷横向标定）** | 完成 Matrix A–G 78 帧实拍标定并锁定 `house_calibration.json` v`0.8.0-stage2f-calibrated`：Fuji C-41 统一 `kodak_portra_endura`、散射全开 + 4 卷光晕白名单、27 卷 35mm 颗粒阶梯、`print` 专属色噪收敛（`contact` 强制归零）、E-6 灯箱高反差基线、24MP `8×`/`5.5×` 1:1 放大灯箱与 AI 顾问提示词同步 | **已完成** |
 | **阶段 2G（日光卷与 M10 曝光对齐）** | 完成 Matrix H1–H4 61 帧日光卷横向标定并固化 `v0.9.0-stage2g-daylight-calibrated`（`WORKER_VERSION 0.5.0`）：Leica M10 `prep.exposure_ev` 对齐（负片 `+0.85` / 反转片 `+0.65`）、关闭负片 `print_render.glare` 灰雾并开启 `scanner.white_correction`、温和过曝透传（`+0.15/+0.25 EV`）、保留 `grain.blur=0.89` 有机颗粒并将全部评测文档归档至 `docs/references/` | **已完成** |
 | **阶段 2H–2M（暗房提效、年鉴与夜光标定）** | 实装原生 `film35-cli`、单帧三联 `Test Strip`、D50 PrintFile 35-6B 联系表导出与 Immich `00_contact_sheet.jpg` 封面同步、收藏柜 `OPTICS` 与出片率年鉴、Portal 灯箱与 120Hz `PRINT LOG`、CSS/组件模块化拆分与 iPhone `390×844` Playwright 冒烟守卫（`v1.0.0-rc1`）以及 Vision3 `500T`/`200T` 夜光定标 | **已完成** |
-| **阶段 2N–2O（分辨率、染料云与 E-6 定标）** | 固化 `v0.13.0-stage2o-dye-cloud-e6-lightbox-calibrated`（`WORKER_VERSION 0.9.0`）：24MP MTF 修复（`scatter=0.30`）、官方 35mm 手册 RMS、原生 `CNR=0`（21 卷 / 6 款电影卷 `65`）、`micro_structure` 染料云团（负片 `[8,350]` / E-6 `[8,600]`）、自然锐度 `USM [0.7, 0.45]` 与 E-6 `+0.95 EV` 灯箱基线（`white_correction=true`） | **已完成** |
+| **阶段 2N–2O（分辨率、染料云与 E-6 定标）** | 固化 `v0.13.1-stage2o-p1-grain-usm-restored`（`WORKER_VERSION 0.9.1`）：24MP MTF 修复（`scatter=0.30`）、官方 35mm 手册 RMS、原生 `CNR=0`（21 卷 / 6 款电影卷 `65`）、`micro_structure` 染料云团（负片 `[8,350]` / E-6 `[8,600]`、原生 `mult_usm_amount=1.5`）、自然锐度 `USM [0.7, 0.45]` 与 E-6 `+0.95 EV` 灯箱基线（`white_correction=true`） | **已完成** |
 | **统一 `RAW LIBRARY`（`ADR-030`）** | 打通 Tailscale SFTP/SMB `~/RawFiles/_Inbox/` 自动归档（`Image/YYYY/YYYY-MM-DD/`）、`Alembic 0005` `SHA-256` 1:1 去重索引、DNG/ARW/RAF（`APP1 Exif`）纯 Seek EXIF 解析、多相机时间轴与 1200px 滑切检焦灯箱，并配置 Immich `_Inbox` 排除规则 | **已完成（已上线）** |
 | **阶段 2C** | `mac-server` 同步部署、SQLite 热备、`mock` 清理与 `immich-prints/` 硬链接核验已完成；待最终 iPhone / iPad 真机验收 → 发布 **`v1.0.0`** Tag | **进行中（待真机 QA）** |
 | **阶段 3** | 全站拟物设计语言统一（[`docs/ROADMAP_DESIGN_SYSTEM.md`](./docs/ROADMAP_DESIGN_SYSTEM.md)）、多机身 RAW 适应性标定（`Sony A7R3 / A7M2 / Fujifilm X100V`）、长周期冷热归档、推送通知与多镜头标定 | 规划预留 |
