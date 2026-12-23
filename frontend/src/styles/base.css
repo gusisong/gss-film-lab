@@ -12,6 +12,8 @@ html,
 body {
   margin: 0;
   padding: 0;
+  width: 100%;
+  min-height: var(--app-vh);
   background-color: var(--bg-canvas);
   color: var(--text-primary);
   font-family: var(--font-sans);
@@ -76,7 +78,10 @@ body::-webkit-scrollbar {
 /* Global Static 2.8% SVG Micro-Grain (Zero dynamic repaint) */
 .app-grain-overlay {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--app-vh);
   pointer-events: none;
   z-index: 95;
   opacity: 0.028;
@@ -84,16 +89,23 @@ body::-webkit-scrollbar {
   background-repeat: repeat;
 }
 
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  html,
+  body {
+    height: var(--app-vh);
+  }
+}
+
 /* App Shell */
 .app-shell {
-  min-height: 100dvh;
+  min-height: var(--app-vh);
   display: flex;
   flex-direction: column;
   padding-bottom: var(--safe-bottom);
 }
 
 .app-shell.is-viewport-locked {
-  height: 100dvh;
+  height: var(--app-vh);
   min-height: 0;
   overflow: hidden;
   padding-bottom: 0;
@@ -912,13 +924,15 @@ body::-webkit-scrollbar {
 /* Loupe Lightbox + 5-Param Darkroom Drawer */
 .loupe-backdrop {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--app-vh);
   z-index: var(--z-loupe);
   background: var(--bg-loupe-matte);
   backdrop-filter: blur(10px);
   display: grid;
   grid-template-columns: 1fr 370px;
-  height: 100dvh;
   animation: opticalFocusIn 180ms var(--ease-mechanical) both;
 }
 
@@ -1472,7 +1486,10 @@ body::-webkit-scrollbar {
 /* Generic Modal Dialog */
 .modal-overlay {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--app-vh);
   z-index: var(--z-modal);
   background: rgba(5, 5, 7, 0.78);
   backdrop-filter: blur(8px);

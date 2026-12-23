@@ -3,7 +3,10 @@
  * ========================================================================== */
 .status-drawer-backdrop {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--app-vh);
   z-index: var(--z-modal);
   background: var(--bg-scrim);
   backdrop-filter: blur(8px);
@@ -15,7 +18,7 @@
 
 .status-drawer-panel {
   width: min(560px, 100vw);
-  height: 88dvh;
+  height: calc(var(--app-vh) * 0.88);
   background: var(--bg-canvas);
   border-top: 1px solid var(--border-medium);
   border-left: 1px solid var(--border-subtle);
@@ -246,7 +249,10 @@
 /* Breakdown Drawer */
 .breakdown-backdrop {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--app-vh);
   z-index: var(--z-modal);
   background: var(--bg-scrim);
   backdrop-filter: blur(8px);
@@ -258,7 +264,7 @@
 
 .breakdown-sheet {
   width: min(560px, 100vw);
-  max-height: 76dvh;
+  max-height: calc(var(--app-vh) * 0.76);
   background: var(--bg-surface);
   border-top: 1px solid var(--border-medium);
   border-left: 1px solid var(--border-subtle);

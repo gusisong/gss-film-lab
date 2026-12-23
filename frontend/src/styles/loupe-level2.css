@@ -3,13 +3,16 @@
  * ========================================================================== */
 .strip-modal-backdrop {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--app-vh);
   z-index: var(--z-modal);
   background:
     radial-gradient(ellipse at 50% 50%, rgba(24, 22, 19, 0.985) 0%, rgba(11, 10, 9, 0.995) 100%);
   display: flex;
   flex-direction: column;
-  padding: calc(var(--space-3) + var(--safe-top)) 0 calc(var(--space-3) + var(--safe-bottom));
+  padding: calc(var(--space-3) + var(--safe-top)) 0 max(var(--space-3), var(--safe-bottom));
   gap: var(--space-2);
 }
 
@@ -149,7 +152,7 @@
   --l2-bay-w: clamp(256px, 76vw, 372px);
   --l2-table-bay-w: calc(var(--l2-bay-w) * 0.74);
   --l2-frame-w: calc(var(--l2-bay-w) * 36 / 38);
-  --l2-loupe-d: min(84vw, 45dvh, 352px);
+  --l2-loupe-d: min(86vw, calc(var(--app-vh) * 0.46), 360px);
   flex: 1;
   min-height: 220px;
   overflow: hidden;

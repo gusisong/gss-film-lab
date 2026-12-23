@@ -48,7 +48,10 @@
 
 .cabinet-door-overlay {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--app-vh);
   z-index: 60;
   perspective: 1400px;
   background: rgba(8, 5, 5, 0.52);

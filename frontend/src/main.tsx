@@ -6,6 +6,9 @@ import "@fontsource/kalam/700.css";
 import "./tokens/tokens.css";
 import "./styles/darkroom.css";
 import { App } from "./App";
+import { initIosStandaloneViewportFix } from "./utils/iosViewportFix";
+
+initIosStandaloneViewportFix();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
