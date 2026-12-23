@@ -23,22 +23,26 @@ from app.schemas import (
     BackgroundJobRecord,
     BorderMode,
     DarkroomParams,
+    EvBracketApplyRequest,
+    EvBracketRequest,
     FrameRecord,
+    LensFilterParams,
     SelectionPatchRequest,
     TestStripRequest,
     TestStripResponse,
     TestStripVariantResult,
 )
 from app.serializers import serialize_frame
-from app.services.background_jobs import BackgroundJobManager
+from app.services.background_jobs import BackgroundJobManager, test_strip_variant_key
 from app.services.border import (
     resolve_border_35mm_assets_dir,
     resolve_print_serving_path,
     unlink_cached_borders,
 )
+from app.services.dng_validator import generate_thumb_jpeg
 from app.services.ledger import estimate_job_cost_usd, record_ledger_entry, set_queue_halted
 from app.services.render_provider import RenderAuthError
-from app.services.render_queue import RenderQueue
+from app.services.render_queue import RenderQueue, ensure_frame_baseline_before_mutation
 from app.services.storage import remove_immich_print_hardlink, safe_unlink
 
 _VARIANT_KEY_RE = re.compile(r"^[a-z0-9_.-]{1,120}$")
@@ -113,6 +117,7 @@ def remove_frame(
             frame.latent_thumb_relpath,
             frame.contact_relpath,
             frame.contact_thumb_relpath,
+            frame.baseline_contact_relpath,
             frame.print_relpath,
             frame.print_35mm_relpath,
             frame.recipe_relpath,
@@ -134,6 +139,7 @@ def remove_frame(
     if roll_slug:
         remove_immich_print_hardlink(settings, roll_slug, frame_number)
         shutil.rmtree(settings.rolls_dir / roll_slug / "test_strips" / frame_id, ignore_errors=True)
+        shutil.rmtree(settings.rolls_dir / roll_slug / "brackets" / frame_id, ignore_errors=True)
 
     return {"frame_id": frame_id, "roll_id": roll_id, "removed": True}
 
@@ -148,11 +154,15 @@ def reproof_frame(
     """Explicitly trigger 1200px contact sheet re-proof with 5 physical darkroom parameters."""
     frame = _get_frame_or_404(db, frame_id)
     _ensure_frame_mutable(db, frame)
+    current_params = DarkroomParams.model_validate(json.loads(frame.params_json)).normalized()
+    params = payload.model_copy(
+        update={"auto_exposure": current_params.auto_exposure}
+    ).normalized()
     queue = _get_queue(request)
     queue.enqueue(
         frame_id=frame.id,
         output_mode="contact",
-        params=payload.normalized(),
+        params=params,
         batch_size=1,
     )
     db.refresh(frame)
@@ -262,6 +272,34 @@ async def get_contact_jpeg(
         content=data,
         media_type="image/jpeg",
         headers={"Cache-Control": cache_control},
+    )
+
+
+@router.get("/{frame_id}/contact-baseline")
+async def get_contact_baseline_jpeg(
+    frame_id: str,
+    v: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> Response:
+    """Serve the persisted unadjusted baseline contact JPEG for A/B comparison."""
+    frame = _get_frame_or_404(db, frame_id)
+    if not frame.baseline_contact_relpath:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Baseline contact image not available.",
+        )
+    path = settings.data_root / frame.baseline_contact_relpath
+    if not path.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Baseline contact file missing.",
+        )
+    data = await asyncio.to_thread(path.read_bytes)
+    return Response(
+        content=data,
+        media_type="image/jpeg",
+        headers={"Cache-Control": _cache_control_for_version(v)},
     )
 
 
@@ -548,3 +586,148 @@ def get_latest_frame_test_strip_job(
 ) -> BackgroundJobRecord | None:
     manager = _get_job_manager(request)
     return manager.get_latest_job(db, kind="test_strip", frame_id=frame_id)
+
+
+@router.post("/{frame_id}/ev-bracket/async", response_model=BackgroundJobRecord)
+def start_frame_ev_bracket_async(
+    frame_id: str,
+    payload: EvBracketRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> BackgroundJobRecord:
+    """Enqueue 6-stop EV exposure bracket contact renders using cached sha256 DNG."""
+    manager = _get_job_manager(request)
+    return manager.submit_ev_bracket(
+        db,
+        frame_id=frame_id,
+        ev_stops=payload.ev_stops,
+        diffusion=payload.diffusion,
+    )
+
+
+@router.get("/{frame_id}/ev-bracket/job", response_model=BackgroundJobRecord | None)
+def get_latest_frame_ev_bracket_job(
+    frame_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> BackgroundJobRecord | None:
+    manager = _get_job_manager(request)
+    return manager.get_latest_job(db, kind="ev_bracket", frame_id=frame_id)
+
+
+@router.get("/{frame_id}/ev-bracket/{variant_key}")
+async def get_frame_ev_bracket_image(
+    frame_id: str,
+    variant_key: str,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> Response:
+    """Serve a cached 1200px EV bracket variant JPEG."""
+    if not _VARIANT_KEY_RE.fullmatch(variant_key):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid EV bracket variant key.",
+        )
+    frame = _get_frame_or_404(db, frame_id)
+    roll = db.get(Roll, frame.roll_id)
+    if roll is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Roll not found.")
+
+    brackets_dir = (settings.rolls_dir / roll.slug / "brackets" / frame.id).resolve()
+    target = (brackets_dir / f"{variant_key}.jpg").resolve()
+    if not target.is_relative_to(brackets_dir) or not target.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="EV bracket variant not found.",
+        )
+    data = await asyncio.to_thread(target.read_bytes)
+    return Response(
+        content=data,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "private, max-age=86400"},
+    )
+
+
+@router.post("/{frame_id}/ev-bracket/apply", response_model=FrameRecord)
+async def apply_frame_ev_bracket(
+    frame_id: str,
+    payload: EvBracketApplyRequest,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> FrameRecord:
+    """Instant $0 apply: promote an already-rendered EV bracket JPEG (or baseline 0.0) to contact."""
+    frame = _get_frame_or_404(db, frame_id)
+    _ensure_frame_mutable(db, frame)
+    if frame.status in ("uploading", "contact_queued", "print_queued"):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Frame has an active render job; wait for completion before applying.",
+        )
+    roll = db.get(Roll, frame.roll_id)
+    if roll is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Roll not found.")
+
+    current_params = DarkroomParams.model_validate(json.loads(frame.params_json)).normalized()
+    ev_rounded = round(float(payload.exposure_ev), 1)
+    if abs(ev_rounded) < 0.05:
+        ev_rounded = 0.0
+    target_params = DarkroomParams(
+        stock=current_params.stock,
+        exposure_rating=current_params.exposure_rating,
+        process_mode=current_params.process_mode,
+        lens_filter=LensFilterParams(diffusion=payload.diffusion, color_temp="none"),
+        exposure_ev=ev_rounded,
+        auto_exposure=current_params.auto_exposure,
+    ).normalized()
+
+    brackets_dir = (settings.rolls_dir / roll.slug / "brackets" / frame.id).resolve()
+    expected_vkey = test_strip_variant_key(target_params)
+    src_path: Path | None = None
+
+    if ev_rounded == 0.0 and payload.diffusion == "none" and frame.baseline_contact_relpath:
+        cand = (settings.data_root / frame.baseline_contact_relpath).resolve()
+        if cand.is_file():
+            src_path = cand
+    if src_path is None:
+        cand = (brackets_dir / f"{expected_vkey}.jpg").resolve()
+        if cand.is_relative_to(brackets_dir) and cand.is_file():
+            src_path = cand
+    if src_path is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Cached EV bracket image not found. Run bracket first.",
+        )
+
+    # Preserve unadjusted baseline BEFORE replacing contact_relpath with a new inode.
+    ensure_frame_baseline_before_mutation(frame, settings.data_root)
+
+    orig_stem = Path(frame.original_filename).stem
+    out_path = settings.rolls_dir / roll.slug / "contact" / f"{orig_stem}.jpg"
+    thumb_path = settings.rolls_dir / roll.slug / "contact" / f"{orig_stem}_thumb.jpg"
+
+    def _promote_bracket_jpeg() -> None:
+        data = src_path.read_bytes()
+        thumb_bytes = generate_thumb_jpeg(data, long_edge=320, quality=80)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp_out = out_path.with_name(f".tmp_{uuid4().hex[:8]}_{out_path.name}")
+        tmp_out.write_bytes(data)
+        tmp_out.replace(out_path)
+        tmp_thumb = thumb_path.with_name(f".tmp_{uuid4().hex[:8]}_{thumb_path.name}")
+        tmp_thumb.write_bytes(thumb_bytes)
+        tmp_thumb.replace(thumb_path)
+
+    await asyncio.to_thread(_promote_bracket_jpeg)
+
+    frame.contact_relpath = str(out_path.relative_to(settings.data_root))
+    frame.contact_thumb_relpath = str(thumb_path.relative_to(settings.data_root))
+    frame.params_json = target_params.model_dump_json()
+    frame.render_generation = (frame.render_generation or 0) + 1
+    frame.last_error = None
+    if frame.print_relpath:
+        frame.print_dirty = True
+        frame.status = "print_dirty"
+    else:
+        frame.status = "contact_ready"
+    db.commit()
+    db.refresh(frame)
+    return serialize_frame(frame)

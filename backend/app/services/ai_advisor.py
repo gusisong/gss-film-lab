@@ -518,6 +518,7 @@ def _build_system_and_user_prompts(
     *,
     calibration_path: Path | None = None,
     scene_telemetry: dict[str, Any] | None = None,
+    auto_exposure: bool = False,
 ) -> tuple[str, str]:
     catalog_lines = [
         f"- {sid} | {STOCK_CATALOG[sid].display_name} | {_process_label(sid)}"
@@ -556,9 +557,14 @@ def _build_system_and_user_prompts(
     exif_summary = build_roll_exif_summary(
         roll_title, frames, scene_telemetry=scene_telemetry
     )
+    ae_note = (
+        "\n   - AUTO METER (Condition C) is ACTIVE for this roll (camera.auto_exposure=true stacked with calibrated prep_exposure_ev); avoid over-prescribing large exposure lifts.\n"
+        if auto_exposure
+        else "\n"
+    )
     user_prompt = (
         f"Attached are {sheet_count} sequential 3x3 color contact sheet(s) covering all {len(frames)} frames (each tile stamped with frame number + MM-DD HH:MM).\n\n"
-        f"=== EXIF ITINERARY & TELEMETRY ===\n{exif_summary}\n\n"
+        f"=== EXIF ITINERARY & TELEMETRY ===\n{exif_summary}{ae_note}\n"
         f"=== VALID 27-STOCK IDs (NAMES & PROCESS ONLY — NO PRESET TRAIT HINTS) ===\n"
         + "\n".join(catalog_lines)
     )
@@ -958,6 +964,7 @@ async def recommend_roll_stocks(
     model_override: str | None = None,
     thinking_level_override: str | None = None,
     scene_telemetry: dict[str, Any] | None = None,
+    auto_exposure: bool = False,
 ) -> tuple[AiRollRecommendation, dict[str, Any]]:
     """Run vision + EXIF recommendation across configured provider failover chain."""
     if not frames or not sheets:
@@ -976,6 +983,7 @@ async def recommend_roll_stocks(
         len(sheets),
         calibration_path=settings.house_calibration_path,
         scene_telemetry=scene_telemetry,
+        auto_exposure=auto_exposure,
     )
     thinking_level = thinking_level_override or settings.gemini_thinking_level
 

@@ -21,13 +21,19 @@ from sqlalchemy.orm import Session, selectinload, sessionmaker
 from app.config import Settings
 from app.models import BackgroundJob, Frame, RawLibraryAsset, Roll
 from app.schemas import (
+    DEFAULT_EV_BRACKET_STOPS,
     BackgroundJobRecord,
     DarkroomParams,
+    DiffusionFilterId,
+    EvBracketResponse,
+    EvBracketVariantResult,
+    LensFilterParams,
     TestStripItemInput,
     TestStripResponse,
     TestStripVariantResult,
     VaultImportItemResult,
     VaultImportResponse,
+    is_frame_params_adjusted,
 )
 from app.serializers import parse_ai_recommendation, to_utc_iso_z
 from app.services.ai_advisor import (
@@ -61,9 +67,10 @@ def test_strip_variant_key(params: DarkroomParams) -> str:
     norm = params.normalized()
     ev_tenths = round(norm.exposure_ev * 10)
     ev_slug = f"ev{'p' if ev_tenths >= 0 else 'm'}{abs(ev_tenths)}"
+    ae_slug = "ae1" if norm.auto_exposure else "ae0"
     return (
         f"{norm.stock}__{norm.exposure_rating}__{norm.process_mode}"
-        f"__{ev_slug}__{norm.lens_filter.diffusion}__{norm.lens_filter.color_temp}"
+        f"__{ev_slug}__{norm.lens_filter.diffusion}__{norm.lens_filter.color_temp}__{ae_slug}"
     )
 
 
@@ -268,6 +275,7 @@ class BackgroundJobManager:
 
     async def _run_ai_recommend(self, *, job_id: str, roll_id: str) -> None:
         roll_title = ""
+        roll_auto_exposure = False
         try:
             with self.session_factory() as db:
                 job = db.get(BackgroundJob, job_id)
@@ -277,6 +285,7 @@ class BackgroundJobManager:
                 if job is None or roll is None:
                     return
                 roll_title = roll.title
+                roll_auto_exposure = bool(roll.auto_exposure)
                 ordered_frames = sorted(roll.frames, key=lambda f: f.frame_index)
                 job.status = "running"
                 job.progress_done = 0
@@ -312,6 +321,7 @@ class BackgroundJobManager:
                 frame_copies,
                 sheets,
                 scene_telemetry=scene_telemetry,
+                auto_exposure=roll_auto_exposure,
             )
 
             with self.session_factory() as db:
@@ -391,6 +401,7 @@ class BackgroundJobManager:
                     "stock": item.stock,
                     "exposure_rating": item.exposure_rating,
                     "process_mode": item.process_mode,
+                    "auto_exposure": bool(roll.auto_exposure),
                 }
             ).normalized()
             vkey = test_strip_variant_key(norm)
@@ -901,4 +912,376 @@ class BackgroundJobManager:
                 if jrow is not None:
                     jrow.status = "failed"
                     jrow.error_message = str(exc)[:300]
+                    db.commit()
+
+    def submit_ev_bracket(
+        self,
+        db: Session,
+        *,
+        frame_id: str,
+        ev_stops: list[float] | None = None,
+        diffusion: DiffusionFilterId | None = None,
+    ) -> BackgroundJobRecord:
+        """Render up to 6 EV bracket contact variants (with local 0.0 baseline) using sha256 DNG cache."""
+        frame = db.get(Frame, frame_id)
+        if frame is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Frame not found.")
+        roll = db.get(Roll, frame.roll_id)
+        if roll is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Roll not found.")
+        if roll.raw_purged or not frame.raw_relpath:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Raw DNG has been removed from this frame/roll.",
+            )
+        raw_path = self.settings.data_root / frame.raw_relpath
+        if not raw_path.exists():
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Raw DNG file missing on disk.",
+            )
+        self.render_queue.ensure_dispatch_allowed(db)
+
+        base_params = DarkroomParams.model_validate(json.loads(frame.params_json)).normalized()
+        eff_diffusion: DiffusionFilterId = (
+            diffusion if diffusion is not None else base_params.lens_filter.diffusion
+        )
+        raw_stops = ev_stops if ev_stops else list(DEFAULT_EV_BRACKET_STOPS)
+        target_stops: list[float] = []
+        for s in raw_stops:
+            val = round(max(-2.0, min(2.0, float(s))), 1)
+            if abs(val) < 0.05:
+                continue
+            if val not in target_stops:
+                target_stops.append(val)
+        target_stops.sort()
+
+        brackets_dir = self.settings.rolls_dir / roll.slug / "brackets" / frame.id
+
+        # Check whether we already have a local 0.0 EV reference image matching eff_diffusion.
+        baseline_ev0_entry: tuple[float, DarkroomParams, str, str, bool] | None = None
+        if eff_diffusion == "none":
+            if (
+                frame.baseline_contact_relpath
+                and (self.settings.data_root / frame.baseline_contact_relpath).is_file()
+            ):
+                b_ver = frame.baseline_generation or 1
+                baseline_ev0_entry = (
+                    0.0,
+                    base_params.model_copy(
+                        update={
+                            "exposure_ev": 0.0,
+                            "lens_filter": LensFilterParams(diffusion="none", color_temp="none"),
+                        }
+                    ).normalized(),
+                    "baseline_ev0",
+                    f"/api/v1/frames/{frame.id}/contact-baseline?v={b_ver}",
+                    True,
+                )
+            elif (
+                not is_frame_params_adjusted(base_params)
+                and frame.contact_relpath
+                and (self.settings.data_root / frame.contact_relpath).is_file()
+            ):
+                baseline_ev0_entry = (
+                    0.0,
+                    base_params.model_copy(
+                        update={
+                            "exposure_ev": 0.0,
+                            "lens_filter": LensFilterParams(diffusion="none", color_temp="none"),
+                        }
+                    ).normalized(),
+                    "current_ev0",
+                    f"/api/v1/frames/{frame.id}/contact?v={frame.render_generation}",
+                    True,
+                )
+        elif (
+            abs(base_params.exposure_ev) < 0.05
+            and base_params.lens_filter.diffusion == eff_diffusion
+            and frame.contact_relpath
+            and (self.settings.data_root / frame.contact_relpath).is_file()
+        ):
+            baseline_ev0_entry = (
+                0.0,
+                base_params,
+                "current_ev0",
+                f"/api/v1/frames/{frame.id}/contact?v={frame.render_generation}",
+                True,
+            )
+
+        all_ev_values = sorted(set(target_stops + ([0.0] if baseline_ev0_entry is None else [])))
+        plan: list[tuple[float, DarkroomParams, str, Path, bool]] = []
+        for ev_val in all_ev_values:
+            norm = DarkroomParams(
+                stock=base_params.stock,
+                exposure_rating=base_params.exposure_rating,
+                process_mode=base_params.process_mode,
+                lens_filter=LensFilterParams(diffusion=eff_diffusion, color_temp="none"),
+                exposure_ev=ev_val,
+                auto_exposure=base_params.auto_exposure,
+            ).normalized()
+            vkey = test_strip_variant_key(norm)
+            out_path = brackets_dir / f"{vkey}.jpg"
+            is_cached = out_path.is_file() and out_path.stat().st_size > 0
+            plan.append((ev_val, norm, vkey, out_path, is_cached))
+
+        missing = [entry for entry in plan if not entry[4]]
+        if not missing:
+            out_w, out_h = 1200, 800
+            probe_path = plan[0][3] if plan else None
+            if probe_path is not None:
+                with contextlib.suppress(Exception), Image.open(probe_path) as im:
+                    out_w, out_h = im.size
+            variants: list[EvBracketVariantResult] = []
+            for ev_val, norm, vkey, _out_path, _is_cached in plan:
+                variants.append(
+                    EvBracketVariantResult(
+                        exposure_ev=ev_val,
+                        diffusion=norm.lens_filter.diffusion,
+                        is_baseline=abs(ev_val) < 0.05,
+                        variant_key=vkey,
+                        image_url=f"/api/v1/frames/{frame.id}/ev-bracket/{vkey}",
+                        cached=True,
+                        compute_seconds=0.0,
+                    )
+                )
+            if baseline_ev0_entry is not None:
+                b_ev, b_norm, b_vkey, b_url, b_is_base = baseline_ev0_entry
+                variants.append(
+                    EvBracketVariantResult(
+                        exposure_ev=b_ev,
+                        diffusion=b_norm.lens_filter.diffusion,
+                        is_baseline=b_is_base,
+                        variant_key=b_vkey,
+                        image_url=b_url,
+                        cached=True,
+                        compute_seconds=0.0,
+                    )
+                )
+            variants.sort(key=lambda v: v.exposure_ev)
+            cached_resp = EvBracketResponse(
+                frame_id=frame.id,
+                frame_number=frame.frame_number,
+                stock=base_params.stock,
+                diffusion=eff_diffusion,
+                width=out_w,
+                height=out_h,
+                variants=variants,
+            )
+            return _synthetic_succeeded_record(
+                kind="ev_bracket",
+                roll_id=roll.id,
+                frame_id=frame.id,
+                result=cached_resp.model_dump(),
+                total=max(1, len(variants)),
+            )
+
+        dedup_key = f"ev_bracket:{frame.id}:{base_params.stock}:{eff_diffusion}:{'|'.join(entry[2] for entry in plan)}"
+        existing = self._find_active_by_dedup(db, dedup_key)
+        if existing is not None:
+            return serialize_background_job(existing)
+
+        job_id = f"brkjob-{uuid4().hex[:12]}"
+        job = BackgroundJob(
+            id=job_id,
+            kind="ev_bracket",
+            roll_id=roll.id,
+            frame_id=frame.id,
+            dedup_key=dedup_key,
+            status="queued",
+            progress_done=0,
+            progress_total=len(missing),
+        )
+        db.add(job)
+        db.commit()
+        db.refresh(job)
+
+        self._track_coro(
+            self._run_ev_bracket(
+                job_id=job_id,
+                roll_id=roll.id,
+                frame_id=frame.id,
+                frame_number=frame.frame_number,
+                frame_sha256=frame.sha256,
+                stock=base_params.stock,
+                diffusion=eff_diffusion,
+                raw_path=raw_path,
+                plan=plan,
+                baseline_ev0_entry=baseline_ev0_entry,
+            )
+        )
+        return serialize_background_job(job)
+
+    async def _run_ev_bracket(
+        self,
+        *,
+        job_id: str,
+        roll_id: str,
+        frame_id: str,
+        frame_number: str,
+        frame_sha256: str,
+        stock: str,
+        diffusion: DiffusionFilterId,
+        raw_path: Path,
+        plan: list[tuple[float, DarkroomParams, str, Path, bool]],
+        baseline_ev0_entry: tuple[float, DarkroomParams, str, str, bool] | None,
+    ) -> None:
+        missing = [entry for entry in plan if not entry[4]]
+        try:
+            with self.session_factory() as db:
+                job = db.get(BackgroundJob, job_id)
+                if job is None:
+                    return
+                job.status = "running"
+                db.commit()
+
+            sem = self.render_queue._semaphore or asyncio.Semaphore(
+                max(1, self.settings.modal_max_concurrency)
+            )
+            done_count = 0
+            rendered_results: dict[str, tuple[str, object]] = {}
+
+            async def _render_variant(
+                norm_params: DarkroomParams, vkey: str
+            ) -> tuple[str, str, object]:
+                nonlocal done_count
+                render_job_id = f"brk-{uuid4().hex[:10]}"
+                async with sem:
+                    res = await self.render_queue.provider.render(
+                        job_id=render_job_id,
+                        dng_path=raw_path,
+                        params=norm_params,
+                        output_mode="contact",
+                        dng_sha256=frame_sha256,
+                    )
+                done_count += 1
+                with self.session_factory() as db:
+                    jrow = db.get(BackgroundJob, job_id)
+                    if jrow is not None:
+                        jrow.progress_done = done_count
+                        db.commit()
+                return vkey, render_job_id, res
+
+            outcomes = await asyncio.gather(
+                *[_render_variant(entry[1], entry[2]) for entry in missing]
+            )
+            for vkey, render_job_id, res in outcomes:
+                rendered_results[vkey] = (render_job_id, res)
+
+            batch_size = max(1, len(missing))
+            variants: list[EvBracketVariantResult] = []
+            out_w, out_h = 1200, 800
+
+            with self.session_factory() as db:
+                for ev_val, norm, vkey, out_path, is_cached in plan:
+                    compute_s = 0.0
+                    if not is_cached:
+                        render_job_id, res_obj = rendered_results[vkey]
+
+                        def _write_bracket_file(
+                            dest: Path = out_path,
+                            data: bytes = res_obj.jpeg_bytes,  # type: ignore[attr-defined]
+                        ) -> None:
+                            dest.parent.mkdir(parents=True, exist_ok=True)
+                            tmp = dest.with_name(f".tmp_{uuid4().hex[:8]}_{dest.name}")
+                            tmp.write_bytes(data)
+                            tmp.replace(dest)
+
+                        await asyncio.to_thread(_write_bracket_file)
+                        out_w = int(getattr(res_obj, "width", 1200)) or 1200
+                        out_h = int(getattr(res_obj, "height", 800)) or 800
+                        raw_compute_s = float(getattr(res_obj, "compute_seconds", 0.0))
+                        compute_s = round(raw_compute_s, 3)
+                        hw = str(getattr(res_obj, "hardware_profile", "gpu_t4_cuda"))
+                        cold_s = float(getattr(res_obj, "cold_start_seconds", 0.0))
+                        est_cost = estimate_job_cost_usd(
+                            hw,
+                            compute_seconds=raw_compute_s,
+                            cold_start_seconds=cold_s,
+                            scaledown_seconds=float(self.settings.modal_scaledown_window_seconds),
+                            batch_size=batch_size,
+                        )
+                        record_ledger_entry(
+                            db,
+                            job_id=render_job_id,
+                            frame_id=frame_id,
+                            output_mode="contact",
+                            hardware_profile=hw,
+                            compute_seconds=raw_compute_s,
+                            cold_start_seconds=cold_s,
+                            estimated_cost_usd=est_cost,
+                        )
+                    else:
+                        def _read_dims(path: Path = out_path) -> tuple[int, int]:
+                            with Image.open(path) as im:
+                                return im.size
+
+                        with contextlib.suppress(Exception):
+                            out_w, out_h = await asyncio.to_thread(_read_dims)
+
+                    variants.append(
+                        EvBracketVariantResult(
+                            exposure_ev=ev_val,
+                            diffusion=norm.lens_filter.diffusion,
+                            is_baseline=abs(ev_val) < 0.05,
+                            variant_key=vkey,
+                            image_url=f"/api/v1/frames/{frame_id}/ev-bracket/{vkey}",
+                            cached=is_cached,
+                            compute_seconds=compute_s,
+                        )
+                    )
+
+                if baseline_ev0_entry is not None:
+                    b_ev, b_norm, b_vkey, b_url, b_is_base = baseline_ev0_entry
+                    variants.append(
+                        EvBracketVariantResult(
+                            exposure_ev=b_ev,
+                            diffusion=b_norm.lens_filter.diffusion,
+                            is_baseline=b_is_base,
+                            variant_key=b_vkey,
+                            image_url=b_url,
+                            cached=True,
+                            compute_seconds=0.0,
+                        )
+                    )
+                variants.sort(key=lambda v: v.exposure_ev)
+
+                if self.push_service is not None:
+                    self.push_service.maybe_notify_budget_alerts(db)
+
+                resp = EvBracketResponse(
+                    frame_id=frame_id,
+                    frame_number=frame_number,
+                    stock=stock,  # type: ignore[arg-type]
+                    diffusion=diffusion,
+                    width=out_w,
+                    height=out_h,
+                    variants=variants,
+                )
+                job = db.get(BackgroundJob, job_id)
+                if job is not None:
+                    job.status = "succeeded"
+                    job.progress_done = len(missing)
+                    job.result_json = resp.model_dump_json()
+                    job.error_message = None
+                    db.commit()
+        except RenderAuthError as exc:
+            err_msg = str(exc)[:300]
+            with self.session_factory() as db:
+                set_queue_halted(db, err_msg)
+                job = db.get(BackgroundJob, job_id)
+                if job is not None:
+                    job.status = "failed"
+                    job.error_message = err_msg
+                    db.commit()
+                if self.push_service is not None:
+                    self.push_service.maybe_notify_queue_halt(db, exc.status_code, err_msg)
+        except Exception as exc:
+            err_msg = str(exc)[:300]
+            logger.warning("Async EV bracket failed job=%s frame=%s err=%s", job_id, frame_id, exc)
+            with self.session_factory() as db:
+                job = db.get(BackgroundJob, job_id)
+                if job is not None:
+                    job.status = "failed"
+                    job.error_message = err_msg
                     db.commit()

@@ -2,29 +2,29 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createPortal } from "react-dom";
 import { getFilmBaseColor, getRebateStyle, parseFrameNumberParts } from "../config/rebateStyles";
 import {
-  COLOR_TEMP_FILTER_OPTIONS,
-  ColorTempFilterId,
-  DIFFUSION_FILTER_OPTIONS,
+  BackgroundJobRecord,
   DarkroomParams,
   DiffusionFilterId,
+  EvBracketApplyInput,
+  EvBracketResponse,
   FrameRecord,
   getStockMeta,
+  isFrameAdjusted,
   normalizeDarkroomParams,
 } from "../types/api";
 import { ChinaRedSlash } from "./ChinaRedSlash";
-import { SegmentedDetentControl, VernierEvDial, paramsEqual } from "./DarkroomControls";
+import { KnurledEvWheel, paramsEqual } from "./DarkroomControls";
 import { DevelopingOverlay } from "./DevelopingOverlay";
+import { EvBracketModal } from "./EvBracketModal";
 import { WestGermanLoupe4xOverlay } from "./WestGermanLoupe4xOverlay";
 import {
-  IconChevronUp,
+  IconBracket,
   IconCrayonSlash,
-  IconDarkroomSliders,
   IconLightSource,
   IconMore,
-  IconReset,
   IconTrash,
 } from "./icons/EtchedIcons";
-import { formatExifSummary } from "../utils/dateFormat";
+import { formatExifSummary, formatFrameDateTimeShort } from "../utils/dateFormat";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
 
 export interface StripSlot {
@@ -47,6 +47,18 @@ interface FilmStripModalProps {
   onSelectStrip: (idx: number) => void;
   onToggleSelection: (frame: FrameRecord) => Promise<void>;
   onReproof: (frame: FrameRecord, params: DarkroomParams) => Promise<void>;
+  onStartEvBracketJob?: (
+    frameId: string,
+    opts?: { ev_stops?: number[]; diffusion?: DiffusionFilterId }
+  ) => Promise<BackgroundJobRecord<EvBracketResponse>>;
+  onGetLatestEvBracketJob?: (
+    frameId: string
+  ) => Promise<BackgroundJobRecord<EvBracketResponse> | null>;
+  onGetBackgroundJob?: (
+    jobId: string,
+    signal?: AbortSignal
+  ) => Promise<BackgroundJobRecord<EvBracketResponse>>;
+  onApplyEvBracket?: (frame: FrameRecord, payload: EvBracketApplyInput) => Promise<void>;
   onDeleteFrame: (frame: FrameRecord) => Promise<void>;
   onClose: () => void;
 }
@@ -155,6 +167,10 @@ export function FilmStripModal({
   onSelectStrip,
   onToggleSelection,
   onReproof,
+  onStartEvBracketJob,
+  onGetLatestEvBracketJob,
+  onGetBackgroundJob,
+  onApplyEvBracket,
   onDeleteFrame,
   onClose,
 }: FilmStripModalProps) {
@@ -167,7 +183,7 @@ export function FilmStripModal({
   const activeOffsetRef = useRef(0);
   activeOffsetRef.current = activeOffset;
 
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [showBracketModal, setShowBracketModal] = useState(false);
   const [showOverflow, setShowOverflow] = useState(false);
   const [showRemoveConfirm, setShowRemoveConfirm] = useState(false);
   const [isRemoving, setIsRemoving] = useState(false);
@@ -194,10 +210,9 @@ export function FilmStripModal({
   const vertDragYRef = useRef<number>(0);
   const desiredColRef = useRef<number>(0);
   const appliedInitialRef = useRef<string | null>(null);
-  const prevContactUrlsRef = useRef<Record<string, string>>({});
   const abTimerRef = useRef<number | null>(null);
-  const dockTouchStartYRef = useRef<number | null>(null);
-  const drawerTouchStartYRef = useRef<number | null>(null);
+  const abTriggeredDuringPressRef = useRef(false);
+  const preloadedBaselineUrlsRef = useRef<Set<string>>(new Set());
   const stripPosRef = useRef<Record<number, number>>({});
   const stripTxRef = useRef<Record<number, number>>({});
   const stripMetricsRef = useRef<
@@ -227,15 +242,17 @@ export function FilmStripModal({
     pinchTriggered: boolean;
   } | null>(null);
 
-  // Build 6x6 slot occupancy & culled maps for the top-right minimap
-  const { occupiedSlots, culledSlots } = useMemo(() => {
+  // Build 6x6 slot occupancy, culled & adjusted maps for the top-right minimap
+  const { occupiedSlots, culledSlots, adjustedSlots } = useMemo(() => {
     const occ = new Set<number>();
     const culled = new Set<number>();
+    const adj = new Set<number>();
     for (const f of frames) {
       occ.add(f.frame_index);
       if (!f.selected_for_print) culled.add(f.frame_index);
+      if (isFrameAdjusted(f)) adj.add(f.frame_index);
     }
-    return { occupiedSlots: occ, culledSlots: culled };
+    return { occupiedSlots: occ, culledSlots: culled, adjustedSlots: adj };
   }, [frames]);
 
   const activePhysicalRow = useMemo(() => {
@@ -616,13 +633,12 @@ export function FilmStripModal({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (showBracketModal) return;
       if (e.key === "Escape") {
         if (showRemoveConfirm) {
           if (!isRemoving) setShowRemoveConfirm(false);
         } else if (showOverflow) {
           setShowOverflow(false);
-        } else if (drawerOpen) {
-          setDrawerOpen(false);
         } else {
           handleAnimatedClose();
         }
@@ -643,10 +659,10 @@ export function FilmStripModal({
   }, [
     activeOffset,
     activeStripSlots.length,
-    drawerOpen,
     handleAnimatedClose,
     isRemoving,
     onSelectStrip,
+    showBracketModal,
     showOverflow,
     showRemoveConfirm,
     snapToSlotOffset,
@@ -658,7 +674,6 @@ export function FilmStripModal({
     activeStripSlots[Math.min(activeOffset, Math.max(0, activeStripSlots.length - 1))] ?? null;
   const activeFrame = activeSlot?.frame ?? null;
   const activeStatus = activeFrame ? frameStatusBadge(activeFrame) : null;
-  const activeMeta = activeFrame ? getStockMeta(activeFrame.params.stock) : firstMeta;
 
   useEffect(() => {
     setShowOverflow(false);
@@ -669,18 +684,40 @@ export function FilmStripModal({
     }
   }, [activeFrame?.id, activeFrame?.params]);
 
+  // Quietly preload persistent A/B baseline image for zero-flash hold switching.
+  useEffect(() => {
+    const baseUrl = activeFrame?.baseline_contact_url;
+    if (!baseUrl || preloadedBaselineUrlsRef.current.has(baseUrl)) return;
+    preloadedBaselineUrlsRef.current.add(baseUrl);
+    const img = new Image();
+    img.src = baseUrl;
+  }, [activeFrame?.baseline_contact_url]);
+
+  const activeIsAdjusted = activeFrame ? isFrameAdjusted(activeFrame) : false;
+  const activeBaselineUrl = activeFrame?.baseline_contact_url ?? null;
+  const activeIsReDeveloping = activeFrame
+    ? activeFrame.status === "uploading" ||
+      activeFrame.status === "latent_ready" ||
+      activeFrame.status === "contact_queued"
+    : false;
+  const canCompareAB = Boolean(
+    activeFrame && activeBaselineUrl && activeIsAdjusted && !activeIsReDeveloping
+  );
+
   const hasPendingChanges = activeFrame ? !paramsEqual(draft, activeFrame.params) : false;
-  const activePrevUrl = activeFrame ? prevContactUrlsRef.current[activeFrame.id] ?? null : null;
 
   const handleReproofClick = async () => {
     if (!activeFrame || !hasPendingChanges || rawPurged || isReproofing) return;
     playMechanicalSound("switch");
-    if (activeFrame.contact_url) {
-      prevContactUrlsRef.current[activeFrame.id] = activeFrame.contact_url;
-    }
     setIsReproofing(true);
     try {
-      await onReproof(activeFrame, draft);
+      await onReproof(activeFrame, {
+        ...draft,
+        lens_filter: {
+          diffusion: activeFrame.params.lens_filter.diffusion,
+          color_temp: "none",
+        },
+      });
     } finally {
       setIsReproofing(false);
     }
@@ -693,7 +730,6 @@ export function FilmStripModal({
     try {
       await onDeleteFrame(activeFrame);
       setShowRemoveConfirm(false);
-      setDrawerOpen(false);
     } finally {
       setIsRemoving(false);
     }
@@ -762,12 +798,14 @@ export function FilmStripModal({
         startPinchDist: 0,
         pinchTriggered: false,
       };
-      if (activeFrame && prevContactUrlsRef.current[activeFrame.id]) {
+      if (canCompareAB) {
+        abTriggeredDuringPressRef.current = false;
         abTimerRef.current = window.setTimeout(() => {
           abTimerRef.current = null;
+          abTriggeredDuringPressRef.current = true;
           setIsComparingAB(true);
           playMechanicalSound("detent");
-        }, 300);
+        }, 200);
       }
     }
   };
@@ -1106,8 +1144,8 @@ export function FilmStripModal({
             const hideSlotRebate =
               isUnexposed || frame.status === "uploading" || frame.status === "latent_ready";
             const baselineUrl =
-              activeFrame?.id === frame.id && isComparingAB
-                ? prevContactUrlsRef.current[frame.id] ?? null
+              activeFrame?.id === frame.id && isComparingAB && canCompareAB
+                ? activeBaselineUrl
                 : null;
             const imgUrl =
               baselineUrl ??
@@ -1245,20 +1283,54 @@ export function FilmStripModal({
         if (e.target === e.currentTarget) handleAnimatedClose();
       }}
     >
-      {/* Top Bar (Strictly Outside the Celluloid Strip) */}
+      {/* Top Bar: 2-line Leica Engraving Header (Strictly Outside the Celluloid Strip) */}
       <div className="strip-modal-topbar">
-        <div className="strip-top-meta">
-          <span className="mono strip-counter-engraving">
-            STRIP {stripIndex + 1}/{totalStrips}
-          </span>
-          {isUnexposed ? (
-            <span className="mono strip-stock-tag">UNEXPOSED</span>
-          ) : firstMeta ? (
-            <span className="mono strip-stock-tag">
-              {firstMeta.edgeMark} · {firstMeta.processLabel}
-            </span>
-          ) : null}
-        </div>
+        {(() => {
+          const activeMeta = activeFrame ? getStockMeta(activeFrame.params.stock) : firstMeta;
+          const frameCode = activeFrame
+            ? activeFrame.frame_number
+            : activeSlot
+              ? formatSlotNumber(activeSlot.slotNumber)
+              : "";
+          const capturedShort = activeFrame
+            ? formatFrameDateTimeShort(activeFrame.captured_at)
+            : "";
+          const topExifText = activeFrame
+            ? formatExifSummary([
+                activeFrame.aperture,
+                activeFrame.shutter_speed,
+                activeFrame.iso ? `ISO ${activeFrame.iso}` : null,
+              ])
+            : "";
+          return (
+            <div className="l2-top-engraving">
+              <div className="l2-top-line-primary mono">
+                <span className="l2-top-stock-name">
+                  {isUnexposed
+                    ? "UNEXPOSED"
+                    : activeMeta
+                      ? activeMeta.shortName.toUpperCase()
+                      : "FILM"}
+                </span>
+                {frameCode && (
+                  <>
+                    <span className="l2-top-sep">·</span>
+                    <span className="l2-top-frame-num">{frameCode}</span>
+                  </>
+                )}
+                {capturedShort && (
+                  <>
+                    <span className="l2-top-sep">·</span>
+                    <span className="l2-top-datetime">{capturedShort}</span>
+                  </>
+                )}
+              </div>
+              <div className="l2-top-line-exif mono">
+                {activeFrame ? topExifText || "—" : activeSlot ? "CUT SLOT" : ""}
+              </div>
+            </div>
+          );
+        })()}
 
         <div className="l2-topbar-actions">
           {activeFrame && !isUnexposed && (
@@ -1304,13 +1376,16 @@ export function FilmStripModal({
                 const rowIdx = Math.floor(idx / 6);
                 const isOccupied = occupiedSlots.has(slotNum);
                 const isCulledSlot = culledSlots.has(slotNum);
+                const isAdjustedSlot = adjustedSlots.has(slotNum);
                 const isRowActive = rowIdx === activePhysicalRow;
                 return (
                   <span
                     key={slotNum}
                     className={`l2-minimap-cell ${isOccupied ? "is-occupied" : ""} ${
                       isCulledSlot ? "is-culled" : ""
-                    } ${isRowActive ? "is-active-row" : ""}`}
+                    } ${isAdjustedSlot ? "is-adjusted" : ""} ${
+                      isRowActive ? "is-active-row" : ""
+                    }`}
                   />
                 );
               })}
@@ -1331,8 +1406,32 @@ export function FilmStripModal({
         onTouchMove={handleViewportTouchMove}
         onTouchEnd={handleViewportTouchEnd}
         onTouchCancel={handleViewportTouchEnd}
+        onMouseDown={(e) => {
+          if (e.button !== 0 || !canCompareAB) return;
+          clearAbTimer();
+          abTriggeredDuringPressRef.current = false;
+          abTimerRef.current = window.setTimeout(() => {
+            abTimerRef.current = null;
+            abTriggeredDuringPressRef.current = true;
+            setIsComparingAB(true);
+            playMechanicalSound("detent");
+          }, 200);
+        }}
+        onMouseUp={() => {
+          clearAbTimer();
+          setIsComparingAB(false);
+        }}
+        onMouseLeave={() => {
+          clearAbTimer();
+          setIsComparingAB(false);
+        }}
+        onContextMenu={(e) => e.preventDefault()}
         onWheel={handleViewportWheel}
         onClick={(e) => {
+          if (abTriggeredDuringPressRef.current) {
+            abTriggeredDuringPressRef.current = false;
+            return;
+          }
           if (e.target === e.currentTarget) handleAnimatedClose();
         }}
       >
@@ -1389,256 +1488,189 @@ export function FilmStripModal({
         <WestGermanLoupe4xOverlay overlayRef={loupeOverlayRef} />
       </div>
 
-      {/* External Active-Frame Metadata & Minimalist Thumb-Zone Dock (swipe up or tap ADJ for darkroom drawer) */}
-      <div
-        className="strip-external-dock"
-        onTouchStart={(e) => {
-          if (e.touches.length === 1) {
-            dockTouchStartYRef.current = e.touches[0].clientY;
-          }
-        }}
-        onTouchMove={(e) => {
-          if (
-            dockTouchStartYRef.current !== null &&
-            e.touches.length === 1 &&
-            activeFrame &&
-            !isUnexposed &&
-            !rawPurged
-          ) {
-            if (e.touches[0].clientY - dockTouchStartYRef.current < -24) {
-              dockTouchStartYRef.current = null;
-              playMechanicalSound("detent");
-              setDrawerOpen(true);
-            }
-          }
-        }}
-        onTouchEnd={() => {
-          dockTouchStartYRef.current = null;
-        }}
-      >
+      {/* Embedded Anodized Black-Chrome Darkroom Control Deck (zero popup overlay) */}
+      <div className="strip-external-dock">
         {activeFrame && activeStatus ? (
           (() => {
-            const exifText = formatExifSummary([
-              activeFrame.aperture,
-              activeFrame.shutter_speed,
-              activeFrame.iso ? `ISO ${activeFrame.iso}` : null,
-            ]);
+            const showFullDeck = !isUnexposed && !rawPurged;
+            const savedEv = activeFrame.params.exposure_ev;
+            const savedEvLabel =
+              Math.abs(savedEv) < 0.05
+                ? "0.0"
+                : savedEv > 0
+                  ? `+${savedEv.toFixed(1)}`
+                  : savedEv.toFixed(1);
+            const draftEvLabel =
+              Math.abs(draft.exposure_ev) < 0.05
+                ? "0.0"
+                : draft.exposure_ev > 0
+                  ? `+${draft.exposure_ev.toFixed(1)}`
+                  : draft.exposure_ev.toFixed(1);
+            const isCulled = !activeFrame.selected_for_print;
+
             return (
               <>
                 <div className="strip-external-exif mono">
-                  <span className="frame-num">{activeFrame.frame_number}</span>
-                  {exifText && (
+                  {isComparingAB && canCompareAB ? (
+                    <span className="l2-before-pill" data-testid="loupe-before-pill">
+                      BEFORE · ORIG (0.0 EV)
+                    </span>
+                  ) : hasPendingChanges ? (
                     <>
+                      <span className="l2-adj-badge is-draft" data-testid="loupe-ev-delta">
+                        {savedEvLabel} → {draftEvLabel} EV
+                      </span>
                       <span>·</span>
-                      <span>{exifText}</span>
+                      <span style={{ color: activeStatus.tone }}>{activeStatus.text}</span>
+                    </>
+                  ) : Math.abs(savedEv) >= 0.05 ? (
+                    <>
+                      <span className="l2-adj-badge" data-testid="loupe-adj-badge">
+                        {savedEvLabel} EV
+                      </span>
+                      <span>·</span>
+                      <span style={{ color: activeStatus.tone }}>{activeStatus.text}</span>
+                      {canCompareAB && (
+                        <>
+                          <span>·</span>
+                          <span className="l2-ab-hint">HOLD A/B</span>
+                        </>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <span className="l2-ev-zero">0.0 EV</span>
+                      <span>·</span>
+                      <span style={{ color: activeStatus.tone }}>{activeStatus.text}</span>
                     </>
                   )}
-                  <span>·</span>
-                  <span style={{ color: activeStatus.tone }}>{activeStatus.text}</span>
-                  {isComparingAB && activePrevUrl && (
-                    <span className="l2-before-pill">BEFORE</span>
-                  )}
                 </div>
 
-                <div className="strip-external-actions">
-                  <button
-                    type="button"
-                    className={`btn strip-crayon-btn ${!activeFrame.selected_for_print ? "is-culled" : ""}`}
-                    aria-label={activeFrame.selected_for_print ? "Cull Frame" : "Restore Frame"}
-                    aria-pressed={!activeFrame.selected_for_print}
-                    onClick={() => {
-                      playMechanicalSound("switch");
-                      void onToggleSelection(activeFrame);
-                    }}
-                  >
-                    <IconCrayonSlash size={18} />
-                  </button>
+                {showFullDeck ? (
+                  <div className="l2-embedded-deck" aria-label="Darkroom Frame Controls">
+                    {/* Row 1: EV readout · Leica rolling knurled wheel · EV Bracket */}
+                    <div className="l2-deck-row">
+                      <button
+                        type="button"
+                        className={`l2-deck-ev-readout mono ${
+                          Math.abs(draft.exposure_ev) >= 0.05 ? "is-nonzero" : ""
+                        }`}
+                        aria-label="Reset EV to 0"
+                        title="Double-tap wheel or tap to zero EV"
+                        onClick={() => {
+                          if (Math.abs(draft.exposure_ev) >= 0.05) {
+                            playMechanicalSound("detent");
+                            setDraft((prev) => ({ ...prev, exposure_ev: 0.0 }));
+                          }
+                        }}
+                      >
+                        <span className="l2-deck-ev-tag">EV</span>
+                        <span className="l2-deck-ev-val">{draftEvLabel}</span>
+                      </button>
 
-                  <button
-                    type="button"
-                    className={`btn strip-adj-btn mono ${drawerOpen ? "is-open" : ""}`}
-                    disabled={isUnexposed || rawPurged}
-                    aria-label="Adjust Exposure and Lens Filters"
-                    aria-expanded={drawerOpen}
-                    onClick={() => {
-                      playMechanicalSound("detent");
-                      setDrawerOpen((v) => !v);
-                    }}
-                  >
-                    {(hasPendingChanges || drawerOpen) && (
-                      <span className="strip-adj-dot" aria-hidden="true" />
-                    )}
-                    <IconDarkroomSliders size={16} />
-                    <span>ADJ</span>
-                  </button>
-                </div>
+                      <KnurledEvWheel
+                        value={draft.exposure_ev}
+                        disabled={rawPurged}
+                        onChange={(ev) => setDraft((prev) => ({ ...prev, exposure_ev: ev }))}
+                      />
+
+                      <button
+                        type="button"
+                        className="l2-deck-hw-btn mono"
+                        aria-label="EV Exposure Bracket"
+                        disabled={!onStartEvBracketJob || activeIsReDeveloping}
+                        onClick={() => {
+                          playMechanicalSound("detent");
+                          setShowBracketModal(true);
+                        }}
+                      >
+                        <IconBracket size={16} />
+                        <span>BRK</span>
+                      </button>
+                    </div>
+
+                    {/* Row 2: Dual-plaque decision bar — 112px CULL/CULLED · flex PROOF */}
+                    <div className="l2-deck-actions">
+                      <button
+                        type="button"
+                        className={`btn strip-crayon-btn mono ${isCulled ? "is-culled" : ""}`}
+                        aria-label={isCulled ? "Restore Frame" : "Cull Frame"}
+                        aria-pressed={isCulled}
+                        onClick={() => {
+                          playMechanicalSound("switch");
+                          void onToggleSelection(activeFrame);
+                        }}
+                      >
+                        <IconCrayonSlash size={16} />
+                        <span>{isCulled ? "CULLED" : "CULL"}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        className="btn btn-primary l2-deck-proof-btn mono"
+                        disabled={!hasPendingChanges || rawPurged || isReproofing}
+                        onClick={() => void handleReproofClick()}
+                      >
+                        <IconLightSource size={16} />
+                        <span>
+                          {isReproofing
+                            ? "PROOF..."
+                            : hasPendingChanges
+                              ? `PROOF ${draftEvLabel}`
+                              : "PROOF"}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="strip-external-actions-minimal">
+                    <button
+                      type="button"
+                      className={`btn strip-crayon-btn mono ${isCulled ? "is-culled" : ""}`}
+                      aria-label={isCulled ? "Restore Frame" : "Cull Frame"}
+                      aria-pressed={isCulled}
+                      onClick={() => {
+                        playMechanicalSound("switch");
+                        void onToggleSelection(activeFrame);
+                      }}
+                    >
+                      <IconCrayonSlash size={16} />
+                      <span>{isCulled ? "CULLED" : "CULL"}</span>
+                    </button>
+                  </div>
+                )}
               </>
             );
           })()
         ) : activeSlot ? (
           <>
             <div className="strip-external-exif mono">
-              <span className="frame-num">{formatSlotNumber(activeSlot.slotNumber)}</span>
-              <span>·</span>
-              <span>CUT SLOT</span>
+              <span className="l2-ev-zero">CUT SLOT</span>
             </div>
-            <div className="strip-external-actions" aria-hidden="true" />
+            <div style={{ height: 48 }} aria-hidden="true" />
           </>
         ) : null}
       </div>
 
-      {/* Collapsible Black-Chrome Darkroom Controls Drawer (EV + BPM + WB + PROOF) */}
-      {activeFrame && activeMeta && (
-        <div
-          className={`l2-darkroom-drawer-backdrop ${drawerOpen ? "is-open" : ""}`}
-          aria-hidden={!drawerOpen}
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setDrawerOpen(false);
-          }}
-        >
-          <aside
-            className={`l2-darkroom-drawer ${drawerOpen ? "is-open" : ""}`}
-            aria-label="Darkroom Frame Controls"
-          >
-            <div
-              className="l2-drawer-head"
-              onTouchStart={(e) => {
-                if (e.touches.length === 1) {
-                  drawerTouchStartYRef.current = e.touches[0].clientY;
-                }
-              }}
-              onTouchMove={(e) => {
-                if (drawerTouchStartYRef.current !== null && e.touches.length === 1) {
-                  if (e.touches[0].clientY - drawerTouchStartYRef.current > 44) {
-                    drawerTouchStartYRef.current = null;
-                    setDrawerOpen(false);
-                  }
-                }
-              }}
-              onTouchEnd={() => {
-                drawerTouchStartYRef.current = null;
-              }}
-            >
-              <div className="l2-drawer-head-meta mono">
-                <span className="frame-num">{activeFrame.frame_number}</span>
-                <span>·</span>
-                <span>
-                  {activeMeta.shortName.toUpperCase()} · {activeMeta.processLabel}
-                </span>
-              </div>
-
-              <div className="roll-engraving-actions">
-                <span
-                  className={`ab-status-slot mono ${activePrevUrl ? "is-available" : ""} ${
-                    isComparingAB && activePrevUrl ? "is-comparing" : ""
-                  }`}
-                >
-                  {isComparingAB && activePrevUrl ? "BEFORE" : "A/B"}
-                </span>
-
-                {hasPendingChanges && !rawPurged && (
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    onClick={() => setDraft(normalizeDarkroomParams(activeFrame.params))}
-                    aria-label="Reset Draft"
-                  >
-                    <IconReset size={14} />
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  className="topbar-icon-btn l2-drawer-collapse-btn"
-                  aria-label="Collapse Darkroom Controls"
-                  onClick={() => setDrawerOpen(false)}
-                >
-                  <IconChevronUp size={15} />
-                </button>
-              </div>
-            </div>
-
-            <div className="l2-drawer-body">
-              <div className="control-block">
-                <div className="control-label mono">
-                  <span>EV</span>
-                  <span style={{ color: "var(--accent-safelight-bright)" }}>
-                    {draft.exposure_ev > 0
-                      ? `+${draft.exposure_ev.toFixed(1)}`
-                      : draft.exposure_ev.toFixed(1)}
-                  </span>
-                </div>
-                <VernierEvDial
-                  value={draft.exposure_ev}
-                  disabled={rawPurged}
-                  onChange={(ev) => setDraft((prev) => ({ ...prev, exposure_ev: ev }))}
-                />
-              </div>
-
-              <div className="control-block">
-                <div className="control-label mono">
-                  <span>BPM</span>
-                </div>
-                <SegmentedDetentControl<DiffusionFilterId>
-                  options={DIFFUSION_FILTER_OPTIONS}
-                  value={draft.lens_filter.diffusion}
-                  disabled={rawPurged}
-                  onChange={(next) =>
-                    setDraft((prev) => ({
-                      ...prev,
-                      lens_filter: { ...prev.lens_filter, diffusion: next },
-                    }))
-                  }
-                />
-              </div>
-
-              {activeMeta.supportsColorTempFilter && (
-                <div className="control-block" data-testid="color-temp-control">
-                  <div className="control-label mono">
-                    <span>WB</span>
-                  </div>
-                  <SegmentedDetentControl<ColorTempFilterId>
-                    options={COLOR_TEMP_FILTER_OPTIONS}
-                    value={draft.lens_filter.color_temp}
-                    disabled={rawPurged}
-                    onChange={(next) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        lens_filter: { ...prev.lens_filter, color_temp: next },
-                      }))
-                    }
-                  />
-                </div>
-              )}
-            </div>
-
-            <div className="l2-drawer-footer">
-              <button
-                type="button"
-                className={`btn loupe-crayon-btn ${!activeFrame.selected_for_print ? "is-culled" : ""}`}
-                aria-label={activeFrame.selected_for_print ? "Cull Frame" : "Restore Frame"}
-                aria-pressed={!activeFrame.selected_for_print}
-                onClick={() => {
-                  playMechanicalSound("switch");
-                  void onToggleSelection(activeFrame);
-                }}
-              >
-                <IconCrayonSlash size={18} />
-              </button>
-
-              <button
-                type="button"
-                className="btn btn-primary loupe-primary-key mono"
-                disabled={!hasPendingChanges || rawPurged || isReproofing}
-                onClick={() => void handleReproofClick()}
-              >
-                <IconLightSource size={16} />
-                <span>{isReproofing ? "PROOF..." : "PROOF"}</span>
-              </button>
-            </div>
-          </aside>
-        </div>
-      )}
+      {/* EV Exposure Bracket Comparator (6+1 stops, $0 instant apply) */}
+      {showBracketModal &&
+        activeFrame &&
+        onStartEvBracketJob &&
+        onGetLatestEvBracketJob &&
+        onGetBackgroundJob &&
+        onApplyEvBracket && (
+          <EvBracketModal
+            open={showBracketModal}
+            frame={activeFrame}
+            diffusion={draft.lens_filter.diffusion}
+            rawPurged={rawPurged}
+            onStartJob={onStartEvBracketJob}
+            onGetLatestJob={onGetLatestEvBracketJob}
+            onGetBackgroundJob={onGetBackgroundJob}
+            onApplyVariant={onApplyEvBracket}
+            onClose={() => setShowBracketModal(false)}
+          />
+        )}
 
       {/* Hard-Delete Single Frame Confirmation (REMOVE) */}
       {showRemoveConfirm && activeFrame && (

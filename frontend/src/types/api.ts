@@ -589,6 +589,9 @@ export function normalizeDarkroomParams(params: DarkroomParams): DarkroomParams 
       color_temp: meta.supportsColorTempFilter ? params.lens_filter.color_temp : "none",
     },
     exposure_ev: Math.round(params.exposure_ev * 100) / 100,
+    ...(typeof params.auto_exposure === "boolean"
+      ? { auto_exposure: params.auto_exposure }
+      : {}),
   };
 }
 
@@ -645,6 +648,7 @@ export interface DarkroomParams {
   process_mode: ProcessMode;
   lens_filter: LensFilterParams;
   exposure_ev: number;
+  auto_exposure?: boolean;
 }
 
 export interface FrameRecord {
@@ -671,11 +675,62 @@ export interface FrameRecord {
   latent_thumb_url: string | null;
   contact_url: string | null;
   contact_thumb_url: string | null;
+  baseline_contact_url?: string | null;
+  is_adjusted?: boolean;
   print_url: string | null;
   print_dirty: boolean;
   last_compute_seconds: number | null;
   last_error: string | null;
   developing_message?: string;
+}
+
+export const EV_THIRD_STOP_TICKS: readonly number[] = [
+  -2.0, -1.7, -1.3, -1.0, -0.7, -0.3, 0.0, 0.3, 0.7, 1.0, 1.3, 1.7, 2.0,
+];
+
+export const DEFAULT_EV_BRACKET_STOPS: readonly number[] = [
+  -1.0, -0.7, -0.3, 0.3, 0.7, 1.0,
+];
+
+export function isFrameParamsAdjusted(params: DarkroomParams): boolean {
+  return (
+    Math.abs(params.exposure_ev) >= 0.05 ||
+    params.lens_filter.diffusion !== "none" ||
+    params.lens_filter.color_temp !== "none"
+  );
+}
+
+export function isFrameAdjusted(frame: FrameRecord): boolean {
+  if (typeof frame.is_adjusted === "boolean") {
+    return frame.is_adjusted;
+  }
+  return isFrameParamsAdjusted(frame.params);
+}
+
+export interface EvBracketVariantResult {
+  exposure_ev: number;
+  diffusion: DiffusionFilterId;
+  is_baseline: boolean;
+  variant_key: string;
+  image_url: string;
+  cached: boolean;
+  compute_seconds: number;
+}
+
+export interface EvBracketResponse {
+  frame_id: string;
+  frame_number: string;
+  stock: StockId;
+  diffusion: DiffusionFilterId;
+  width: number;
+  height: number;
+  variants: EvBracketVariantResult[];
+}
+
+export interface EvBracketApplyInput {
+  exposure_ev: number;
+  diffusion: DiffusionFilterId;
+  variant_key?: string;
 }
 
 export interface RollSummary {
@@ -686,6 +741,7 @@ export interface RollSummary {
   stock_locked: boolean;
   exposure_rating: ExposureRating;
   process_mode: ProcessMode;
+  auto_exposure?: boolean;
   auto_created: boolean;
   raw_purged: boolean;
   created_at: string;
@@ -1030,7 +1086,7 @@ export interface PushTestResponse {
   errors: string[];
 }
 
-export type BackgroundJobKind = "ai_recommend" | "test_strip" | "vault_import";
+export type BackgroundJobKind = "ai_recommend" | "test_strip" | "vault_import" | "ev_bracket";
 export type BackgroundJobStatus = "queued" | "running" | "succeeded" | "failed";
 
 export interface BackgroundJobRecord<T = Record<string, unknown>> {

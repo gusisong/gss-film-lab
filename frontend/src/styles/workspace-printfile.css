@@ -888,6 +888,28 @@
   color: var(--accent-safelight-bright);
 }
 
+/* Bottom-left engraved +/- adjustment badge (mirrors .punch-24m on bottom-right) */
+.punch-adj {
+  position: absolute;
+  left: 4px;
+  bottom: 3px;
+  z-index: 4;
+  min-width: 12px;
+  padding: 0 2.5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 8.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--accent-safelight-bright);
+  background: rgba(16, 15, 13, 0.86);
+  border: 1px solid rgba(194, 166, 121, 0.68);
+  border-radius: 1.5px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.72);
+  pointer-events: none;
+}
+
 .ws-bottom-dock {
   flex-shrink: 0;
   max-width: 1120px;

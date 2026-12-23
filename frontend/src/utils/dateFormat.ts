@@ -11,6 +11,7 @@ interface CalendarParts {
 }
 
 const DATE_PREFIX_RE = /^(\d{4})[-:](\d{2})[-:](\d{2})/;
+const DATETIME_PREFIX_RE = /^(\d{4})[-:](\d{2})[-:](\d{2})(?:[T\s](\d{2}):(\d{2}))?/;
 const HAS_TZ_RE = /(?:Z|[+-]\d{2}:?\d{2})$/i;
 
 function extractWallClockDate(raw: string): CalendarParts | null {
@@ -74,6 +75,19 @@ export function getRollYearMonth(
   if (parts) return `${parts.year}-${parts.month}`;
   if (fallbackYearMonth) return fallbackYearMonth;
   return (capturedAt ?? createdAt).slice(0, 7);
+}
+
+export function formatFrameDateTimeShort(
+  capturedAt: string | null | undefined
+): string {
+  if (!capturedAt) return "";
+  const m = capturedAt.trim().match(DATETIME_PREFIX_RE);
+  if (!m) return "";
+  const datePart = `${m[1].slice(2)}/${m[2]}/${m[3]}`;
+  if (m[4] && m[5]) {
+    return `${datePart} ${m[4]}:${m[5]}`;
+  }
+  return datePart;
 }
 
 export function formatExifSummary(

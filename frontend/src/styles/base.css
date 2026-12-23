@@ -1211,6 +1211,264 @@ body::-webkit-scrollbar {
   pointer-events: none;
 }
 
+/* Leica Knurled Rolling EV Wheel (1/3 EV mechanical detents) */
+.ev-wheel-window {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  overflow: hidden;
+  border-radius: 6px;
+  touch-action: none;
+  cursor: grab;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(194, 166, 121, 0.055) 0px,
+      rgba(194, 166, 121, 0.055) 1px,
+      rgba(0, 0, 0, 0.42) 1px,
+      rgba(0, 0, 0, 0.42) 3px
+    ),
+    linear-gradient(180deg, #161412 0%, #211d19 48%, #151311 100%);
+  border: 1px solid rgba(194, 166, 121, 0.34);
+  box-shadow:
+    inset 0 2px 6px rgba(0, 0, 0, 0.88),
+    inset 0 -1px 0 rgba(234, 227, 210, 0.07),
+    0 1px 0 rgba(234, 227, 210, 0.06);
+  outline: none;
+}
+
+.ev-wheel-window:focus-visible {
+  border-color: var(--accent-safelight);
+}
+
+.ev-wheel-window.is-dragging {
+  cursor: grabbing;
+}
+
+.ev-wheel-window.is-disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ev-wheel-index-tri {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  z-index: 4;
+  border-left: 4.5px solid transparent;
+  border-right: 4.5px solid transparent;
+  border-top: 6px solid var(--accent-china-red);
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8));
+  pointer-events: none;
+}
+
+.ev-wheel-index-notch {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 1px;
+  height: 5px;
+  z-index: 4;
+  background: rgba(201, 59, 43, 0.85);
+  pointer-events: none;
+}
+
+.ev-wheel-strip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(50% - 20px);
+  display: flex;
+  align-items: stretch;
+  will-change: transform;
+}
+
+.ev-wheel-slot {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding-top: 6px;
+  gap: 5px;
+  user-select: none;
+}
+
+.ev-wheel-tick {
+  display: block;
+  width: 1px;
+  height: 8px;
+  background: rgba(234, 227, 210, 0.34);
+  border-radius: 0.5px;
+}
+
+.ev-wheel-slot.is-major .ev-wheel-tick {
+  width: 1.5px;
+  height: 12px;
+  background: rgba(234, 227, 210, 0.72);
+}
+
+.ev-wheel-slot.is-zero .ev-wheel-tick {
+  width: 2px;
+  height: 13px;
+  background: var(--accent-safelight-bright);
+}
+
+.ev-wheel-num {
+  font-size: 11px;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  color: rgba(234, 227, 210, 0.42);
+  font-variant-numeric: tabular-nums;
+}
+
+.ev-wheel-slot.is-major .ev-wheel-num {
+  color: rgba(234, 227, 210, 0.68);
+}
+
+.ev-wheel-slot.is-active .ev-wheel-num {
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+.ev-wheel-slot.is-active.is-zero .ev-wheel-num {
+  color: var(--accent-safelight-bright);
+}
+
+/* Tactile Anodized Dark-Chrome 3-Position BPM Optical Filter Switch */
+.optical-switch-track {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  display: grid;
+  grid-template-columns: repeat(var(--seg-count, 3), minmax(0, 1fr));
+  padding: 3px;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #0f0e0c 0%, #171512 100%);
+  border: 1px solid rgba(194, 166, 121, 0.28);
+  box-shadow:
+    inset 0 2px 6px rgba(0, 0, 0, 0.9),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.55),
+    0 1px 0 rgba(234, 227, 210, 0.06);
+  touch-action: none;
+  user-select: none;
+}
+
+.optical-switch-track.is-disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.optical-switch-detents {
+  position: absolute;
+  inset: 0 3px;
+  display: grid;
+  grid-template-columns: repeat(var(--seg-count, 3), minmax(0, 1fr));
+  pointer-events: none;
+  z-index: 0;
+}
+
+.optical-switch-dot {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: rgba(194, 166, 121, 0.22);
+  align-self: end;
+  justify-self: center;
+  margin-bottom: 3px;
+}
+
+.optical-switch-thumb {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc((100% - 6px) / var(--seg-count, 3));
+  border-radius: 4px;
+  background: linear-gradient(180deg, #353029 0%, #24211d 55%, #181613 100%);
+  border: 1px solid rgba(194, 166, 121, 0.42);
+  box-shadow:
+    inset 0 1px 0 rgba(234, 227, 210, 0.24),
+    inset 0 -1px 2px rgba(0, 0, 0, 0.7),
+    0 2px 5px rgba(0, 0, 0, 0.75);
+  transform: translate3d(calc(var(--seg-index, 0) * 100%), 0, 0);
+  transition:
+    transform 190ms var(--ease-mechanical),
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+  pointer-events: none;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px;
+}
+
+.optical-switch-track.is-engaged .optical-switch-thumb {
+  border-color: rgba(217, 138, 43, 0.62);
+}
+
+.optical-switch-grip {
+  width: 3px;
+  height: 14px;
+  border-radius: 1px;
+  background: repeating-linear-gradient(
+    180deg,
+    rgba(234, 227, 210, 0.18) 0px,
+    rgba(234, 227, 210, 0.18) 1px,
+    rgba(0, 0, 0, 0.6) 1px,
+    rgba(0, 0, 0, 0.6) 3px
+  );
+  opacity: 0.72;
+}
+
+.optical-switch-pilot {
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 14px;
+  height: 2px;
+  border-radius: 1px;
+  background: rgba(117, 110, 99, 0.45);
+  transition: background 160ms ease, box-shadow 160ms ease;
+}
+
+.optical-switch-track.is-engaged .optical-switch-pilot {
+  background: var(--accent-safelight-bright);
+  box-shadow: 0 0 6px var(--accent-safelight-glow);
+}
+
+.optical-switch-btn {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 4px 0;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  color: rgba(180, 170, 154, 0.68);
+  transition: color 140ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.optical-switch-btn.is-active {
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+.optical-switch-track.is-engaged .optical-switch-btn.is-active {
+  color: var(--accent-safelight-bright);
+}
+
 /* Generic Modal Dialog */
 .modal-overlay {
   position: fixed;

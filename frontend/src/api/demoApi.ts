@@ -10,7 +10,12 @@ import {
   ArchiveStockStat,
   BackgroundJobRecord,
   ContactSheetImmichSyncResponse,
+  DEFAULT_EV_BRACKET_STOPS,
   DarkroomParams,
+  DiffusionFilterId,
+  EvBracketApplyInput,
+  EvBracketResponse,
+  EvBracketVariantResult,
   ExposureRating,
   FrameRecord,
   ModalStatusResponse,
@@ -31,6 +36,7 @@ import {
   VaultRootRecord,
   VaultTimelineResponse,
   getStockMeta,
+  isFrameParamsAdjusted,
   normalizeDarkroomParams,
 } from "../types/api";
 import { getRebateStyle, parseFrameNumberParts } from "../config/rebateStyles";
@@ -49,6 +55,7 @@ interface InternalRoll {
   stock_locked: boolean;
   exposure_rating: ExposureRating;
   process_mode: ProcessMode;
+  auto_exposure: boolean;
   auto_created: boolean;
   raw_purged: boolean;
   created_at: string;
@@ -155,14 +162,24 @@ export class DemoFilmLabApi implements FilmLabApi {
         exposure_rating: "over_2_3",
         process_mode: "normal",
         lens_filter: {
-          diffusion: idx === 1 ? "bpm_1_8" : "none",
-          color_temp: idx === 4 ? "85" : "none",
+          diffusion: "none",
+          color_temp: "none",
         },
-        exposure_ev: idx === 4 ? 0.3 : 0.0,
+        exposure_ev: idx === 4 ? 0.7 : idx === 1 ? -0.3 : 0.0,
+      });
+      const baseParams: DarkroomParams = normalizeDarkroomParams({
+        stock: "kodak_portra_160",
+        exposure_rating: "over_2_3",
+        process_mode: "normal",
+        lens_filter: { diffusion: "none", color_temp: "none" },
+        exposure_ev: 0.0,
       });
       const status: FrameRecord["status"] =
         idx < 4 ? "print_ready" : idx === 4 ? "print_dirty" : "contact_ready";
       const assets = renderFrameAssets(scene, params, w, h, false);
+      const baseAssets = isFrameParamsAdjusted(params)
+        ? renderFrameAssets(scene, baseParams, w, h, false)
+        : assets;
       return {
         id: `fr-kyoto-${i}`,
         roll_id: "roll-kyoto-01",
@@ -187,6 +204,8 @@ export class DemoFilmLabApi implements FilmLabApi {
         latent_thumb_url: assets.latentThumbUrl,
         contact_url: assets.contactUrl,
         contact_thumb_url: assets.contactThumbUrl,
+        baseline_contact_url: baseAssets.contactUrl,
+        is_adjusted: isFrameParamsAdjusted(params),
         print_url:
           status === "print_ready" || status === "print_dirty" ? assets.contactUrl : null,
         print_dirty: status === "print_dirty",
@@ -203,7 +222,7 @@ export class DemoFilmLabApi implements FilmLabApi {
         stock: "kodak_vision3_500t",
         exposure_rating: "box",
         process_mode: idx === 2 ? "push_1" : "normal",
-        lens_filter: { diffusion: "bpm_1_8", color_temp: "none" },
+        lens_filter: { diffusion: "none", color_temp: "none" },
         exposure_ev: 0.0,
       });
       const assets = renderFrameAssets(scene, params, 5976, 3992, false);
@@ -231,6 +250,8 @@ export class DemoFilmLabApi implements FilmLabApi {
         latent_thumb_url: assets.latentThumbUrl,
         contact_url: assets.contactUrl,
         contact_thumb_url: assets.contactThumbUrl,
+        baseline_contact_url: assets.contactUrl,
+        is_adjusted: isFrameParamsAdjusted(params),
         print_url: idx < 3 ? assets.contactUrl : null,
         print_dirty: false,
         last_compute_seconds: 3.9,
@@ -319,6 +340,8 @@ export class DemoFilmLabApi implements FilmLabApi {
         latent_thumb_url: assets.latentThumbUrl,
         contact_url: assets.contactUrl,
         contact_thumb_url: assets.contactThumbUrl,
+        baseline_contact_url: assets.contactUrl,
+        is_adjusted: false,
         print_url: null,
         print_dirty: false,
         last_compute_seconds: 2.8,
@@ -377,6 +400,8 @@ export class DemoFilmLabApi implements FilmLabApi {
           latent_thumb_url: assets.latentThumbUrl,
           contact_url: assets.contactUrl,
           contact_thumb_url: assets.contactThumbUrl,
+          baseline_contact_url: assets.contactUrl,
+          is_adjusted: false,
           print_url: isPrint ? assets.contactUrl : null,
           print_dirty: false,
           last_compute_seconds: 3.1,
@@ -392,6 +417,7 @@ export class DemoFilmLabApi implements FilmLabApi {
         stock_locked: true,
         exposure_rating: rating,
         process_mode: processMode,
+        auto_exposure: true,
         auto_created: false,
         raw_purged: false,
         created_at: `${spec.date.replace(" ", "T")}Z`,
@@ -408,6 +434,7 @@ export class DemoFilmLabApi implements FilmLabApi {
         stock_locked: false,
         exposure_rating: "box",
         process_mode: "normal",
+        auto_exposure: true,
         auto_created: false,
         raw_purged: false,
         created_at: "2026-12-03T08:00:00Z",
@@ -421,6 +448,7 @@ export class DemoFilmLabApi implements FilmLabApi {
         stock_locked: true,
         exposure_rating: "over_2_3",
         process_mode: "normal",
+        auto_exposure: true,
         auto_created: false,
         raw_purged: false,
         created_at: "2026-12-01T16:10:00Z",
@@ -434,6 +462,7 @@ export class DemoFilmLabApi implements FilmLabApi {
         stock_locked: true,
         exposure_rating: "box",
         process_mode: "normal",
+        auto_exposure: true,
         auto_created: false,
         raw_purged: false,
         created_at: "2026-12-02T20:10:00Z",
@@ -468,6 +497,7 @@ export class DemoFilmLabApi implements FilmLabApi {
         stock_locked: true,
         exposure_rating: "box",
         process_mode: "push_1",
+        auto_exposure: true,
         auto_created: false,
         raw_purged: false,
         created_at: "2026-11-28T14:10:00Z",
@@ -582,6 +612,7 @@ export class DemoFilmLabApi implements FilmLabApi {
       stock_locked: r.stock_locked,
       exposure_rating: r.exposure_rating,
       process_mode: r.process_mode,
+      auto_exposure: r.auto_exposure,
       auto_created: r.auto_created,
       raw_purged: r.raw_purged,
       created_at: r.created_at,
@@ -665,6 +696,7 @@ export class DemoFilmLabApi implements FilmLabApi {
       stock_locked: Boolean(input.default_stock),
       exposure_rating: "box",
       process_mode: "normal",
+      auto_exposure: input.auto_exposure ?? true,
       auto_created: false,
       raw_purged: false,
       created_at: new Date().toISOString(),
@@ -725,10 +757,12 @@ export class DemoFilmLabApi implements FilmLabApi {
     const nextProcess: ProcessMode = meta.supportsPushProcess
       ? (parsed.process_mode ?? roll.process_mode)
       : "normal";
+    const nextAutoExposure = parsed.auto_exposure ?? roll.auto_exposure;
     roll.default_stock = chosenStock;
     roll.stock_locked = true;
     roll.exposure_rating = nextRating;
     roll.process_mode = nextProcess;
+    roll.auto_exposure = nextAutoExposure;
     this.modalStatus.health_state = "active";
     this.modalStatus.active_containers = Math.min(4, roll.frames.length);
 
@@ -740,6 +774,7 @@ export class DemoFilmLabApi implements FilmLabApi {
         stock: chosenStock,
         exposure_rating: nextRating,
         process_mode: nextProcess,
+        auto_exposure: nextAutoExposure,
       });
       const assets = renderFrameAssets(f.scene, f.params, f.width, f.height, false);
       f.contact_url = assets.contactUrl;
@@ -779,10 +814,12 @@ export class DemoFilmLabApi implements FilmLabApi {
     const nextProcess: ProcessMode = meta.supportsPushProcess
       ? (opts?.process_mode ?? roll.process_mode)
       : "normal";
+    const nextAutoExposure = opts?.auto_exposure ?? roll.auto_exposure;
     roll.default_stock = stock;
     roll.stock_locked = true;
     roll.exposure_rating = nextRating;
     roll.process_mode = nextProcess;
+    roll.auto_exposure = nextAutoExposure;
     this.modalStatus.health_state = "active";
     this.modalStatus.active_containers = Math.min(4, roll.frames.length);
     await wait(500);
@@ -790,14 +827,18 @@ export class DemoFilmLabApi implements FilmLabApi {
     for (const f of roll.frames) {
       if (scope === "unprinted" && f.status === "print_ready") continue;
       f.params = normalizeDarkroomParams({
-        ...f.params,
         stock,
         exposure_rating: nextRating,
         process_mode: nextProcess,
+        lens_filter: { diffusion: "none", color_temp: "none" },
+        exposure_ev: 0.0,
+        auto_exposure: nextAutoExposure,
       });
       const assets = renderFrameAssets(f.scene, f.params, f.width, f.height, false);
       f.contact_url = assets.contactUrl;
       f.contact_thumb_url = assets.contactThumbUrl;
+      f.baseline_contact_url = assets.contactUrl;
+      f.is_adjusted = false;
       f.render_generation += 1;
       f.print_url = null;
       f.print_dirty = false;
@@ -879,11 +920,24 @@ export class DemoFilmLabApi implements FilmLabApi {
         this.modalStatus.health_state = "active";
         this.modalStatus.active_containers = 1;
         await wait(380);
-        const norm = normalizeDarkroomParams(rawParams);
+        if (!f.baseline_contact_url && !isFrameParamsAdjusted(f.params) && f.contact_url) {
+          f.baseline_contact_url = f.contact_url;
+        }
+        const norm = normalizeDarkroomParams({
+          ...rawParams,
+          lens_filter: {
+            diffusion: rawParams.lens_filter.diffusion,
+            color_temp: "none",
+          },
+        });
         f.params = norm;
+        f.is_adjusted = isFrameParamsAdjusted(norm);
         const assets = renderFrameAssets(f.scene, norm, f.width, f.height, false);
         f.contact_url = assets.contactUrl;
         f.contact_thumb_url = assets.contactThumbUrl;
+        if (!f.baseline_contact_url && !f.is_adjusted) {
+          f.baseline_contact_url = assets.contactUrl;
+        }
         f.render_generation += 1;
         if (f.print_url) {
           f.print_dirty = true;
@@ -982,6 +1036,7 @@ export class DemoFilmLabApi implements FilmLabApi {
           stock_locked: roll.stock_locked,
           exposure_rating: roll.exposure_rating,
           process_mode: roll.process_mode,
+          auto_exposure: roll.auto_exposure,
           auto_created: true,
           raw_purged: false,
           created_at: new Date().toISOString(),
@@ -1956,6 +2011,126 @@ export class DemoFilmLabApi implements FilmLabApi {
       (j) => j.kind === "test_strip" && j.frame_id === frameId
     );
     return (matches[matches.length - 1] as BackgroundJobRecord<TestStripResponse>) ?? null;
+  }
+
+  async startEvBracketJob(
+    frameId: string,
+    opts?: { ev_stops?: number[]; diffusion?: DiffusionFilterId }
+  ): Promise<BackgroundJobRecord<EvBracketResponse>> {
+    this.assertNotHalted();
+    const roll = this.rolls.find((r) => r.frames.some((f) => f.id === frameId));
+    const frame = roll?.frames.find((f) => f.id === frameId);
+    if (!roll || !frame) throw new Error("Frame not found");
+    if (roll.raw_purged) throw new Error("RAW purged");
+
+    const effDiffusion: DiffusionFilterId = opts?.diffusion ?? frame.params.lens_filter.diffusion;
+    const rawStops = opts?.ev_stops?.length ? opts.ev_stops : [...DEFAULT_EV_BRACKET_STOPS];
+    const allEvs = Array.from(
+      new Set([
+        0.0,
+        ...rawStops.map((s) => Math.round(Math.max(-2.0, Math.min(2.0, s)) * 10) / 10),
+      ])
+    ).sort((a, b) => a - b);
+
+    await wait(360);
+    const variants: EvBracketVariantResult[] = allEvs.map((ev) => {
+      const norm = normalizeDarkroomParams({
+        stock: frame.params.stock,
+        exposure_rating: frame.params.exposure_rating,
+        process_mode: frame.params.process_mode,
+        lens_filter: { diffusion: effDiffusion, color_temp: "none" },
+        exposure_ev: ev,
+      });
+      const isBase = Math.abs(ev) < 0.05;
+      const assets =
+        isBase && effDiffusion === "none" && frame.baseline_contact_url
+          ? { contactUrl: frame.baseline_contact_url }
+          : renderFrameAssets(frame.scene, norm, frame.width, frame.height, false);
+      const evTenths = Math.round(ev * 10);
+      const vkey = `${norm.stock}__${norm.exposure_rating}__${norm.process_mode}__ev${evTenths >= 0 ? "p" : "m"}${Math.abs(evTenths)}__${effDiffusion}__none`;
+      return {
+        exposure_ev: ev,
+        diffusion: effDiffusion,
+        is_baseline: isBase,
+        variant_key: vkey,
+        image_url: assets.contactUrl ?? "",
+        cached: isBase,
+        compute_seconds: isBase ? 0 : 0.9,
+      };
+    });
+
+    const resp: EvBracketResponse = {
+      frame_id: frame.id,
+      frame_number: frame.frame_number,
+      stock: frame.params.stock,
+      diffusion: effDiffusion,
+      width: frame.width > frame.height ? 1200 : 800,
+      height: frame.width > frame.height ? 800 : 1200,
+      variants,
+    };
+    const now = new Date().toISOString();
+    const rec: BackgroundJobRecord<EvBracketResponse> = {
+      id: `demo-brk-${frameId}-${Date.now()}`,
+      kind: "ev_bracket",
+      roll_id: roll.id,
+      frame_id: frameId,
+      status: "succeeded",
+      progress_done: variants.length,
+      progress_total: variants.length,
+      result: resp,
+      error_message: null,
+      created_at: now,
+      updated_at: now,
+    };
+    this.demoJobs.set(rec.id, rec);
+    return rec;
+  }
+
+  async getLatestEvBracketJob(
+    frameId: string
+  ): Promise<BackgroundJobRecord<EvBracketResponse> | null> {
+    const matches = Array.from(this.demoJobs.values()).filter(
+      (j) => j.kind === "ev_bracket" && j.frame_id === frameId
+    );
+    return (matches[matches.length - 1] as BackgroundJobRecord<EvBracketResponse>) ?? null;
+  }
+
+  async applyEvBracket(frameId: string, payload: EvBracketApplyInput): Promise<FrameRecord> {
+    this.assertNotHalted();
+    for (const r of this.rolls) {
+      const f = r.frames.find((x) => x.id === frameId);
+      if (f) {
+        if (!f.baseline_contact_url && !isFrameParamsAdjusted(f.params) && f.contact_url) {
+          f.baseline_contact_url = f.contact_url;
+        }
+        const evRounded = Math.abs(payload.exposure_ev) < 0.05 ? 0 : Math.round(payload.exposure_ev * 10) / 10;
+        const norm = normalizeDarkroomParams({
+          stock: f.params.stock,
+          exposure_rating: f.params.exposure_rating,
+          process_mode: f.params.process_mode,
+          lens_filter: { diffusion: payload.diffusion, color_temp: "none" },
+          exposure_ev: evRounded,
+        });
+        f.params = norm;
+        f.is_adjusted = isFrameParamsAdjusted(norm);
+        const assets = renderFrameAssets(f.scene, norm, f.width, f.height, false);
+        f.contact_url =
+          evRounded === 0 && payload.diffusion === "none" && f.baseline_contact_url
+            ? f.baseline_contact_url
+            : assets.contactUrl;
+        f.contact_thumb_url = assets.contactThumbUrl;
+        f.render_generation += 1;
+        if (f.print_url) {
+          f.print_dirty = true;
+          f.status = "print_dirty";
+        } else {
+          f.status = "contact_ready";
+        }
+        const { scene: _scene, ...rest } = f;
+        return { ...rest };
+      }
+    }
+    throw new Error("Frame not found");
   }
 
   async startVaultImportJob(

@@ -14,6 +14,7 @@ from app.schemas import (
     FrameRecord,
     RollDetail,
     RollSummary,
+    is_frame_params_adjusted,
 )
 
 _EXIF_DATE_PREFIX_RE = re.compile(r"^(\d{4}):(\d{2}):(\d{2})(.*)$")
@@ -97,6 +98,12 @@ def serialize_frame(frame: Frame) -> FrameRecord:
         if frame.print_relpath
         else None
     )
+    baseline_contact_url = (
+        f"/api/v1/frames/{frame.id}/contact-baseline?v={frame.baseline_generation or 1}"
+        if frame.baseline_contact_relpath
+        else None
+    )
+    is_adjusted = is_frame_params_adjusted(params)
     return FrameRecord(
         id=frame.id,
         roll_id=frame.roll_id,
@@ -121,6 +128,8 @@ def serialize_frame(frame: Frame) -> FrameRecord:
         latent_thumb_url=latent_thumb_url,
         contact_url=contact_url,
         contact_thumb_url=contact_thumb_url,
+        baseline_contact_url=baseline_contact_url,
+        is_adjusted=is_adjusted,
         print_url=print_url,
         print_dirty=frame.print_dirty,
         last_compute_seconds=frame.last_compute_seconds,
@@ -153,6 +162,7 @@ def serialize_roll_summary(roll: Roll) -> RollSummary:
         stock_locked=roll.stock_locked,
         exposure_rating=roll.exposure_rating,  # type: ignore[arg-type]
         process_mode=roll.process_mode,  # type: ignore[arg-type]
+        auto_exposure=bool(roll.auto_exposure),
         auto_created=roll.auto_created,
         raw_purged=roll.raw_purged,
         created_at=to_utc_iso_z(roll.created_at),

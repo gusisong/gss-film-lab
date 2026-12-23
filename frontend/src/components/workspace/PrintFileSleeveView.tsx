@@ -3,7 +3,7 @@ import { ChinaRedSlash } from "../ChinaRedSlash";
 import { StripSlot } from "../FilmStripModal";
 import { HoldToEnlargeButton } from "../HoldToEnlargeButton";
 import { IconDevTank, IconPlus, IconPrinterNote } from "../icons/EtchedIcons";
-import { RollDetail, StockMeta } from "../../types/api";
+import { RollDetail, StockMeta, isFrameAdjusted } from "../../types/api";
 import { blurActiveElement } from "../../utils/dom";
 import { playMechanicalSound } from "../../utils/mechanicalAudio";
 import { PilotLampState } from "../../utils/taskIndicators";
@@ -271,6 +271,7 @@ export function PrintFileSleeveView({
                         const isCulled = !frame.selected_for_print;
                         const isPrintReady = frame.status === "print_ready" && !frame.print_dirty;
                         const isDirty = frame.print_dirty || frame.status === "print_dirty";
+                        const isAdjusted = isFrameAdjusted(frame);
                         const isEmerging = !!emergingIds[frame.id];
                         const isPortrait = frame.height > frame.width;
 
@@ -335,6 +336,15 @@ export function PrintFileSleeveView({
                               />
                             )}
                             {isCulled && <ChinaRedSlash />}
+                            {isAdjusted && !isReDeveloping && (
+                              <span
+                                className="punch-adj mono"
+                                data-testid={`sleeve-adj-${frame.frame_number}`}
+                                aria-label="Adjusted"
+                              >
+                                ±
+                              </span>
+                            )}
                             {(isPrintReady || isDirty) && (
                               <>
                                 <span className="crop-reticle tl" aria-hidden="true" />

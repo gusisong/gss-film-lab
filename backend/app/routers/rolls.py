@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import json
 import re
+import shutil
 from datetime import datetime
 from pathlib import Path
 
@@ -29,6 +30,7 @@ from app.schemas import (
     DeleteRawRequest,
     DeleteRollRequest,
     DevelopRollRequest,
+    LensFilterParams,
     RollDetail,
     RollSummary,
     UpdateRollRequest,
@@ -127,6 +129,7 @@ def create_roll(
         title=payload.title.strip(),
         default_stock=payload.default_stock or "kodak_portra_160",
         stock_locked=False,
+        auto_exposure=True if payload.auto_exposure is None else bool(payload.auto_exposure),
     )
     db.add(roll)
     db.commit()
@@ -253,10 +256,16 @@ def develop_roll(
         process_mode=req_process,  # type: ignore[arg-type]
     ).normalized()
 
+    req_auto_exposure = (
+        bool(roll.auto_exposure)
+        if payload.auto_exposure is None
+        else bool(payload.auto_exposure)
+    )
     roll.default_stock = norm_roll.stock
     roll.stock_locked = True
     roll.exposure_rating = norm_roll.exposure_rating
     roll.process_mode = norm_roll.process_mode
+    roll.auto_exposure = req_auto_exposure
     db.commit()
 
     targets = [
@@ -285,6 +294,7 @@ def develop_roll(
                 "stock": norm_roll.stock,
                 "exposure_rating": norm_roll.exposure_rating,
                 "process_mode": norm_roll.process_mode,
+                "auto_exposure": req_auto_exposure,
             }
         ).normalized()
         queue.enqueue(
@@ -327,22 +337,36 @@ def apply_stock_to_roll(
         process_mode=req_process,  # type: ignore[arg-type]
     ).normalized()
 
+    req_auto_exposure = (
+        bool(roll.auto_exposure)
+        if payload.auto_exposure is None
+        else bool(payload.auto_exposure)
+    )
     roll.default_stock = norm_roll.stock
     roll.stock_locked = True
     roll.exposure_rating = norm_roll.exposure_rating
     roll.process_mode = norm_roll.process_mode
+    roll.auto_exposure = req_auto_exposure
 
     targets = [
         f for f in sorted(roll.frames, key=lambda x: x.frame_index) if f.raw_relpath
     ]
     for frame in targets:
-        for rel in (frame.print_relpath, frame.print_35mm_relpath, frame.recipe_relpath):
+        for rel in (
+            frame.print_relpath,
+            frame.print_35mm_relpath,
+            frame.recipe_relpath,
+            frame.baseline_contact_relpath,
+        ):
             if rel:
                 with contextlib.suppress(FileNotFoundError):
                     (settings.data_root / rel).unlink()
         if frame.print_relpath:
             unlink_cached_borders(settings.data_root / frame.print_relpath)
         remove_immich_print_hardlink(settings, roll.slug, frame.frame_number)
+        shutil.rmtree(settings.rolls_dir / roll.slug / "brackets" / frame.id, ignore_errors=True)
+        frame.baseline_contact_relpath = None
+        frame.baseline_generation = 0
         frame.print_relpath = None
         frame.print_35mm_relpath = None
         frame.recipe_relpath = None
@@ -366,13 +390,14 @@ def apply_stock_to_roll(
         else None
     )
     for frame in targets:
-        current = DarkroomParams.model_validate(json.loads(frame.params_json))
-        updated = current.model_copy(
-            update={
-                "stock": norm_roll.stock,
-                "exposure_rating": norm_roll.exposure_rating,
-                "process_mode": norm_roll.process_mode,
-            }
+        # Clean reset: wipe per-frame EV/BPM/WB retouch so the new stock anchors a pure A/B baseline.
+        updated = DarkroomParams(
+            stock=norm_roll.stock,
+            exposure_rating=norm_roll.exposure_rating,
+            process_mode=norm_roll.process_mode,
+            lens_filter=LensFilterParams(diffusion="none", color_temp="none"),
+            exposure_ev=0.0,
+            auto_exposure=req_auto_exposure,
         ).normalized()
         queue.enqueue(
             frame_id=frame.id,
@@ -595,6 +620,7 @@ async def ai_recommend_roll_stocks(
             ordered_frames,
             sheets,
             scene_telemetry=scene_telemetry,
+            auto_exposure=bool(roll.auto_exposure),
         )
     except AiAdvisorError as exc:
         raise HTTPException(

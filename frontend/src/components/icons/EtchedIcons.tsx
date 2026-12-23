@@ -483,3 +483,38 @@ export function IconDeviceUpload({ size = 16, className, ...rest }: EtchedIconPr
     </svg>
   );
 }
+
+/** Tier 1: Stepped EV Exposure Bracket (overlapping darkroom f-stop frames) */
+export function IconBracket({ size = 16, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <rect x="2.25" y="5.75" width="8.5" height="9.5" />
+      <polyline points="5.25 5.75 5.25 3.75 13.5 3.75 13.5 12.25 10.75 12.25" />
+      <polyline points="8.25 3.75 8.25 2 15.75 2 15.75 9.75 13.5 9.75" />
+      <line x1="4.75" y1="10.5" x2="8.25" y2="10.5" />
+      <line x1="6.5" y1="8.75" x2="6.5" y2="12.25" />
+    </svg>
+  );
+}
+
+/** Tier 1: Soft-diffusion Black Pro-Mist lens filter rings */
+export function IconBpmFilter({ size = 16, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <circle cx="9" cy="9" r="6.25" />
+      <circle cx="9" cy="9" r="3.1" strokeDasharray="1.6 1.8" />
+      <rect x="8.25" y="8.25" width="1.5" height="1.5" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+/** Tier 1: Split A/B baseline comparison emblem */
+export function IconCompareAB({ size = 15, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <rect x="2.5" y="3.5" width="13" height="11" />
+      <line x1="9" y1="2" x2="9" y2="16" />
+      <path d="M2.5 3.5H9V14.5H2.5Z" fill="currentColor" fillOpacity="0.28" stroke="none" />
+    </svg>
+  );
+}

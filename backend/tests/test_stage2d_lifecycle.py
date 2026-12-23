@@ -138,7 +138,7 @@ def test_reroll_sanitizes_filters_purges_prints_and_respects_raw_purged(
     assert list((test_settings.rolls_dir / roll_slug / "prints").glob("*")) != []
     assert list((test_settings.immich_prints_dir / roll_slug).glob("*")) != []
 
-    # RE-ROLL whole roll to B&W Tri-X 400 (must immediately return queued/cleared state, clear 80a, keep bpm_1_8 & +0.4 EV)
+    # RE-ROLL whole roll to B&W Tri-X 400 (must immediately return queued/cleared state and wipe per-frame EV/BPM/WB + baseline)
     reroll_resp = client.post(
         f"/api/v1/rolls/{roll['id']}/apply-stock",
         json={
@@ -172,8 +172,10 @@ def test_reroll_sanitizes_filters_purges_prints_and_respects_raw_purged(
     assert not (test_settings.immich_prints_dir / roll_slug).exists()
     assert a1["params"]["stock"] == "kodak_trix_400"
     assert a1["params"]["lens_filter"]["color_temp"] == "none"
-    assert a1["params"]["lens_filter"]["diffusion"] == "bpm_1_8"
-    assert a1["params"]["exposure_ev"] == 0.4
+    assert a1["params"]["lens_filter"]["diffusion"] == "none"
+    assert a1["params"]["exposure_ev"] == 0.0
+    assert a1["is_adjusted"] is False
+    assert a1["baseline_contact_url"] is not None
 
     # Purge raw -> RE-ROLL returns 409 Conflict
     client.request("DELETE", f"/api/v1/rolls/{roll['id']}/raw", json={"confirm": True})

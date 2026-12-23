@@ -1,10 +1,17 @@
 import {
   CSSProperties,
   PointerEvent as ReactPointerEvent,
+  useCallback,
   useEffect,
   useRef,
+  useState,
 } from "react";
-import { DarkroomParams, normalizeDarkroomParams } from "../types/api";
+import {
+  DarkroomParams,
+  DiffusionFilterId,
+  EV_THIRD_STOP_TICKS,
+  normalizeDarkroomParams,
+} from "../types/api";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
 
 export function paramsEqual(a: DarkroomParams, b: DarkroomParams): boolean {
@@ -309,6 +316,467 @@ export function VernierEvDial({
         style={{ left: `${pct}%` }}
         aria-hidden="true"
       />
+    </div>
+  );
+}
+
+const EV_WHEEL_STEP_PX = 40;
+const EV_WHEEL_BOUNDARY_LIMIT_PX = 24;
+const EV_WHEEL_BOUNDARY_DAMPING_K = 52;
+
+function findNearestEvTickIndex(ev: number): number {
+  let bestIdx = 6; // 0.0
+  let bestDist = Number.POSITIVE_INFINITY;
+  EV_THIRD_STOP_TICKS.forEach((tick, idx) => {
+    const dist = Math.abs(tick - ev);
+    if (dist < bestDist) {
+      bestDist = dist;
+      bestIdx = idx;
+    }
+  });
+  return bestIdx;
+}
+
+function formatEvTickLabel(ev: number): string {
+  if (Math.abs(ev) < 0.01) return "0";
+  const isInt = Math.abs(ev - Math.round(ev)) < 0.01;
+  if (isInt) {
+    return ev > 0 ? `+${Math.round(ev)}` : `${Math.round(ev)}`;
+  }
+  return ev > 0 ? `+${ev.toFixed(1)}` : ev.toFixed(1);
+}
+
+/**
+ * Tactile Leica-inspired rolling knurled EV wheel (1/3 EV detents, fixed red triangle index).
+ */
+export function KnurledEvWheel({
+  value,
+  disabled,
+  onChange,
+}: {
+  value: number;
+  disabled?: boolean;
+  onChange: (ev: number) => void;
+}) {
+  const maxIdx = EV_THIRD_STOP_TICKS.length - 1;
+  const activeIdx = findNearestEvTickIndex(value);
+  const minTranslateX = -maxIdx * EV_WHEEL_STEP_PX;
+
+  const [isDragging, setIsDragging] = useState(false);
+
+  const stripRef = useRef<HTMLDivElement | null>(null);
+  const sheenRef = useRef<HTMLDivElement | null>(null);
+  const currentXRef = useRef<number>(-activeIdx * EV_WHEEL_STEP_PX);
+  const animRafRef = useRef<number | null>(null);
+  const lastTapRef = useRef<number>(0);
+  const valueRef = useRef<number>(value);
+  valueRef.current = value;
+
+  const dragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    baseTranslateX: number;
+    samples: Array<{ x: number; t: number }>;
+    moved: boolean;
+    lastDetentIdx: number;
+  } | null>(null);
+
+  const cancelAnim = useCallback(() => {
+    if (animRafRef.current !== null) {
+      cancelAnimationFrame(animRafRef.current);
+      animRafRef.current = null;
+    }
+  }, []);
+
+  const setStripPosition = useCallback((x: number) => {
+    currentXRef.current = x;
+    if (stripRef.current) {
+      stripRef.current.style.transform = `translate3d(${x.toFixed(2)}px, 0, 0)`;
+    }
+    if (sheenRef.current) {
+      sheenRef.current.style.backgroundPositionX = `${(x * 0.35).toFixed(2)}px`;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (dragRef.current || animRafRef.current !== null) return;
+    setStripPosition(-activeIdx * EV_WHEEL_STEP_PX);
+  }, [activeIdx, setStripPosition]);
+
+  useEffect(() => () => cancelAnim(), [cancelAnim]);
+
+  const commitIndex = useCallback(
+    (rawIdx: number) => {
+      const clamped = Math.max(0, Math.min(maxIdx, Math.round(rawIdx)));
+      const nextEv = EV_THIRD_STOP_TICKS[clamped];
+      if (Math.abs(nextEv - valueRef.current) >= 0.01) {
+        onChange(nextEv);
+      }
+      return clamped;
+    },
+    [maxIdx, onChange]
+  );
+
+  const runBallDetentSnap = useCallback(
+    (targetIdx: number, directionSign: number) => {
+      cancelAnim();
+      const clampedIdx = commitIndex(targetIdx);
+      const targetX = -clampedIdx * EV_WHEEL_STEP_PX;
+      const startX = currentXRef.current;
+
+      if (prefersReducedMotion() || Math.abs(targetX - startX) < 0.25) {
+        setStripPosition(targetX);
+        return;
+      }
+
+      const dir =
+        directionSign !== 0 ? Math.sign(directionSign) : Math.sign(targetX - startX) || 1;
+      const overshootX = targetX + dir * 1.6;
+      const durationMs = 140;
+      const t0 = performance.now();
+
+      const tick = (now: number) => {
+        const p = Math.min(1, (now - t0) / durationMs);
+        let nextX: number;
+        if (p < 0.46) {
+          const k = p / 0.46;
+          nextX = startX + (overshootX - startX) * (1 - Math.pow(1 - k, 2));
+        } else {
+          const k = (p - 0.46) / 0.54;
+          nextX = overshootX + (targetX - overshootX) * (1 - Math.pow(1 - k, 3));
+        }
+        setStripPosition(nextX);
+        if (p < 1) {
+          animRafRef.current = requestAnimationFrame(tick);
+        } else {
+          animRafRef.current = null;
+          setStripPosition(targetX);
+        }
+      };
+
+      animRafRef.current = requestAnimationFrame(tick);
+    },
+    [cancelAnim, commitIndex, setStripPosition]
+  );
+
+  const handlePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (disabled) return;
+    cancelAnim();
+    const now = performance.now();
+    if (now - lastTapRef.current < 280) {
+      lastTapRef.current = 0;
+      playMechanicalSound("detent");
+      runBallDetentSnap(6, Math.sign(6 - activeIdx));
+      return;
+    }
+    lastTapRef.current = now;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const startDetent = Math.max(
+      0,
+      Math.min(maxIdx, Math.round(-currentXRef.current / EV_WHEEL_STEP_PX))
+    );
+    dragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      baseTranslateX: currentXRef.current,
+      samples: [{ x: e.clientX, t: now }],
+      moved: false,
+      lastDetentIdx: startDetent,
+    };
+    setIsDragging(true);
+  };
+
+  const handlePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const state = dragRef.current;
+    if (!state || state.pointerId !== e.pointerId || disabled) return;
+
+    const now = performance.now();
+    state.samples.push({ x: e.clientX, t: now });
+    if (state.samples.length > 4) state.samples.shift();
+
+    const totalDx = e.clientX - state.startX;
+    if (Math.abs(totalDx) > 4) {
+      state.moved = true;
+    }
+
+    const rawX = state.baseTranslateX + totalDx;
+    let visualX = rawX;
+    if (rawX > 0) {
+      visualX = EV_WHEEL_BOUNDARY_LIMIT_PX * Math.tanh(rawX / EV_WHEEL_BOUNDARY_DAMPING_K);
+    } else if (rawX < minTranslateX) {
+      const over = minTranslateX - rawX;
+      visualX =
+        minTranslateX - EV_WHEEL_BOUNDARY_LIMIT_PX * Math.tanh(over / EV_WHEEL_BOUNDARY_DAMPING_K);
+    }
+
+    const nearestIdx = Math.max(0, Math.min(maxIdx, Math.round(-visualX / EV_WHEEL_STEP_PX)));
+    if (nearestIdx !== state.lastDetentIdx) {
+      state.lastDetentIdx = nearestIdx;
+      playMechanicalSound("detent");
+      if (typeof navigator !== "undefined" && navigator.vibrate) {
+        navigator.vibrate(5);
+      }
+    }
+
+    setStripPosition(visualX);
+  };
+
+  const finishDrag = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const state = dragRef.current;
+    if (!state || state.pointerId !== e.pointerId) return;
+    dragRef.current = null;
+    setIsDragging(false);
+
+    if (!state.moved) {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const relX = e.clientX - rect.left - rect.width / 2;
+      if (Math.abs(relX) > 22) {
+        const nextIdx = Math.max(0, Math.min(maxIdx, activeIdx + (relX > 0 ? 1 : -1)));
+        if (nextIdx !== activeIdx) playMechanicalSound("detent");
+        runBallDetentSnap(nextIdx, relX > 0 ? -1 : 1);
+      } else {
+        runBallDetentSnap(activeIdx, 0);
+      }
+      return;
+    }
+
+    let vPerFrame = 0;
+    const s = state.samples;
+    if (s.length >= 2) {
+      const recent = s.slice(-3);
+      const dt = recent[recent.length - 1].t - recent[0].t;
+      const sinceLast = performance.now() - recent[recent.length - 1].t;
+      if (dt > 0 && sinceLast < 85) {
+        vPerFrame = ((recent[recent.length - 1].x - recent[0].x) / dt) * 16.67;
+      }
+    }
+
+    // Heavier mechanical gear oil damping (0.78) so the wheel never feels slippery.
+    if (Math.abs(vPerFrame) > 1.2 && !prefersReducedMotion()) {
+      let x = currentXRef.current;
+      let v = Math.max(-14, Math.min(14, vPerFrame));
+      let lastDetent = state.lastDetentIdx;
+
+      const stepMomentum = () => {
+        const outOfBounds = x > 0 || x < minTranslateX;
+        v *= outOfBounds ? 0.25 : 0.78;
+        x += v;
+
+        if (x > EV_WHEEL_BOUNDARY_LIMIT_PX) x = EV_WHEEL_BOUNDARY_LIMIT_PX;
+        if (x < minTranslateX - EV_WHEEL_BOUNDARY_LIMIT_PX) {
+          x = minTranslateX - EV_WHEEL_BOUNDARY_LIMIT_PX;
+        }
+
+        const nearest = Math.max(0, Math.min(maxIdx, Math.round(-x / EV_WHEEL_STEP_PX)));
+        if (nearest !== lastDetent) {
+          lastDetent = nearest;
+          playMechanicalSound("detent");
+          if (typeof navigator !== "undefined" && navigator.vibrate) {
+            navigator.vibrate(4);
+          }
+        }
+        setStripPosition(x);
+
+        const stopThresh = outOfBounds ? 0.75 : 0.5;
+        if (Math.abs(v) > stopThresh) {
+          animRafRef.current = requestAnimationFrame(stepMomentum);
+        } else {
+          animRafRef.current = null;
+          runBallDetentSnap(nearest, Math.sign(v) || 1);
+        }
+      };
+
+      animRafRef.current = requestAnimationFrame(stepMomentum);
+    } else {
+      const nearest = Math.max(
+        0,
+        Math.min(maxIdx, Math.round(-currentXRef.current / EV_WHEEL_STEP_PX))
+      );
+      runBallDetentSnap(nearest, Math.sign(vPerFrame));
+    }
+  };
+
+  return (
+    <div
+      role="slider"
+      tabIndex={disabled ? -1 : 0}
+      aria-label="EV"
+      aria-valuemin={-2}
+      aria-valuemax={2}
+      aria-valuenow={value}
+      aria-valuetext={formatEvTickLabel(value)}
+      data-no-drawer-drag="true"
+      className={`ev-wheel-window ${isDragging ? "is-dragging" : ""} ${disabled ? "is-disabled" : ""}`}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={finishDrag}
+      onPointerCancel={finishDrag}
+      onDoubleClick={() => {
+        if (!disabled) {
+          playMechanicalSound("detent");
+          runBallDetentSnap(6, 0);
+        }
+      }}
+      onKeyDown={(e) => {
+        if (disabled) return;
+        if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
+          e.preventDefault();
+          e.stopPropagation();
+          const next = Math.max(0, activeIdx - 1);
+          if (next !== activeIdx) playMechanicalSound("detent");
+          runBallDetentSnap(next, 1);
+        } else if (e.key === "ArrowRight" || e.key === "ArrowUp") {
+          e.preventDefault();
+          e.stopPropagation();
+          const next = Math.min(maxIdx, activeIdx + 1);
+          if (next !== activeIdx) playMechanicalSound("detent");
+          runBallDetentSnap(next, -1);
+        } else if (e.key === "0" || e.key === "Home") {
+          e.preventDefault();
+          e.stopPropagation();
+          playMechanicalSound("detent");
+          runBallDetentSnap(6, 0);
+        }
+      }}
+    >
+      <div ref={sheenRef} className="knurled-specular-sheen" aria-hidden="true" />
+      <span className="ev-wheel-index-tri" aria-hidden="true" />
+      <span className="ev-wheel-index-notch" aria-hidden="true" />
+      <div
+        ref={stripRef}
+        className="ev-wheel-strip"
+        style={{
+          transform: `translate3d(${-activeIdx * EV_WHEEL_STEP_PX}px, 0, 0)`,
+        }}
+      >
+        {EV_THIRD_STOP_TICKS.map((tick, idx) => {
+          const isZero = Math.abs(tick) < 0.01;
+          const isInt = Math.abs(tick - Math.round(tick)) < 0.01;
+          const isActive = idx === activeIdx;
+          return (
+            <span
+              key={tick}
+              className={`ev-wheel-slot mono ${isActive ? "is-active" : ""} ${
+                isZero ? "is-zero" : isInt ? "is-major" : ""
+              }`}
+              style={{ width: `${EV_WHEEL_STEP_PX}px` }}
+            >
+              <span className="ev-wheel-tick" aria-hidden="true" />
+              <span className="ev-wheel-num">{formatEvTickLabel(tick)}</span>
+            </span>
+          );
+        })}
+      </div>
+      <div className="knurled-drum-vignette" aria-hidden="true" />
+    </div>
+  );
+}
+
+/**
+ * Tactile anodized dark-chrome 3-position mechanical switch for Black Pro-Mist optical filters.
+ */
+export function OpticalFilterSwitch({
+  options,
+  value,
+  disabled,
+  onChange,
+}: {
+  options: readonly SegOption<DiffusionFilterId>[];
+  value: DiffusionFilterId;
+  disabled?: boolean;
+  onChange: (next: DiffusionFilterId) => void;
+}) {
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const draggingRef = useRef(false);
+  const activeIdx = Math.max(
+    0,
+    options.findIndex((opt) => opt.id === value)
+  );
+  const isEngaged = value !== "none";
+
+  const pickIndexFromClientX = (clientX: number) => {
+    const el = trackRef.current;
+    if (!el || disabled) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const ratio = Math.max(0, Math.min(0.9999, (clientX - rect.left) / rect.width));
+    const idx = Math.min(options.length - 1, Math.floor(ratio * options.length));
+    const opt = options[idx];
+    if (opt && opt.id !== value) {
+      playMechanicalSound("switch");
+      if (typeof navigator !== "undefined" && navigator.vibrate) {
+        navigator.vibrate(6);
+      }
+      onChange(opt.id);
+    }
+  };
+
+  const style = {
+    "--seg-count": options.length,
+    "--seg-index": activeIdx,
+  } as CSSProperties;
+
+  return (
+    <div
+      ref={trackRef}
+      role="radiogroup"
+      aria-label="BPM"
+      data-no-drawer-drag="true"
+      className={`optical-switch-track ${isEngaged ? "is-engaged" : ""} ${
+        disabled ? "is-disabled" : ""
+      }`}
+      style={style}
+      onPointerDown={(e) => {
+        if (disabled) return;
+        draggingRef.current = true;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        pickIndexFromClientX(e.clientX);
+      }}
+      onPointerMove={(e) => {
+        if (!draggingRef.current || disabled || !e.currentTarget.hasPointerCapture(e.pointerId)) {
+          return;
+        }
+        pickIndexFromClientX(e.clientX);
+      }}
+      onPointerUp={() => {
+        draggingRef.current = false;
+      }}
+      onPointerCancel={() => {
+        draggingRef.current = false;
+      }}
+    >
+      <div className="optical-switch-detents" aria-hidden="true">
+        {options.map((opt) => (
+          <span key={opt.id} className="optical-switch-dot" />
+        ))}
+      </div>
+      <span className="optical-switch-thumb" aria-hidden="true">
+        <span className="optical-switch-grip left" />
+        <span className="optical-switch-pilot" />
+        <span className="optical-switch-grip right" />
+      </span>
+      {options.map((opt) => {
+        const active = value === opt.id;
+        return (
+          <button
+            key={opt.id}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            disabled={disabled}
+            className={`optical-switch-btn mono ${active ? "is-active" : ""}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (opt.id !== value && !disabled) {
+                playMechanicalSound("switch");
+                onChange(opt.id);
+              }
+            }}
+          >
+            {opt.label}
+          </button>
+        );
+      })}
     </div>
   );
 }
