@@ -20,6 +20,7 @@ import {
   BackgroundJobKind,
   BackgroundJobRecord,
   DarkroomParams,
+  EvBracketApplyInput,
   ExposureRating,
   FrameRecord,
   ModalStatusResponse,
@@ -586,7 +587,7 @@ export function App() {
     rollId: string,
     stock: StockId,
     scope: "all" | "unprinted",
-    opts?: { exposure_rating?: ExposureRating; process_mode?: ProcessMode }
+    opts?: { exposure_rating?: ExposureRating; process_mode?: ProcessMode; auto_exposure?: boolean }
   ) => {
     const epoch = navigationEpochRef.current;
     const updated = await filmLabApi.applyRollStock(rollId, stock, scope, opts);
@@ -645,10 +646,24 @@ export function App() {
     await refreshGlobals();
   };
 
+  const handleApplyEvBracket = async (frame: FrameRecord, payload: EvBracketApplyInput) => {
+    const targetId = activeRoll?.id ?? null;
+    const epoch = navigationEpochRef.current;
+    const updated = await filmLabApi.applyEvBracket(frame.id, payload);
+    if (navigationEpochRef.current === epoch && activeRollIdRef.current === targetId) {
+      setActiveRoll((prev) => {
+        if (!prev || prev.id !== targetId) return prev;
+        const frames = prev.frames.map((f) => (f.id === updated.id ? updated : f));
+        return { ...prev, frames };
+      });
+    }
+    await refreshGlobals();
+  };
+
   const handleApplyRollStock = async (
     stock: StockId,
     scope: "all" | "unprinted",
-    opts?: { exposure_rating?: ExposureRating; process_mode?: ProcessMode }
+    opts?: { exposure_rating?: ExposureRating; process_mode?: ProcessMode; auto_exposure?: boolean }
   ) => {
     if (!activeRoll) return;
     const targetId = activeRoll.id;
@@ -776,6 +791,7 @@ export function App() {
             onDeleteRoll={handleDeleteRoll}
             onDevelopRoll={handleDevelopRoll}
             onReproofFrame={handleReproofFrame}
+            onApplyEvBracket={handleApplyEvBracket}
             onApplyRollStock={handleApplyRollStock}
             onPrintRoll={handlePrintRoll}
             onDeleteRollRaw={handleDeleteRollRaw}

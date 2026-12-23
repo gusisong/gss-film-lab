@@ -6,6 +6,8 @@ import asyncio
 import concurrent.futures
 import json
 import logging
+import os
+import shutil
 import time
 from pathlib import Path
 from uuid import uuid4
@@ -16,7 +18,7 @@ from sqlalchemy.orm import Session, selectinload, sessionmaker
 
 from app.config import Settings
 from app.models import BackgroundJob, Frame, RenderBatch, RenderJob, Roll, UploadSession
-from app.schemas import STOCK_CATALOG, DarkroomParams
+from app.schemas import STOCK_CATALOG, DarkroomParams, is_frame_params_adjusted
 from app.services.border import (
     BorderRunner,
     expected_35mm_path,
@@ -51,6 +53,40 @@ from app.services.storage import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _preserve_or_link_baseline(src_path: Path, baseline_path: Path) -> None:
+    """Create a zero-copy hardlink (with copy2 fallback) preserving the original contact JPEG."""
+    baseline_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = baseline_path.with_name(f".tmp_{uuid4().hex[:8]}_{baseline_path.name}")
+    try:
+        os.link(src_path, tmp_path)
+    except OSError:
+        shutil.copy2(src_path, tmp_path)
+    tmp_path.replace(baseline_path)
+
+
+def ensure_frame_baseline_before_mutation(frame: Frame, data_root: Path) -> None:
+    """Persist a legacy frame's unadjusted contact JPEG as its permanent A/B baseline before mutating."""
+    if frame.baseline_contact_relpath:
+        existing = data_root / frame.baseline_contact_relpath
+        if existing.is_file():
+            return
+    if not frame.contact_relpath:
+        return
+    try:
+        cur_params = DarkroomParams.model_validate(json.loads(frame.params_json))
+    except Exception:
+        return
+    if is_frame_params_adjusted(cur_params):
+        return
+    src = data_root / frame.contact_relpath
+    if not src.is_file():
+        return
+    baseline_path = src.with_name(f"{src.stem}_baseline.jpg")
+    _preserve_or_link_baseline(src, baseline_path)
+    frame.baseline_contact_relpath = str(baseline_path.relative_to(data_root))
+    frame.baseline_generation = max(1, frame.render_generation or 1)
 
 
 def reset_zombie_tasks_on_startup(db: Session) -> dict[str, int]:
@@ -210,6 +246,8 @@ class RenderQueue:
             frame = db.get(Frame, frame_id)
             if frame is None:
                 raise HTTPException(status_code=404, detail=f"Frame {frame_id} not found.")
+            if output_mode == "contact":
+                ensure_frame_baseline_before_mutation(frame, self.settings.data_root)
             next_gen = (frame.render_generation or 0) + 1
             frame.render_generation = next_gen
             frame.params_json = norm.model_dump_json()
@@ -563,16 +601,33 @@ class RenderQueue:
             if output_mode == "contact":
                 out_path = roll_dir / "contact" / f"{orig_stem}.jpg"
                 thumb_path = roll_dir / "contact" / f"{orig_stem}_thumb.jpg"
+                baseline_path = roll_dir / "contact" / f"{orig_stem}_baseline.jpg"
+                should_anchor_baseline = (
+                    not frame.baseline_contact_relpath
+                    and not is_frame_params_adjusted(params)
+                )
 
                 def _write_contact_files() -> None:
                     out_path.parent.mkdir(parents=True, exist_ok=True)
-                    out_path.write_bytes(result.jpeg_bytes)
+                    # Atomic replace creates a new inode so any hardlinked _baseline.jpg stays immutable.
+                    tmp_out = out_path.with_name(f".tmp_{uuid4().hex[:8]}_{out_path.name}")
+                    tmp_out.write_bytes(result.jpeg_bytes)
+                    tmp_out.replace(out_path)
                     if contact_thumb_bytes is not None:
-                        thumb_path.write_bytes(contact_thumb_bytes)
+                        tmp_thumb = thumb_path.with_name(f".tmp_{uuid4().hex[:8]}_{thumb_path.name}")
+                        tmp_thumb.write_bytes(contact_thumb_bytes)
+                        tmp_thumb.replace(thumb_path)
+                    if should_anchor_baseline:
+                        _preserve_or_link_baseline(out_path, baseline_path)
 
                 await asyncio.to_thread(_write_contact_files)
                 frame.contact_relpath = str(out_path.relative_to(self.settings.data_root))
                 frame.contact_thumb_relpath = str(thumb_path.relative_to(self.settings.data_root))
+                if should_anchor_baseline:
+                    frame.baseline_contact_relpath = str(
+                        baseline_path.relative_to(self.settings.data_root)
+                    )
+                    frame.baseline_generation = generation
                 if frame.print_relpath:
                     frame.print_dirty = True
                     frame.status = "print_dirty"

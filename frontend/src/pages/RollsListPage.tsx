@@ -24,7 +24,7 @@ interface RollsListPageProps {
     rollId: string,
     stock: StockId,
     scope: "all" | "unprinted",
-    opts?: { exposure_rating?: ExposureRating; process_mode?: ProcessMode }
+    opts?: { exposure_rating?: ExposureRating; process_mode?: ProcessMode; auto_exposure?: boolean }
   ) => Promise<void>;
 }
 
@@ -521,6 +521,7 @@ export function RollsListPage({
     stock: StockId;
     exposure_rating: ExposureRating;
     process_mode: ProcessMode;
+    auto_exposure: boolean;
   }) => {
     if (!quickStockModal || quickBusy) return;
     setQuickBusy(true);
@@ -531,6 +532,7 @@ export function RollsListPage({
         await onApplyRollStockById(quickStockModal.roll.id, payload.stock, "all", {
           exposure_rating: payload.exposure_rating,
           process_mode: payload.process_mode,
+          auto_exposure: payload.auto_exposure,
         });
       }
       setQuickStockModal(null);
@@ -937,6 +939,7 @@ export function RollsListPage({
         initialStock={quickStockModal?.roll.default_stock ?? "kodak_portra_400"}
         initialRating={quickStockModal?.roll.exposure_rating ?? "box"}
         initialProcess={quickStockModal?.roll.process_mode ?? "normal"}
+        initialAutoExposure={quickStockModal?.roll.auto_exposure ?? true}
         busy={quickBusy}
         onClose={() => setQuickStockModal(null)}
         onSubmit={handleQuickStockSubmit}

@@ -157,6 +157,8 @@ class MockRenderProvider(RenderProvider):
         width, height = (1200, 800) if output_mode == "contact" else self.print_dimensions
         base_rgb = _STOCK_PREVIEW_RGB.get(norm.stock, (128, 112, 96))
         ev_factor = max(0.35, min(1.65, 1.0 + norm.exposure_ev * 0.22))
+        if norm.auto_exposure:
+            ev_factor = max(0.35, min(1.75, ev_factor * 1.06))
         if STOCK_CATALOG[norm.stock].is_bw:
             lum = int(max(16, min(235, sum(base_rgb) / 3 * ev_factor)))
             fill = (lum, lum, lum)
@@ -491,18 +493,23 @@ class ModalRenderProvider(RenderProvider):
         proxy_url: str | None,
         timeout: httpx.Timeout,
     ) -> tuple[bytes, int, int, httpx.Headers, dict[str, Any], float, float, float]:
-        payload = {
+        payload: dict[str, Any] = {
             "job_id": job_id,
             "staging_key": staging_key,
             "output_key": output_key,
             "params": {
-                **norm.model_dump(),
+                **norm.model_dump(exclude={"auto_exposure"}),
                 "output_mode": output_mode,
                 "use_luts": True,
             },
             "keep_staged": keep_staged,
             "return_inline": return_inline,
         }
+        if norm.auto_exposure:
+            payload["calibration_overrides"] = {
+                "negative_defaults": {"auto_exposure": True},
+                "positive_defaults": {"auto_exposure": True},
+            }
         client_kwargs: dict[str, Any] = {
             "timeout": timeout,
             "follow_redirects": True,

@@ -19,6 +19,7 @@ import {
   BackgroundJobRecord,
   BorderMode,
   DarkroomParams,
+  EvBracketApplyInput,
   ExposureRating,
   FrameRecord,
   ProcessMode,
@@ -71,10 +72,11 @@ interface RollWorkspacePageProps {
   onDeleteRoll: (confirmTitle?: string) => Promise<void>;
   onDevelopRoll: (opts: DevelopRollOptions) => Promise<void>;
   onReproofFrame: (frame: FrameRecord, params: DarkroomParams) => Promise<void>;
+  onApplyEvBracket: (frame: FrameRecord, payload: EvBracketApplyInput) => Promise<void>;
   onApplyRollStock: (
     stock: StockId,
     scope: "all" | "unprinted",
-    opts?: { exposure_rating?: ExposureRating; process_mode?: ProcessMode }
+    opts?: { exposure_rating?: ExposureRating; process_mode?: ProcessMode; auto_exposure?: boolean }
   ) => Promise<void>;
   onPrintRoll: () => Promise<void>;
   onDeleteRollRaw: () => Promise<void>;
@@ -101,6 +103,7 @@ export function RollWorkspacePage({
   onDeleteRoll,
   onDevelopRoll,
   onReproofFrame,
+  onApplyEvBracket,
   onApplyRollStock,
   onPrintRoll,
   onDeleteRollRaw,
@@ -685,11 +688,15 @@ export function RollWorkspacePage({
     setNotice(null);
     try {
       if (isUnexposed) {
-        await onDevelopRoll(payload);
+        await onDevelopRoll({
+          ...payload,
+          auto_exposure: roll.auto_exposure ?? false,
+        });
       } else {
         await onApplyRollStock(payload.stock, "all", {
           exposure_rating: payload.exposure_rating,
           process_mode: payload.process_mode,
+          auto_exposure: roll.auto_exposure ?? false,
         });
       }
       setShowPrinterNote(false);
@@ -705,6 +712,7 @@ export function RollWorkspacePage({
     stock: StockId;
     exposure_rating: ExposureRating;
     process_mode: ProcessMode;
+    auto_exposure: boolean;
   }) => {
     const mode = stockDrawerMode;
     setBusyLabel(
@@ -720,6 +728,7 @@ export function RollWorkspacePage({
         await onApplyRollStock(payload.stock, "all", {
           exposure_rating: payload.exposure_rating,
           process_mode: payload.process_mode,
+          auto_exposure: payload.auto_exposure,
         });
       }
       setStockDrawerMode(null);
@@ -741,6 +750,7 @@ export function RollWorkspacePage({
         stock: roll.default_stock,
         exposure_rating: roll.exposure_rating,
         process_mode: roll.process_mode,
+        auto_exposure: roll.auto_exposure ?? false,
       });
     } catch (err) {
       setNotice({ kind: "warn", text: err instanceof Error ? err.message : String(err) });
@@ -1271,6 +1281,27 @@ export function RollWorkspacePage({
               ) : (
                 <span className="index-card-formula">
                   {isUnexposed ? "UNEXPOSED · TAP TO LOAD" : rollRecipeSummary}
+                  {!isUnexposed && roll.auto_exposure && (
+                    <span
+                      className="roll-ae-tag mono"
+                      data-testid="roll-ae-badge"
+                      title="AUTO METER Active"
+                      style={{
+                        marginLeft: 6,
+                        padding: "1px 4px",
+                        borderRadius: 3,
+                        fontSize: "9.5px",
+                        fontWeight: 700,
+                        letterSpacing: "0.08em",
+                        color: "var(--accent-safelight-bright)",
+                        border: "1px solid rgba(217, 138, 43, 0.55)",
+                        background: "rgba(217, 138, 43, 0.14)",
+                        verticalAlign: "middle",
+                      }}
+                    >
+                      AE
+                    </span>
+                  )}
                 </span>
               )}
             </button>
@@ -1437,6 +1468,7 @@ export function RollWorkspacePage({
         initialStock={stockDrawerPrefill?.stock ?? roll.default_stock}
         initialRating={stockDrawerPrefill?.exposure_rating ?? roll.exposure_rating}
         initialProcess={stockDrawerPrefill?.process_mode ?? roll.process_mode}
+        initialAutoExposure={roll.auto_exposure ?? false}
         busy={!!busyLabel}
         onClose={() => {
           setStockDrawerMode(null);
@@ -1465,6 +1497,10 @@ export function RollWorkspacePage({
           }}
           onToggleSelection={onToggleSelection}
           onReproof={onReproofFrame}
+          onStartEvBracketJob={(frameId, opts) => filmLabApi.startEvBracketJob(frameId, opts)}
+          onGetLatestEvBracketJob={(frameId) => filmLabApi.getLatestEvBracketJob(frameId)}
+          onGetBackgroundJob={(jobId, signal) => filmLabApi.getBackgroundJob(jobId, signal)}
+          onApplyEvBracket={onApplyEvBracket}
           onDeleteFrame={async (frame) => {
             await onDeleteFrame(frame);
             if (roll.frames.length <= 1) {

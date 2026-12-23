@@ -24,12 +24,14 @@ interface FilmStockDrawerProps {
   initialStock: StockId;
   initialRating: ExposureRating;
   initialProcess: ProcessMode;
+  initialAutoExposure?: boolean;
   busy?: boolean;
   onClose: () => void;
   onSubmit: (payload: {
     stock: StockId;
     exposure_rating: ExposureRating;
     process_mode: ProcessMode;
+    auto_exposure: boolean;
   }) => Promise<void>;
 }
 
@@ -426,6 +428,7 @@ export function FilmStockDrawer({
   initialStock,
   initialRating,
   initialProcess,
+  initialAutoExposure = true,
   busy = false,
   onClose,
   onSubmit,
@@ -433,6 +436,7 @@ export function FilmStockDrawer({
   const [selectedStock, setSelectedStock] = useState<StockId>(initialStock);
   const [rating, setRating] = useState<ExposureRating>(initialRating);
   const [processMode, setProcessMode] = useState<ProcessMode>(initialProcess);
+  const [autoExposure, setAutoExposure] = useState<boolean>(initialAutoExposure);
   const [failedTabs, setFailedTabs] = useState<Record<string, boolean>>({});
   const [activeAnchor, setActiveAnchor] = useState<ProcessAnchorKey>("C-41");
 
@@ -455,8 +459,9 @@ export function FilmStockDrawer({
     const meta = getStockMeta(initialStock);
     setRating(meta.supportsOverexposureRating ? initialRating : "box");
     setProcessMode(meta.supportsPushProcess ? initialProcess : "normal");
+    setAutoExposure(initialAutoExposure);
     setActiveAnchor("C-41");
-  }, [initialProcess, initialRating, initialStock, open]);
+  }, [initialAutoExposure, initialProcess, initialRating, initialStock, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -536,6 +541,7 @@ export function FilmStockDrawer({
       stock: selectedStock,
       exposure_rating: meta.supportsOverexposureRating ? rating : "box",
       process_mode: meta.supportsPushProcess ? processMode : "normal",
+      auto_exposure: autoExposure,
     });
   };
 
@@ -560,6 +566,23 @@ export function FilmStockDrawer({
               {meta.shortName.toUpperCase()} · {meta.processLabel}
             </span>
           </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={autoExposure}
+            aria-label="Auto Meter"
+            data-testid="film-drawer-auto-meter"
+            className={`film-drawer-ae-toggle mono ${autoExposure ? "is-on" : ""}`}
+            disabled={busy}
+            onClick={() => {
+              playMechanicalSound("detent");
+              setAutoExposure((v) => !v);
+            }}
+          >
+            <span className="film-drawer-ae-dot" aria-hidden="true" />
+            <span>AUTO METER</span>
+          </button>
         </div>
 
         {/* Sticky 34px Process Quick-Jump Anchor Bar */}

@@ -92,14 +92,147 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
     await expect(renameDialog).toBeHidden();
     await expect(renameBtn).toContainText("KYOTO E2E TEST");
 
-    // Open Level 2 Loupe from 01A cell and verify full-viewport framing
-    await page.locator('[data-testid="sleeve-frame-01A"]').click();
+    // Verify subtle AE badge on Kyoto roll and AUTO METER toggle inside RE-ROLL FilmStockDrawer
+    await expect(page.locator('[data-testid="roll-ae-badge"]')).toBeVisible();
+    await page.getByRole("button", { name: "Change Film Stock Recipe" }).click();
+    const stockDrawer = page.getByRole("dialog", { name: "RE-ROLL" });
+    await expect(stockDrawer).toBeVisible();
+    const aeToggle = stockDrawer.locator('[data-testid="film-drawer-auto-meter"]');
+    await expect(aeToggle).toBeVisible();
+    await expect(aeToggle).toHaveAttribute("aria-checked", "true");
+    await aeToggle.click();
+    await expect(aeToggle).toHaveAttribute("aria-checked", "false");
+    await aeToggle.click();
+    await expect(aeToggle).toHaveAttribute("aria-checked", "true");
+    await page.keyboard.press("Escape");
+    await expect(stockDrawer).toBeHidden();
+
+    // Verify bottom-left +/- adjustment badge on pre-adjusted demo frames (02A has -0.3 EV, 06A has +0.7 EV)
+    await expect(page.locator('[data-testid="sleeve-adj-02A"]')).toBeVisible();
+    await expect(page.locator('[data-testid="sleeve-adj-06A"]')).toBeVisible();
+
+    // Open Level 2 Loupe from 06A (adjusted +0.7 EV) and verify embedded deck, no WB/BPM/A-B/Reset, no popup drawer
+    await page.locator('[data-testid="sleeve-frame-06A"]').click();
     const stripModal = page.locator(".strip-modal-backdrop");
     await expect(stripModal).toBeVisible();
     const stripBox = await stripModal.boundingBox();
     expect(stripBox).not.toBeNull();
     expect(stripBox!.width).toBeGreaterThanOrEqual(389);
     expect(stripBox!.height).toBeGreaterThanOrEqual(840);
+
+    // 2-line Leica top header (short stock name · frame · YY/MM/DD HH:MM / EXIF), no STRIP or C-41
+    const topbarText = (await stripModal.locator(".l2-top-engraving").innerText()).replace(/\s+/g, " ");
+    expect(topbarText).toContain("PORTRA 160");
+    expect(topbarText).toContain("06A");
+    expect(topbarText).toMatch(/\d{2}\/\d{2}\/\d{2}\s\d{2}:\d{2}/);
+    expect(topbarText).toContain("f/2.8 · 1/250s · ISO 200");
+    expect(topbarText).not.toContain("STRIP 1/");
+    expect(topbarText).not.toContain("C-41");
+
+    // Embedded 2-row deck visible directly; old drawer, WB, BPM, standalone A/B, and Reset removed
+    const deck = stripModal.locator(".l2-embedded-deck");
+    await expect(deck).toBeVisible();
+    await expect(stripModal.locator(".l2-darkroom-drawer")).toHaveCount(0);
+    await expect(stripModal.locator('[data-testid="color-temp-control"]')).toHaveCount(0);
+    await expect(stripModal.locator(".l2-deck-bpm-label")).toHaveCount(0);
+    await expect(stripModal.locator('[data-testid="loupe-ab-hold-btn"]')).toHaveCount(0);
+    await expect(stripModal.locator(".l2-deck-reset-btn")).toHaveCount(0);
+    await expect(stripModal.locator(".strip-crayon-btn")).toHaveCount(1);
+    await expect(stripModal.locator(".strip-crayon-btn")).toContainText("CULL");
+    const crayonBox = await stripModal.locator(".strip-crayon-btn").boundingBox();
+    expect(crayonBox?.width ?? 0).toBeGreaterThanOrEqual(100);
+    await expect(stripModal.locator('[data-testid="loupe-adj-badge"]')).toContainText("+0.7 EV");
+
+    // Verify unobstructed loupe fits cleanly above embedded deck and is optically centered vertically
+    const loupeLayout = await stripModal.evaluate((modal) => {
+      const vp = modal.querySelector<HTMLElement>(".l2-middle-viewport")?.getBoundingClientRect();
+      const dk = modal.querySelector<HTMLElement>(".l2-embedded-deck")?.getBoundingClientRect();
+      return {
+        vpTop: vp?.top ?? 0,
+        vpBottom: vp?.bottom ?? 0,
+        dkTop: dk?.top ?? 0,
+        dkBottom: dk?.bottom ?? 0,
+        vh: window.innerHeight,
+        overflowX: document.documentElement.scrollWidth > window.innerWidth,
+      };
+    });
+    expect(loupeLayout.overflowX).toBe(false);
+    expect(loupeLayout.vpBottom).toBeLessThanOrEqual(loupeLayout.dkTop + 1);
+    expect(loupeLayout.dkBottom).toBeLessThanOrEqual(loupeLayout.vh + 1);
+    const centerRatio = (loupeLayout.vpTop + loupeLayout.vpBottom) / 2 / loupeLayout.vh;
+    expect(centerRatio).toBeGreaterThanOrEqual(0.43);
+    expect(centerRatio).toBeLessThanOrEqual(0.51);
+
+    // Persistent A/B press-and-hold directly on the Loupe film frame toggles BEFORE · ORIG pill
+    const vpBox = await stripModal.locator(".l2-middle-viewport").boundingBox();
+    expect(vpBox).not.toBeNull();
+    await page.mouse.move(vpBox!.x + vpBox!.width / 2, vpBox!.y + vpBox!.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(260);
+    await expect(stripModal.locator('[data-testid="loupe-before-pill"]')).toBeVisible();
+    await page.mouse.up();
+    await expect(stripModal.locator('[data-testid="loupe-before-pill"]')).toBeHidden();
+
+    // Open EV Exposure Bracket modal, render 7 stops, assert vertical +1.0..-1.0 strip anchored on BASE 0.0 EV
+    await stripModal.getByRole("button", { name: "EV Exposure Bracket" }).click();
+    const brkDialog = page.getByRole("dialog", { name: "EV Exposure Bracket" });
+    await expect(brkDialog).toBeVisible();
+    await expect(brkDialog.getByRole("tab", { name: "STRIP" })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+    await brkDialog.getByRole("button", { name: /RUN 6-STOP BRACKET/i }).click();
+    const verticalTrack = brkDialog.locator('[data-testid="ev-bracket-vertical-track"]');
+    const vernierRail = brkDialog.locator('[data-testid="ev-bracket-vernier-rail"]');
+    await expect(verticalTrack).toBeVisible({ timeout: 5000 });
+    await expect(vernierRail).toBeVisible();
+
+    const stripMetrics = await brkDialog.evaluate((dialog) => {
+      const track = dialog.querySelector<HTMLElement>('[data-testid="ev-bracket-vertical-track"]');
+      const trackRect = track?.getBoundingClientRect();
+      const cards = Array.from(
+        dialog.querySelectorAll<HTMLElement>('[data-testid="ev-bracket-vertical-track"] .ev-bracket-strip-card')
+      );
+      const stops = cards.map((el) => el.getAttribute("data-testid") ?? "");
+      const rects = cards.map((el) => el.getBoundingClientRect());
+      const baseIdx = stops.indexOf("bracket-stop-0.0");
+      const baseRect = baseIdx >= 0 ? rects[baseIdx] : null;
+      return {
+        stops,
+        strictlyDescendingTop: rects.every((r, i) => i === 0 || r.top > rects[i - 1].top),
+        minCardWidth: Math.min(...rects.map((r) => r.width)),
+        baseIsSelected: baseIdx >= 0 ? cards[baseIdx].classList.contains("is-selected") : false,
+        baseCenterOffset:
+          baseRect && trackRect
+            ? Math.abs(
+                baseRect.top + baseRect.height / 2 - (trackRect.top + trackRect.height / 2)
+              )
+            : 999,
+        overflowX: document.documentElement.scrollWidth > window.innerWidth,
+      };
+    });
+    expect(stripMetrics.stops).toEqual([
+      "bracket-stop-+1.0",
+      "bracket-stop-+0.7",
+      "bracket-stop-+0.3",
+      "bracket-stop-0.0",
+      "bracket-stop--0.3",
+      "bracket-stop--0.7",
+      "bracket-stop--1.0",
+    ]);
+    expect(stripMetrics.strictlyDescendingTop).toBe(true);
+    expect(stripMetrics.minCardWidth).toBeGreaterThanOrEqual(280);
+    expect(stripMetrics.baseIsSelected).toBe(true);
+    expect(stripMetrics.baseCenterOffset).toBeLessThanOrEqual(8);
+    expect(stripMetrics.overflowX).toBe(false);
+
+    // Jump to -0.3 EV via right-edge vernier rail, wait for smooth scroll settle, then apply
+    await brkDialog.locator('[data-testid="vernier-stop--0.3"]').click();
+    await page.waitForTimeout(450);
+    await expect(brkDialog.locator('[data-testid="bracket-stop--0.3"]')).toHaveClass(/is-selected/);
+    await brkDialog.getByRole("button", { name: /APPLY -0\.3 EV/i }).click();
+    await expect(brkDialog).toBeHidden();
+    await expect(stripModal.locator('[data-testid="loupe-adj-badge"]')).toContainText("-0.3 EV");
 
     await page.getByRole("button", { name: "Close Strip View" }).click();
     await expect(stripModal).toBeHidden();

@@ -9,6 +9,9 @@ import {
   BackgroundJobRecord,
   ContactSheetImmichSyncResponse,
   DarkroomParams,
+  DiffusionFilterId,
+  EvBracketApplyInput,
+  EvBracketResponse,
   ExposureRating,
   FrameRecord,
   ModalStatusResponse,
@@ -35,12 +38,14 @@ import { DemoFilmLabApi } from "./demoApi";
 export interface CreateRollInput {
   title: string;
   default_stock?: StockId;
+  auto_exposure?: boolean;
 }
 
 export interface DevelopRollOptions {
   stock?: StockId;
   exposure_rating?: ExposureRating;
   process_mode?: ProcessMode;
+  auto_exposure?: boolean;
 }
 
 export interface FilmLabApi {
@@ -130,6 +135,14 @@ export interface FilmLabApi {
   getLatestTestStripJob(
     frameId: string
   ): Promise<BackgroundJobRecord<TestStripResponse> | null>;
+  startEvBracketJob(
+    frameId: string,
+    opts?: { ev_stops?: number[]; diffusion?: DiffusionFilterId }
+  ): Promise<BackgroundJobRecord<EvBracketResponse>>;
+  getLatestEvBracketJob(
+    frameId: string
+  ): Promise<BackgroundJobRecord<EvBracketResponse> | null>;
+  applyEvBracket(frameId: string, payload: EvBracketApplyInput): Promise<FrameRecord>;
   startVaultImportJob(
     rollId: string,
     rootId: string,
@@ -662,6 +675,40 @@ export class HttpFilmLabApi implements FilmLabApi {
   ): Promise<BackgroundJobRecord<TestStripResponse> | null> {
     return jsonFetch<BackgroundJobRecord<TestStripResponse> | null>(
       `/api/v1/frames/${encodeURIComponent(frameId)}/test-strip/job`
+    );
+  }
+
+  startEvBracketJob(
+    frameId: string,
+    opts?: { ev_stops?: number[]; diffusion?: DiffusionFilterId }
+  ): Promise<BackgroundJobRecord<EvBracketResponse>> {
+    return jsonFetch<BackgroundJobRecord<EvBracketResponse>>(
+      `/api/v1/frames/${encodeURIComponent(frameId)}/ev-bracket/async`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          ...(opts?.ev_stops ? { ev_stops: opts.ev_stops } : {}),
+          ...(opts?.diffusion !== undefined ? { diffusion: opts.diffusion } : {}),
+        }),
+      }
+    );
+  }
+
+  getLatestEvBracketJob(
+    frameId: string
+  ): Promise<BackgroundJobRecord<EvBracketResponse> | null> {
+    return jsonFetch<BackgroundJobRecord<EvBracketResponse> | null>(
+      `/api/v1/frames/${encodeURIComponent(frameId)}/ev-bracket/job`
+    );
+  }
+
+  applyEvBracket(frameId: string, payload: EvBracketApplyInput): Promise<FrameRecord> {
+    return jsonFetch<FrameRecord>(
+      `/api/v1/frames/${encodeURIComponent(frameId)}/ev-bracket/apply`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
     );
   }
 

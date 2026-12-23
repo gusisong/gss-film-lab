@@ -238,6 +238,7 @@ FrameStatus = Literal[
 ModalHealthState = Literal["ready", "active", "degraded", "halted"]
 
 MAX_FRAMES_PER_ROLL = 36
+DEFAULT_EV_BRACKET_STOPS: tuple[float, ...] = (-1.0, -0.7, -0.3, 0.3, 0.7, 1.0)
 
 
 class LensFilterParams(BaseModel):
@@ -257,6 +258,7 @@ class DarkroomParams(BaseModel):
     process_mode: ProcessMode = "normal"
     lens_filter: LensFilterParams = Field(default_factory=LensFilterParams)
     exposure_ev: float = Field(default=0.0, ge=-2.0, le=2.0)
+    auto_exposure: bool = False
 
     def normalized(self) -> DarkroomParams:
         """Enforce explicit per-stock capability flags (overexposure rating, push, color temp)."""
@@ -279,7 +281,17 @@ class DarkroomParams(BaseModel):
                 color_temp=color_temp,
             ),
             exposure_ev=round(float(self.exposure_ev), 2),
+            auto_exposure=bool(self.auto_exposure),
         )
+
+
+def is_frame_params_adjusted(params: DarkroomParams) -> bool:
+    """Return True when a frame deviates from its clean default optical parameters."""
+    return (
+        abs(float(params.exposure_ev)) >= 0.05
+        or params.lens_filter.diffusion != "none"
+        or params.lens_filter.color_temp != "none"
+    )
 
 
 class LoginRequest(BaseModel):
@@ -295,6 +307,7 @@ class CreateRollRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     title: str = Field(..., min_length=1, max_length=120)
     default_stock: StockId | None = None
+    auto_exposure: bool | None = None
 
 
 class UpdateRollRequest(BaseModel):
@@ -315,6 +328,7 @@ class DevelopRollRequest(BaseModel):
     stock: StockId | None = None
     exposure_rating: ExposureRating | None = None
     process_mode: ProcessMode | None = None
+    auto_exposure: bool | None = None
 
 
 class ApplyStockRequest(BaseModel):
@@ -323,6 +337,7 @@ class ApplyStockRequest(BaseModel):
     scope: Literal["all"] = "all"
     exposure_rating: ExposureRating | None = None
     process_mode: ProcessMode | None = None
+    auto_exposure: bool | None = None
 
 
 class DeleteRawRequest(BaseModel):
@@ -401,6 +416,8 @@ class FrameRecord(BaseModel):
     latent_thumb_url: str | None = None
     contact_url: str | None = None
     contact_thumb_url: str | None = None
+    baseline_contact_url: str | None = None
+    is_adjusted: bool = False
     print_url: str | None = None
     print_dirty: bool
     last_compute_seconds: float | None = None
@@ -415,6 +432,7 @@ class RollSummary(BaseModel):
     stock_locked: bool = False
     exposure_rating: ExposureRating = "box"
     process_mode: ProcessMode = "normal"
+    auto_exposure: bool = False
     auto_created: bool = False
     raw_purged: bool = False
     created_at: str
@@ -558,6 +576,61 @@ class TestStripResponse(BaseModel):
     width: int
     height: int
     variants: list[TestStripVariantResult]
+
+
+class EvBracketRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ev_stops: list[float] = Field(
+        default_factory=lambda: list(DEFAULT_EV_BRACKET_STOPS),
+        min_length=1,
+        max_length=6,
+    )
+    diffusion: DiffusionFilterId | None = None
+
+    @field_validator("ev_stops")
+    @classmethod
+    def validate_ev_stops(cls, value: list[float]) -> list[float]:
+        out: list[float] = []
+        for raw in value:
+            v = round(float(raw), 1)
+            if v < -2.0 or v > 2.0:
+                raise ValueError("ev_stops values must be within [-2.0, 2.0].")
+            if abs(v) < 0.05:
+                continue
+            if v not in out:
+                out.append(v)
+        if not out:
+            raise ValueError("ev_stops must include at least one non-zero EV offset.")
+        return sorted(out)
+
+
+class EvBracketVariantResult(BaseModel):
+    exposure_ev: float
+    diffusion: DiffusionFilterId
+    is_baseline: bool = False
+    variant_key: str
+    image_url: str
+    cached: bool = False
+    compute_seconds: float = 0.0
+
+
+class EvBracketResponse(BaseModel):
+    frame_id: str
+    frame_number: str
+    stock: StockId
+    diffusion: DiffusionFilterId
+    width: int
+    height: int
+    variants: list[EvBracketVariantResult]
+
+
+class EvBracketApplyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    exposure_ev: float = Field(..., ge=-2.0, le=2.0)
+    diffusion: DiffusionFilterId = "none"
+    variant_key: str | None = Field(default=None, max_length=120)
 
 
 class RollDetail(RollSummary):
@@ -779,7 +852,7 @@ class PushTestResponse(BaseModel):
     errors: list[str] = Field(default_factory=list)
 
 
-BackgroundJobKind = Literal["ai_recommend", "test_strip", "vault_import"]
+BackgroundJobKind = Literal["ai_recommend", "test_strip", "vault_import", "ev_bracket"]
 BackgroundJobStatus = Literal["queued", "running", "succeeded", "failed"]
 
 

@@ -106,6 +106,7 @@ def find_or_create_target_roll(db: Session, settings: Settings, origin_roll: Rol
         stock_locked=origin_roll.stock_locked,
         exposure_rating=origin_roll.exposure_rating,
         process_mode=origin_roll.process_mode,
+        auto_exposure=bool(origin_roll.auto_exposure),
         auto_created=True,
     )
     db.add(overflow)
@@ -257,6 +258,7 @@ def ingest_dng_file_to_roll(
         stock=target_roll.default_stock,  # type: ignore[arg-type]
         exposure_rating=target_roll.exposure_rating,  # type: ignore[arg-type]
         process_mode=target_roll.process_mode,  # type: ignore[arg-type]
+        auto_exposure=bool(target_roll.auto_exposure),
     ).normalized()
     frame = Frame(
         roll_id=target_roll.id,
