@@ -20,6 +20,7 @@ import {
 } from "./icons/EtchedIcons";
 import { blurActiveElement } from "../utils/dom";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
+import { decayAt60Hz, prefersReducedMotion } from "../utils/motionPhysics";
 import { PilotLampState } from "../utils/taskIndicators";
 
 interface PrinterNoteDrawerProps {
@@ -67,13 +68,6 @@ function savePrinterNoteUiMemory(rollId: string, patch: Partial<PrinterNoteUiMem
     scrollTop: 0,
   };
   printerNoteUiMemory.set(rollId, { ...prev, ...patch });
-}
-
-function prefersReducedMotion(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches
-  );
 }
 
 const TIER_DISPLAY_ORDER: AiRecommendationTier[] = ["character", "primary", "alternate"];
@@ -149,11 +143,13 @@ export function PrinterNoteDrawer({
   const [loadingPhaseIdx, setLoadingPhaseIdx] = useState(0);
   const [elapsedSec, setElapsedSec] = useState(0);
 
+  const backdropRef = useRef<HTMLDivElement | null>(null);
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const bodyWrapRef = useRef<HTMLDivElement | null>(null);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const deckRef = useRef<HTMLDivElement | null>(null);
   const paperRef = useRef<HTMLElement | null>(null);
+  const lampGlowRef = useRef<HTMLDivElement | null>(null);
   const cardRefs = useRef<Partial<Record<AiRecommendationTier, HTMLElement | null>>>({});
   const autoTriggeredRef = useRef(false);
   const pendingRestoreScrollRef = useRef<number | null>(null);
@@ -195,9 +191,10 @@ export function PrinterNoteDrawer({
     onOpenTestStrip && !rawPurged && orderedItems.length >= 2 && frames.length > 0
   );
 
-  useBottomDrawerDrag({
+  const { dismissAnimated } = useBottomDrawerDrag({
     open,
     sheetRef,
+    backdropRef,
     scrollRef: bodyRef,
     disabled: busy,
     onClose,
@@ -277,14 +274,18 @@ export function PrinterNoteDrawer({
 
     let rafId: number | null = null;
     let prevScrollTop = scroller.scrollTop;
+    let lastFrameT = performance.now();
     let smoothedVel = 0;
 
-    const tick = () => {
+    const tick = (now: number) => {
       rafId = null;
       const el = bodyRef.current;
       const wrap = bodyWrapRef.current;
       const paper = paperRef.current;
       if (!el || !wrap) return;
+
+      const dtMs = Math.min(48, Math.max(1, now - lastFrameT));
+      lastFrameT = now;
 
       const top = el.scrollTop;
       const dy = top - prevScrollTop;
@@ -297,7 +298,7 @@ export function PrinterNoteDrawer({
       } else if (Math.abs(dy) > 0.2) {
         smoothedVel = Math.max(-1, Math.min(1, smoothedVel * 0.45 + (dy / 26) * 0.55));
       } else {
-        smoothedVel *= 0.84;
+        smoothedVel = decayAt60Hz(smoothedVel, 0.84, dtMs);
         if (Math.abs(smoothedVel) < 0.015) smoothedVel = 0;
       }
 
@@ -307,8 +308,11 @@ export function PrinterNoteDrawer({
 
       wrap.style.setProperty("--paper-top-curl", topCurl.toFixed(3));
       wrap.style.setProperty("--paper-bot-curl", botCurl.toFixed(3));
+      if (lampGlowRef.current && paper) {
+        const travel = Math.max(0, paper.offsetHeight - 240);
+        lampGlowRef.current.style.transform = `translate3d(0, ${(ratio * travel).toFixed(1)}px, 0)`;
+      }
       if (paper) {
-        paper.style.setProperty("--paper-lamp-y", `${(14 + ratio * 70).toFixed(1)}%`);
         paper.style.setProperty("--paper-crease-tilt", smoothedVel.toFixed(3));
       }
 
@@ -319,6 +323,7 @@ export function PrinterNoteDrawer({
 
     const schedule = () => {
       if (rafId === null) {
+        lastFrameT = performance.now();
         rafId = window.requestAnimationFrame(tick);
       }
     };
@@ -355,11 +360,11 @@ export function PrinterNoteDrawer({
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !busy) onClose();
+      if (e.key === "Escape" && !busy) dismissAnimated();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [busy, onClose, open]);
+  }, [busy, dismissAnimated, open]);
 
   if (!open) return null;
 
@@ -441,9 +446,10 @@ export function PrinterNoteDrawer({
 
   const drawerNode = (
     <div
+      ref={backdropRef}
       className="film-drawer-backdrop"
       onClick={() => {
-        if (!busy) onClose();
+        if (!busy) dismissAnimated();
       }}
     >
       <div
@@ -456,12 +462,15 @@ export function PrinterNoteDrawer({
       >
         <div className="drawer-handle-bar" aria-hidden="true" />
 
-        <div className="film-drawer-header printer-note-head">
+        <div className="drawer-head-bar printer-note-head">
           <div className="printer-note-title-wrap">
             <IconPrinterNote size={15} />
-            <div>
-              <div className="printer-note-title mono">PRINTER&apos;S NOTE</div>
-              <div className="printer-note-sub mono">
+            <div className="drawer-title-stack">
+              <div className="drawer-title-row printer-note-title mono">
+                <span className="drawer-title-dot" aria-hidden="true" />
+                <span>PRINTER&apos;S NOTE</span>
+              </div>
+              <div className="drawer-subtitle printer-note-sub mono">
                 {rollTitle} · {frameCount} {frameCount === 1 ? "FRAME" : "FRAMES"}
               </div>
             </div>
@@ -470,7 +479,7 @@ export function PrinterNoteDrawer({
           {effectiveView === "journal" && journal ? (
             <button
               type="button"
-              className="printer-reread-icon-btn printer-fold-icon-btn"
+              className="hw-icon-btn printer-fold-icon-btn"
               disabled={busy || journalPhase === "folding"}
               onClick={handleFoldPrintLog}
               aria-label="Fold archival letter"
@@ -481,7 +490,7 @@ export function PrinterNoteDrawer({
           ) : recommendation && !loading ? (
             <button
               type="button"
-              className="printer-reread-icon-btn"
+              className="hw-icon-btn"
               disabled={busy || loading}
               onClick={() => {
                 playMechanicalSound("detent");
@@ -573,6 +582,7 @@ export function PrinterNoteDrawer({
                 }`}
                 aria-label="暗房手记"
               >
+                <div ref={lampGlowRef} className="printer-journal-lamp-glow" aria-hidden="true" />
                 <div className="printer-journal-panel printer-journal-panel--top">
                   <div className="printer-journal-top">
                     <div className="printer-journal-stamp-title mono">DARKROOM PRINT LOG</div>
@@ -634,6 +644,7 @@ export function PrinterNoteDrawer({
                 <div
                   ref={deckRef}
                   className="printer-card-deck"
+                  data-no-drawer-drag="true"
                   onScroll={handleDeckScroll}
                   role="listbox"
                   aria-label="Recommended film recipes"

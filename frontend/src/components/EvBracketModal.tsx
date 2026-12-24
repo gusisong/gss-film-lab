@@ -12,6 +12,7 @@ import {
 } from "../types/api";
 import { IconBack, IconBracket, IconCheck } from "./icons/EtchedIcons";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
+import { computeReleaseVelocity, rubberBand } from "../utils/motionPhysics";
 
 interface EvBracketModalProps {
   open: boolean;
@@ -67,12 +68,16 @@ export function EvBracketModal({
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const touchStartXRef = useRef<number | null>(null);
+  const singleWrapRef = useRef<HTMLDivElement | null>(null);
+  const singleImgRef = useRef<HTMLDivElement | null>(null);
   const stripViewportRef = useRef<HTMLDivElement | null>(null);
   const cardRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const cardCentersRef = useRef<number[]>([]);
+  const strideRef = useRef<number>(220);
   const scrollRafRef = useRef<number | null>(null);
   const lastDetentIdxRef = useRef<number>(-1);
   const suppressScrollSyncUntilRef = useRef<number>(0);
+  const [singleSlideDir, setSingleSlideDir] = useState<"prev" | "next" | null>(null);
 
   const isPortrait = frame.height > frame.width;
 
@@ -93,20 +98,34 @@ export function EvBracketModal({
       );
   }, [diffusion, frame.id, frame.params.stock]);
 
+  const cacheCardGeometry = useCallback(() => {
+    const centers: number[] = [];
+    for (let i = 0; i < stripVariants.length; i++) {
+      const card = cardRefs.current[i];
+      centers.push(card ? card.offsetTop + card.offsetHeight / 2 : 0);
+    }
+    cardCentersRef.current = centers;
+    const firstCard = cardRefs.current[0];
+    const secondCard = cardRefs.current[1];
+    strideRef.current =
+      firstCard && secondCard
+        ? Math.max(1, secondCard.offsetTop - firstCard.offsetTop)
+        : firstCard
+          ? Math.max(1, firstCard.offsetHeight + 14)
+          : 220;
+  }, [stripVariants.length]);
+
   const syncStripVisuals = useCallback(
     (allowSelectionUpdate: boolean) => {
       const vp = stripViewportRef.current;
       if (!vp || stripVariants.length === 0) return;
 
+      if (cardCentersRef.current.length !== stripVariants.length) {
+        cacheCardGeometry();
+      }
+      const centers = cardCentersRef.current;
+      const stride = Math.max(1, strideRef.current);
       const vpCenter = vp.scrollTop + vp.clientHeight / 2;
-      const firstCard = cardRefs.current[0];
-      const secondCard = cardRefs.current[1];
-      const stride =
-        firstCard && secondCard
-          ? Math.max(1, secondCard.offsetTop - firstCard.offsetTop)
-          : firstCard
-            ? Math.max(1, firstCard.offsetHeight + 14)
-            : 220;
 
       let nearestIdx = 0;
       let nearestDist = Number.POSITIVE_INFINITY;
@@ -114,8 +133,7 @@ export function EvBracketModal({
       for (let i = 0; i < stripVariants.length; i++) {
         const card = cardRefs.current[i];
         if (!card) continue;
-        const cardCenter = card.offsetTop + card.offsetHeight / 2;
-        const rawDelta = Math.abs(cardCenter - vpCenter);
+        const rawDelta = Math.abs(centers[i] - vpCenter);
         if (rawDelta < nearestDist) {
           nearestDist = rawDelta;
           nearestIdx = i;
@@ -123,7 +141,7 @@ export function EvBracketModal({
         const norm = Math.min(1, rawDelta / stride);
         const scale = 1 - 0.065 * norm;
         const opacity = 1 - 0.32 * norm;
-        card.style.transform = `scale(${scale.toFixed(4)})`;
+        card.style.transform = `translate3d(0, 0, 0) scale(${scale.toFixed(4)})`;
         card.style.opacity = opacity.toFixed(3);
       }
 
@@ -138,7 +156,7 @@ export function EvBracketModal({
         setSelectedEv(target.exposure_ev);
       }
     },
-    [stripVariants]
+    [cacheCardGeometry, stripVariants]
   );
 
   const scrollToStripIndex = useCallback(
@@ -257,6 +275,7 @@ export function EvBracketModal({
       if (!vp || !firstCard) return;
       const padY = Math.max(24, Math.round((vp.clientHeight - firstCard.offsetHeight) / 2));
       vp.style.setProperty("--strip-pad-y", `${padY}px`);
+      cacheCardGeometry();
 
       const matchIdx = stripVariants.findIndex((v) => Math.abs(v.exposure_ev - selectedEv) < 0.05);
       const baseIdx = stripVariants.findIndex((v) => v.is_baseline);
@@ -275,6 +294,7 @@ export function EvBracketModal({
       if (!vp || !firstCard) return;
       const padY = Math.max(24, Math.round((vp.clientHeight - firstCard.offsetHeight) / 2));
       vp.style.setProperty("--strip-pad-y", `${padY}px`);
+      cacheCardGeometry();
       const activeIdx =
         lastDetentIdxRef.current >= 0 && lastDetentIdxRef.current < stripVariants.length
           ? lastDetentIdxRef.current
@@ -291,7 +311,7 @@ export function EvBracketModal({
     };
     // Intentionally omit `selectedEv` so user scrolling doesn't snap back via layout effect.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, viewMode, stripVariants, scrollToStripIndex, syncStripVisuals]);
+  }, [cacheCardGeometry, open, viewMode, stripVariants, scrollToStripIndex, syncStripVisuals]);
 
   useEffect(() => {
     return () => {
@@ -343,6 +363,117 @@ export function EvBracketModal({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [applying, onClose, open, result, scrollToStripIndex, selectedEv, stripVariants, viewMode]);
+
+  // Live 1:1 horizontal drag tracking for 1x single-stop comparison
+  const variantsRef = useRef(variants);
+  variantsRef.current = variants;
+  const selectedEvRef = useRef(selectedEv);
+  selectedEvRef.current = selectedEv;
+
+  useEffect(() => {
+    if (!open || viewMode !== "single" || variants.length === 0) return;
+    const el = singleWrapRef.current;
+    if (!el) return;
+
+    let startX = 0;
+    let startY = 0;
+    let latestDx = 0;
+    let lock: "none" | "h" | "ignore" = "none";
+    let rafId: number | null = null;
+    let samples: Array<{ v: number; t: number }> = [];
+
+    const applyDrag = () => {
+      rafId = null;
+      const imgWrap = singleImgRef.current;
+      if (!imgWrap) return;
+      const list = variantsRef.current;
+      const curIdx = Math.max(
+        0,
+        list.findIndex((v) => Math.abs(v.exposure_ev - selectedEvRef.current) < 0.05)
+      );
+      const atEdge = (latestDx > 0 && curIdx <= 0) || (latestDx < 0 && curIdx >= list.length - 1);
+      const visualDx = atEdge ? rubberBand(latestDx, 60, 140) : latestDx;
+      imgWrap.style.transition = "none";
+      imgWrap.style.transform = `translate3d(${visualDx.toFixed(1)}px, 0, 0)`;
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return;
+      startX = e.touches[0].clientX;
+      startY = e.touches[0].clientY;
+      latestDx = 0;
+      lock = "none";
+      samples = [{ v: startX, t: performance.now() }];
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (lock === "ignore" || e.touches.length !== 1) return;
+      const dx = e.touches[0].clientX - startX;
+      const dy = e.touches[0].clientY - startY;
+      if (lock === "none") {
+        if (Math.hypot(dx, dy) < 8) return;
+        lock = Math.abs(dx) > Math.abs(dy) * 1.15 ? "h" : "ignore";
+        if (lock === "ignore") return;
+      }
+      if (e.cancelable) e.preventDefault();
+      latestDx = dx;
+      samples.push({ v: e.touches[0].clientX, t: performance.now() });
+      if (samples.length > 5) samples.shift();
+      if (rafId === null) rafId = requestAnimationFrame(applyDrag);
+    };
+
+    const onTouchEnd = () => {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      if (lock !== "h") return;
+      lock = "none";
+      const vx = computeReleaseVelocity(samples);
+      const list = variantsRef.current;
+      const curIdx = Math.max(
+        0,
+        list.findIndex((v) => Math.abs(v.exposure_ev - selectedEvRef.current) < 0.05)
+      );
+      const imgWrap = singleImgRef.current;
+      if ((latestDx < -42 || vx < -0.35) && curIdx < list.length - 1) {
+        if (imgWrap) {
+          imgWrap.style.transition = "";
+          imgWrap.style.transform = "";
+        }
+        playMechanicalSound("detent");
+        setSingleSlideDir("next");
+        setSelectedEv(list[curIdx + 1].exposure_ev);
+        return;
+      }
+      if ((latestDx > 42 || vx > 0.35) && curIdx > 0) {
+        if (imgWrap) {
+          imgWrap.style.transition = "";
+          imgWrap.style.transform = "";
+        }
+        playMechanicalSound("detent");
+        setSingleSlideDir("prev");
+        setSelectedEv(list[curIdx - 1].exposure_ev);
+        return;
+      }
+      if (imgWrap) {
+        imgWrap.style.transition = "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)";
+        imgWrap.style.transform = "translate3d(0, 0, 0)";
+      }
+    };
+
+    el.addEventListener("touchstart", onTouchStart, { passive: true });
+    el.addEventListener("touchmove", onTouchMove, { passive: false });
+    el.addEventListener("touchend", onTouchEnd, { passive: true });
+    el.addEventListener("touchcancel", onTouchEnd, { passive: true });
+    return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchmove", onTouchMove);
+      el.removeEventListener("touchend", onTouchEnd);
+      el.removeEventListener("touchcancel", onTouchEnd);
+    };
+  }, [open, variants.length, viewMode]);
 
   if (!open) return null;
 
@@ -430,7 +561,13 @@ export function EvBracketModal({
           <span className="test-strip-frame-pill">{frame.frame_number}</span>
         </div>
 
-        <div className="test-strip-view-switch mono" role="tablist" aria-label="Bracket View">
+        <div
+          className="test-strip-view-switch mono"
+          role="tablist"
+          aria-label="Bracket View"
+          style={{ "--seg-index": viewMode === "strip" ? 0 : 1 } as React.CSSProperties}
+        >
+          <span className="test-strip-view-thumb" aria-hidden="true" />
           <button
             type="button"
             role="tab"
@@ -594,32 +731,20 @@ export function EvBracketModal({
               </div>
             </div>
           ) : (
-            <div
-              className="test-strip-single-wrap"
-              onTouchStart={(e) => {
-                if (e.touches.length === 1) touchStartXRef.current = e.touches[0].clientX;
-              }}
-              onTouchEnd={(e) => {
-                if (touchStartXRef.current === null || e.changedTouches.length !== 1) return;
-                const dx = e.changedTouches[0].clientX - touchStartXRef.current;
-                touchStartXRef.current = null;
-                if (Math.abs(dx) < 36) return;
-                if (dx < 0 && selectedIdx < variants.length - 1) {
-                  playMechanicalSound("detent");
-                  setSelectedEv(variants[selectedIdx + 1].exposure_ev);
-                } else if (dx > 0 && selectedIdx > 0) {
-                  playMechanicalSound("detent");
-                  setSelectedEv(variants[selectedIdx - 1].exposure_ev);
-                }
-              }}
-            >
-              <div className="test-strip-single-frame">
+            <div ref={singleWrapRef} className="test-strip-single-wrap" style={{ touchAction: "pan-y" }}>
+              <div ref={singleImgRef} className="test-strip-single-frame">
                 {selectedVariant && (
                   <img
                     key={selectedVariant.variant_key}
                     src={selectedVariant.image_url}
                     alt={`${frame.frame_number} ${formatEvShort(selectedVariant.exposure_ev)} EV`}
-                    className="test-strip-single-img"
+                    className={`test-strip-single-img ${
+                      singleSlideDir === "next"
+                        ? "is-slide-next"
+                        : singleSlideDir === "prev"
+                          ? "is-slide-prev"
+                          : ""
+                    }`}
                     draggable={false}
                   />
                 )}

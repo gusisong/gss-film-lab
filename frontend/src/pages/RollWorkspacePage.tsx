@@ -111,6 +111,9 @@ export function RollWorkspacePage({
   onVaultImported,
 }: RollWorkspacePageProps) {
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("contact");
+  const [tabTransition, setTabTransition] = useState<"initial" | "from-left" | "from-right">(
+    "initial"
+  );
   const [stripIndex, setStripIndex] = useState<number | null>(null);
   const [stripFocusFrameId, setStripFocusFrameId] = useState<string | null>(null);
   const [stripFocusSlotNumber, setStripFocusSlotNumber] = useState<number | null>(null);
@@ -177,6 +180,7 @@ export function RollWorkspacePage({
   const sliderRef = useRef<HTMLSpanElement | null>(null);
   const lightboxPlateRef = useRef<HTMLDivElement | null>(null);
   const printBoxPanelRef = useRef<HTMLDivElement | null>(null);
+  const overflowWrapRef = useRef<HTMLDivElement | null>(null);
   const printFileCacheRef = useRef<Map<string, File>>(new Map());
   const printFileInflightRef = useRef<Map<string, Promise<File | null>>>(new Map());
 
@@ -195,6 +199,35 @@ export function RollWorkspacePage({
 
   const activeTabRef = useRef<WorkspaceTab>(activeTab);
   activeTabRef.current = activeTab;
+
+  const switchWorkspaceTab = useCallback((nextTab: WorkspaceTab) => {
+    setActiveTab((prev) => {
+      if (prev === nextTab) return prev;
+      setTabTransition(nextTab === "prints" ? "from-right" : "from-left");
+      return nextTab;
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!showOverflow) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const wrap = overflowWrapRef.current;
+      if (wrap && !wrap.contains(e.target as Node)) {
+        setShowOverflow(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !overlayOpenRef.current) {
+        setShowOverflow(false);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [showOverflow]);
 
   useEffect(() => {
     if (activeTab !== "contact") return;
@@ -225,6 +258,7 @@ export function RollWorkspacePage({
 
   usePinchHierarchy({
     targetRef: lightboxPlateRef,
+    feedbackRef: lightboxPlateRef,
     enabled: activeTab === "contact" && !anyOverlayOpen,
     onPinchIn: () => onBackRef.current(),
     onPinchOut: () => {
@@ -249,7 +283,7 @@ export function RollWorkspacePage({
     activeTabRef,
     overlayOpenRef,
     onBackRef,
-    setActiveTab,
+    setActiveTab: switchWorkspaceTab,
   });
 
   useEffect(() => {
@@ -306,7 +340,7 @@ export function RollWorkspacePage({
     setShowDiscardConfirm(false);
     setShowDeleteRollModal(false);
     if (deepLinkIntent.tab) {
-      setActiveTab(deepLinkIntent.tab);
+      switchWorkspaceTab(deepLinkIntent.tab);
     }
     setShowPrinterNote(deepLinkIntent.drawer === "note");
     if (deepLinkIntent.drawer === "test-strip") {
@@ -1121,7 +1155,7 @@ export function RollWorkspacePage({
                 aria-selected={activeTab === "contact"}
                 aria-label="6×6 Contact Sheet"
                 className={`ws-mode-btn ${activeTab === "contact" ? "is-active" : ""}`}
-                onClick={() => setActiveTab("contact")}
+                onClick={() => switchWorkspaceTab("contact")}
                 title="6×6 CONTACT SHEET"
               >
                 <IconSleeve6x6 size={18} />
@@ -1132,7 +1166,7 @@ export function RollWorkspacePage({
                 aria-selected={activeTab === "prints"}
                 aria-label="24M Print Box"
                 className={`ws-mode-btn ${activeTab === "prints" ? "is-active" : ""}`}
-                onClick={() => setActiveTab("prints")}
+                onClick={() => switchWorkspaceTab("prints")}
                 title="24M PRINT BOX"
               >
                 <IconPrintFrame24M size={18} />
@@ -1165,7 +1199,7 @@ export function RollWorkspacePage({
                 </button>
               )}
 
-              <div className="overflow-menu-wrap">
+              <div ref={overflowWrapRef} className="overflow-menu-wrap">
                 <button
                   type="button"
                   className="topbar-icon-btn"
@@ -1333,6 +1367,13 @@ export function RollWorkspacePage({
           nextLoadSlot={nextLoadSlot}
           emergingIds={emergingIds}
           lightboxPlateRef={lightboxPlateRef}
+          transitionClass={
+            tabTransition === "initial"
+              ? "is-entering-desk"
+              : tabTransition === "from-left"
+                ? "ws-tab-enter-left"
+                : "ws-tab-enter-right"
+          }
           onOpenFileInput={() => {
             blurActiveElement();
             playMechanicalSound("detent");
@@ -1355,6 +1396,9 @@ export function RollWorkspacePage({
           batchSaveReady={Boolean(batchReady && batchReady.signature === batchSignature)}
           batchSaveChunkLen={batchReady?.chunks[batchReady.nextIndex]?.length}
           printBoxPanelRef={printBoxPanelRef}
+          transitionClass={
+            tabTransition === "from-right" ? "ws-tab-enter-right" : undefined
+          }
           onChangeDefaultBorder={(mode) => {
             setDefaultPrintBorder(mode);
             setPrintBorders({});

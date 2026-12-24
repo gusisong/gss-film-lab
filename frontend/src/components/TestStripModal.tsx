@@ -13,6 +13,7 @@ import {
 } from "../types/api";
 import { IconBack, IconDevTank, IconTestStrip } from "./icons/EtchedIcons";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
+import { computeReleaseVelocity, rubberBand } from "../utils/motionPhysics";
 
 interface TestStripModalProps {
   open: boolean;
@@ -110,7 +111,9 @@ export function TestStripModal({
   const [activeJobId, setActiveJobId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [stripCache, setStripCache] = useState<Record<string, TestStripResponse>>({});
-  const touchStartXRef = useRef<number | null>(null);
+  const [singleSlideDir, setSingleSlideDir] = useState<"prev" | "next" | null>(null);
+  const singleWrapRef = useRef<HTMLDivElement | null>(null);
+  const singleImgRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setStripCache({});
@@ -229,6 +232,111 @@ export function TestStripModal({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [busy, normalizedRecipes.length, onClose, open, running]);
 
+  // Live 1:1 horizontal drag tracking for 1x single-stock comparison
+  const activeIdxRef = useRef(activeIdx);
+  activeIdxRef.current = activeIdx;
+  const maxVariantsRef = useRef(normalizedRecipes.length);
+  maxVariantsRef.current = normalizedRecipes.length;
+
+  useEffect(() => {
+    if (!open || viewMode !== "single") return;
+    const el = singleWrapRef.current;
+    if (!el) return;
+
+    let startX = 0;
+    let startY = 0;
+    let latestDx = 0;
+    let lock: "none" | "h" | "ignore" = "none";
+    let rafId: number | null = null;
+    let samples: Array<{ v: number; t: number }> = [];
+
+    const applyDrag = () => {
+      rafId = null;
+      const imgWrap = singleImgRef.current;
+      if (!imgWrap) return;
+      const cur = activeIdxRef.current;
+      const total = maxVariantsRef.current;
+      const atEdge = (latestDx > 0 && cur <= 0) || (latestDx < 0 && cur >= total - 1);
+      const visualDx = atEdge ? rubberBand(latestDx, 60, 140) : latestDx;
+      imgWrap.style.transition = "none";
+      imgWrap.style.transform = `translate3d(${visualDx.toFixed(1)}px, 0, 0)`;
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return;
+      startX = e.touches[0].clientX;
+      startY = e.touches[0].clientY;
+      latestDx = 0;
+      lock = "none";
+      samples = [{ v: startX, t: performance.now() }];
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (lock === "ignore" || e.touches.length !== 1) return;
+      const dx = e.touches[0].clientX - startX;
+      const dy = e.touches[0].clientY - startY;
+      if (lock === "none") {
+        if (Math.hypot(dx, dy) < 8) return;
+        lock = Math.abs(dx) > Math.abs(dy) * 1.15 ? "h" : "ignore";
+        if (lock === "ignore") return;
+      }
+      if (e.cancelable) e.preventDefault();
+      latestDx = dx;
+      samples.push({ v: e.touches[0].clientX, t: performance.now() });
+      if (samples.length > 5) samples.shift();
+      if (rafId === null) rafId = requestAnimationFrame(applyDrag);
+    };
+
+    const onTouchEnd = () => {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      if (lock !== "h") return;
+      lock = "none";
+      const vx = computeReleaseVelocity(samples);
+      const cur = activeIdxRef.current;
+      const total = maxVariantsRef.current;
+      const imgWrap = singleImgRef.current;
+      if ((latestDx < -42 || vx < -0.35) && cur < total - 1) {
+        if (imgWrap) {
+          imgWrap.style.transition = "";
+          imgWrap.style.transform = "";
+        }
+        playMechanicalSound("detent");
+        setSingleSlideDir("next");
+        setActiveIdx(cur + 1);
+        return;
+      }
+      if ((latestDx > 42 || vx > 0.35) && cur > 0) {
+        if (imgWrap) {
+          imgWrap.style.transition = "";
+          imgWrap.style.transform = "";
+        }
+        playMechanicalSound("detent");
+        setSingleSlideDir("prev");
+        setActiveIdx(cur - 1);
+        return;
+      }
+      if (imgWrap) {
+        imgWrap.style.transition = "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)";
+        imgWrap.style.transform = "translate3d(0, 0, 0)";
+      }
+    };
+
+    el.addEventListener("touchstart", onTouchStart, { passive: true });
+    el.addEventListener("touchmove", onTouchMove, { passive: false });
+    el.addEventListener("touchend", onTouchEnd, { passive: true });
+    el.addEventListener("touchcancel", onTouchEnd, { passive: true });
+    return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchmove", onTouchMove);
+      el.removeEventListener("touchend", onTouchEnd);
+      el.removeEventListener("touchcancel", onTouchEnd);
+    };
+  }, [open, viewMode, anchorFrameId]);
+
   if (!open) return null;
 
   const anchorFrame =
@@ -321,7 +429,13 @@ export function TestStripModal({
           )}
         </div>
 
-        <div className="test-strip-view-switch mono" role="tablist" aria-label="Compare Mode">
+        <div
+          className="test-strip-view-switch mono"
+          role="tablist"
+          aria-label="Compare Mode"
+          style={{ "--seg-index": viewMode === "single" ? 0 : 1 } as React.CSSProperties}
+        >
+          <span className="test-strip-view-thumb" aria-hidden="true" />
           <button
             type="button"
             role="tab"
@@ -402,32 +516,20 @@ export function TestStripModal({
 
         {activeResult && variants.length > 0 ? (
           viewMode === "single" ? (
-            <div
-              className="test-strip-single-wrap"
-              onTouchStart={(e) => {
-                if (e.touches.length === 1) touchStartXRef.current = e.touches[0].clientX;
-              }}
-              onTouchEnd={(e) => {
-                if (touchStartXRef.current === null || e.changedTouches.length !== 1) return;
-                const dx = e.changedTouches[0].clientX - touchStartXRef.current;
-                touchStartXRef.current = null;
-                if (Math.abs(dx) < 36) return;
-                if (dx < 0 && clampedIdx < variants.length - 1) {
-                  playMechanicalSound("detent");
-                  setActiveIdx(clampedIdx + 1);
-                } else if (dx > 0 && clampedIdx > 0) {
-                  playMechanicalSound("detent");
-                  setActiveIdx(clampedIdx - 1);
-                }
-              }}
-            >
-              <div className="test-strip-single-frame">
+            <div ref={singleWrapRef} className="test-strip-single-wrap" style={{ touchAction: "pan-y" }}>
+              <div ref={singleImgRef} className="test-strip-single-frame">
                 {selectedVariant && (
                   <img
                     key={selectedVariant.variant_key}
                     src={selectedVariant.image_url}
                     alt={`${anchorFrame?.frame_number ?? ""} ${targetMeta.displayName}`}
-                    className="test-strip-single-img"
+                    className={`test-strip-single-img ${
+                      singleSlideDir === "next"
+                        ? "is-slide-next"
+                        : singleSlideDir === "prev"
+                          ? "is-slide-prev"
+                          : ""
+                    }`}
                     draggable={false}
                   />
                 )}

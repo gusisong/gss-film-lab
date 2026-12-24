@@ -132,14 +132,17 @@
 
 .l2-minimap-amber-dot {
   position: absolute;
+  top: 0;
+  left: 0;
   z-index: 2;
   width: 5px;
   height: 5px;
   border-radius: 50%;
   background: var(--accent-safelight);
   box-shadow: 0 0 6px rgba(217, 138, 43, 0.9);
-  transform: translate(-50%, -50%);
+  transform: translate3d(0, 0, 0) translate(-50%, -50%);
   pointer-events: none;
+  will-change: transform;
 }
 
 .strip-modal-backdrop button,
@@ -157,6 +160,7 @@
   min-height: 220px;
   overflow: hidden;
   position: relative;
+  touch-action: none;
   -webkit-touch-callout: none;
   user-select: none;
   -webkit-user-select: none;

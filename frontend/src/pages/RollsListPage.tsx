@@ -9,6 +9,7 @@ import { ExposureRating, ProcessMode, RollSummary, StockId } from "../types/api"
 import { getRollYearMonth } from "../utils/dateFormat";
 import { blurActiveElement } from "../utils/dom";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
+import { decayAt60Hz, prefersReducedMotion } from "../utils/motionPhysics";
 import { RollTaskIndicators } from "../utils/taskIndicators";
 
 interface RollsListPageProps {
@@ -34,13 +35,6 @@ const PULL_DAMPING_K = 140;
 const BOTTOM_FELT_LIMIT = 56;
 const BOTTOM_FELT_K = 120;
 const BACKPLATE_TILE_PX = 280;
-
-function prefersReducedMotion(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches
-  );
-}
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
@@ -123,6 +117,10 @@ export function RollsListPage({
   const slotInnerRef = useRef<HTMLDivElement | null>(null);
   const monthRefs = useRef<Record<string, HTMLElement | null>>({});
   const tierRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const plankRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const gridRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const shadeRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const jumpBackdropRef = useRef<HTMLDivElement | null>(null);
   const jumpSheetRef = useRef<HTMLDivElement | null>(null);
   const jumpListRef = useRef<HTMLDivElement | null>(null);
 
@@ -137,15 +135,17 @@ export function RollsListPage({
   const modalOpenRef = useRef(false);
   modalOpenRef.current = anyModalOpen;
 
-  useBottomDrawerDrag({
+  const { dismissAnimated: dismissJumpAnimated } = useBottomDrawerDrag({
     open: showJumpOverlay,
     sheetRef: jumpSheetRef,
+    backdropRef: jumpBackdropRef,
     scrollRef: jumpListRef,
     onClose: () => setShowJumpOverlay(false),
   });
 
   usePinchHierarchy({
     targetRef: scrollRef,
+    feedbackRef: contentWrapRef,
     enabled: !anyModalOpen && Boolean(onSwitchToShadowbox),
     onPinchIn: onSwitchToShadowbox,
   });
@@ -178,28 +178,39 @@ export function RollsListPage({
     setShowCreate(true);
   }, []);
 
-  // 120Hz GPU pure rAF 2.5D diorama shelf parallax (0.65x backplate + subtle 20-deg deck breathing)
+  // 120Hz GPU pure rAF 2.5D diorama shelf parallax (0.65x backplate + leaf-node deck breathing)
   useEffect(() => {
     const scrollEl = scrollRef.current;
     if (!scrollEl) return;
 
     let rafId: number | null = null;
     let prevScrollTop = scrollEl.scrollTop;
+    let lastFrameTime = performance.now();
     let vel = 0;
 
-    const clearTierVars = (el: HTMLDivElement) => {
-      if (el.style.transform !== "") el.style.transform = "";
-      if (el.style.opacity !== "") el.style.opacity = "";
-      el.style.removeProperty("--shelf-deck-tilt");
-      el.style.removeProperty("--shelf-deck-scale");
-      el.style.removeProperty("--canister-parallax-y");
-      el.style.removeProperty("--tier-shade");
+    const clearTierVisuals = (idx: number) => {
+      const plank = plankRefs.current[idx];
+      if (plank) {
+        plank.style.removeProperty("--shelf-deck-tilt");
+        plank.style.removeProperty("--shelf-deck-scale");
+      }
+      const grid = gridRefs.current[idx];
+      if (grid && grid.style.transform !== "") {
+        grid.style.transform = "";
+      }
+      const shade = shadeRefs.current[idx];
+      if (shade && shade.style.opacity !== "") {
+        shade.style.opacity = "";
+      }
     };
 
-    const tick = () => {
+    const tick = (now: number) => {
       rafId = null;
       const scroller = scrollRef.current;
       if (!scroller) return;
+
+      const dtMs = Math.min(48, Math.max(1, now - lastFrameTime));
+      lastFrameTime = now;
 
       const scrollTop = scroller.scrollTop;
       const dyScroll = scrollTop - prevScrollTop;
@@ -209,9 +220,9 @@ export function RollsListPage({
       if (reduced) {
         vel = 0;
       } else if (Math.abs(dyScroll) > 0.1) {
-        vel = clamp(dyScroll * 0.22, -6, 6);
+        vel = clamp(dyScroll * 0.22 * (16.6667 / dtMs), -6, 6);
       } else {
-        vel *= 0.85;
+        vel = decayAt60Hz(vel, 0.85, dtMs);
         if (Math.abs(vel) < 0.015) vel = 0;
       }
 
@@ -238,13 +249,9 @@ export function RollsListPage({
         const relBottom = rect.bottom - vpRect.top;
 
         if (relBottom < -rowH || relTop > vpHeight + rowH) {
-          clearTierVars(el);
+          clearTierVisuals(i);
           continue;
         }
-
-        // Keep canisters & text upright (no rotateX/scale on .dry-cabinet-tier)
-        if (el.style.transform !== "") el.style.transform = "";
-        if (el.style.opacity !== "") el.style.opacity = "";
 
         const yCenter = (relTop + relBottom) * 0.5;
         const d = clamp((yCenter - y0) / halfVp, -1, 1);
@@ -255,10 +262,20 @@ export function RollsListPage({
         const canisterParallaxY = clamp(d * -2.2 + vel * 0.18, -3.5, 3.5);
         const tierShade = clamp(normY * 0.36, 0, 0.38);
 
-        el.style.setProperty("--shelf-deck-tilt", `${deckTilt.toFixed(2)}deg`);
-        el.style.setProperty("--shelf-deck-scale", deckScale.toFixed(3));
-        el.style.setProperty("--canister-parallax-y", `${canisterParallaxY.toFixed(2)}px`);
-        el.style.setProperty("--tier-shade", tierShade.toFixed(3));
+        // Write ONLY to leaf nodes so scrolling never triggers subtree CSS variable cascades
+        const plank = plankRefs.current[i];
+        if (plank) {
+          plank.style.setProperty("--shelf-deck-tilt", `${deckTilt.toFixed(2)}deg`);
+          plank.style.setProperty("--shelf-deck-scale", deckScale.toFixed(3));
+        }
+        const grid = gridRefs.current[i];
+        if (grid) {
+          grid.style.transform = `translate3d(0, ${canisterParallaxY.toFixed(2)}px, 0)`;
+        }
+        const shade = shadeRefs.current[i];
+        if (shade) {
+          shade.style.opacity = tierShade.toFixed(3);
+        }
       }
 
       if (vel !== 0 || Math.abs(dyScroll) > 0.1) {
@@ -268,6 +285,7 @@ export function RollsListPage({
 
     const schedule = () => {
       if (rafId === null) {
+        lastFrameTime = performance.now();
         rafId = requestAnimationFrame(tick);
       }
     };
@@ -671,6 +689,9 @@ export function RollsListPage({
                             className="dry-cabinet-tier"
                           >
                             <div
+                              ref={(el) => {
+                                gridRefs.current[myTierIdx] = el;
+                              }}
                               className="dry-cabinet-tier-grid"
                               style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
                             >
@@ -696,7 +717,20 @@ export function RollsListPage({
                                 );
                               })}
                             </div>
-                            <div className="dry-cabinet-plank" aria-hidden="true" />
+                            <div
+                              ref={(el) => {
+                                plankRefs.current[myTierIdx] = el;
+                              }}
+                              className="dry-cabinet-plank"
+                              aria-hidden="true"
+                            />
+                            <div
+                              ref={(el) => {
+                                shadeRefs.current[myTierIdx] = el;
+                              }}
+                              className="dry-cabinet-tier-shade"
+                              aria-hidden="true"
+                            />
                           </div>
                         );
                       })}
@@ -706,6 +740,9 @@ export function RollsListPage({
               })}
               {(() => {
                 tierRefs.current.length = runningTierIdx;
+                plankRefs.current.length = runningTierIdx;
+                gridRefs.current.length = runningTierIdx;
+                shadeRefs.current.length = runningTierIdx;
                 return null;
               })()}
             </div>
@@ -948,18 +985,22 @@ export function RollsListPage({
       {/* Year/Month Quick-Jump Bottom Sheet */}
       {showJumpOverlay && (
         <div
+          ref={jumpBackdropRef}
           className="breakdown-backdrop"
           role="dialog"
           aria-modal="true"
           aria-label="Timeline Index"
           onClick={(e) => {
-            if (e.target === e.currentTarget) setShowJumpOverlay(false);
+            if (e.target === e.currentTarget) dismissJumpAnimated();
           }}
         >
           <div ref={jumpSheetRef} className="breakdown-sheet">
             <div className="drawer-handle-bar" aria-hidden="true" />
-            <div className="breakdown-header">
-              <span className="modal-code-title mono">TIMELINE INDEX</span>
+            <div className="drawer-head-bar">
+              <div className="drawer-title-row mono">
+                <span className="drawer-title-dot" aria-hidden="true" />
+                <span>TIMELINE INDEX</span>
+              </div>
             </div>
 
             <div ref={jumpListRef} className="timeline-jump-list">
