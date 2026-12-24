@@ -19,13 +19,17 @@ import {
   ExposureRating,
   FrameRecord,
   ModalStatusResponse,
+  PeelDonorShellResponse,
   ProcessMode,
   PushConfigResponse,
   PushEventPreferences,
   PushSubscriptionStatusResponse,
   PushTestResponse,
   RollDetail,
+  RollDonorShellInspectResponse,
   RollSummary,
+  ShellCollectionEntry,
+  ShellCollectionStatsResponse,
   StockId,
   StorageStatusResponse,
   TestStripItemInput,
@@ -40,6 +44,12 @@ import {
   normalizeDarkroomParams,
 } from "../types/api";
 import { getRebateStyle, parseFrameNumberParts } from "../config/rebateStyles";
+import {
+  DONOR_SHELL_CATALOG_LIST,
+  DONOR_SHELL_MAP,
+  RESPOOLED_STOCK_SET,
+  toDonorShellMeta,
+} from "../config/donorShells";
 import { CreateRollInput, DevelopRollOptions, FilmLabApi, sortFilesNaturally } from "./client";
 import { DemoSceneKey, renderDemoLatent, renderDemoScene } from "./demoRenderer";
 
@@ -61,6 +71,19 @@ interface InternalRoll {
   created_at: string;
   frames: InternalFrame[];
   ai_recommendation?: AiRollRecommendation | null;
+  donor_shell_id?: string | null;
+  donor_shell_stock?: StockId | null;
+  donor_shell_dx_mismatch?: boolean;
+  donor_shell_peeled_at?: string | null;
+}
+
+interface DemoShellRecord {
+  shell_id: string;
+  roll_id: string;
+  roll_title: string;
+  source_stock: StockId;
+  dx_mismatch: boolean;
+  peeled_at: string;
 }
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -113,6 +136,7 @@ export class DemoFilmLabApi implements FilmLabApi {
   readonly isDemoMode = true;
 
   private rolls: InternalRoll[] = [];
+  private demoShellRecords: DemoShellRecord[] = [];
   private modalStatus: ModalStatusResponse;
   private storageStatus: StorageStatusResponse = {
     data_root: "/data",
@@ -467,6 +491,10 @@ export class DemoFilmLabApi implements FilmLabApi {
         raw_purged: false,
         created_at: "2026-12-02T20:10:00Z",
         frames: shinjukuFrames,
+        donor_shell_id: "fuji_pro_400h",
+        donor_shell_stock: "kodak_vision3_500t",
+        donor_shell_dx_mismatch: false,
+        donor_shell_peeled_at: null,
       },
       buildDevelopedRoll({
         id: "roll-kamogawa-05",
@@ -602,8 +630,43 @@ export class DemoFilmLabApi implements FilmLabApi {
     };
   }
 
+  private syncDemoDonorShell(r: InternalRoll): void {
+    if (r.stock_locked && RESPOOLED_STOCK_SET.has(r.default_stock)) {
+      if (r.donor_shell_id && r.donor_shell_stock === r.default_stock) return;
+      const activePool = DONOR_SHELL_CATALOG_LIST.filter((s) => !s.isBonusAsset);
+      const isMix = Math.random() < 0.16;
+      const preferredIso =
+        r.default_stock === "kodak_vision3_50d"
+          ? [50, 100, 125]
+          : r.default_stock === "kodak_aerocolor_iv_2460"
+            ? [100, 125, 160]
+            : r.default_stock === "kodak_vision3_500t"
+              ? [400, 800]
+              : [100, 125, 160, 200];
+      const candidates = isMix
+        ? activePool.filter((s) => s.tier === "chrome" || s.tier === "discontinued" || s.tier === "uncommon")
+        : activePool.filter((s) => preferredIso.includes(s.isoDx));
+      const pool = candidates.length > 0 ? candidates : activePool;
+      const picked = pool[Math.floor(Math.random() * pool.length)];
+      r.donor_shell_id = picked.shellId;
+      r.donor_shell_stock = r.default_stock;
+      r.donor_shell_dx_mismatch = isMix;
+      r.donor_shell_peeled_at = null;
+      return;
+    }
+    r.donor_shell_id = null;
+    r.donor_shell_stock = null;
+    r.donor_shell_dx_mismatch = false;
+    r.donor_shell_peeled_at = null;
+  }
+
   private toSummary(r: InternalRoll): RollSummary {
     const timing = this.getRollTiming(r);
+    const contactReadyCount = r.frames.filter(
+      (f) => !!f.contact_url && f.status !== "uploading" && f.status !== "contact_queued"
+    ).length;
+    const isRespooled = RESPOOLED_STOCK_SET.has(r.default_stock) && Boolean(r.donor_shell_id);
+    const peeled = Boolean(r.donor_shell_peeled_at);
     return {
       id: r.id,
       slug: r.slug,
@@ -625,14 +688,21 @@ export class DemoFilmLabApi implements FilmLabApi {
       selected_count: r.frames.filter((f) => f.selected_for_print).length,
       latent_count: r.frames.filter((f) => f.status === "latent_ready").length,
       developing_count: r.frames.filter((f) => f.status === "contact_queued").length,
-      contact_ready_count: r.frames.filter(
-        (f) => !!f.contact_url && f.status !== "uploading" && f.status !== "contact_queued"
-      ).length,
+      contact_ready_count: contactReadyCount,
       printing_count: r.frames.filter((f) => f.status === "print_queued").length,
       print_ready_count: r.frames.filter((f) => f.status === "print_ready" && !f.print_dirty).length,
       preview_urls: r.frames
         .slice(0, 4)
         .map((f) => f.contact_thumb_url ?? f.latent_thumb_url ?? ""),
+      donor_shell: isRespooled
+        ? {
+            peel_available: r.stock_locked && contactReadyCount > 0 && !peeled,
+            peeled,
+            shell_id: peeled ? (r.donor_shell_id ?? null) : null,
+            dx_mismatch: peeled ? Boolean(r.donor_shell_dx_mismatch) : false,
+            peeled_at: r.donor_shell_peeled_at ?? null,
+          }
+        : null,
     };
   }
 
@@ -763,6 +833,7 @@ export class DemoFilmLabApi implements FilmLabApi {
     roll.exposure_rating = nextRating;
     roll.process_mode = nextProcess;
     roll.auto_exposure = nextAutoExposure;
+    this.syncDemoDonorShell(roll);
     this.modalStatus.health_state = "active";
     this.modalStatus.active_containers = Math.min(4, roll.frames.length);
 
@@ -820,6 +891,7 @@ export class DemoFilmLabApi implements FilmLabApi {
     roll.exposure_rating = nextRating;
     roll.process_mode = nextProcess;
     roll.auto_exposure = nextAutoExposure;
+    this.syncDemoDonorShell(roll);
     this.modalStatus.health_state = "active";
     this.modalStatus.active_containers = Math.min(4, roll.frames.length);
     await wait(500);
@@ -2180,5 +2252,132 @@ export class DemoFilmLabApi implements FilmLabApi {
       : all.filter((j) => j.status === "queued" || j.status === "running");
     filtered.sort((a, b) => b.created_at.localeCompare(a.created_at));
     return filtered as BackgroundJobRecord[];
+  }
+
+  async getRollDonorShell(rollId: string): Promise<RollDonorShellInspectResponse> {
+    const roll = this.rolls.find((r) => r.id === rollId);
+    if (!roll || !RESPOOLED_STOCK_SET.has(roll.default_stock)) {
+      throw new Error("DONOR_SHELL_NOT_APPLICABLE");
+    }
+    if (!roll.donor_shell_id) {
+      this.syncDemoDonorShell(roll);
+    }
+    const def = DONOR_SHELL_MAP[roll.donor_shell_id ?? "fuji_pro_400h"];
+    return {
+      roll_id: roll.id,
+      roll_title: roll.title,
+      source_stock: roll.donor_shell_stock ?? roll.default_stock,
+      peeled: Boolean(roll.donor_shell_peeled_at),
+      dx_mismatch: Boolean(roll.donor_shell_dx_mismatch),
+      peeled_at: roll.donor_shell_peeled_at ?? null,
+      shell: toDonorShellMeta(def),
+    };
+  }
+
+  async peelRollDonorShell(rollId: string): Promise<PeelDonorShellResponse> {
+    const roll = this.rolls.find((r) => r.id === rollId);
+    if (!roll || !RESPOOLED_STOCK_SET.has(roll.default_stock)) {
+      throw new Error("DONOR_SHELL_NOT_APPLICABLE");
+    }
+    if (!roll.donor_shell_id) {
+      this.syncDemoDonorShell(roll);
+    }
+    const shellId = roll.donor_shell_id ?? "fuji_pro_400h";
+    const sourceStock = roll.donor_shell_stock ?? roll.default_stock;
+    const wasUnlocked = this.demoShellRecords.some((rec) => rec.shell_id === shellId);
+    if (!roll.donor_shell_peeled_at) {
+      roll.donor_shell_peeled_at = new Date().toISOString();
+    }
+    const exists = this.demoShellRecords.some(
+      (rec) =>
+        rec.roll_id === roll.id &&
+        rec.shell_id === shellId &&
+        rec.source_stock === sourceStock
+    );
+    let isFirst = false;
+    if (!exists) {
+      this.demoShellRecords.unshift({
+        shell_id: shellId,
+        roll_id: roll.id,
+        roll_title: roll.title,
+        source_stock: sourceStock,
+        dx_mismatch: Boolean(roll.donor_shell_dx_mismatch),
+        peeled_at: roll.donor_shell_peeled_at,
+      });
+      isFirst = !wasUnlocked;
+    }
+    const totalCount = this.demoShellRecords.filter((rec) => rec.shell_id === shellId).length;
+    return {
+      roll: this.toDetail(roll),
+      shell: toDonorShellMeta(DONOR_SHELL_MAP[shellId]),
+      dx_mismatch: Boolean(roll.donor_shell_dx_mismatch),
+      is_first_discovery: isFirst,
+      total_collected_count: totalCount,
+    };
+  }
+
+  async getShellCollectionStats(): Promise<ShellCollectionStatsResponse> {
+    const activeDefs = DONOR_SHELL_CATALOG_LIST.filter((s) => !s.isBonusAsset);
+    const pendingBonus = DONOR_SHELL_CATALOG_LIST.filter((s) => s.isBonusAsset).length;
+    const tierOrder: Record<string, number> = {
+      grail: 0,
+      chrome: 1,
+      discontinued: 2,
+      uncommon: 3,
+      standard: 4,
+    };
+    const entries: ShellCollectionEntry[] = activeDefs
+      .map((def) => {
+        const recs = this.demoShellRecords.filter((r) => r.shell_id === def.shellId);
+        const unlocked = recs.length > 0;
+        return {
+          shell_id: def.shellId,
+          unlocked,
+          count: recs.length,
+          dx_mismatch_count: recs.filter((r) => r.dx_mismatch).length,
+          first_peeled_at: unlocked ? recs[recs.length - 1].peeled_at : null,
+          latest_peeled_at: unlocked ? recs[0].peeled_at : null,
+          shell: unlocked
+            ? toDonorShellMeta(def)
+            : {
+                ...toDonorShellMeta(def),
+                display_name: "UNKNOWN SHELL",
+                short_name: "???",
+                brand: "",
+                iso_dx: null,
+                process_label: "—",
+                introduced_year: "",
+                discontinued_year: null,
+                status_badge: "LOCKED",
+                history_zh: "",
+                wikipedia_title: "",
+                badge_color: "#5C564C",
+                image_url: null,
+                thumb_url: null,
+              },
+          rolls: recs.map((r) => ({
+            roll_id: r.roll_id,
+            roll_title: r.roll_title,
+            source_stock: r.source_stock,
+            dx_mismatch: r.dx_mismatch,
+            peeled_at: r.peeled_at,
+          })),
+        };
+      })
+      .sort((a, b) => {
+        if (a.unlocked !== b.unlocked) return a.unlocked ? -1 : 1;
+        const ta = tierOrder[a.shell.tier] ?? 9;
+        const tb = tierOrder[b.shell.tier] ?? 9;
+        if (ta !== tb) return ta - tb;
+        return a.shell_id.localeCompare(b.shell_id);
+      });
+    return {
+      total_available_shells: activeDefs.length,
+      unlocked_shell_count: entries.filter((e) => e.unlocked).length,
+      total_peeled_count: this.demoShellRecords.length,
+      non_dx_mix_count: this.demoShellRecords.filter((r) => r.dx_mismatch).length,
+      pending_bonus_shells: pendingBonus,
+      shells: entries,
+    };
   }
 }

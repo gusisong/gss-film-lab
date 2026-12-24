@@ -15,13 +15,16 @@ import {
   ExposureRating,
   FrameRecord,
   ModalStatusResponse,
+  PeelDonorShellResponse,
   ProcessMode,
   PushConfigResponse,
   PushEventPreferences,
   PushSubscriptionStatusResponse,
   PushTestResponse,
   RollDetail,
+  RollDonorShellInspectResponse,
   RollSummary,
+  ShellCollectionStatsResponse,
   StockId,
   StorageStatusResponse,
   TestStripItemInput,
@@ -84,6 +87,9 @@ export interface FilmLabApi {
   ): Promise<{ uploaded: number; skippedDuplicates: number; targetRollIds: string[] }>;
   simulateUploadDng(rollId: string, rejectAsJpg?: boolean): Promise<RollDetail>;
   getArchiveStats(signal?: AbortSignal): Promise<ArchiveStatsResponse>;
+  getShellCollectionStats(signal?: AbortSignal): Promise<ShellCollectionStatsResponse>;
+  getRollDonorShell(rollId: string): Promise<RollDonorShellInspectResponse>;
+  peelRollDonorShell(rollId: string): Promise<PeelDonorShellResponse>;
   getModalStatus(signal?: AbortSignal): Promise<ModalStatusResponse>;
   probeModal(): Promise<ModalStatusResponse>;
   calibrateLedger(officialUsedUsd: number): Promise<ModalStatusResponse>;
@@ -464,6 +470,23 @@ export class HttpFilmLabApi implements FilmLabApi {
 
   getArchiveStats(signal?: AbortSignal): Promise<ArchiveStatsResponse> {
     return jsonFetch<ArchiveStatsResponse>("/api/v1/stats/archive", { signal });
+  }
+
+  getShellCollectionStats(signal?: AbortSignal): Promise<ShellCollectionStatsResponse> {
+    return jsonFetch<ShellCollectionStatsResponse>("/api/v1/stats/shells", { signal });
+  }
+
+  getRollDonorShell(rollId: string): Promise<RollDonorShellInspectResponse> {
+    return jsonFetch<RollDonorShellInspectResponse>(
+      `/api/v1/rolls/${encodeURIComponent(rollId)}/donor-shell`
+    );
+  }
+
+  peelRollDonorShell(rollId: string): Promise<PeelDonorShellResponse> {
+    return jsonFetch<PeelDonorShellResponse>(
+      `/api/v1/rolls/${encodeURIComponent(rollId)}/donor-shell/peel`,
+      { method: "POST" }
+    );
   }
 
   getModalStatus(signal?: AbortSignal): Promise<ModalStatusResponse> {

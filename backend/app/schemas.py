@@ -424,6 +424,79 @@ class FrameRecord(BaseModel):
     last_error: str | None = None
 
 
+class RollDonorShellSummary(BaseModel):
+    peel_available: bool = False
+    peeled: bool = False
+    shell_id: str | None = None
+    dx_mismatch: bool = False
+    peeled_at: str | None = None
+
+
+class DonorShellMetaResponse(BaseModel):
+    shell_id: str
+    display_name: str
+    short_name: str
+    brand: str
+    iso_dx: int | None = None
+    process_label: str
+    tier: Literal["standard", "uncommon", "discontinued", "chrome", "grail"]
+    is_bonus_asset: bool = False
+    introduced_year: str = ""
+    discontinued_year: str | None = None
+    status_badge: str = ""
+    history_zh: str = ""
+    wikipedia_title: str = ""
+    badge_color: str = "#8E959E"
+    image_url: str | None = None
+    thumb_url: str | None = None
+
+
+class RollDonorShellInspectResponse(BaseModel):
+    roll_id: str
+    roll_title: str
+    source_stock: StockId
+    peeled: bool
+    dx_mismatch: bool
+    peeled_at: str | None = None
+    shell: DonorShellMetaResponse
+
+
+class PeelDonorShellResponse(BaseModel):
+    roll: RollDetail
+    shell: DonorShellMetaResponse
+    dx_mismatch: bool
+    is_first_discovery: bool
+    total_collected_count: int
+
+
+class ShellCollectionRollRef(BaseModel):
+    roll_id: str | None = None
+    roll_title: str
+    source_stock: StockId
+    dx_mismatch: bool = False
+    peeled_at: str
+
+
+class ShellCollectionEntryResponse(BaseModel):
+    shell_id: str
+    unlocked: bool
+    count: int = 0
+    dx_mismatch_count: int = 0
+    first_peeled_at: str | None = None
+    latest_peeled_at: str | None = None
+    shell: DonorShellMetaResponse
+    rolls: list[ShellCollectionRollRef] = Field(default_factory=list)
+
+
+class ShellCollectionStatsResponse(BaseModel):
+    total_available_shells: int
+    unlocked_shell_count: int
+    total_peeled_count: int
+    non_dx_mix_count: int
+    pending_bonus_shells: int = 0
+    shells: list[ShellCollectionEntryResponse] = Field(default_factory=list)
+
+
 class RollSummary(BaseModel):
     id: str
     slug: str
@@ -449,6 +522,7 @@ class RollSummary(BaseModel):
     printing_count: int = 0
     print_ready_count: int
     preview_urls: list[str]
+    donor_shell: RollDonorShellSummary | None = None
 
 
 class ArchiveStockStat(BaseModel):

@@ -5,6 +5,7 @@ import {
   IconBack,
   IconContactSheet,
   IconMore,
+  IconPeelCorner,
   IconPencil,
   IconPlus,
   IconPrintFrame24M,
@@ -42,6 +43,7 @@ import { TestStripModal } from "../components/TestStripModal";
 import { DryingRoomPanel } from "../components/workspace/DryingRoomPanel";
 import { PrintFileSleeveView } from "../components/workspace/PrintFileSleeveView";
 import { RollDangerModals } from "../components/workspace/RollDangerModals";
+import { getDonorShellVisual } from "../config/donorShells";
 import { formatRollDateFull } from "../utils/dateFormat";
 import { blurActiveElement } from "../utils/dom";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
@@ -80,6 +82,7 @@ interface RollWorkspacePageProps {
   ) => Promise<void>;
   onPrintRoll: () => Promise<void>;
   onDeleteRollRaw: () => Promise<void>;
+  onOpenPeelRoll?: () => void;
   onUploadFiles: (
     files: File[],
     onProgress: (p: UploadProgress) => void
@@ -107,6 +110,7 @@ export function RollWorkspacePage({
   onApplyRollStock,
   onPrintRoll,
   onDeleteRollRaw,
+  onOpenPeelRoll,
   onUploadFiles,
   onVaultImported,
 }: RollWorkspacePageProps) {
@@ -1271,8 +1275,43 @@ export function RollWorkspacePage({
 
         {/* Darkroom Desk Header: Dual-Zone Handwritten Index Card (Row 1: Rename · Row 2: Recipe) */}
         <div className="darkroom-desk-header">
-          <div className={`handwritten-index-card ${isUnexposed ? "is-unexposed" : ""}`}>
+          <div
+            className={`handwritten-index-card ${isUnexposed ? "is-unexposed" : ""} ${
+              onOpenPeelRoll && (roll.donor_shell?.peel_available || roll.donor_shell?.peeled)
+                ? "has-shell-btn"
+                : ""
+            }`}
+          >
             <span className="index-card-pin" aria-hidden="true" />
+            {onOpenPeelRoll &&
+              (roll.donor_shell?.peel_available || roll.donor_shell?.peeled) && (
+                <button
+                  type="button"
+                  className={`index-card-shell-btn mono ${
+                    roll.donor_shell.peel_available ? "is-peel-ready" : ""
+                  }`}
+                  onClick={() => {
+                    blurActiveElement();
+                    playMechanicalSound("detent");
+                    onOpenPeelRoll();
+                  }}
+                  aria-label={
+                    roll.donor_shell.peel_available
+                      ? "Peel cinema sticker to reveal donor shell"
+                      : "Inspect peeled donor shell"
+                  }
+                  title={roll.donor_shell.peel_available ? "PEEL" : "SHELL"}
+                >
+                  <IconPeelCorner size={11} />
+                  <span>
+                    {roll.donor_shell.peel_available
+                      ? "PEEL"
+                      : roll.donor_shell.shell_id
+                        ? getDonorShellVisual(roll.donor_shell.shell_id).shortName.toUpperCase()
+                        : "SHELL"}
+                  </span>
+                </button>
+              )}
             <button
               type="button"
               className="index-card-title-btn"

@@ -236,6 +236,25 @@ export function CanisterCard({
             style={{ "--canister-mask-url": `url("${resolvedWebp}")` } as CSSProperties}
             aria-hidden="true"
           />
+          {!unexposed && roll.donor_shell?.peel_available && (
+            <svg
+              className="peel-corner-cue"
+              viewBox="0 0 28 28"
+              fill="none"
+              aria-hidden="true"
+            >
+              <path d="M12 1L27 1L27 16Z" fill="#0B0A08" fillOpacity="0.9" />
+              <path
+                d="M12 1C15.2 6.8 17.1 10.6 18 14C21.4 14.9 24.4 15.6 27 16L12 1Z"
+                fill="#EAE2D0"
+              />
+              <path
+                d="M12 1L18 14L27 16"
+                stroke="rgba(165, 148, 120, 0.72)"
+                strokeWidth="0.7"
+              />
+            </svg>
+          )}
         </picture>
       </div>
 

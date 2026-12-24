@@ -2,13 +2,17 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useBottomDrawerDrag } from "../hooks/useBottomDrawerDrag";
 import { usePinchHierarchy } from "../hooks/usePinchHierarchy";
+import { getDonorShellVisual } from "../config/donorShells";
 import {
   ArchiveStatsResponse,
   RollSummary,
   STOCK_CATALOG,
+  ShellCollectionEntry,
+  ShellCollectionStatsResponse,
   UNEXPOSED_CANISTER_THUMB,
   getStockMeta,
 } from "../types/api";
+import { ShadowboxDisplayMode } from "./TopBar";
 import { formatRollDateFull } from "../utils/dateFormat";
 import { blurActiveElement } from "../utils/dom";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
@@ -18,8 +22,12 @@ import { IconChevronUp } from "./icons/EtchedIcons";
 interface ShadowboxViewProps {
   rolls: RollSummary[];
   archiveStats: ArchiveStatsResponse | null;
+  shellStats?: ShellCollectionStatsResponse | null;
+  displayMode?: ShadowboxDisplayMode;
   onOpenRoll: (rollId: string) => void;
   onSwitchToCabinet?: () => void;
+  onRequestShellStats?: () => void;
+  onSelectShellSpecimen?: (entry: ShellCollectionEntry) => void;
 }
 
 function computeShadowboxGrid(
@@ -45,18 +53,23 @@ function formatYearMonthDot(iso: string | null | undefined): string | null {
   return null;
 }
 
-type BreakdownTab = "emulsions" | "optics";
+type BreakdownTab = "emulsions" | "optics" | "shells";
 
 const BREAKDOWN_TAB_OPTIONS = [
   { id: "emulsions", label: "EMULSIONS" },
   { id: "optics", label: "OPTICS" },
+  { id: "shells", label: "SHELLS" },
 ] as const;
 
 export function ShadowboxView({
   rolls,
   archiveStats,
+  shellStats = null,
+  displayMode = "shells",
   onOpenRoll,
   onSwitchToCabinet,
+  onRequestShellStats,
+  onSelectShellSpecimen,
 }: ShadowboxViewProps) {
   const [isLandscape, setIsLandscape] = useState<boolean>(() =>
     typeof window !== "undefined" ? window.innerWidth > window.innerHeight : false
@@ -363,6 +376,26 @@ export function ShadowboxView({
             const isUnexposedAsset =
               !roll.stock_locked || (roll.total_frames === 0 && !roll.raw_purged);
             const isScrubActive = scrubRoll?.id === roll.id;
+            const showPeeledShell =
+              displayMode === "shells" &&
+              !isUnexposedAsset &&
+              Boolean(roll.donor_shell?.peeled && roll.donor_shell.shell_id);
+            const shellVisual =
+              showPeeledShell && roll.donor_shell?.shell_id
+                ? getDonorShellVisual(roll.donor_shell.shell_id)
+                : null;
+            const thumbSrc = isUnexposedAsset
+              ? UNEXPOSED_CANISTER_THUMB
+              : shellVisual
+                ? shellVisual.thumbUrl
+                : meta.canisterThumbImage;
+            const thumbAlt = isUnexposedAsset
+              ? "UNEXPOSED"
+              : shellVisual
+                ? `${shellVisual.shortName} Shell`
+                : meta.shortName;
+            const showPeelCue =
+              !isUnexposedAsset && Boolean(roll.donor_shell?.peel_available);
             return (
               <button
                 key={roll.id}
@@ -378,11 +411,11 @@ export function ShadowboxView({
                   playMechanicalSound("switch");
                   onOpenRoll(roll.id);
                 }}
-                aria-label={`${roll.title} · ${meta.shortName} · ${roll.total_frames}/${roll.max_frames}`}
+                aria-label={`${roll.title} · ${thumbAlt} · ${roll.total_frames}/${roll.max_frames}`}
               >
                 <img
-                  src={isUnexposedAsset ? UNEXPOSED_CANISTER_THUMB : meta.canisterThumbImage}
-                  alt={isUnexposedAsset ? "UNEXPOSED" : meta.shortName}
+                  src={thumbSrc}
+                  alt={thumbAlt}
                   className={`shadowbox-thumb ${isUnexposedAsset ? "is-unexposed-asset" : ""}`}
                   loading="eager"
                   decoding="async"
@@ -390,10 +423,28 @@ export function ShadowboxView({
                   onError={(e) => {
                     if (e.currentTarget.dataset.fallbackApplied) return;
                     e.currentTarget.dataset.fallbackApplied = "1";
-                    e.currentTarget.src = UNEXPOSED_CANISTER_THUMB;
-                    e.currentTarget.classList.add("is-unexposed-asset");
+                    e.currentTarget.src = shellVisual
+                      ? meta.canisterThumbImage
+                      : UNEXPOSED_CANISTER_THUMB;
+                    if (!shellVisual) {
+                      e.currentTarget.classList.add("is-unexposed-asset");
+                    }
                   }}
                 />
+                {showPeelCue && (
+                  <svg
+                    className="shadowbox-peel-cue"
+                    viewBox="0 0 28 28"
+                    fill="none"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 1L27 1L27 16Z" fill="#0B0A08" fillOpacity="0.9" />
+                    <path
+                      d="M12 1C15.2 6.8 17.1 10.6 18 14C21.4 14.9 24.4 15.6 27 16L12 1Z"
+                      fill="#EAE2D0"
+                    />
+                  </svg>
+                )}
               </button>
             );
           })}
@@ -429,6 +480,9 @@ export function ShadowboxView({
             <span className="archive-scrub-title">{scrubRoll.title}</span>
             <span className="archive-scrub-meta">
               {formatRollDateFull(scrubRoll.captured_at, scrubRoll.created_at)} ·{" "}
+              {scrubRoll.donor_shell?.peeled && scrubRoll.donor_shell.shell_id
+                ? `${getDonorShellVisual(scrubRoll.donor_shell.shell_id).shortName.toUpperCase()} SHELL · `
+                : ""}
               {getStockMeta(scrubRoll.default_stock).shortName.toUpperCase()} ·{" "}
               {scrubRoll.total_frames}/{scrubRoll.max_frames}
             </span>
@@ -487,12 +541,23 @@ export function ShadowboxView({
                   <span className="drawer-title-row">
                     <span className="drawer-title-dot" aria-hidden="true" />
                     <span>
-                      {breakdownTab === "emulsions" ? "EMULSIONS" : "OPTICS"}
+                      {breakdownTab === "emulsions"
+                        ? "EMULSIONS"
+                        : breakdownTab === "optics"
+                          ? "OPTICS"
+                          : "SHELLS"}
                     </span>
                   </span>
                   <span className="drawer-subtitle">
-                    {dateSpan} · {rollCountLabel} · {frameCountLabel}
-                    {totalPrints > 0 ? ` · ${overallKeeperPct}% 24M` : ""}
+                    {breakdownTab === "shells" && shellStats
+                      ? `${shellStats.unlocked_shell_count} / ${shellStats.total_available_shells} SHELLS · ${shellStats.total_peeled_count} PEELED${
+                          shellStats.non_dx_mix_count > 0
+                            ? ` · ${shellStats.non_dx_mix_count} MIX`
+                            : ""
+                        }`
+                      : `${dateSpan} · ${rollCountLabel} · ${frameCountLabel}${
+                          totalPrints > 0 ? ` · ${overallKeeperPct}% 24M` : ""
+                        }`}
                   </span>
                 </div>
 
@@ -502,6 +567,7 @@ export function ShadowboxView({
                     value={breakdownTab}
                     onChange={(tab) => {
                       setBreakdownTab(tab);
+                      if (tab === "shells") onRequestShellStats?.();
                       if (breakdownListRef.current) breakdownListRef.current.scrollTop = 0;
                     }}
                   />
@@ -558,9 +624,10 @@ export function ShadowboxView({
                       );
                     })
                   )
-                ) : activeLenses.length === 0 ? (
-                  <div className="breakdown-empty mono">NO OPTICS EXIF RECORDED</div>
-                ) : (
+                ) : breakdownTab === "optics" ? (
+                  activeLenses.length === 0 ? (
+                    <div className="breakdown-empty mono">NO OPTICS EXIF RECORDED</div>
+                  ) : (
                   activeLenses.map((lens) => {
                     const maxBucket = Math.max(
                       1,
@@ -631,13 +698,86 @@ export function ShadowboxView({
                       </div>
                     );
                   })
+                  )
+                ) : !shellStats ? (
+                  <div className="breakdown-empty mono">LOADING SHELL ARCHIVE...</div>
+                ) : (
+                  <>
+                    <div className="shells-summary-bar mono">
+                      <span>
+                        {shellStats.unlocked_shell_count} / {shellStats.total_available_shells} COLLECTED
+                      </span>
+                      <span>
+                        {shellStats.total_peeled_count} PEELED
+                        {shellStats.non_dx_mix_count > 0
+                          ? ` · ${shellStats.non_dx_mix_count} NON-DX`
+                          : ""}
+                      </span>
+                    </div>
+                    <div className="shells-museum-grid">
+                      {shellStats.shells.map((entry) => {
+                        const visual = getDonorShellVisual(entry.shell_id);
+                        return (
+                          <button
+                            key={entry.shell_id}
+                            type="button"
+                            disabled={!entry.unlocked || !onSelectShellSpecimen}
+                            className={`shell-slot-card ${
+                              entry.unlocked ? "is-unlocked" : "is-locked"
+                            }`}
+                            onClick={() => {
+                              if (!entry.unlocked || !onSelectShellSpecimen) return;
+                              playMechanicalSound("detent");
+                              onSelectShellSpecimen(entry);
+                            }}
+                          >
+                            {entry.unlocked && entry.count > 1 && (
+                              <span className="shell-slot-count mono">×{entry.count}</span>
+                            )}
+                            <div className="shell-slot-thumb-wrap">
+                              <img
+                                src={
+                                  entry.unlocked && entry.shell.thumb_url
+                                    ? entry.shell.thumb_url
+                                    : visual.thumbUrl
+                                }
+                                alt={entry.unlocked ? entry.shell.display_name : "Locked Shell"}
+                                className={`shell-slot-thumb ${
+                                  entry.unlocked ? "" : "is-silhouette"
+                                }`}
+                                loading="lazy"
+                                draggable={false}
+                                onError={(e) => {
+                                  if (e.currentTarget.dataset.fallbackApplied) return;
+                                  e.currentTarget.dataset.fallbackApplied = "1";
+                                  e.currentTarget.src = UNEXPOSED_CANISTER_THUMB;
+                                }}
+                              />
+                            </div>
+                            <span className="shell-slot-name mono">
+                              {entry.unlocked
+                                ? entry.shell.short_name.toUpperCase()
+                                : "UNKNOWN"}
+                            </span>
+                            <span className="shell-slot-dx mono">
+                              {entry.unlocked && entry.shell.iso_dx !== null
+                                ? `DX ${entry.shell.iso_dx}`
+                                : "DX ???"}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
                 )}
               </div>
 
               <div className="breakdown-footer mono">
                 {breakdownTab === "emulsions"
                   ? `${activeStocks.length} / ${STOCK_CATALOG.length} EMULSIONS`
-                  : `${activeLenses.length} ${activeLenses.length === 1 ? "LENS" : "LENSES"} · ${totalPrints} / ${stats.total_frame_count} 24M (${overallKeeperPct}%)`}
+                  : breakdownTab === "optics"
+                    ? `${activeLenses.length} ${activeLenses.length === 1 ? "LENS" : "LENSES"} · ${totalPrints} / ${stats.total_frame_count} 24M (${overallKeeperPct}%)`
+                    : `${shellStats?.unlocked_shell_count ?? 0} / ${shellStats?.total_available_shells ?? 0} DONOR SHELLS`}
               </div>
             </div>
           </div>,

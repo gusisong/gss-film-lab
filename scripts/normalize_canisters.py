@@ -825,6 +825,7 @@ def run_batch(
     tone_normalize: bool = False,
     review_out: Path | None = None,
     only_stocks: set[str] | None = None,
+    skip_missing: bool = False,
 ) -> dict[str, dict[str, float]]:
     data = json.loads(palettes_path.read_text(encoding="utf-8"))
     ordered_ids = [s["stock_id"] for s in data["stocks"]]
@@ -833,16 +834,21 @@ def run_batch(
 
     bg_rgb = _hex_to_rgb(bg_hex)
     loaded: list[tuple[str, Image.Image]] = []
+    missing_ids: list[str] = []
     for sid in ordered_ids:
         raw_path = next(
             (cand for ext in (".png", ".webp", ".jpg", ".jpeg") if (cand := raw_dir / f"{sid}{ext}").exists()),
             None,
         )
         if raw_path is None:
+            missing_ids.append(sid)
             continue
         loaded.append((sid, Image.open(raw_path).convert("RGBA")))
 
     if not loaded:
+        if skip_missing:
+            print(f"No raw images found in {raw_dir} yet (0 normalized, {len(missing_ids)} pending).")
+            return {}
         raise FileNotFoundError(f"No raw canister images found in {raw_dir}")
 
     tone_factors: dict[str, float] = {sid: 1.0 for sid, _ in loaded}
@@ -973,9 +979,11 @@ def run_self_test() -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Normalize AI-generated 35mm canister assets (ADR-015 v4)")
-    parser.add_argument("--raw-dir", type=Path, default=DEFAULT_RAW_DIR)
-    parser.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR)
-    parser.add_argument("--palettes", type=Path, default=PALETTES_PATH)
+    parser.add_argument("--raw-dir", type=Path, default=None)
+    parser.add_argument("--out-dir", type=Path, default=None)
+    parser.add_argument("--palettes", type=Path, default=None)
+    parser.add_argument("--shells", action="store_true", help="Normalize bonus donor shell assets from scratch/ai_shells_raw/")
+    parser.add_argument("--skip-missing", action="store_true", help="Skip entries missing raw images without failing")
     parser.add_argument("--bg-hex", type=str, default="#0D0D0F")
     parser.add_argument("--bg-tolerance", type=float, default=18.0)
     parser.add_argument("--body-height-ratio", type=float, default=0.72)
@@ -990,12 +998,23 @@ def main() -> None:
         run_self_test()
         return
 
+    if args.shells:
+        raw_dir = args.raw_dir or (ROOT / "scratch" / "ai_shells_raw")
+        out_dir = args.out_dir or (DEFAULT_OUT_DIR / "shells")
+        palettes_path = args.palettes or (ROOT / "scripts" / "specs" / "donor_shells.json")
+        skip_missing = True
+    else:
+        raw_dir = args.raw_dir or DEFAULT_RAW_DIR
+        out_dir = args.out_dir or DEFAULT_OUT_DIR
+        palettes_path = args.palettes or PALETTES_PATH
+        skip_missing = bool(args.skip_missing)
+
     only = {s.strip() for s in args.stocks.split(",") if s.strip()} or None
     try:
         results = run_batch(
-            raw_dir=args.raw_dir,
-            out_dir=args.out_dir,
-            palettes_path=args.palettes,
+            raw_dir=raw_dir,
+            out_dir=out_dir,
+            palettes_path=palettes_path,
             bg_hex=args.bg_hex,
             bg_tolerance=args.bg_tolerance,
             body_height_ratio=args.body_height_ratio,
@@ -1003,6 +1022,7 @@ def main() -> None:
             tone_normalize=args.tone_normalize,
             review_out=args.review_out,
             only_stocks=only,
+            skip_missing=skip_missing,
         )
     except FileNotFoundError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
@@ -1013,6 +1033,9 @@ def main() -> None:
             f"normalized {sid:24s} -> master_y_bot={m['master_y_bot']:.0f}, "
             f"body_h={m['master_body_h']:.0f}, cx={m['master_body_cx']:.1f}"
         )
+    if args.shells:
+        total_spec = len(json.loads(palettes_path.read_text(encoding="utf-8"))["stocks"])
+        print(f"shells summary: {len(results)} normalized, {max(0, total_spec - len(results))} pending in {raw_dir}")
 
 
 if __name__ == "__main__":

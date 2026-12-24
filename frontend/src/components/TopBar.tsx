@@ -1,23 +1,30 @@
 import { ModalStatusResponse, StorageStatusResponse } from "../types/api";
-import { IconCabinetShelf, IconShadowboxGrid } from "./icons/EtchedIcons";
+import { IconCabinetShelf, IconShadowboxGrid, IconShellDisplayToggle } from "./icons/EtchedIcons";
 
 export type HomeViewMode = "shelf" | "shadowbox";
+export type ShadowboxDisplayMode = "shells" | "labels";
 
 interface TopBarProps {
   homeView: HomeViewMode;
+  shadowboxDisplayMode?: ShadowboxDisplayMode;
+  hasPeeledShells?: boolean;
   isDemoMode: boolean;
   modalStatus: ModalStatusResponse | null;
   storageStatus: StorageStatusResponse | null;
   onToggleHomeView: () => void;
+  onToggleShadowboxDisplayMode?: () => void;
   onOpenStatusDrawer: () => void;
 }
 
 export function TopBar({
   homeView,
+  shadowboxDisplayMode = "shells",
+  hasPeeledShells = false,
   isDemoMode,
   modalStatus,
   storageStatus,
   onToggleHomeView,
+  onToggleShadowboxDisplayMode,
   onOpenStatusDrawer,
 }: TopBarProps) {
   const health = modalStatus?.health_state ?? "ready";
@@ -82,6 +89,30 @@ export function TopBar({
         </button>
 
         <div className="topbar-tools">
+          {homeView === "shadowbox" && hasPeeledShells && onToggleShadowboxDisplayMode && (
+            <button
+              type="button"
+              className="topbar-icon-btn"
+              style={
+                shadowboxDisplayMode === "labels"
+                  ? { color: "var(--accent-safelight-bright)" }
+                  : undefined
+              }
+              onClick={onToggleShadowboxDisplayMode}
+              aria-label={
+                shadowboxDisplayMode === "shells"
+                  ? "Show cinema labels in Shadowbox"
+                  : "Show peeled donor shells in Shadowbox"
+              }
+              title={shadowboxDisplayMode === "shells" ? "SHELLS" : "LABELS"}
+            >
+              <IconShellDisplayToggle
+                size={18}
+                showingLabels={shadowboxDisplayMode === "labels"}
+              />
+            </button>
+          )}
+
           <button
             type="button"
             className="topbar-icon-btn"

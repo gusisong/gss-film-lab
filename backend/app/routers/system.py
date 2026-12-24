@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.auth import get_settings, require_auth
 from app.config import Settings
 from app.db import get_db
-from app.models import Roll
+from app.models import Roll, ShellCollectionRecord
 from app.schemas import (
     STOCK_CATALOG,
     ArchiveApertureBucket,
@@ -21,9 +21,13 @@ from app.schemas import (
     ArchiveStockStat,
     CalibrateLedgerRequest,
     ModalStatusResponse,
+    ShellCollectionEntryResponse,
+    ShellCollectionRollRef,
+    ShellCollectionStatsResponse,
     StorageStatusResponse,
 )
-from app.serializers import parse_exif_datetime
+from app.serializers import parse_exif_datetime, serialize_donor_shell_meta, to_utc_iso_z
+from app.services.donor_shells import DONOR_SHELL_CATALOG, discover_available_shell_ids
 from app.services.ledger import (
     calibrate_ledger,
     get_modal_status,
@@ -231,6 +235,89 @@ def archive_stats(db: Session = Depends(get_db)) -> ArchiveStatsResponse:
         latest_captured_at=latest,
         stocks=stocks,
         lenses=lenses,
+    )
+
+
+@router.get(
+    "/stats/shells",
+    response_model=ShellCollectionStatsResponse,
+    dependencies=[Depends(require_auth)],
+)
+def shell_collection_stats(
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> ShellCollectionStatsResponse:
+    """Donor shell museum stats: unlocked/locked slots, peel counts, and source roll history."""
+    available_ids = discover_available_shell_ids(settings)
+    records = db.scalars(
+        select(ShellCollectionRecord).order_by(ShellCollectionRecord.peeled_at.desc())
+    ).all()
+
+    by_shell: dict[str, list[ShellCollectionRecord]] = {}
+    non_dx_mix_count = 0
+    for rec in records:
+        by_shell.setdefault(rec.shell_id, []).append(rec)
+        if rec.dx_mismatch:
+            non_dx_mix_count += 1
+
+    active_ids = list(available_ids)
+    for sid in by_shell:
+        if sid in DONOR_SHELL_CATALOG and sid not in available_ids:
+            active_ids.append(sid)
+
+    tier_order = {"grail": 0, "chrome": 1, "discontinued": 2, "uncommon": 3, "standard": 4}
+    entries: list[ShellCollectionEntryResponse] = []
+    unlocked_count = 0
+
+    for sid in sorted(
+        active_ids,
+        key=lambda s: (
+            0 if by_shell.get(s) else 1,
+            tier_order.get(DONOR_SHELL_CATALOG[s].tier, 9),
+            DONOR_SHELL_CATALOG[s].brand,
+            DONOR_SHELL_CATALOG[s].iso_dx,
+            s,
+        ),
+    ):
+        spec = DONOR_SHELL_CATALOG[sid]
+        recs = by_shell.get(sid, [])
+        unlocked = len(recs) > 0
+        if unlocked:
+            unlocked_count += 1
+        entries.append(
+            ShellCollectionEntryResponse(
+                shell_id=sid,
+                unlocked=unlocked,
+                count=len(recs),
+                dx_mismatch_count=sum(1 for r in recs if r.dx_mismatch),
+                first_peeled_at=to_utc_iso_z(min(r.peeled_at for r in recs)) if recs else None,
+                latest_peeled_at=to_utc_iso_z(max(r.peeled_at for r in recs)) if recs else None,
+                shell=serialize_donor_shell_meta(spec, reveal=unlocked),
+                rolls=[
+                    ShellCollectionRollRef(
+                        roll_id=r.roll_id,
+                        roll_title=r.roll_title,
+                        source_stock=r.source_stock,  # type: ignore[arg-type]
+                        dx_mismatch=bool(r.dx_mismatch),
+                        peeled_at=to_utc_iso_z(r.peeled_at),
+                    )
+                    for r in recs[:12]
+                ],
+            )
+        )
+
+    pending_bonus = sum(
+        1
+        for sid, spec in DONOR_SHELL_CATALOG.items()
+        if spec.is_bonus_asset and sid not in available_ids
+    )
+    return ShellCollectionStatsResponse(
+        total_available_shells=len(active_ids),
+        unlocked_shell_count=unlocked_count,
+        total_peeled_count=len(records),
+        non_dx_mix_count=non_dx_mix_count,
+        pending_bonus_shells=pending_bonus,
+        shells=entries,
     )
 
 

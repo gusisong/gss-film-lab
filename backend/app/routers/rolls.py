@@ -31,7 +31,9 @@ from app.schemas import (
     DeleteRollRequest,
     DevelopRollRequest,
     LensFilterParams,
+    PeelDonorShellResponse,
     RollDetail,
+    RollDonorShellInspectResponse,
     RollSummary,
     UpdateRollRequest,
 )
@@ -39,8 +41,10 @@ from app.serializers import (
     ensure_utc,
     parse_ai_recommendation,
     roll_sort_datetime,
+    serialize_donor_shell_meta,
     serialize_roll_detail,
     serialize_roll_summary,
+    to_utc_iso_z,
 )
 from app.services.ai_advisor import (
     AiAdvisorError,
@@ -51,6 +55,13 @@ from app.services.ai_advisor import (
 from app.services.background_jobs import BackgroundJobManager
 from app.services.border import unlink_cached_borders
 from app.services.contact_sheet import ensure_roll_contact_sheet
+from app.services.donor_shells import (
+    DONOR_SHELL_CATALOG,
+    RESPOOLED_STOCK_IDS,
+    discover_available_shell_ids,
+    peel_roll_donor_shell,
+    sync_roll_donor_shell,
+)
 from app.services.render_queue import RenderQueue
 from app.services.storage import (
     IMMICH_CONTACT_SHEET_FILENAME,
@@ -238,6 +249,7 @@ def develop_roll(
     payload: DevelopRollRequest,
     request: Request,
     db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
 ) -> RollDetail:
     """Confirm roll film stock and enqueue Modal 1200px contact development for latent frames."""
     roll = _load_roll_or_404(db, roll_id)
@@ -266,6 +278,7 @@ def develop_roll(
     roll.exposure_rating = norm_roll.exposure_rating
     roll.process_mode = norm_roll.process_mode
     roll.auto_exposure = req_auto_exposure
+    sync_roll_donor_shell(roll, discover_available_shell_ids(settings))
     db.commit()
 
     targets = [
@@ -347,6 +360,7 @@ def apply_stock_to_roll(
     roll.exposure_rating = norm_roll.exposure_rating
     roll.process_mode = norm_roll.process_mode
     roll.auto_exposure = req_auto_exposure
+    sync_roll_donor_shell(roll, discover_available_shell_ids(settings))
 
     targets = [
         f for f in sorted(roll.frames, key=lambda x: x.frame_index) if f.raw_relpath
@@ -409,6 +423,89 @@ def apply_stock_to_roll(
 
     db.expire_all()
     return serialize_roll_detail(_load_roll_or_404(db, roll_id))
+
+
+def _ensure_donor_shell_ready(db: Session, roll: Roll, settings: Settings):
+    if not roll.stock_locked or roll.default_stock not in RESPOOLED_STOCK_IDS:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="DONOR_SHELL_NOT_APPLICABLE",
+        )
+    if roll.donor_shell_id is None and roll.frames:
+        sync_roll_donor_shell(roll, discover_available_shell_ids(settings))
+        db.commit()
+    if roll.donor_shell_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="ROLL_NOT_DEVELOPED",
+        )
+    contact_ready_count = sum(
+        1
+        for f in roll.frames
+        if f.contact_relpath is not None and f.status not in ("uploading", "contact_queued")
+    )
+    if roll.donor_shell_peeled_at is None and contact_ready_count == 0:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="ROLL_NOT_DEVELOPED",
+        )
+    spec = DONOR_SHELL_CATALOG.get(roll.donor_shell_id)
+    if spec is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="DONOR_SHELL_UNKNOWN",
+        )
+    return spec
+
+
+@router.get(
+    "/{roll_id}/donor-shell",
+    response_model=RollDonorShellInspectResponse,
+    dependencies=[Depends(require_auth)],
+)
+def get_roll_donor_shell(
+    roll_id: str,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> RollDonorShellInspectResponse:
+    """Preload the hidden donor shell asset & dossier for the Peel Bench without peeling it."""
+    roll = _load_roll_or_404(db, roll_id)
+    spec = _ensure_donor_shell_ready(db, roll, settings)
+    source_stock = roll.donor_shell_stock or roll.default_stock
+    return RollDonorShellInspectResponse(
+        roll_id=roll.id,
+        roll_title=roll.title,
+        source_stock=source_stock,  # type: ignore[arg-type]
+        peeled=roll.donor_shell_peeled_at is not None,
+        dx_mismatch=bool(roll.donor_shell_dx_mismatch),
+        peeled_at=to_utc_iso_z(roll.donor_shell_peeled_at) if roll.donor_shell_peeled_at else None,
+        shell=serialize_donor_shell_meta(spec, reveal=True),
+    )
+
+
+@router.post(
+    "/{roll_id}/donor-shell/peel",
+    response_model=PeelDonorShellResponse,
+    dependencies=[Depends(require_auth)],
+)
+def peel_roll_donor_shell_endpoint(
+    roll_id: str,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> PeelDonorShellResponse:
+    """Idempotently peel a respooled roll's sticker and record the donor shell in the archive."""
+    roll = _load_roll_or_404(db, roll_id)
+    spec = _ensure_donor_shell_ready(db, roll, settings)
+    is_first_discovery, total_collected_count = peel_roll_donor_shell(db, roll)
+    db.commit()
+    reloaded = _load_roll_or_404(db, roll_id)
+    return PeelDonorShellResponse(
+        roll=serialize_roll_detail(reloaded),
+        shell=serialize_donor_shell_meta(spec, reveal=True),
+        dx_mismatch=bool(reloaded.donor_shell_dx_mismatch),
+        is_first_discovery=is_first_discovery,
+        total_collected_count=total_collected_count,
+    )
 
 
 @router.post("/{roll_id}/print", response_model=RollDetail, dependencies=[Depends(require_auth)])
