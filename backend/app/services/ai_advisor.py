@@ -405,14 +405,14 @@ def build_calibration_prompt_summary(calibration_path: Path | None = None) -> st
     if resolved is None:
         return (
             "3. House Lab Physical Print & Film Calibration Baseline:\n"
-            "   - Leica M10 RAW alignment & glare-free paper calibration: negative prep.exposure_ev (+0.85 EV), "
-            "E-6 slide prep.exposure_ev (+0.95 EV), Fuji C-41 & Vision3 Tungsten (500T/200T) prep offset (+0.15 EV), negative viewing glare disabled, scanner white_correction enabled.\n"
+            "   - Leica M10 RAW alignment & glare-free paper calibration: manual AE=OFF uses prep.exposure_ev (+0.85 EV neg, +0.95 EV E-6; Fuji C-41 & Vision3 500T/200T +0.15 EV); "
+            "AUTO METER AE=ON uses unified +0.45 EV across all 27 stocks (zero per-stock prep offsets); negative viewing glare disabled, scanner white_correction enabled.\n"
             "   - Print papers & E-6 scanning: Kodak/CineStill/Harman C-41 negatives print on Kodak Portra Endura (`kodak_portra_endura`); "
             "Fujifilm C-41 negatives (fuji_pro_400h, fuji_superia_xtra_400, fuji_c200) print on Fujifilm Crystal Archive Type II (`fujifilm_crystal_archive_typeii`); "
             "Kodak Vision3 ECN-2 stocks print on Kodak 2383 (`kodak_2383`); all 7 B&W stocks print on Ilford Multigrade RC Deluxe Grade 2 (`ilford_mgrc_deluxe_grade2`); E-6 slides use SCAN_FILM.\n"
             "   - Emulsion scatter is active on all 27 stocks; back-reflection red halation is enabled exclusively on un-remjet / weak-AHU stocks "
             "(cinestill_400d, cinestill_800t, harman_phoenix_200, kodak_aerocolor_iv_2460).\n"
-            "   - Overexposure rating & print lift: over_2_3 / over_1 retain gentle Frontier/Noritsu-like print lift (+0.15 EV / +0.25 EV).\n"
+            "   - Overexposure rating & print lift: over_2_3 / over_1 keep +0.00 EV print lift (pure shadow toe lift & highlight shoulder compression, unchanged exposure level).\n"
             "   - 35mm silver-halide grain follows the lab's calibrated per-stock 35mm ladder; push_1 (~1.25x) and push_2 (~1.50x) scale grain and contrast.\n"
         )
 
@@ -427,6 +427,13 @@ def build_calibration_prompt_summary(calibration_path: Path | None = None) -> st
     pos_defaults = cal.get("positive_defaults") or {}
     neg_prep = float(neg_defaults.get("prep_exposure_ev", 0.85))
     pos_prep = float(pos_defaults.get("prep_exposure_ev", 0.95))
+    neg_ae_prep = float(neg_defaults.get("ae_prep_exposure_ev", 0.45))
+    pos_ae_prep = float(pos_defaults.get("ae_prep_exposure_ev", 0.45))
+    ae_prep_desc = (
+        f"{_format_signed_ev(neg_ae_prep)}"
+        if abs(neg_ae_prep - pos_ae_prep) < 1e-6
+        else f"{_format_signed_ev(neg_ae_prep)} neg, {_format_signed_ev(pos_ae_prep)} E-6"
+    )
     prep_offsets = cal.get("stock_prep_exposure_offsets_ev") or {}
     prep_offset_desc = (
         ", ".join(f"{sid} ({_format_signed_ev(float(ev))})" for sid, ev in prep_offsets.items())
@@ -486,8 +493,8 @@ def build_calibration_prompt_summary(calibration_path: Path | None = None) -> st
                 halation_stocks.append(f"{sid} ({amt:g})")
 
     lift_map = cal.get("exposure_rating_print_lift_ev") or {}
-    lift_2_3 = _format_signed_ev(float(lift_map.get("over_2_3", 0.15)))
-    lift_1 = _format_signed_ev(float(lift_map.get("over_1", 0.25)))
+    lift_2_3 = _format_signed_ev(float(lift_map.get("over_2_3", 0.0)))
+    lift_1 = _format_signed_ev(float(lift_map.get("over_1", 0.0)))
 
     proc_presets = cal.get("process_mode_presets") or {}
     push1_rms = float((proc_presets.get("push_1") or {}).get("rms_scale", 1.25))
@@ -502,8 +509,8 @@ def build_calibration_prompt_summary(calibration_path: Path | None = None) -> st
 
     return (
         f"3. House Lab Calibration (`{version}`):\n"
-        f"   - {camera_baseline} RAW alignment: prep.exposure_ev ({_format_signed_ev(neg_prep)} neg, {_format_signed_ev(pos_prep)} E-6; "
-        f"offsets: {prep_offset_desc}), glare off, scanner white_correction on.\n"
+        f"   - {camera_baseline} RAW alignment: manual prep.exposure_ev ({_format_signed_ev(neg_prep)} neg, {_format_signed_ev(pos_prep)} E-6; "
+        f"offsets: {prep_offset_desc}); AE unified ({ae_prep_desc}, zero offsets), glare off, white_correction on.\n"
         f"   - Papers & scanning: {'; '.join(paper_clauses)}; E-6 slides use direct SCAN_FILM (D50 lightbox).\n"
         f"   - Scatter on all 27 stocks; red halation ONLY on {', '.join(halation_stocks) or 'none'}.\n"
         f"   - EI print lift: over_2_3 ({lift_2_3}), over_1 ({lift_1}); 35mm grain ({', '.join(c41_samples)}); "
@@ -558,7 +565,7 @@ def _build_system_and_user_prompts(
         roll_title, frames, scene_telemetry=scene_telemetry
     )
     ae_note = (
-        "\n   - AUTO METER (Condition C) is ACTIVE for this roll (camera.auto_exposure=true stacked with calibrated prep_exposure_ev); avoid over-prescribing large exposure lifts.\n"
+        "\n   - AUTO METER is ACTIVE for this roll (camera.auto_exposure=true + unified +0.45 EV AE prep across all 27 stocks, zero per-stock prep offsets); EI +2/3 / +1 purely shape shadow toe & highlight shoulder with 0.0 EV brightness lift.\n"
         if auto_exposure
         else "\n"
     )

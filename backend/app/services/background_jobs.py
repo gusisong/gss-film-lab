@@ -67,7 +67,7 @@ def test_strip_variant_key(params: DarkroomParams) -> str:
     norm = params.normalized()
     ev_tenths = round(norm.exposure_ev * 10)
     ev_slug = f"ev{'p' if ev_tenths >= 0 else 'm'}{abs(ev_tenths)}"
-    ae_slug = "ae1" if norm.auto_exposure else "ae0"
+    ae_slug = "ae2" if norm.auto_exposure else "ae0"
     return (
         f"{norm.stock}__{norm.exposure_rating}__{norm.process_mode}"
         f"__{ev_slug}__{norm.lens_filter.diffusion}__{norm.lens_filter.color_temp}__{ae_slug}"

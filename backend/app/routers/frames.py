@@ -366,16 +366,6 @@ async def get_print_jpeg(
     )
 
 
-def _test_strip_variant_key(params: DarkroomParams) -> str:
-    norm = params.normalized()
-    ev_tenths = round(norm.exposure_ev * 10)
-    ev_slug = f"ev{'p' if ev_tenths >= 0 else 'm'}{abs(ev_tenths)}"
-    return (
-        f"{norm.stock}__{norm.exposure_rating}__{norm.process_mode}"
-        f"__{ev_slug}__{norm.lens_filter.diffusion}__{norm.lens_filter.color_temp}"
-    )
-
-
 @router.post("/{frame_id}/test-strip", response_model=TestStripResponse)
 async def render_frame_test_strip(
     frame_id: str,
@@ -417,7 +407,7 @@ async def render_frame_test_strip(
                 "process_mode": item.process_mode,
             }
         ).normalized()
-        vkey = _test_strip_variant_key(norm)
+        vkey = test_strip_variant_key(norm)
         if vkey in seen_keys:
             continue
         seen_keys.add(vkey)

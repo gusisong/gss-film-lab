@@ -26,6 +26,20 @@ from app.schemas import STOCK_CATALOG, DarkroomParams
 logger = logging.getLogger(__name__)
 OutputMode = Literal["contact", "print"]
 
+_AE_PREP_EXPOSURE_EV = 0.45
+_ZERO_PRINT_LIFT_EV: dict[str, float] = {
+    "box": 0.0,
+    "over_2_3": 0.0,
+    "over_1": 0.0,
+}
+_ZERO_STOCK_PREP_OFFSETS_EV: dict[str, float] = {
+    "fuji_pro_400h": 0.0,
+    "fuji_superia_xtra_400": 0.0,
+    "fuji_c200": 0.0,
+    "kodak_vision3_500t": 0.0,
+    "kodak_vision3_200t": 0.0,
+}
+
 
 class RenderAuthError(RuntimeError):
     """Raised on 401/402/403 from Modal edge/billing — must halt entire queue."""
@@ -507,8 +521,22 @@ class ModalRenderProvider(RenderProvider):
         }
         if norm.auto_exposure:
             payload["calibration_overrides"] = {
-                "negative_defaults": {"auto_exposure": True},
-                "positive_defaults": {"auto_exposure": True},
+                "negative_defaults": {
+                    "auto_exposure": True,
+                    "ae_prep_exposure_ev": _AE_PREP_EXPOSURE_EV,
+                    "prep_exposure_ev": _AE_PREP_EXPOSURE_EV,
+                },
+                "positive_defaults": {
+                    "auto_exposure": True,
+                    "ae_prep_exposure_ev": _AE_PREP_EXPOSURE_EV,
+                    "prep_exposure_ev": _AE_PREP_EXPOSURE_EV,
+                },
+                "stock_prep_exposure_offsets_ev": dict(_ZERO_STOCK_PREP_OFFSETS_EV),
+                "exposure_rating_print_lift_ev": dict(_ZERO_PRINT_LIFT_EV),
+            }
+        else:
+            payload["calibration_overrides"] = {
+                "exposure_rating_print_lift_ev": dict(_ZERO_PRINT_LIFT_EV),
             }
         client_kwargs: dict[str, Any] = {
             "timeout": timeout,

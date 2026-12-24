@@ -29,7 +29,7 @@ def test_variant_key_partitions_by_auto_exposure() -> None:
     k_off = make_variant_key(p_off)
     k_on = make_variant_key(p_on)
     assert k_off.endswith("__ae0")
-    assert k_on.endswith("__ae1")
+    assert k_on.endswith("__ae2")
     assert k_off != k_on
 
 
@@ -97,12 +97,38 @@ def test_modal_provider_strips_auto_exposure_and_injects_calibration_overrides(
     payload_off, payload_on = captured_payloads
     # Crucial live-worker safety invariant: params MUST NOT contain auto_exposure (extra="forbid")
     assert "auto_exposure" not in payload_off["params"]
-    assert "calibration_overrides" not in payload_off
+    assert payload_off["calibration_overrides"] == {
+        "exposure_rating_print_lift_ev": {
+            "box": 0.0,
+            "over_2_3": 0.0,
+            "over_1": 0.0,
+        }
+    }
 
     assert "auto_exposure" not in payload_on["params"]
     assert payload_on["calibration_overrides"] == {
-        "negative_defaults": {"auto_exposure": True},
-        "positive_defaults": {"auto_exposure": True},
+        "negative_defaults": {
+            "auto_exposure": True,
+            "ae_prep_exposure_ev": 0.45,
+            "prep_exposure_ev": 0.45,
+        },
+        "positive_defaults": {
+            "auto_exposure": True,
+            "ae_prep_exposure_ev": 0.45,
+            "prep_exposure_ev": 0.45,
+        },
+        "stock_prep_exposure_offsets_ev": {
+            "fuji_pro_400h": 0.0,
+            "fuji_superia_xtra_400": 0.0,
+            "fuji_c200": 0.0,
+            "kodak_vision3_500t": 0.0,
+            "kodak_vision3_200t": 0.0,
+        },
+        "exposure_rating_print_lift_ev": {
+            "box": 0.0,
+            "over_2_3": 0.0,
+            "over_1": 0.0,
+        },
     }
 
 
@@ -150,7 +176,7 @@ def test_roll_auto_meter_lifecycle_propagation_and_bracket_parity(
     assert after_reproof["params"]["exposure_ev"] == 0.3
     assert after_reproof["is_adjusted"] is True
 
-    # EV bracket partitions variant_key with __ae1 and apply preserves auto_exposure=True
+    # EV bracket partitions variant_key with __ae2 and apply preserves auto_exposure=True
     brk_job = client.post(
         f"/api/v1/frames/{f1['id']}/ev-bracket/async",
         json={"ev_stops": [-0.3, 0.3], "diffusion": "none"},
@@ -163,7 +189,7 @@ def test_roll_auto_meter_lifecycle_propagation_and_bracket_parity(
             break
     assert brk_result is not None
     non_base_keys = [v["variant_key"] for v in brk_result["variants"] if not v["is_baseline"]]
-    assert non_base_keys and all(k.endswith("__ae1") for k in non_base_keys)
+    assert non_base_keys and all(k.endswith("__ae2") for k in non_base_keys)
 
     applied = client.post(
         f"/api/v1/frames/{f1['id']}/ev-bracket/apply",

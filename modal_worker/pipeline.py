@@ -259,14 +259,23 @@ def build_spektrafilm_runtime_params(
             )
         )
         effective_print_ev = float(params.exposure_ev) + rating_print_lift
-        prep_ev = float(neg_defaults.get("prep_exposure_ev", 0.0)) + float(
-            calibration.get("stock_prep_exposure_offsets_ev", {}).get(params.stock, 0.0)
-        )
+        auto_exposure = bool(neg_defaults.get("auto_exposure", False))
+        if auto_exposure:
+            prep_ev = float(
+                neg_defaults.get(
+                    "ae_prep_exposure_ev",
+                    neg_defaults.get("prep_exposure_ev", 0.0),
+                )
+            )
+        else:
+            prep_ev = float(neg_defaults.get("prep_exposure_ev", 0.0)) + float(
+                calibration.get("stock_prep_exposure_offsets_ev", {}).get(params.stock, 0.0)
+            )
         process_cfg = calibration["process_mode_presets"][params.effective_process_mode()]
 
         camera_params: dict[str, Any] = {
             "exposure_compensation_ev": round(rating_ev + stock_offset, 4),
-            "auto_exposure": bool(neg_defaults.get("auto_exposure", False)),
+            "auto_exposure": auto_exposure,
             "film_format_mm": LOCKED_FILM_FORMAT_MM,
             "diffusion_filter": diffusion_cfg,
         }
@@ -333,14 +342,23 @@ def build_spektrafilm_runtime_params(
         scanner_params: dict[str, Any] = dict(neg_defaults.get("scanner", {}))
     else:
         pos_defaults = calibration["positive_defaults"]
-        prep_ev = float(pos_defaults.get("prep_exposure_ev", 0.0)) + float(
-            calibration.get("stock_prep_exposure_offsets_ev", {}).get(params.stock, 0.0)
-        )
+        auto_exposure = bool(pos_defaults.get("auto_exposure", False))
+        if auto_exposure:
+            prep_ev = float(
+                pos_defaults.get(
+                    "ae_prep_exposure_ev",
+                    pos_defaults.get("prep_exposure_ev", 0.0),
+                )
+            )
+        else:
+            prep_ev = float(pos_defaults.get("prep_exposure_ev", 0.0)) + float(
+                calibration.get("stock_prep_exposure_offsets_ev", {}).get(params.stock, 0.0)
+            )
         camera_params = {
             "exposure_compensation_ev": round(
                 float(params.exposure_ev) + stock_offset, 4
             ),
-            "auto_exposure": bool(pos_defaults.get("auto_exposure", False)),
+            "auto_exposure": auto_exposure,
             "film_format_mm": LOCKED_FILM_FORMAT_MM,
             "diffusion_filter": diffusion_cfg,
         }
