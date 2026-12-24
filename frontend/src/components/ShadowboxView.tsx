@@ -67,23 +67,35 @@ export function ShadowboxView({
 
   const rootRef = useRef<HTMLElement | null>(null);
   const gridRef = useRef<HTMLDivElement | null>(null);
+  const breakdownBackdropRef = useRef<HTMLDivElement | null>(null);
   const breakdownSheetRef = useRef<HTMLDivElement | null>(null);
   const breakdownListRef = useRef<HTMLDivElement | null>(null);
   const plaqueTouchYRef = useRef<number | null>(null);
   const suppressNextClickRef = useRef(false);
 
-  useBottomDrawerDrag({
+  const { dismissAnimated: dismissBreakdownAnimated } = useBottomDrawerDrag({
     open: showBreakdown,
     sheetRef: breakdownSheetRef,
+    backdropRef: breakdownBackdropRef,
     scrollRef: breakdownListRef,
     onClose: () => setShowBreakdown(false),
   });
 
   usePinchHierarchy({
     targetRef: rootRef,
+    feedbackRef: rootRef,
     enabled: !showBreakdown && Boolean(onSwitchToCabinet),
     onPinchOut: onSwitchToCabinet,
   });
+
+  useEffect(() => {
+    if (!showBreakdown) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") dismissBreakdownAnimated();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [dismissBreakdownAnimated, showBreakdown]);
 
   useEffect(() => {
     const onResize = () => {
@@ -327,7 +339,7 @@ export function ShadowboxView({
   const frameCountLabel = `${stats.total_frame_count.toLocaleString()} ${stats.total_frame_count === 1 ? "FRAME" : "FRAMES"}`;
 
   return (
-    <section ref={rootRef} className="shadowbox-root" aria-label="Collector Shadowbox">
+    <section ref={rootRef} className="shadowbox-root shadowbox-enter" aria-label="Collector Shadowbox">
       <div className="shadowbox-frame-outer">
         <div
           ref={gridRef}
@@ -459,22 +471,26 @@ export function ShadowboxView({
       {showBreakdown &&
         createPortal(
           <div
+            ref={breakdownBackdropRef}
             className="breakdown-backdrop"
             role="dialog"
             aria-modal="true"
             aria-label="Archive Yearbook"
             onClick={(e) => {
-              if (e.target === e.currentTarget) setShowBreakdown(false);
+              if (e.target === e.currentTarget) dismissBreakdownAnimated();
             }}
           >
             <div ref={breakdownSheetRef} className="breakdown-sheet">
               <div className="drawer-handle-bar" aria-hidden="true" />
-              <div className="breakdown-header">
-                <div className="breakdown-header-meta mono">
-                  <span className="breakdown-title">
-                    {breakdownTab === "emulsions" ? "ARCHIVE · EMULSIONS" : "ARCHIVE · OPTICS"}
+              <div className="drawer-head-bar breakdown-header">
+                <div className="drawer-title-stack mono">
+                  <span className="drawer-title-row">
+                    <span className="drawer-title-dot" aria-hidden="true" />
+                    <span>
+                      {breakdownTab === "emulsions" ? "EMULSIONS" : "OPTICS"}
+                    </span>
                   </span>
-                  <span className="breakdown-sub">
+                  <span className="drawer-subtitle">
                     {dateSpan} · {rollCountLabel} · {frameCountLabel}
                     {totalPrints > 0 ? ` · ${overallKeeperPct}% 24M` : ""}
                   </span>

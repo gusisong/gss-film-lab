@@ -293,6 +293,8 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+  transform-origin: top right;
+  animation: overflowMenuIn 150ms var(--ease-mechanical) both;
 }
 
 .overflow-item {
@@ -307,6 +309,13 @@
   color: var(--text-primary);
   text-align: left;
   white-space: nowrap;
+  transition:
+    background var(--duration-fast) var(--ease-detent),
+    transform var(--duration-press) var(--ease-detent);
+}
+
+.overflow-item:active {
+  transform: scale(0.97);
 }
 
 .overflow-item:hover {
@@ -356,13 +365,41 @@
   0% {
     opacity: 0;
     transform: translate3d(0, 42px, 0) scale(0.985);
-    filter: brightness(0.76);
   }
   100% {
     opacity: 1;
     transform: translate3d(0, 0, 0) scale(1);
-    filter: brightness(1);
   }
+}
+
+@keyframes wsTabEnterFromLeft {
+  0% {
+    opacity: 0;
+    transform: translate3d(-18px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes wsTabEnterFromRight {
+  0% {
+    opacity: 0;
+    transform: translate3d(18px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.ws-tab-enter-left {
+  animation: wsTabEnterFromLeft 200ms var(--ease-mechanical) both;
+}
+
+.ws-tab-enter-right {
+  animation: wsTabEnterFromRight 200ms var(--ease-mechanical) both;
 }
 
 .lightbox-plate.is-reversal {
@@ -1221,6 +1258,13 @@
   border-bottom: 1px solid var(--border-subtle);
   background: rgba(18, 17, 15, 0.94);
   z-index: 3;
+  transition: opacity 200ms ease, transform 200ms var(--ease-mechanical);
+}
+
+.print-lb-backdrop.is-clean .print-lb-topbar {
+  opacity: 0;
+  transform: translate3d(0, -10px, 0);
+  pointer-events: none;
 }
 
 .print-lb-meta {
@@ -1263,6 +1307,15 @@
   align-items: center;
   justify-content: center;
   transform-origin: center center;
+  will-change: transform;
+}
+
+.print-lb-sheet.is-slide-next {
+  animation: vaultSlideInNext 220ms var(--ease-mechanical);
+}
+
+.print-lb-sheet.is-slide-prev {
+  animation: vaultSlideInPrev 220ms var(--ease-mechanical);
 }
 
 .print-lb-sheet.is-zoomed {
@@ -1425,6 +1478,13 @@
   border-top: 1px solid var(--border-subtle);
   background: linear-gradient(180deg, #171512 0%, #100f0d 100%);
   z-index: 3;
+  transition: opacity 200ms ease, transform 200ms var(--ease-mechanical);
+}
+
+.print-lb-backdrop.is-clean .print-lb-dock {
+  opacity: 0;
+  transform: translate3d(0, 10px, 0);
+  pointer-events: none;
 }
 
 .print-lb-save-toast {

@@ -26,6 +26,11 @@ import {
 } from "./icons/EtchedIcons";
 import { formatExifSummary, formatFrameDateTimeShort } from "../utils/dateFormat";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
+import {
+  computeReleaseVelocity,
+  prefersReducedMotion,
+  rubberBand,
+} from "../utils/motionPhysics";
 
 export interface StripSlot {
   slotNumber: number;
@@ -61,13 +66,6 @@ interface FilmStripModalProps {
   onApplyEvBracket?: (frame: FrameRecord, payload: EvBracketApplyInput) => Promise<void>;
   onDeleteFrame: (frame: FrameRecord) => Promise<void>;
   onClose: () => void;
-}
-
-function prefersReducedMotion(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches
-  );
 }
 
 function computeSlotFlip(
@@ -193,6 +191,10 @@ export function FilmStripModal({
     normalizeDarkroomParams(firstFrameInActive?.params ?? FALLBACK_DRAFT_PARAMS)
   );
 
+  const backdropRef = useRef<HTMLDivElement | null>(null);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const overflowWrapRef = useRef<HTMLDivElement | null>(null);
+  const isComparingABRef = useRef(false);
   const verticalTrackRef = useRef<HTMLDivElement | null>(null);
   const magVerticalTrackRef = useRef<HTMLDivElement | null>(null);
   const loupeOverlayRef = useRef<HTMLDivElement | null>(null);
@@ -234,8 +236,8 @@ export function FilmStripModal({
     startY: number;
     lastX: number;
     lastY: number;
-    lastT: number;
-    vx: number;
+    samplesX: Array<{ v: number; t: number }>;
+    samplesY: Array<{ v: number; t: number }>;
     startU: number;
     dragU: number;
     startPinchDist: number;
@@ -269,8 +271,9 @@ export function FilmStripModal({
         ? (rowSlots[rowSlots.length - 1].slotNumber - 1) % 6
         : firstCol;
       const dotCol = firstCol + progress * Math.max(0, lastCol - firstCol);
-      dot.style.left = `${((dotCol + 0.5) / 6) * 100}%`;
-      dot.style.top = `${((physRow + 0.5) / 6) * 100}%`;
+      const xPx = ((dotCol + 0.5) / 6) * 42;
+      const yPx = ((physRow + 0.5) / 6) * 30;
+      dot.style.transform = `translate3d(${xPx.toFixed(2)}px, ${yPx.toFixed(2)}px, 0) translate(-50%, -50%)`;
     },
     []
   );
@@ -360,7 +363,7 @@ export function FilmStripModal({
       const rowSlots = strips[sIdx] ?? [];
       if (rowSlots.length === 0) return;
       const clamped = Math.max(0, Math.min(rowSlots.length - 1, Math.round(targetOffset)));
-      applyStripPosition(sIdx, clamped, animate ? 480 : 0, forceRefresh);
+      applyStripPosition(sIdx, clamped, animate ? 280 : 0, forceRefresh);
 
       if (sIdx === stripIndex) {
         if (clamped !== activeOffsetRef.current) {
@@ -381,11 +384,11 @@ export function FilmStripModal({
     vertDragYRef.current = 0;
     const vertTransform = `translate3d(0, ${-stripIndex * 100}%, 0)`;
     if (verticalTrackRef.current) {
-      verticalTrackRef.current.style.transition = "transform 560ms var(--ease-mechanical)";
+      verticalTrackRef.current.style.transition = "transform 340ms var(--ease-mechanical)";
       verticalTrackRef.current.style.transform = vertTransform;
     }
     if (magVerticalTrackRef.current) {
-      magVerticalTrackRef.current.style.transition = "transform 560ms var(--ease-mechanical)";
+      magVerticalTrackRef.current.style.transition = "transform 340ms var(--ease-mechanical)";
       magVerticalTrackRef.current.style.transform = vertTransform;
     }
 
@@ -419,7 +422,7 @@ export function FilmStripModal({
       if (slots.length === 0) return;
       const offsetForStrip =
         sIdx === stripIndex ? targetOffset : findOffsetForDesiredCol(slots, desiredColRef.current);
-      applyStripPosition(sIdx, offsetForStrip, 0, true);
+      applyStripPosition(sIdx, offsetForStrip, 0, false);
     });
 
     activeOffsetRef.current = targetOffset;
@@ -432,6 +435,14 @@ export function FilmStripModal({
     if (!hasPlayedEnterFlipRef.current) {
       hasPlayedEnterFlipRef.current = true;
       if (!prefersReducedMotion()) {
+        const backdropEl = backdropRef.current;
+        if (backdropEl && typeof backdropEl.animate === "function") {
+          backdropEl.animate([{ opacity: 0 }, { opacity: 1 }], {
+            duration: 240,
+            easing: "ease-out",
+          });
+        }
+
         const magClipEl = magClipRef.current;
         if (magClipEl && typeof magClipEl.animate === "function") {
           magClipEl.animate(
@@ -545,6 +556,7 @@ export function FilmStripModal({
     const currentSlot =
       activeStripSlots[Math.min(activeOffsetRef.current, Math.max(0, activeStripSlots.length - 1))] ??
       null;
+    const backdropEl = backdropRef.current;
     const stripEl = stripRefs.current[stripIndex];
     const loupeEl = loupeOverlayRef.current;
     const magClipEl = magClipRef.current;
@@ -552,6 +564,14 @@ export function FilmStripModal({
     if (prefersReducedMotion() || !stripEl || typeof stripEl.animate !== "function") {
       onClose();
       return;
+    }
+
+    if (backdropEl && typeof backdropEl.animate === "function") {
+      backdropEl.animate([{ opacity: 1 }, { opacity: 0 }], {
+        duration: 320,
+        easing: "ease-out",
+        fill: "forwards",
+      });
     }
 
     if (magClipEl && typeof magClipEl.animate === "function") {
@@ -676,13 +696,31 @@ export function FilmStripModal({
   const activeStatus = activeFrame ? frameStatusBadge(activeFrame) : null;
 
   useEffect(() => {
+    if (!showOverflow) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const wrap = overflowWrapRef.current;
+      if (wrap && !wrap.contains(e.target as Node)) {
+        setShowOverflow(false);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [showOverflow]);
+
+  const setComparingAB = useCallback((next: boolean) => {
+    if (isComparingABRef.current === next) return;
+    isComparingABRef.current = next;
+    setIsComparingAB(next);
+  }, []);
+
+  useEffect(() => {
     setShowOverflow(false);
     setShowRemoveConfirm(false);
-    setIsComparingAB(false);
+    setComparingAB(false);
     if (activeFrame) {
       setDraft(normalizeDarkroomParams(activeFrame.params));
     }
-  }, [activeFrame?.id, activeFrame?.params]);
+  }, [activeFrame?.id, activeFrame?.params, setComparingAB]);
 
   // Quietly preload persistent A/B baseline image for zero-flash hold switching.
   useEffect(() => {
@@ -735,14 +773,14 @@ export function FilmStripModal({
     }
   };
 
-  const clearAbTimer = () => {
+  const clearAbTimer = useCallback(() => {
     if (abTimerRef.current !== null) {
       window.clearTimeout(abTimerRef.current);
       abTimerRef.current = null;
     }
-  };
+  }, []);
 
-  const applyVerticalTrackDrag = () => {
+  const applyVerticalTrackDrag = useCallback(() => {
     vertRafRef.current = null;
     const vertTransform = `translate3d(0, calc(${-stripIndex * 100}% + ${vertDragYRef.current.toFixed(2)}px), 0)`;
     if (verticalTrackRef.current) {
@@ -753,209 +791,286 @@ export function FilmStripModal({
       magVerticalTrackRef.current.style.transition = "none";
       magVerticalTrackRef.current.style.transform = vertTransform;
     }
-  };
+  }, [stripIndex]);
 
-  const applyHorizontalDrag = () => {
+  const applyHorizontalDrag = useCallback(() => {
     horizRafRef.current = null;
     const state = touchStateRef.current;
     if (!state || state.mode !== "horizontal") return;
     applyStripPosition(stripIndex, state.dragU, 0);
+  }, [applyStripPosition, stripIndex]);
+
+  const gestureDepsRef = useRef({
+    activeStripSlots,
+    applyHorizontalDrag,
+    applyStripPosition,
+    applyVerticalTrackDrag,
+    canCompareAB,
+    clearAbTimer,
+    findOffsetForDesiredCol,
+    getStripMetrics,
+    handleAnimatedClose,
+    onSelectStrip,
+    setComparingAB,
+    snapToSlotOffset,
+    stripIndex,
+    strips,
+    totalStrips,
+  });
+  gestureDepsRef.current = {
+    activeStripSlots,
+    applyHorizontalDrag,
+    applyStripPosition,
+    applyVerticalTrackDrag,
+    canCompareAB,
+    clearAbTimer,
+    findOffsetForDesiredCol,
+    getStripMetrics,
+    handleAnimatedClose,
+    onSelectStrip,
+    setComparingAB,
+    snapToSlotOffset,
+    stripIndex,
+    strips,
+    totalStrips,
   };
 
-  const handleViewportTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
-    clearAbTimer();
-    if (e.touches.length === 2) {
-      setIsComparingAB(false);
-      const dx = e.touches[0].clientX - e.touches[1].clientX;
-      const dy = e.touches[0].clientY - e.touches[1].clientY;
-      touchStateRef.current = {
-        mode: "pinch",
-        startX: 0,
-        startY: 0,
-        lastX: 0,
-        lastY: 0,
-        lastT: performance.now(),
-        vx: 0,
-        startU: stripPosRef.current[stripIndex] ?? activeOffsetRef.current,
-        dragU: stripPosRef.current[stripIndex] ?? activeOffsetRef.current,
-        startPinchDist: Math.hypot(dx, dy),
-        pinchTriggered: false,
-      };
-      return;
-    }
-    if (e.touches.length === 1) {
-      const curU = stripPosRef.current[stripIndex] ?? activeOffsetRef.current;
-      touchStateRef.current = {
-        mode: "none",
-        startX: e.touches[0].clientX,
-        startY: e.touches[0].clientY,
-        lastX: e.touches[0].clientX,
-        lastY: e.touches[0].clientY,
-        lastT: performance.now(),
-        vx: 0,
-        startU: curU,
-        dragU: curU,
-        startPinchDist: 0,
-        pinchTriggered: false,
-      };
-      if (canCompareAB) {
-        abTriggeredDuringPressRef.current = false;
-        abTimerRef.current = window.setTimeout(() => {
-          abTimerRef.current = null;
-          abTriggeredDuringPressRef.current = true;
-          setIsComparingAB(true);
-          playMechanicalSound("detent");
-        }, 200);
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+
+    const pushSample = (arr: Array<{ v: number; t: number }>, v: number, t: number) => {
+      arr.push({ v, t });
+      if (arr.length > 5) arr.shift();
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      const deps = gestureDepsRef.current;
+      deps.clearAbTimer();
+      const now = performance.now();
+      if (e.touches.length === 2) {
+        deps.setComparingAB(false);
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        const curU = stripPosRef.current[deps.stripIndex] ?? activeOffsetRef.current;
+        touchStateRef.current = {
+          mode: "pinch",
+          startX: 0,
+          startY: 0,
+          lastX: 0,
+          lastY: 0,
+          samplesX: [],
+          samplesY: [],
+          startU: curU,
+          dragU: curU,
+          startPinchDist: Math.hypot(dx, dy),
+          pinchTriggered: false,
+        };
+        return;
       }
-    }
-  };
-
-  const handleViewportTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
-    const state = touchStateRef.current;
-    if (!state) return;
-
-    if (e.touches.length === 2 && state.mode === "pinch") {
-      const dx = e.touches[0].clientX - e.touches[1].clientX;
-      const dy = e.touches[0].clientY - e.touches[1].clientY;
-      const dist = Math.hypot(dx, dy);
-      if (!state.pinchTriggered && state.startPinchDist > 10) {
-        const ratio = dist / state.startPinchDist;
-        if (ratio < 0.78) {
-          state.pinchTriggered = true;
-          playMechanicalSound("detent");
-          handleAnimatedClose();
+      if (e.touches.length === 1) {
+        const cx = e.touches[0].clientX;
+        const cy = e.touches[0].clientY;
+        const curU = stripPosRef.current[deps.stripIndex] ?? activeOffsetRef.current;
+        touchStateRef.current = {
+          mode: "none",
+          startX: cx,
+          startY: cy,
+          lastX: cx,
+          lastY: cy,
+          samplesX: [{ v: cx, t: now }],
+          samplesY: [{ v: cy, t: now }],
+          startU: curU,
+          dragU: curU,
+          startPinchDist: 0,
+          pinchTriggered: false,
+        };
+        if (deps.canCompareAB) {
+          abTriggeredDuringPressRef.current = false;
+          abTimerRef.current = window.setTimeout(() => {
+            abTimerRef.current = null;
+            abTriggeredDuringPressRef.current = true;
+            gestureDepsRef.current.setComparingAB(true);
+            playMechanicalSound("detent");
+          }, 200);
         }
       }
-      return;
-    }
+    };
 
-    if (e.touches.length !== 1) return;
-    const cx = e.touches[0].clientX;
-    const cy = e.touches[0].clientY;
-    const dx = cx - state.startX;
-    const dy = cy - state.startY;
+    const onTouchMove = (e: TouchEvent) => {
+      const state = touchStateRef.current;
+      if (!state) return;
+      const deps = gestureDepsRef.current;
 
-    if (state.mode === "none") {
-      if (Math.hypot(dx, dy) < 9) return;
-      clearAbTimer();
-      setIsComparingAB(false);
-      state.mode = Math.abs(dy) > Math.abs(dx) * 1.25 ? "vertical" : "horizontal";
-      if (state.mode === "vertical") {
-        // Ensure immediately adjacent strips match current column before peeking
-        [stripIndex - 1, stripIndex + 1].forEach((adj) => {
-          const adjSlots = strips[adj];
-          if (adjSlots && adjSlots.length > 0) {
-            applyStripPosition(adj, findOffsetForDesiredCol(adjSlots, desiredColRef.current), 0);
+      if (e.touches.length === 2 && state.mode === "pinch") {
+        if (e.cancelable) e.preventDefault();
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        const dist = Math.hypot(dx, dy);
+        if (!state.pinchTriggered && state.startPinchDist > 10) {
+          const ratio = dist / state.startPinchDist;
+          if (ratio < 0.78) {
+            state.pinchTriggered = true;
+            playMechanicalSound("detent");
+            deps.handleAnimatedClose();
           }
-        });
-      } else {
-        const curU = stripPosRef.current[stripIndex] ?? activeOffsetRef.current;
-        state.startX = cx;
-        state.lastX = cx;
-        state.lastT = performance.now();
-        state.vx = 0;
-        state.startU = curU;
-        state.dragU = curU;
+        }
+        return;
       }
-    }
 
-    if (state.mode === "vertical") {
-      state.lastY = cy;
-      let damped = dy;
-      if ((stripIndex === 0 && dy > 0) || (stripIndex === totalStrips - 1 && dy < 0)) {
-        damped = Math.sign(dy) * 72 * Math.tanh(Math.abs(dy) / 140);
-      }
-      vertDragYRef.current = damped;
-      if (vertRafRef.current === null) {
-        vertRafRef.current = requestAnimationFrame(applyVerticalTrackDrag);
-      }
-      return;
-    }
-
-    if (state.mode === "horizontal") {
-      const metrics = getStripMetrics(stripIndex);
-      if (!metrics) return;
+      if (e.touches.length !== 1) return;
+      const cx = e.touches[0].clientX;
+      const cy = e.touches[0].clientY;
+      const dx = cx - state.startX;
+      const dy = cy - state.startY;
+      const dist = Math.hypot(dx, dy);
       const now = performance.now();
-      const dt = Math.max(1, now - state.lastT);
-      const instVx = (cx - state.lastX) / dt;
-      state.vx = state.vx * 0.55 + instVx * 0.45;
-      state.lastX = cx;
-      state.lastT = now;
 
-      const rawU = state.startU + (state.startX - cx) / metrics.magBayW;
-      const maxU = Math.max(0, metrics.slotCount - 1);
-      let dragU = rawU;
-      if (rawU < 0) {
-        dragU = -0.35 * Math.tanh(Math.abs(rawU) / 0.8);
-      } else if (rawU > maxU) {
-        dragU = maxU + 0.35 * Math.tanh((rawU - maxU) / 0.8);
+      if (dist >= 6) {
+        deps.clearAbTimer();
       }
-      state.dragU = dragU;
 
-      if (horizRafRef.current === null) {
-        horizRafRef.current = requestAnimationFrame(applyHorizontalDrag);
+      if (state.mode === "none") {
+        if (dist < 9) return;
+        deps.setComparingAB(false);
+        state.mode = Math.abs(dy) > Math.abs(dx) * 1.25 ? "vertical" : "horizontal";
+        if (state.mode === "vertical") {
+          [deps.stripIndex - 1, deps.stripIndex + 1].forEach((adj) => {
+            const adjSlots = deps.strips[adj];
+            if (adjSlots && adjSlots.length > 0) {
+              deps.applyStripPosition(
+                adj,
+                deps.findOffsetForDesiredCol(adjSlots, desiredColRef.current),
+                0
+              );
+            }
+          });
+          state.samplesY = [{ v: cy, t: now }];
+        } else {
+          const curU = stripPosRef.current[deps.stripIndex] ?? activeOffsetRef.current;
+          state.startX = cx;
+          state.lastX = cx;
+          state.samplesX = [{ v: cx, t: now }];
+          state.startU = curU;
+          state.dragU = curU;
+        }
       }
-    }
-  };
 
-  const handleViewportTouchEnd = () => {
-    clearAbTimer();
-    setIsComparingAB(false);
-    if (vertRafRef.current !== null) {
-      cancelAnimationFrame(vertRafRef.current);
-      vertRafRef.current = null;
-    }
-    if (horizRafRef.current !== null) {
-      cancelAnimationFrame(horizRafRef.current);
-      horizRafRef.current = null;
-    }
-    const state = touchStateRef.current;
-    touchStateRef.current = null;
-    vertDragYRef.current = 0;
+      if (e.cancelable) e.preventDefault();
 
-    if (!state) return;
-
-    if (state.mode === "horizontal") {
-      const maxIdx = Math.max(0, activeStripSlots.length - 1);
-      let nextOffset = Math.round(state.dragU);
-      if (
-        nextOffset === Math.round(state.startU) &&
-        Math.abs(state.vx) > 0.3 &&
-        performance.now() - state.lastT < 90
-      ) {
-        nextOffset += state.vx < 0 ? 1 : -1;
+      if (state.mode === "vertical") {
+        state.lastY = cy;
+        pushSample(state.samplesY, cy, now);
+        let damped = dy;
+        if (
+          (deps.stripIndex === 0 && dy > 0) ||
+          (deps.stripIndex === deps.totalStrips - 1 && dy < 0)
+        ) {
+          damped = rubberBand(dy, 72, 140);
+        }
+        vertDragYRef.current = damped;
+        if (vertRafRef.current === null) {
+          vertRafRef.current = requestAnimationFrame(deps.applyVerticalTrackDrag);
+        }
+        return;
       }
-      nextOffset = Math.max(0, Math.min(maxIdx, nextOffset));
-      if (nextOffset !== activeOffsetRef.current) {
+
+      if (state.mode === "horizontal") {
+        const metrics = deps.getStripMetrics(deps.stripIndex);
+        if (!metrics) return;
+        state.lastX = cx;
+        pushSample(state.samplesX, cx, now);
+
+        const rawU = state.startU + (state.startX - cx) / metrics.magBayW;
+        const maxU = Math.max(0, metrics.slotCount - 1);
+        let dragU = rawU;
+        if (rawU < 0) {
+          dragU = rubberBand(rawU, 0.35, 0.8);
+        } else if (rawU > maxU) {
+          dragU = maxU + rubberBand(rawU - maxU, 0.35, 0.8);
+        }
+        state.dragU = dragU;
+
+        if (horizRafRef.current === null) {
+          horizRafRef.current = requestAnimationFrame(deps.applyHorizontalDrag);
+        }
+      }
+    };
+
+    const onTouchEnd = () => {
+      const deps = gestureDepsRef.current;
+      deps.clearAbTimer();
+      deps.setComparingAB(false);
+      if (vertRafRef.current !== null) {
+        cancelAnimationFrame(vertRafRef.current);
+        vertRafRef.current = null;
+      }
+      if (horizRafRef.current !== null) {
+        cancelAnimationFrame(horizRafRef.current);
+        horizRafRef.current = null;
+      }
+      const state = touchStateRef.current;
+      touchStateRef.current = null;
+      vertDragYRef.current = 0;
+
+      if (!state) return;
+      const now = performance.now();
+
+      if (state.mode === "horizontal") {
+        const maxIdx = Math.max(0, deps.activeStripSlots.length - 1);
+        let nextOffset = Math.round(state.dragU);
+        const vx = computeReleaseVelocity(state.samplesX, now);
+        if (nextOffset === Math.round(state.startU)) {
+          if (Math.abs(vx) > 1.15) {
+            nextOffset += vx < 0 ? 2 : -2;
+          } else if (Math.abs(vx) > 0.28) {
+            nextOffset += vx < 0 ? 1 : -1;
+          }
+        }
+        nextOffset = Math.max(0, Math.min(maxIdx, nextOffset));
+        if (nextOffset !== activeOffsetRef.current) {
+          playMechanicalSound("detent");
+        }
+        deps.snapToSlotOffset(deps.stripIndex, nextOffset, true);
+        return;
+      }
+
+      if (state.mode !== "vertical") {
+        return;
+      }
+
+      const dy = state.lastY - state.startY;
+      const vy = computeReleaseVelocity(state.samplesY, now);
+      if ((dy < -42 || vy < -0.35) && deps.stripIndex < deps.totalStrips - 1) {
         playMechanicalSound("detent");
+        deps.onSelectStrip(deps.stripIndex + 1);
+      } else if ((dy > 42 || vy > 0.35) && deps.stripIndex > 0) {
+        playMechanicalSound("detent");
+        deps.onSelectStrip(deps.stripIndex - 1);
+      } else {
+        const vertTransform = `translate3d(0, ${-deps.stripIndex * 100}%, 0)`;
+        if (verticalTrackRef.current) {
+          verticalTrackRef.current.style.transition = "transform 340ms var(--ease-mechanical)";
+          verticalTrackRef.current.style.transform = vertTransform;
+        }
+        if (magVerticalTrackRef.current) {
+          magVerticalTrackRef.current.style.transition = "transform 340ms var(--ease-mechanical)";
+          magVerticalTrackRef.current.style.transform = vertTransform;
+        }
       }
-      snapToSlotOffset(stripIndex, nextOffset, true);
-      return;
-    }
+    };
 
-    if (state.mode !== "vertical") {
-      return;
-    }
-
-    const dy = state.lastY - state.startY;
-    if (dy < -54 && stripIndex < totalStrips - 1) {
-      playMechanicalSound("detent");
-      onSelectStrip(stripIndex + 1);
-    } else if (dy > 54 && stripIndex > 0) {
-      playMechanicalSound("detent");
-      onSelectStrip(stripIndex - 1);
-    } else {
-      const vertTransform = `translate3d(0, ${-stripIndex * 100}%, 0)`;
-      if (verticalTrackRef.current) {
-        verticalTrackRef.current.style.transition = "transform 560ms var(--ease-mechanical)";
-        verticalTrackRef.current.style.transform = vertTransform;
-      }
-      if (magVerticalTrackRef.current) {
-        magVerticalTrackRef.current.style.transition = "transform 560ms var(--ease-mechanical)";
-        magVerticalTrackRef.current.style.transform = vertTransform;
-      }
-    }
-  };
+    el.addEventListener("touchstart", onTouchStart, { passive: true });
+    el.addEventListener("touchmove", onTouchMove, { passive: false });
+    el.addEventListener("touchend", onTouchEnd, { passive: true });
+    el.addEventListener("touchcancel", onTouchEnd, { passive: true });
+    return () => {
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchmove", onTouchMove);
+      el.removeEventListener("touchend", onTouchEnd);
+      el.removeEventListener("touchcancel", onTouchEnd);
+    };
+  }, []);
 
   const handleViewportWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     const delta =
@@ -990,8 +1105,7 @@ export function FilmStripModal({
 
   // Initial position for the amber dot on the 6x6 minimap (updated directly via rAF DOM ref during scroll)
   const initialDotCol = activeStripSlots[0] ? (activeStripSlots[0].slotNumber - 1) % 6 : 0;
-  const initialDotLeftPct = ((initialDotCol + 0.5) / 6) * 100;
-  const initialDotTopPct = ((activePhysicalRow + 0.5) / 6) * 100;
+  const initialDotTransform = `translate3d(${(((initialDotCol + 0.5) / 6) * 42).toFixed(2)}px, ${(((activePhysicalRow + 0.5) / 6) * 30).toFixed(2)}px, 0) translate(-50%, -50%)`;
 
   const isActiveSlide = !isUnexposed && firstMeta?.category === "positive";
 
@@ -1205,7 +1319,7 @@ export function FilmStripModal({
                   }
                   aria-label={isMag ? undefined : `FRAME ${frame.frame_number}`}
                 >
-                  {imgUrl ? (
+                  {imgUrl && !(isMag && !isNearbyStrip) ? (
                     <img
                       src={imgUrl}
                       alt={isMag ? "" : frame.original_filename}
@@ -1275,6 +1389,7 @@ export function FilmStripModal({
 
   const modalNode = (
     <div
+      ref={backdropRef}
       className="strip-modal-backdrop"
       role="dialog"
       aria-modal="true"
@@ -1334,7 +1449,7 @@ export function FilmStripModal({
 
         <div className="l2-topbar-actions">
           {activeFrame && !isUnexposed && (
-            <div className="overflow-menu-wrap">
+            <div ref={overflowWrapRef} className="overflow-menu-wrap">
               <button
                 type="button"
                 className="topbar-icon-btn"
@@ -1392,7 +1507,7 @@ export function FilmStripModal({
               <span
                 ref={minimapDotRef}
                 className="l2-minimap-amber-dot"
-                style={{ left: `${initialDotLeftPct}%`, top: `${initialDotTopPct}%` }}
+                style={{ transform: initialDotTransform }}
               />
             </div>
           </button>
@@ -1401,11 +1516,8 @@ export function FilmStripModal({
 
       {/* l2-middle-viewport: Tabletop 0.78x Strip + Synchronized 1.28x Lens Aperture + 3D Flared 4x Loupe */}
       <div
+        ref={viewportRef}
         className={`l2-middle-viewport ${isActiveSlide ? "is-slide" : "is-negative"}`}
-        onTouchStart={handleViewportTouchStart}
-        onTouchMove={handleViewportTouchMove}
-        onTouchEnd={handleViewportTouchEnd}
-        onTouchCancel={handleViewportTouchEnd}
         onMouseDown={(e) => {
           if (e.button !== 0 || !canCompareAB) return;
           clearAbTimer();
@@ -1413,17 +1525,17 @@ export function FilmStripModal({
           abTimerRef.current = window.setTimeout(() => {
             abTimerRef.current = null;
             abTriggeredDuringPressRef.current = true;
-            setIsComparingAB(true);
+            setComparingAB(true);
             playMechanicalSound("detent");
           }, 200);
         }}
         onMouseUp={() => {
           clearAbTimer();
-          setIsComparingAB(false);
+          setComparingAB(false);
         }}
         onMouseLeave={() => {
           clearAbTimer();
-          setIsComparingAB(false);
+          setComparingAB(false);
         }}
         onContextMenu={(e) => e.preventDefault()}
         onWheel={handleViewportWheel}
@@ -1440,7 +1552,7 @@ export function FilmStripModal({
           className="l2-vertical-track"
           style={{
             transform: `translate3d(0, ${-stripIndex * 100}%, 0)`,
-            transition: "transform 560ms var(--ease-mechanical)",
+            transition: "transform 340ms var(--ease-mechanical)",
           }}
         >
           {strips.map((stripSlots, sIdx) => (
@@ -1473,7 +1585,7 @@ export function FilmStripModal({
             className="l2-mag-vertical-track"
             style={{
               transform: `translate3d(0, ${-stripIndex * 100}%, 0)`,
-              transition: "transform 560ms var(--ease-mechanical)",
+              transition: "transform 340ms var(--ease-mechanical)",
             }}
           >
             {strips.map((stripSlots, sIdx) => (

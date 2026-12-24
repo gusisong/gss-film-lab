@@ -4,7 +4,6 @@ import {
   AlertTriangle,
   Bell,
   BellOff,
-  ExternalLink,
   HardDrive,
   Send,
   ShieldCheck,
@@ -294,19 +293,6 @@ export function LabStatusPage({
 
   return (
     <section>
-      <div className="page-header">
-        <h1 className="page-title">通道与账本</h1>
-        <a
-          href={modalStatus.billing_dashboard_url || "https://modal.com/settings/usage"}
-          target="_blank"
-          rel="noreferrer"
-          className="btn btn-sm"
-        >
-          <span>Modal 账单</span>
-          <ExternalLink size={13} />
-        </a>
-      </div>
-
       {modalStatus.halted_90_triggered && !modalStatus.circuit_breaker_unlocked && (
         <div className="alert-banner halted">
           <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>

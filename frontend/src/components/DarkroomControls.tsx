@@ -13,6 +13,11 @@ import {
   normalizeDarkroomParams,
 } from "../types/api";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
+import {
+  decayAt60Hz,
+  prefersReducedMotion,
+  rubberBand,
+} from "../utils/motionPhysics";
 
 export function paramsEqual(a: DarkroomParams, b: DarkroomParams): boolean {
   const na = normalizeDarkroomParams(a);
@@ -76,13 +81,6 @@ export function SegmentedDetentControl<T extends string>({
 export const EV_TICKS = Array.from({ length: 41 }, (_, idx) =>
   Number((-2.0 + idx * 0.1).toFixed(1))
 );
-
-function prefersReducedMotion(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches
-  );
-}
 
 export function VernierEvDial({
   value,
@@ -230,10 +228,13 @@ export function VernierEvDial({
       const width = Math.max(1, track.getBoundingClientRect().width);
       let curEv = lastEvRef.current;
       let vPx = Math.max(-18, Math.min(18, vPerFrame));
+      let lastT = performance.now();
 
-      const glide = () => {
-        vPx *= 0.9;
-        const dEv = (vPx / width) * 4.0;
+      const glide = (now: number) => {
+        const dtMs = Math.min(48, Math.max(1, now - lastT));
+        lastT = now;
+        vPx = decayAt60Hz(vPx, 0.9, dtMs);
+        const dEv = ((vPx * (dtMs / 16.6667)) / width) * 4.0;
         curEv = Math.max(-2.0, Math.min(2.0, curEv + dEv));
         if (needleRef.current) {
           needleRef.current.style.left = `${evToPct(curEv).toFixed(3)}%`;
@@ -394,7 +395,7 @@ export function KnurledEvWheel({
       stripRef.current.style.transform = `translate3d(${x.toFixed(2)}px, 0, 0)`;
     }
     if (sheenRef.current) {
-      sheenRef.current.style.backgroundPositionX = `${(x * 0.35).toFixed(2)}px`;
+      sheenRef.current.style.transform = `translate3d(${(x * 0.35).toFixed(2)}px, 0, 0)`;
     }
   }, []);
 
@@ -502,11 +503,11 @@ export function KnurledEvWheel({
     const rawX = state.baseTranslateX + totalDx;
     let visualX = rawX;
     if (rawX > 0) {
-      visualX = EV_WHEEL_BOUNDARY_LIMIT_PX * Math.tanh(rawX / EV_WHEEL_BOUNDARY_DAMPING_K);
+      visualX = rubberBand(rawX, EV_WHEEL_BOUNDARY_LIMIT_PX, EV_WHEEL_BOUNDARY_DAMPING_K);
     } else if (rawX < minTranslateX) {
       const over = minTranslateX - rawX;
       visualX =
-        minTranslateX - EV_WHEEL_BOUNDARY_LIMIT_PX * Math.tanh(over / EV_WHEEL_BOUNDARY_DAMPING_K);
+        minTranslateX - rubberBand(over, EV_WHEEL_BOUNDARY_LIMIT_PX, EV_WHEEL_BOUNDARY_DAMPING_K);
     }
 
     const nearestIdx = Math.max(0, Math.min(maxIdx, Math.round(-visualX / EV_WHEEL_STEP_PX)));
@@ -551,16 +552,19 @@ export function KnurledEvWheel({
       }
     }
 
-    // Heavier mechanical gear oil damping (0.78) so the wheel never feels slippery.
+    // Heavier mechanical gear oil damping (0.78 at 60Hz, dt-normalized for 120Hz ProMotion).
     if (Math.abs(vPerFrame) > 1.2 && !prefersReducedMotion()) {
       let x = currentXRef.current;
       let v = Math.max(-14, Math.min(14, vPerFrame));
       let lastDetent = state.lastDetentIdx;
+      let lastT = performance.now();
 
-      const stepMomentum = () => {
+      const stepMomentum = (now: number) => {
+        const dtMs = Math.min(48, Math.max(1, now - lastT));
+        lastT = now;
         const outOfBounds = x > 0 || x < minTranslateX;
-        v *= outOfBounds ? 0.25 : 0.78;
-        x += v;
+        v = decayAt60Hz(v, outOfBounds ? 0.25 : 0.78, dtMs);
+        x += v * (dtMs / 16.6667);
 
         if (x > EV_WHEEL_BOUNDARY_LIMIT_PX) x = EV_WHEEL_BOUNDARY_LIMIT_PX;
         if (x < minTranslateX - EV_WHEEL_BOUNDARY_LIMIT_PX) {
@@ -639,7 +643,9 @@ export function KnurledEvWheel({
         }
       }}
     >
-      <div ref={sheenRef} className="knurled-specular-sheen" aria-hidden="true" />
+      <div className="knurled-specular-sheen" aria-hidden="true">
+        <div ref={sheenRef} className="knurled-specular-sheen-inner" />
+      </div>
       <span className="ev-wheel-index-tri" aria-hidden="true" />
       <span className="ev-wheel-index-notch" aria-hidden="true" />
       <div

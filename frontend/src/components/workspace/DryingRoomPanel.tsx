@@ -12,6 +12,7 @@ interface DryingRoomPanelProps {
   batchSaveReady: boolean;
   batchSaveChunkLen?: number;
   printBoxPanelRef: RefObject<HTMLDivElement | null>;
+  transitionClass?: string;
   onChangeDefaultBorder: (mode: BorderMode) => void;
   onSaveAllPrints: () => void;
   onOpenPrintLightbox: (printIdx: number) => void;
@@ -27,6 +28,7 @@ export function DryingRoomPanel({
   batchSaveReady,
   batchSaveChunkLen,
   printBoxPanelRef,
+  transitionClass = "",
   onChangeDefaultBorder,
   onSaveAllPrints,
   onOpenPrintLightbox,
@@ -49,7 +51,10 @@ export function DryingRoomPanel({
   }, [printFrames]);
 
   return (
-    <div ref={printBoxPanelRef} className="drying-room-panel">
+    <div
+      ref={printBoxPanelRef}
+      className={`drying-room-panel ${transitionClass}`.trim()}
+    >
       {printFrames.length === 0 ? (
         <div className="print-box-empty mono">NO 24M PRINTS</div>
       ) : (

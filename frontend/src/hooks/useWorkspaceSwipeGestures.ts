@@ -1,5 +1,6 @@
 import { RefObject, useEffect } from "react";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
+import { computeReleaseVelocity, prefersReducedMotion } from "../utils/motionPhysics";
 
 export type WorkspaceTab = "contact" | "prints";
 
@@ -40,7 +41,7 @@ export function useWorkspaceSwipeGestures({
     let latestDx = 0;
     let rafId: number | null = null;
     let settleTimer: number | null = null;
-    let samples: Array<{ x: number; t: number }> = [];
+    let samples: Array<{ v: number; t: number }> = [];
 
     const clearSettle = () => {
       if (settleTimer !== null) {
@@ -84,7 +85,7 @@ export function useWorkspaceSwipeGestures({
       startY = t.clientY;
       latestDx = 0;
       mode = "none";
-      samples = [{ x: t.clientX, t: performance.now() }];
+      samples = [{ v: t.clientX, t: performance.now() }];
     };
 
     const onTouchMove = (e: TouchEvent) => {
@@ -132,7 +133,7 @@ export function useWorkspaceSwipeGestures({
 
       if (e.cancelable) e.preventDefault();
       latestDx = dx;
-      samples.push({ x: t.clientX, t: performance.now() });
+      samples.push({ v: t.clientX, t: performance.now() });
       if (samples.length > 5) samples.shift();
 
       if (rafId === null) {
@@ -149,15 +150,7 @@ export function useWorkspaceSwipeGestures({
       mode = "none";
       if (curMode === "none" || curMode === "ignore") return;
 
-      let vx = 0;
-      if (samples.length >= 2) {
-        const recent = samples.slice(-3);
-        const dt = recent[recent.length - 1].t - recent[0].t;
-        const sinceLast = performance.now() - recent[recent.length - 1].t;
-        if (dt > 0 && sinceLast < 90) {
-          vx = (recent[recent.length - 1].x - recent[0].x) / dt;
-        }
-      }
+      const vx = computeReleaseVelocity(samples);
 
       const sliderEl = sliderRef.current;
       const wsEl = workspaceRef.current;
@@ -169,12 +162,23 @@ export function useWorkspaceSwipeGestures({
       if (curMode === "edge_back") {
         const shouldExit = latestDx > 84 || vx > 0.5;
         if (shouldExit) {
+          playMechanicalSound("detent");
+          if (wsEl && !prefersReducedMotion()) {
+            wsEl.style.transition =
+              "transform 200ms cubic-bezier(0.2, 0, 0, 1), opacity 180ms ease-out";
+            wsEl.style.transform = "translate3d(100%, 0, 0)";
+            wsEl.style.opacity = "0";
+            clearSettle();
+            settleTimer = window.setTimeout(() => {
+              onBackRef.current();
+            }, 190);
+            return;
+          }
           if (wsEl) {
             wsEl.style.transform = "";
             wsEl.style.transition = "";
             wsEl.style.willChange = "";
           }
-          playMechanicalSound("detent");
           onBackRef.current();
           return;
         }

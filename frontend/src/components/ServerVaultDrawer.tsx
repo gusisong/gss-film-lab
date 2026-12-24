@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { filmLabApi } from "../api/client";
 import { useBottomDrawerDrag } from "../hooks/useBottomDrawerDrag";
+import { useZoomPanLightbox } from "../hooks/useZoomPanLightbox";
 import {
   BackgroundJobRecord,
   VaultBrowseResponse,
@@ -98,6 +99,7 @@ export function ServerVaultDrawer({
   onClose,
 }: ServerVaultDrawerProps) {
   void _rollTitle;
+  const backdropRef = useRef<HTMLDivElement | null>(null);
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const daySectionRefs = useRef<Record<string, HTMLElement | null>>({});
@@ -117,34 +119,19 @@ export function ServerVaultDrawer({
 
   const [selectedPaths, setSelectedPaths] = useState<string[]>([]);
   const [previewIdx, setPreviewIdx] = useState<number | null>(null);
-  const [previewZoom, setPreviewZoom] = useState(false);
+  const [previewZoomScale, setPreviewZoomScale] = useState(1);
   const [slideDir, setSlideDir] = useState<"prev" | "next" | null>(null);
   const [failedThumbPaths, setFailedThumbPaths] = useState<Record<string, boolean>>({});
 
+  const previewBackdropRef = useRef<HTMLDivElement | null>(null);
+  const previewStageRef = useRef<HTMLDivElement | null>(null);
   const stageImgWrapRef = useRef<HTMLDivElement | null>(null);
-  const swipedRecentlyRef = useRef(false);
-  const swipeStateRef = useRef<{
-    active: boolean;
-    startX: number;
-    startY: number;
-    startTime: number;
-    lockedAxis: "h" | "v" | null;
-    dragDx: number;
-    rafId: number | null;
-  }>({
-    active: false,
-    startX: 0,
-    startY: 0,
-    startTime: 0,
-    lockedAxis: null,
-    dragDx: 0,
-    rafId: null,
-  });
 
   const innerOverlayOpen = previewIdx !== null;
-  useBottomDrawerDrag({
+  const { dismissAnimated } = useBottomDrawerDrag({
     open,
     sheetRef,
+    backdropRef,
     scrollRef,
     disabled: innerOverlayOpen || !!busyLabel,
     onClose,
@@ -194,7 +181,7 @@ export function ServerVaultDrawer({
     setSelectedCamera("");
     setSelectedPaths([]);
     setPreviewIdx(null);
-    setPreviewZoom(false);
+    setPreviewZoomScale(1);
     setBusyLabel(null);
     setError(null);
     setCollapsedDays({});
@@ -205,6 +192,15 @@ export function ServerVaultDrawer({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, rollId]);
+
+  useEffect(() => {
+    if (!open || innerOverlayOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !busyLabel) dismissAnimated();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [busyLabel, dismissAnimated, innerOverlayOpen, open]);
 
   const cameras: VaultCameraOption[] = useMemo(() => {
     if (viewMode === "timeline") return timelineData?.cameras ?? [];
@@ -365,7 +361,7 @@ export function ServerVaultDrawer({
     if (idx < 0) return;
     blurActiveElement();
     playMechanicalSound("detent");
-    setPreviewZoom(false);
+    setPreviewZoomScale(1);
     setSlideDir(null);
     setPreviewIdx(idx);
   };
@@ -377,13 +373,34 @@ export function ServerVaultDrawer({
         const next = dir === "next" ? cur + 1 : cur - 1;
         if (next < 0 || next >= previewableFiles.length) return cur;
         playMechanicalSound("detent");
-        setPreviewZoom(false);
+        setPreviewZoomScale(1);
         setSlideDir(dir);
         return next;
       });
     },
     [previewableFiles.length]
   );
+
+  useZoomPanLightbox({
+    enabled: activePreviewFile !== null && previewIdx !== null,
+    viewportRef: previewStageRef,
+    targetRef: stageImgWrapRef,
+    backdropRef: previewBackdropRef,
+    minScale: 1,
+    maxScale: 4.5,
+    zoomSteps: [2.4],
+    canSwipePrev: (previewIdx ?? 0) > 0,
+    canSwipeNext: (previewIdx ?? 0) < previewableFiles.length - 1,
+    enablePullDismiss: true,
+    resetKey: activePreviewFile?.relpath ?? "",
+    onScaleChange: setPreviewZoomScale,
+    onSwipePrev: () => stepPreview("prev"),
+    onSwipeNext: () => stepPreview("next"),
+    onPullDismiss: () => {
+      playMechanicalSound("detent");
+      setPreviewIdx(null);
+    },
+  });
 
   // Preload adjacent 1200px previews for instant swipe/button navigation
   useEffect(() => {
@@ -418,105 +435,6 @@ export function ServerVaultDrawer({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [previewIdx, stepPreview]);
-
-  const handleStageTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (previewZoom || e.touches.length !== 1) return;
-    const t = e.touches[0];
-    const st = swipeStateRef.current;
-    if (st.rafId !== null) {
-      cancelAnimationFrame(st.rafId);
-      st.rafId = null;
-    }
-    st.active = true;
-    st.startX = t.clientX;
-    st.startY = t.clientY;
-    st.startTime = performance.now();
-    st.lockedAxis = null;
-    st.dragDx = 0;
-    if (stageImgWrapRef.current) {
-      stageImgWrapRef.current.style.transition = "none";
-    }
-  };
-
-  const handleStageTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
-    const st = swipeStateRef.current;
-    if (!st.active || previewZoom || e.touches.length !== 1) return;
-    const t = e.touches[0];
-    const dx = t.clientX - st.startX;
-    const dy = t.clientY - st.startY;
-    if (st.lockedAxis === null) {
-      if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) {
-        st.lockedAxis = "h";
-      } else if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
-        st.lockedAxis = "v";
-      } else {
-        return;
-      }
-    }
-    if (st.lockedAxis !== "h") return;
-    st.dragDx = dx;
-    const atEdge =
-      (dx > 0 && (previewIdx ?? 0) <= 0) ||
-      (dx < 0 && (previewIdx ?? 0) >= previewableFiles.length - 1);
-    const effectiveDx = atEdge ? Math.tanh(dx / 180) * 64 : dx;
-    if (st.rafId !== null) cancelAnimationFrame(st.rafId);
-    st.rafId = requestAnimationFrame(() => {
-      if (stageImgWrapRef.current) {
-        stageImgWrapRef.current.style.transform = `translate3d(${effectiveDx.toFixed(1)}px, 0, 0)`;
-      }
-      st.rafId = null;
-    });
-  };
-
-  const handleStageTouchEnd = () => {
-    const st = swipeStateRef.current;
-    if (!st.active) return;
-    st.active = false;
-    if (st.rafId !== null) {
-      cancelAnimationFrame(st.rafId);
-      st.rafId = null;
-    }
-    const wrap = stageImgWrapRef.current;
-    if (st.lockedAxis === "h") {
-      swipedRecentlyRef.current = true;
-      window.setTimeout(() => {
-        swipedRecentlyRef.current = false;
-      }, 240);
-      const dt = Math.max(1, performance.now() - st.startTime);
-      const velocity = Math.abs(st.dragDx) / dt;
-      const shouldCommit = Math.abs(st.dragDx) > 56 || velocity > 0.45;
-      const canPrev = (previewIdx ?? 0) > 0;
-      const canNext = (previewIdx ?? 0) < previewableFiles.length - 1;
-      if (shouldCommit && st.dragDx < 0 && canNext) {
-        if (wrap) {
-          wrap.style.transition = "";
-          wrap.style.transform = "";
-        }
-        stepPreview("next");
-        return;
-      }
-      if (shouldCommit && st.dragDx > 0 && canPrev) {
-        if (wrap) {
-          wrap.style.transition = "";
-          wrap.style.transform = "";
-        }
-        stepPreview("prev");
-        return;
-      }
-      if (wrap) {
-        wrap.style.transition = "transform 180ms cubic-bezier(0.2, 0, 0, 1)";
-        wrap.style.transform = "translate3d(0, 0, 0)";
-        window.setTimeout(() => {
-          if (stageImgWrapRef.current === wrap && !swipeStateRef.current.active) {
-            wrap.style.transition = "";
-            wrap.style.transform = "";
-          }
-        }, 190);
-      }
-    }
-    st.lockedAxis = null;
-    st.dragDx = 0;
-  };
 
   const renderFileTile = (file: VaultFileEntry) => {
     const orderIdx = selectedPaths.indexOf(file.relpath);
@@ -616,12 +534,13 @@ export function ServerVaultDrawer({
 
   return (
     <div
+      ref={backdropRef}
       className="film-drawer-backdrop"
       role="dialog"
       aria-modal="true"
       aria-label="RAW Library"
       onClick={() => {
-        if (!innerOverlayOpen && !busyLabel) onClose();
+        if (!innerOverlayOpen && !busyLabel) dismissAnimated();
       }}
     >
       <div
@@ -671,7 +590,18 @@ export function ServerVaultDrawer({
 
           {/* Filter & View Mode Control Strip */}
           <div className="vault-controls-strip">
-            <div className="vault-seg-group mono" role="tablist" aria-label="Filter">
+            <div
+              className="vault-seg-group mono"
+              role="tablist"
+              aria-label="Filter"
+              style={
+                {
+                  "--seg-count": 2,
+                  "--seg-index": filterMode === "all" ? 0 : 1,
+                } as React.CSSProperties
+              }
+            >
+              <span className="vault-seg-thumb" aria-hidden="true" />
               <button
                 type="button"
                 role="tab"
@@ -692,7 +622,18 @@ export function ServerVaultDrawer({
               </button>
             </div>
 
-            <div className="vault-seg-group" role="tablist" aria-label="View Mode">
+            <div
+              className="vault-seg-group"
+              role="tablist"
+              aria-label="View Mode"
+              style={
+                {
+                  "--seg-count": 2,
+                  "--seg-index": viewMode === "timeline" ? 0 : 1,
+                } as React.CSSProperties
+              }
+            >
+              <span className="vault-seg-thumb" aria-hidden="true" />
               <button
                 type="button"
                 role="tab"
@@ -963,11 +904,11 @@ export function ServerVaultDrawer({
           previewIdx !== null &&
           createPortal(
             <div
+              ref={previewBackdropRef}
               className="vault-preview-backdrop"
               role="dialog"
               aria-modal="true"
               aria-label={activePreviewFile.name}
-              onClick={() => setPreviewIdx(null)}
             >
               <div className="vault-preview-topbar mono" onClick={(e) => e.stopPropagation()}>
                 <button
@@ -987,6 +928,7 @@ export function ServerVaultDrawer({
                   </div>
                   <span className="vault-preview-exif">
                     {formatPreviewSubline(activePreviewFile)}
+                    {previewZoomScale > 1.05 ? ` · ${previewZoomScale.toFixed(1)}×` : ""}
                   </span>
                 </div>
                 <span className="vault-preview-counter">
@@ -994,18 +936,7 @@ export function ServerVaultDrawer({
                 </span>
               </div>
 
-              <div
-                className={`vault-preview-stage ${previewZoom ? "is-zoomed" : ""}`}
-                onTouchStart={handleStageTouchStart}
-                onTouchMove={handleStageTouchMove}
-                onTouchEnd={handleStageTouchEnd}
-                onTouchCancel={handleStageTouchEnd}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (swipedRecentlyRef.current) return;
-                  setPreviewZoom((z) => !z);
-                }}
-              >
+              <div ref={previewStageRef} className="vault-preview-stage">
                 <div
                   key={activePreviewFile.relpath}
                   ref={stageImgWrapRef}
@@ -1021,7 +952,7 @@ export function ServerVaultDrawer({
                     src={activePreviewFile.preview_url!}
                     alt={activePreviewFile.name}
                     draggable={false}
-                    className={`vault-preview-img ${previewZoom ? "is-zoomed" : ""}`}
+                    className="vault-preview-img"
                   />
                 </div>
               </div>

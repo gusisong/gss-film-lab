@@ -17,6 +17,11 @@ import {
 } from "./icons/EtchedIcons";
 import { blurActiveElement } from "../utils/dom";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
+import {
+  decayAt60Hz,
+  prefersReducedMotion,
+  rubberBand,
+} from "../utils/motionPhysics";
 
 interface FilmStockDrawerProps {
   open: boolean;
@@ -102,13 +107,6 @@ const DIAL_STEP_PX = 58;
 const BOUNDARY_LIMIT_PX = 28;
 const BOUNDARY_DAMPING_K = 60;
 
-function prefersReducedMotion(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches
-  );
-}
-
 function KnurledDrumDial<T extends string>({
   kind,
   options,
@@ -160,7 +158,7 @@ function KnurledDrumDial<T extends string>({
       stripRef.current.style.transform = `translate3d(${x.toFixed(2)}px, 0, 0)`;
     }
     if (sheenRef.current) {
-      sheenRef.current.style.backgroundPositionX = `${(x * 0.35).toFixed(2)}px`;
+      sheenRef.current.style.transform = `translate3d(${(x * 0.35).toFixed(2)}px, 0, 0)`;
     }
   }, []);
 
@@ -263,10 +261,10 @@ function KnurledDrumDial<T extends string>({
     const rawX = state.baseTranslateX + totalDx;
     let visualX = rawX;
     if (rawX > 0) {
-      visualX = BOUNDARY_LIMIT_PX * Math.tanh(rawX / BOUNDARY_DAMPING_K);
+      visualX = rubberBand(rawX, BOUNDARY_LIMIT_PX, BOUNDARY_DAMPING_K);
     } else if (rawX < minTranslateX) {
       const over = minTranslateX - rawX;
-      visualX = minTranslateX - BOUNDARY_LIMIT_PX * Math.tanh(over / BOUNDARY_DAMPING_K);
+      visualX = minTranslateX - rubberBand(over, BOUNDARY_LIMIT_PX, BOUNDARY_DAMPING_K);
     }
 
     const nearestIdx = Math.max(0, Math.min(maxIdx, Math.round(-visualX / DIAL_STEP_PX)));
@@ -317,11 +315,14 @@ function KnurledDrumDial<T extends string>({
       let x = currentXRef.current;
       let v = Math.max(-22, Math.min(22, vPerFrame));
       let lastDetent = state.lastDetentIdx;
+      let lastT = performance.now();
 
-      const stepMomentum = () => {
+      const stepMomentum = (now: number) => {
+        const dtMs = Math.min(48, Math.max(1, now - lastT));
+        lastT = now;
         const outOfBounds = x > 0 || x < minTranslateX;
-        v *= outOfBounds ? 0.25 : 0.9;
-        x += v;
+        v = decayAt60Hz(v, outOfBounds ? 0.25 : 0.9, dtMs);
+        x += v * (dtMs / 16.6667);
 
         // Clamp soft outer limit
         if (x > BOUNDARY_LIMIT_PX) x = BOUNDARY_LIMIT_PX;
@@ -391,7 +392,9 @@ function KnurledDrumDial<T extends string>({
           }
         }}
       >
-        <div ref={sheenRef} className="knurled-specular-sheen" aria-hidden="true" />
+        <div className="knurled-specular-sheen" aria-hidden="true">
+          <div ref={sheenRef} className="knurled-specular-sheen-inner" />
+        </div>
         <span className="knurled-red-triangle" aria-hidden="true" />
         <div
           ref={stripRef}
@@ -440,13 +443,15 @@ export function FilmStockDrawer({
   const [failedTabs, setFailedTabs] = useState<Record<string, boolean>>({});
   const [activeAnchor, setActiveAnchor] = useState<ProcessAnchorKey>("C-41");
 
+  const backdropRef = useRef<HTMLDivElement | null>(null);
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const wallRef = useRef<HTMLDivElement | null>(null);
   const groupRefs = useRef<Partial<Record<ProcessAnchorKey, HTMLDivElement | null>>>({});
 
-  useBottomDrawerDrag({
+  const { dismissAnimated } = useBottomDrawerDrag({
     open,
     sheetRef,
+    backdropRef,
     scrollRef: wallRef,
     disabled: busy,
     onClose,
@@ -466,11 +471,11 @@ export function FilmStockDrawer({
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !busy) onClose();
+      if (e.key === "Escape" && !busy) dismissAnimated();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [busy, onClose, open]);
+  }, [busy, dismissAnimated, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -545,24 +550,33 @@ export function FilmStockDrawer({
     });
   };
 
+  const activeAnchorIdx = Math.max(
+    0,
+    PROCESS_GROUPS.findIndex((g) => g.key === activeAnchor)
+  );
+
   return (
     <div
+      ref={backdropRef}
       className="film-drawer-backdrop"
       role="dialog"
       aria-modal="true"
       aria-label={mode === "dev" ? "DEV" : "RE-ROLL"}
       onClick={(e) => {
-        if (e.target === e.currentTarget && !busy) onClose();
+        if (e.target === e.currentTarget && !busy) dismissAnimated();
       }}
     >
       <div ref={sheetRef} className="film-drawer-sheet">
         <div className="drawer-handle-bar" aria-hidden="true" />
 
-        {/* 1. Sticky Header */}
-        <div className="film-drawer-header">
-          <div className="film-drawer-head-left mono">
-            <span className="film-drawer-mode">{mode === "dev" ? "DEV" : "RE-ROLL"}</span>
-            <span className="film-drawer-selected-code" style={{ color: "var(--text-secondary)" }}>
+        {/* 1. Unified Sticky Header */}
+        <div className="drawer-head-bar film-drawer-header">
+          <div className="drawer-title-stack mono">
+            <span className="drawer-title-row">
+              <span className="drawer-title-dot" aria-hidden="true" />
+              <span>{mode === "dev" ? "DEV" : "RE-ROLL"}</span>
+            </span>
+            <span className="drawer-subtitle">
               {meta.shortName.toUpperCase()} · {meta.processLabel}
             </span>
           </div>
@@ -585,8 +599,13 @@ export function FilmStockDrawer({
           </button>
         </div>
 
-        {/* Sticky 34px Process Quick-Jump Anchor Bar */}
-        <nav className="film-process-anchors" aria-label="Film Process Jump">
+        {/* Sticky 34px Process Quick-Jump Anchor Bar with Sliding Brass Indicator */}
+        <nav
+          className="film-process-anchors"
+          aria-label="Film Process Jump"
+          style={{ "--anchor-idx": activeAnchorIdx } as React.CSSProperties}
+        >
+          <span className="film-anchor-indicator" aria-hidden="true" />
           {PROCESS_GROUPS.map((grp) => {
             const isActive = activeAnchor === grp.key;
             return (

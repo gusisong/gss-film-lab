@@ -22,6 +22,7 @@ interface PrintFileSleeveViewProps {
   nextLoadSlot: number | null;
   emergingIds: Record<string, boolean>;
   lightboxPlateRef: RefObject<HTMLDivElement | null>;
+  transitionClass?: string;
   onOpenFileInput: () => void;
   onOpenStripAt: (
     populatedIdx: number,
@@ -52,6 +53,7 @@ export function PrintFileSleeveView({
   nextLoadSlot,
   emergingIds,
   lightboxPlateRef,
+  transitionClass = "is-entering-desk",
   onOpenFileInput,
   onOpenStripAt,
   onOpenPrinterNote,
@@ -69,7 +71,7 @@ export function PrintFileSleeveView({
       {/* Level 1: PrintFile 35-6B Acid-Free Sleeve (slides onto lit D50 lightbox) */}
       <div
         ref={lightboxPlateRef}
-        className={`lightbox-plate is-entering-desk ${
+        className={`lightbox-plate ${transitionClass} ${
           !isUnexposed && stockCategory === "positive" ? "is-reversal" : "is-negative"
         } ${roll.frames.length === 0 ? "is-blank-sleeve" : ""}`}
       >

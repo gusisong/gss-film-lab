@@ -3,22 +3,6 @@
  * 60s West German Darkroom Aesthetics
  * ========================================================================== */
 
-.drawer-handle-bar {
-  flex-shrink: 0;
-  height: 18px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--bg-elevated);
-}
-
-.drawer-handle-pill {
-  width: 36px;
-  height: 3.5px;
-  border-radius: 2px;
-  background: rgba(194, 166, 121, 0.45);
-}
-
 .load-source-dot {
   width: 6px;
   height: 6px;
@@ -112,9 +96,14 @@
   width: 32px;
   height: 32px;
   border: 1px solid var(--border-subtle);
-  border-radius: 6px;
+  border-radius: 7px;
   background: var(--bg-surface);
   color: var(--text-primary);
+  transition: transform var(--duration-press) var(--ease-detent), border-color var(--duration-fast) ease;
+}
+
+.vault-icon-btn:active:not(:disabled) {
+  transform: translate3d(0, 1.5px, 0) scale(0.95);
 }
 
 .vault-icon-btn:disabled {
@@ -147,14 +136,33 @@
 }
 
 .vault-seg-group {
-  display: inline-flex;
+  position: relative;
+  display: inline-grid;
+  grid-template-columns: repeat(var(--seg-count, 2), minmax(0, 1fr));
   padding: 2px;
   border: 1px solid var(--border-subtle);
   border-radius: 6px;
   background: var(--bg-input);
 }
 
+.vault-seg-thumb {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  width: calc((100% - 4px) / var(--seg-count, 2));
+  border-radius: 4px;
+  background: var(--bg-hover);
+  box-shadow: inset 0 0 0 1px rgba(194, 166, 121, 0.2);
+  transform: translate3d(calc(var(--seg-index, 0) * 100%), 0, 0);
+  transition: transform var(--duration-detent) var(--ease-detent);
+  pointer-events: none;
+  z-index: 0;
+}
+
 .vault-seg-btn {
+  position: relative;
+  z-index: 1;
   height: 24px;
   padding: 0 11px;
   border: none;
@@ -163,14 +171,16 @@
   color: var(--text-secondary);
   font-size: 12px;
   letter-spacing: 0.1em;
+  transition: color var(--duration-detent) var(--ease-detent);
 }
 
 .vault-seg-btn.is-active {
-  background: var(--bg-hover);
   color: var(--text-primary);
 }
 
 .vault-seg-icon-btn {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -180,10 +190,10 @@
   border-radius: 4px;
   background: transparent;
   color: var(--text-secondary);
+  transition: color var(--duration-detent) var(--ease-detent);
 }
 
 .vault-seg-icon-btn.is-active {
-  background: var(--bg-hover);
   color: var(--accent-brass);
 }
 
@@ -216,7 +226,15 @@
   font-size: 11px;
   letter-spacing: 0.08em;
   flex-shrink: 0;
-  transition: border-color 120ms ease, color 120ms ease, background 120ms ease;
+  transition:
+    border-color 120ms ease,
+    color 120ms ease,
+    background 120ms ease,
+    transform var(--duration-press) var(--ease-detent);
+}
+
+.vault-cam-chip:active {
+  transform: scale(0.95);
 }
 
 .vault-cam-chip.is-importable:not(.is-active) {
@@ -269,6 +287,12 @@
   font-size: 11px;
   letter-spacing: 0.06em;
   flex-shrink: 0;
+  transition: transform var(--duration-press) var(--ease-detent), border-color 120ms ease;
+}
+
+.vault-day-pill:active {
+  transform: scale(0.95);
+  border-color: var(--border-medium);
 }
 
 .vault-day-pill-count {
@@ -445,6 +469,11 @@
   color: var(--accent-brass);
   font-size: 11px;
   letter-spacing: 0.08em;
+  transition: transform var(--duration-press) var(--ease-detent);
+}
+
+.vault-day-action:active {
+  transform: scale(0.94);
 }
 
 .vault-day-done {
@@ -472,6 +501,12 @@
   background: var(--bg-elevated);
   color: var(--text-primary);
   text-align: left;
+  transition: transform var(--duration-press) var(--ease-detent), border-color 120ms ease;
+}
+
+.vault-dir-row:active {
+  transform: scale(0.985);
+  border-color: var(--border-medium);
 }
 
 .vault-dir-icon {
@@ -516,7 +551,15 @@
   border-radius: 6px;
   overflow: hidden;
   background: var(--bg-input);
-  transition: border-color 120ms ease, opacity 120ms ease, box-shadow 120ms ease;
+  transition:
+    border-color 120ms ease,
+    opacity 120ms ease,
+    box-shadow 120ms ease,
+    transform var(--duration-press) var(--ease-detent);
+}
+
+.vault-tile:active:not(.is-disabled) {
+  transform: scale(0.975);
 }
 
 .vault-tile.is-selected {
@@ -765,6 +808,7 @@
   background: #141210;
   display: flex;
   flex-direction: column;
+  animation: backdropFadeIn 180ms ease-out both;
 }
 
 .vault-preview-topbar {
@@ -859,12 +903,7 @@
   justify-content: center;
   overflow: hidden;
   padding: 4px 0;
-  touch-action: pan-y;
-}
-
-.vault-preview-stage.is-zoomed {
-  overflow: auto;
-  touch-action: auto;
+  touch-action: none;
 }
 
 .vault-preview-slide-wrap {
@@ -912,12 +951,6 @@
   object-fit: contain;
   user-select: none;
   -webkit-user-drag: none;
-  transition: transform 180ms ease;
-}
-
-.vault-preview-img.is-zoomed {
-  transform: scale(2);
-  cursor: zoom-out;
 }
 
 .vault-preview-bottombar {

@@ -8,12 +8,11 @@
   right: 0;
   height: var(--app-vh);
   z-index: var(--z-modal);
-  background: var(--bg-scrim);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: var(--drawer-scrim);
   display: flex;
   align-items: flex-end;
   justify-content: center;
+  animation: backdropFadeIn 200ms ease-out both;
 }
 
 .film-drawer-sheet {
@@ -43,42 +42,13 @@
 }
 
 .film-drawer-header {
-  flex-shrink: 0;
-  height: 40px;
-  padding: 0 14px 0 16px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  border-bottom: 1px solid var(--border-subtle);
-  background: var(--bg-elevated);
-}
-
-.film-drawer-head-left {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  font-size: 12px;
-  letter-spacing: 0.12em;
-}
-
-.film-drawer-mode {
-  flex-shrink: 0;
-  color: var(--accent-safelight-bright);
-  font-weight: 600;
-}
-
-.film-drawer-selected-code {
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-height: 46px;
 }
 
 .film-drawer-ae-toggle {
   flex-shrink: 0;
-  height: 26px;
-  padding: 0 9px;
+  height: 28px;
+  padding: 0 10px;
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
@@ -90,8 +60,16 @@
   background: linear-gradient(180deg, #1b1916 0%, #12110f 100%);
   border: 1px solid var(--border-medium);
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.55);
-  transition: color 140ms ease, border-color 140ms ease, background 140ms ease;
+  transition:
+    color 140ms ease,
+    border-color 140ms ease,
+    background 140ms ease,
+    transform var(--duration-press) var(--ease-detent);
   -webkit-tap-highlight-color: transparent;
+}
+
+.film-drawer-ae-toggle:active:not(:disabled) {
+  transform: scale(0.95);
 }
 
 .film-drawer-ae-toggle.is-on {
@@ -121,6 +99,7 @@
 }
 
 .film-process-anchors {
+  position: relative;
   flex-shrink: 0;
   height: 34px;
   display: grid;
@@ -131,6 +110,18 @@
   padding: 0 8px;
 }
 
+.film-anchor-indicator {
+  position: absolute;
+  bottom: 0;
+  left: 8px;
+  width: calc((100% - 16px) / 4);
+  height: 2px;
+  background: var(--accent-brass);
+  transform: translate3d(calc(var(--anchor-idx, 0) * 100%), 0, 0);
+  transition: transform 200ms var(--ease-mechanical);
+  pointer-events: none;
+}
+
 .film-anchor-btn {
   position: relative;
   display: flex;
@@ -139,14 +130,17 @@
   font-size: 12px;
   letter-spacing: 0.12em;
   color: var(--text-muted);
-  border-bottom: 2px solid transparent;
-  transition: color var(--duration-fast) var(--ease-detent),
-    border-color var(--duration-fast) var(--ease-detent);
+  transition:
+    color var(--duration-fast) var(--ease-detent),
+    transform var(--duration-press) var(--ease-detent);
+}
+
+.film-anchor-btn:active {
+  transform: scale(0.95);
 }
 
 .film-anchor-btn.is-active {
   color: var(--accent-brass);
-  border-bottom-color: var(--accent-brass);
 }
 
 .film-drawer-wall {
@@ -298,18 +292,26 @@
 .knurled-specular-sheen {
   position: absolute;
   inset: 0;
+  overflow: hidden;
   pointer-events: none;
   z-index: 2;
+}
+
+.knurled-specular-sheen-inner {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -50%;
+  width: 200%;
   background: linear-gradient(
     115deg,
-    transparent 18%,
-    rgba(194, 166, 121, 0.08) 36%,
+    transparent 24%,
+    rgba(194, 166, 121, 0.08) 40%,
     rgba(234, 227, 210, 0.11) 50%,
-    rgba(194, 166, 121, 0.06) 64%,
-    transparent 82%
+    rgba(194, 166, 121, 0.06) 60%,
+    transparent 76%
   );
-  background-size: 180% 100%;
-  background-position: 0% 0%;
+  will-change: transform;
 }
 
 .knurled-dial-window.is-dragging {

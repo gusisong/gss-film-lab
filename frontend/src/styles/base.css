@@ -43,6 +43,13 @@ select {
   font-family: inherit;
 }
 
+button,
+a,
+[role="button"],
+[role="tab"] {
+  -webkit-tap-highlight-color: transparent;
+}
+
 button {
   font-family: inherit;
   cursor: pointer;
@@ -209,14 +216,22 @@ body::-webkit-scrollbar {
   justify-content: center;
   border-radius: 6px;
   color: var(--text-secondary);
-  transition: color var(--duration-fast) var(--ease-mechanical),
-    background var(--duration-fast) var(--ease-mechanical);
+  transition:
+    color var(--duration-fast) var(--ease-mechanical),
+    background var(--duration-fast) var(--ease-mechanical),
+    transform var(--duration-press) var(--ease-detent);
 }
 
 .topbar-icon-btn:hover,
 .topbar-lamp-btn:hover {
   color: var(--text-primary);
   background: rgba(255, 255, 255, 0.05);
+}
+
+.topbar-icon-btn:active:not(:disabled),
+.topbar-lamp-btn:active:not(:disabled) {
+  transform: translate3d(0, 1.5px, 0) scale(0.95);
+  background: rgba(234, 227, 210, 0.08);
 }
 
 .darkroom-boot-wait {
@@ -459,17 +474,159 @@ body::-webkit-scrollbar {
   filter: none;
 }
 
-/* Unified 36x3.5px Warm Champagne Bottom-Drawer Handle Bar */
+/* Unified 20px Handle Bar & 36x3.5px Warm Champagne Bottom-Drawer Pill */
 .drawer-handle-bar {
+  flex-shrink: 0;
+  width: 100%;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-elevated);
+  margin: 0;
+  border-radius: 0;
+  box-shadow: none;
+  cursor: grab;
+}
+
+.drawer-handle-bar:empty::before,
+.drawer-handle-pill {
+  content: "";
+  display: block;
   width: 36px;
   height: 3.5px;
   border-radius: 9999px;
-  background: rgba(194, 166, 121, 0.42);
+  background: rgba(194, 166, 121, 0.46);
   box-shadow:
     inset 0 1px 1px rgba(0, 0, 0, 0.65),
     0 0.5px 0 rgba(234, 227, 210, 0.16);
-  margin: 10px auto 4px;
+}
+
+/* Unified Drawer Header & Anodized Dark-Chrome Hardware Action Key */
+.drawer-head-bar {
   flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 2px 14px 10px 16px;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.drawer-title-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.drawer-title-row {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.15em;
+  color: var(--text-primary);
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.drawer-title-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-brass);
+  box-shadow: 0 0 6px rgba(194, 166, 121, 0.45);
+  flex-shrink: 0;
+}
+
+.drawer-subtitle {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hw-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 7px;
+  border: 1px solid var(--hw-btn-border);
+  background: var(--hw-btn-bg);
+  color: var(--accent-brass);
+  box-shadow: var(--hw-btn-shadow);
+  flex-shrink: 0;
+  transition:
+    transform var(--duration-press) var(--ease-detent),
+    border-color var(--duration-fast) var(--ease-detent),
+    color var(--duration-fast) var(--ease-detent),
+    box-shadow var(--duration-press) var(--ease-detent);
+}
+
+.hw-icon-btn:hover:not(:disabled) {
+  border-color: rgba(194, 166, 121, 0.56);
+  color: var(--text-primary);
+}
+
+.hw-icon-btn:active:not(:disabled) {
+  transform: translate3d(0, 1.5px, 0);
+  box-shadow: var(--hw-btn-shadow-active);
+}
+
+.hw-icon-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+/* Shared Overlay / Dialog / Menu Transitions */
+@keyframes backdropFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modalCardIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes overflowMenuIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes overlayReveal {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
 }
 
 /* Shared Buttons & Black Chrome Hardware Keys */
@@ -1491,12 +1648,12 @@ body::-webkit-scrollbar {
   right: 0;
   height: var(--app-vh);
   z-index: var(--z-modal);
-  background: rgba(5, 5, 7, 0.78);
-  backdrop-filter: blur(8px);
+  background: var(--drawer-scrim);
   display: flex;
   align-items: center;
   justify-content: center;
   padding: var(--space-4);
+  animation: backdropFadeIn 180ms ease-out both;
 }
 
 .modal-card {
@@ -1510,6 +1667,7 @@ body::-webkit-scrollbar {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
+  animation: modalCardIn 220ms var(--ease-mechanical) both;
 }
 
 .text-input {

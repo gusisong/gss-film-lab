@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { ExternalLink } from "lucide-react";
 import { useBottomDrawerDrag } from "../hooks/useBottomDrawerDrag";
 import { LabStatusPage } from "../pages/LabStatusPage";
 import { ModalStatusResponse, StorageStatusResponse } from "../types/api";
@@ -27,12 +28,14 @@ export function ModalStatusDrawer({
   onUnlock,
   onSimulateBudget,
 }: ModalStatusDrawerProps) {
+  const backdropRef = useRef<HTMLDivElement | null>(null);
   const sheetRef = useRef<HTMLElement | null>(null);
   const bodyRef = useRef<HTMLDivElement | null>(null);
 
-  useBottomDrawerDrag({
+  const { dismissAnimated } = useBottomDrawerDrag({
     open,
     sheetRef,
+    backdropRef,
     scrollRef: bodyRef,
     onClose,
   });
@@ -41,28 +44,42 @@ export function ModalStatusDrawer({
     if (!open) return;
     blurActiveElement();
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") dismissAnimated();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose, open]);
+  }, [dismissAnimated, open]);
 
   if (!open) return null;
 
   return (
     <div
+      ref={backdropRef}
       className="status-drawer-backdrop"
       role="dialog"
       aria-modal="true"
       aria-label="Modal Channel and Ledger"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) dismissAnimated();
       }}
     >
       <aside ref={sheetRef} className="status-drawer-panel">
         <div className="drawer-handle-bar" aria-hidden="true" />
-        <div className="status-drawer-head">
-          <span className="status-drawer-title mono">MODAL CHANNEL & LEDGER</span>
+        <div className="drawer-head-bar">
+          <div className="drawer-title-row mono">
+            <span className="drawer-title-dot" aria-hidden="true" />
+            <span>MODAL CHANNEL & LEDGER</span>
+          </div>
+          <a
+            href={modalStatus?.billing_dashboard_url || "https://modal.com/settings/usage"}
+            target="_blank"
+            rel="noreferrer"
+            className="btn btn-sm"
+            style={{ height: "28px", padding: "0 10px", fontSize: "12px" }}
+          >
+            <span>Modal 账单</span>
+            <ExternalLink size={12} />
+          </a>
         </div>
         <div ref={bodyRef} className="status-drawer-body">
           {modalStatus && storageStatus ? (

@@ -212,6 +212,7 @@ export function CanisterCard({
             aria-hidden="true"
             className="canister-deck-reflection"
             loading="eager"
+            decoding="async"
             draggable={false}
             onError={() => setReflectionHidden(true)}
           />
@@ -224,6 +225,7 @@ export function CanisterCard({
             className={`canister-asset ${isUnexposedAsset ? "is-unexposed-asset" : ""}`}
             data-roll-canister={roll.id}
             loading="eager"
+            decoding="async"
             draggable={false}
             onError={() => {
               if (!unexposed && !imgFallback) setImgFallback(true);

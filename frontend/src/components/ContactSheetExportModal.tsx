@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useZoomPanLightbox } from "../hooks/useZoomPanLightbox";
 import { DarkroomToast, DarkroomToastMessage } from "./DarkroomToast";
 import { IconBack, IconContactSheet, IconExportTray } from "./icons/EtchedIcons";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
@@ -61,6 +62,19 @@ export function ContactSheetExportModal({
   const [readyFile, setReadyFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [needsGesture, setNeedsGesture] = useState(false);
+
+  const previewFrameRef = useRef<HTMLDivElement | null>(null);
+  const previewImgRef = useRef<HTMLImageElement | null>(null);
+
+  useZoomPanLightbox({
+    enabled: open && Boolean(previewUrl),
+    viewportRef: previewFrameRef,
+    targetRef: previewImgRef,
+    minScale: 1,
+    maxScale: 5,
+    zoomSteps: [2.5],
+    resetKey: `${rollId}:${marks}:${Boolean(previewUrl)}`,
+  });
 
   useEffect(() => {
     if (!open) return;
@@ -164,7 +178,13 @@ export function ContactSheetExportModal({
 
         <span className="contact-sheet-modal-title mono">35-6B CONTACT SHEET</span>
 
-        <div className="test-strip-view-switch mono" role="tablist" aria-label="Grease Pencil Marks">
+        <div
+          className="test-strip-view-switch mono"
+          role="tablist"
+          aria-label="Grease Pencil Marks"
+          style={{ "--seg-index": marks ? 0 : 1 } as React.CSSProperties}
+        >
+          <span className="test-strip-view-thumb" aria-hidden="true" />
           <button
             type="button"
             role="tab"
@@ -197,11 +217,12 @@ export function ContactSheetExportModal({
       </header>
 
       <div className="contact-sheet-modal-stage">
-        <div className="contact-sheet-preview-frame">
+        <div ref={previewFrameRef} className="contact-sheet-preview-frame" style={{ touchAction: "none" }}>
           {loading ? (
             <div className="contact-sheet-loading mono">COMPOSING 3200×4000 SHEET...</div>
           ) : previewUrl ? (
             <img
+              ref={previewImgRef}
               src={previewUrl}
               alt={`${rollTitle} PrintFile 35-6B Contact Sheet`}
               className="contact-sheet-preview-img"
