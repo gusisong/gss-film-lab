@@ -8,7 +8,9 @@ export type MechanicalSoundKind =
   | "latch"
   | "switch"
   | "timer_bell"
-  | "alert_chime";
+  | "alert_chime"
+  | "peel_tick"
+  | "peel_release";
 
 const STORAGE_KEY = "filmlab:mech_sound";
 
@@ -177,6 +179,40 @@ export function playMechanicalSound(kind: MechanicalSoundKind): void {
         osc.start(t);
         osc.stop(t + 0.04);
       }
+      return;
+    }
+
+    if (kind === "peel_tick" || kind === "peel_release") {
+      // Short bandpass-filtered noise burst mimicking matte adhesive label peel
+      const durationSec = kind === "peel_tick" ? 0.014 : 0.055;
+      const sampleCount = Math.max(1, Math.floor(ctx.sampleRate * durationSec));
+      const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < sampleCount; i += 1) {
+        data[i] = Math.random() * 2 - 1;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.frequency.setValueAtTime(kind === "peel_tick" ? 2100 : 1450, now);
+      if (kind === "peel_release") {
+        filter.frequency.exponentialRampToValueAtTime(520, now + durationSec);
+      }
+      filter.Q.setValueAtTime(kind === "peel_tick" ? 2.4 : 1.1, now);
+
+      const gain = ctx.createGain();
+      const peak = kind === "peel_tick" ? 0.022 : 0.042;
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(peak, now + 0.003);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + durationSec);
+
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(now);
+      src.stop(now + durationSec + 0.005);
       return;
     }
 

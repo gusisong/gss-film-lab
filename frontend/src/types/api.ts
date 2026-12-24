@@ -758,6 +758,82 @@ export interface RollSummary {
   printing_count: number;
   print_ready_count: number;
   preview_urls: string[];
+  donor_shell?: RollDonorShellSummary | null;
+}
+
+export type ShellTier = "standard" | "uncommon" | "discontinued" | "chrome" | "grail";
+
+export interface RollDonorShellSummary {
+  peel_available: boolean;
+  peeled: boolean;
+  shell_id: string | null;
+  dx_mismatch: boolean;
+  peeled_at: string | null;
+}
+
+export interface DonorShellMeta {
+  shell_id: string;
+  display_name: string;
+  short_name: string;
+  brand: string;
+  iso_dx: number | null;
+  process_label: string;
+  tier: ShellTier;
+  is_bonus_asset: boolean;
+  introduced_year: string;
+  discontinued_year: string | null;
+  status_badge: string;
+  history_zh: string;
+  wikipedia_title: string;
+  badge_color: string;
+  image_url: string | null;
+  thumb_url: string | null;
+}
+
+export interface RollDonorShellInspectResponse {
+  roll_id: string;
+  roll_title: string;
+  source_stock: StockId;
+  peeled: boolean;
+  dx_mismatch: boolean;
+  peeled_at: string | null;
+  shell: DonorShellMeta;
+}
+
+export interface PeelDonorShellResponse {
+  roll: RollDetail;
+  shell: DonorShellMeta;
+  dx_mismatch: boolean;
+  is_first_discovery: boolean;
+  total_collected_count: number;
+}
+
+export interface ShellCollectionRollRef {
+  roll_id: string | null;
+  roll_title: string;
+  source_stock: StockId;
+  dx_mismatch: boolean;
+  peeled_at: string;
+}
+
+export interface ShellCollectionEntry {
+  shell_id: string;
+  unlocked: boolean;
+  count: number;
+  dx_mismatch_count: number;
+  first_peeled_at: string | null;
+  latest_peeled_at: string | null;
+  shell: DonorShellMeta;
+  rolls: ShellCollectionRollRef[];
+}
+
+export interface ShellCollectionStatsResponse {
+  total_available_shells: number;
+  unlocked_shell_count: number;
+  total_peeled_count: number;
+  non_dx_mix_count: number;
+  pending_bonus_shells: number;
+  shells: ShellCollectionEntry[];
 }
 
 export type AiRecommendationTier = "primary" | "character" | "alternate";

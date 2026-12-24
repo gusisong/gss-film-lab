@@ -518,3 +518,35 @@ export function IconCompareAB({ size = 15, className, ...rest }: EtchedIconProps
     </svg>
   );
 }
+
+/** Tier 1: Peeled sticker corner emblem (donor shell reveal/inspect) */
+export function IconPeelCorner({ size = 16, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <path d="M3.5 3.25H10.75L14.5 7V14.75H3.5Z" />
+      <polyline points="10.75 3.25 10.75 7 14.5 7" />
+      <line x1="5.75" y1="11.25" x2="10" y2="11.25" />
+    </svg>
+  );
+}
+
+/** Tier 1: Dual-state Shadowbox shell/label toggle emblem */
+export function IconShellDisplayToggle({
+  size = 18,
+  showingLabels = false,
+  className,
+  ...rest
+}: EtchedIconProps & { showingLabels?: boolean }) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <rect x="5" y="3.5" width="8" height="11.5" />
+      <line x1="7" y1="1.75" x2="11" y2="1.75" />
+      <line x1="3.5" y1="5.5" x2="3.5" y2="13" />
+      {showingLabels ? (
+        <path d="M5 7H13V11.5H5Z" fill="currentColor" fillOpacity="0.32" stroke="none" />
+      ) : (
+        <polyline points="9.25 6.5 13 6.5 9.25 10.25 9.25 6.5" fill="currentColor" fillOpacity="0.28" />
+      )}
+    </svg>
+  );
+}

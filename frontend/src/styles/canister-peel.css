@@ -1,0 +1,671 @@
+/* ==========================================================================
+ * Respooled Cinema Canister Blind-Box — 120fps Peel Bench & Specimen Dossier
+ * ADR-039: Warm vulcanite charcoal, West German etched hardware & KingHwaOldSong
+ * ========================================================================== */
+
+.peel-corner-cue {
+  position: absolute;
+  top: 25.8%;
+  right: 25.4%;
+  width: 24%;
+  aspect-ratio: 1 / 1;
+  pointer-events: none;
+  z-index: 4;
+  filter: drop-shadow(-1px 2px 3px rgba(0, 0, 0, 0.72));
+  transition: transform var(--duration-base) var(--ease-mechanical);
+}
+
+.canister-card:hover .peel-corner-cue {
+  transform: scale(1.04);
+}
+
+.shadowbox-peel-cue {
+  position: absolute;
+  top: 25.8%;
+  right: 25.4%;
+  width: 22%;
+  aspect-ratio: 1 / 1;
+  pointer-events: none;
+  z-index: 3;
+  filter: drop-shadow(-1px 1px 2px rgba(0, 0, 0, 0.76));
+}
+
+.peel-modal-backdrop {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--app-vh);
+  z-index: var(--z-modal);
+  background: radial-gradient(
+      ellipse 68% 48% at 50% 28%,
+      rgba(48, 40, 30, 0.56) 0%,
+      rgba(12, 11, 9, 0.96) 72%
+    ),
+    rgba(8, 7, 6, 0.94);
+  display: flex;
+  animation: backdropFadeIn 200ms ease-out both;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: calc(16px + var(--safe-top)) 16px calc(20px + var(--safe-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.peel-modal-shell {
+  width: min(440px, 100%);
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(180deg, #1b1815 0%, #12110f 100%);
+  border: 1px solid var(--border-medium);
+  border-radius: 12px;
+  box-shadow:
+    inset 0 1px 0 rgba(234, 227, 210, 0.12),
+    0 24px 64px rgba(0, 0, 0, 0.9);
+  overflow: hidden;
+  animation: peelPanelIn 280ms var(--ease-mechanical) both;
+}
+
+@keyframes peelPanelIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.peel-modal-head {
+  height: 44px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--hairline-brass);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.peel-head-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  color: var(--text-secondary);
+}
+
+.peel-head-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.peel-close-btn {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 4px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 245, 224, 0.03);
+  color: var(--text-secondary);
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  flex-shrink: 0;
+}
+
+.peel-close-btn:active {
+  transform: translate3d(0, 1px, 0);
+}
+
+.peel-modal-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 18px 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.peel-stage-wrap {
+  position: relative;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0 6px;
+}
+
+.peel-spotlight-ring {
+  position: absolute;
+  bottom: 12px;
+  width: 68%;
+  height: 26px;
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(0, 0, 0, 0.85) 0%,
+    rgba(0, 0, 0, 0.35) 56%,
+    transparent 80%
+  );
+  pointer-events: none;
+  z-index: 0;
+}
+
+.peel-canister-stage {
+  --peel: 0;
+  position: relative;
+  width: min(232px, 58vw);
+  aspect-ratio: 660 / 840;
+  z-index: 1;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: transform 420ms var(--ease-mechanical);
+}
+
+.peel-canister-stage.is-peelable {
+  cursor: grab;
+}
+
+.peel-canister-stage.is-dragging {
+  cursor: grabbing;
+}
+
+.peel-canister-stage.is-revealed {
+  transform: translate3d(0, -4px, 0) scale(0.96);
+}
+
+.peel-layer-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: bottom center;
+  pointer-events: none;
+}
+
+.peel-layer-donor {
+  z-index: 1;
+  filter: drop-shadow(0 10px 24px rgba(0, 0, 0, 0.72));
+}
+
+.peel-layer-label {
+  z-index: 2;
+  /* Clipped strictly to the cylindrical label band so steel caps & velvet lip stay stationary */
+  clip-path: inset(25.8% calc(26.5% + var(--peel) * 52%) 10.6% 20.8% round 2px);
+  -webkit-clip-path: inset(25.8% calc(26.5% + var(--peel) * 52%) 10.6% 20.8% round 2px);
+  opacity: calc(1 - max(0, (var(--peel) - 0.82) / 0.18));
+  will-change: clip-path, opacity;
+}
+
+/* Exposed adhesive paper backing curl moving 1:1 with pointer drag */
+.peel-curl-flap {
+  position: absolute;
+  top: 25.8%;
+  bottom: 10.6%;
+  left: calc(73.5% - var(--peel) * 52%);
+  width: calc(4% + min(var(--peel), 0.5) * 14%);
+  z-index: 3;
+  pointer-events: none;
+  opacity: calc(min(1, var(--peel) * 9 + 0.08) * (1 - max(0, (var(--peel) - 0.86) / 0.14)));
+  background: linear-gradient(
+    90deg,
+    rgba(198, 190, 174, 0.96) 0%,
+    rgba(238, 232, 218, 0.98) 38%,
+    rgba(218, 210, 194, 0.95) 72%,
+    rgba(156, 148, 134, 0.88) 100%
+  );
+  border-radius: 1px 4px 4px 1px;
+  box-shadow:
+    -2px 0 6px rgba(0, 0, 0, 0.45),
+    4px 0 12px rgba(0, 0, 0, 0.55);
+  transform-origin: left center;
+  transform: perspective(360px) rotateY(calc(-18deg - var(--peel) * 16deg));
+  will-change: left, width, opacity, transform;
+}
+
+.peel-idle-corner {
+  position: absolute;
+  top: 25.8%;
+  right: 26.5%;
+  width: 14%;
+  aspect-ratio: 1 / 1;
+  z-index: 4;
+  pointer-events: none;
+  animation: peelCornerBreath 2.6s ease-in-out infinite;
+  filter: drop-shadow(-2px 3px 4px rgba(0, 0, 0, 0.78));
+}
+
+@keyframes peelCornerBreath {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-2px, 1px, 0) scale(1.08);
+  }
+}
+
+.peel-drag-prompt {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  letter-spacing: 0.16em;
+  color: var(--accent-safelight-bright);
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(217, 138, 43, 0.34);
+  background: rgba(217, 138, 43, 0.08);
+}
+
+.peel-drag-prompt-btn {
+  color: var(--text-primary);
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  padding: 4px 10px;
+  border-radius: 4px;
+  border: 1px solid var(--border-medium);
+  background: linear-gradient(180deg, #27231e 0%, #191714 100%);
+}
+
+.peel-drag-prompt-btn:active {
+  transform: translate3d(0, 1.5px, 0);
+}
+
+/* Specimen Dossier Card (revealed after peel) */
+.shell-dossier-card {
+  width: 100%;
+  background: linear-gradient(180deg, rgba(28, 25, 21, 0.96) 0%, rgba(20, 18, 15, 0.98) 100%);
+  border: 1px solid var(--border-medium);
+  border-radius: 8px;
+  padding: 14px 15px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  box-shadow:
+    inset 0 1px 0 rgba(234, 227, 210, 0.08),
+    0 10px 24px rgba(0, 0, 0, 0.52);
+  animation: dossierReveal 360ms var(--ease-mechanical) both;
+}
+
+@keyframes dossierReveal {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.shell-dossier-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.shell-dossier-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.shell-dossier-brand {
+  font-size: 12px;
+  letter-spacing: 0.16em;
+  color: var(--accent-brass);
+}
+
+.shell-dossier-name {
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--text-primary);
+  line-height: 1.15;
+}
+
+.shell-dossier-badges {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.shell-status-pill {
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  padding: 2px 7px;
+  border-radius: 3px;
+  border: 1px solid var(--border-medium);
+  color: var(--text-secondary);
+  background: rgba(255, 245, 224, 0.04);
+  white-space: nowrap;
+}
+
+.shell-status-pill.is-discontinued {
+  color: #e6b873;
+  border-color: rgba(217, 138, 43, 0.42);
+  background: rgba(217, 138, 43, 0.1);
+}
+
+.shell-status-pill.is-chrome {
+  color: #88cfd0;
+  border-color: rgba(74, 168, 174, 0.45);
+  background: rgba(74, 168, 174, 0.1);
+}
+
+.shell-status-pill.is-new {
+  color: var(--accent-safelight-bright);
+  border-color: rgba(232, 158, 63, 0.6);
+  background: rgba(217, 138, 43, 0.18);
+}
+
+.shell-dx-panel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #100f0d;
+  border: 1px solid var(--hairline-brass);
+}
+
+.shell-dx-svg {
+  width: 112px;
+  height: 44px;
+  flex-shrink: 0;
+}
+
+.shell-dx-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  text-align: right;
+  min-width: 0;
+}
+
+.shell-dx-iso {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--text-primary);
+}
+
+.shell-dx-match {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--text-secondary);
+}
+
+.shell-dx-match.is-mismatch {
+  color: var(--accent-safelight-bright);
+}
+
+.shell-history-box {
+  padding: 10px 12px;
+  border-radius: 5px;
+  background: rgba(234, 227, 210, 0.03);
+  border-left: 2px solid rgba(194, 166, 121, 0.44);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.shell-history-zh {
+  font-family: var(--font-retro-zh);
+  font-size: 14px;
+  line-height: 1.72;
+  color: var(--text-primary);
+  margin: 0;
+}
+
+.shell-history-source {
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  color: var(--text-muted);
+}
+
+.shell-dossier-rolls {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.shell-dossier-rolls-label {
+  font-size: 10.5px;
+  letter-spacing: 0.14em;
+  color: var(--text-muted);
+}
+
+.shell-roll-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.shell-roll-chip {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  padding: 3px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 245, 224, 0.04);
+  color: var(--text-secondary);
+}
+
+.shell-roll-chip:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.shell-dossier-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--hairline-brass);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  color: var(--text-muted);
+}
+
+.peel-replay-btn {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 4px;
+  border: 1px solid var(--border-medium);
+  background: linear-gradient(180deg, #27231e 0%, #191714 100%);
+  color: var(--text-primary);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.peel-replay-btn:active {
+  transform: translate3d(0, 1px, 0);
+}
+
+.peel-loading-state,
+.peel-error-state {
+  padding: 32px 12px;
+  text-align: center;
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  color: var(--text-secondary);
+}
+
+.peel-error-state {
+  color: var(--accent-china-red);
+}
+
+/* Index card subtle peel/shell triggers in RollWorkspacePage */
+.handwritten-index-card.has-shell-btn .index-card-recipe-btn {
+  padding-right: 92px;
+}
+
+.index-card-shell-btn {
+  position: absolute;
+  bottom: 4px;
+  right: 8px;
+  height: 20px;
+  max-width: 112px;
+  padding: 0 6px;
+  border-radius: 3px;
+  border: 1px solid rgba(194, 166, 121, 0.28);
+  background: rgba(24, 21, 17, 0.08);
+  color: #5c4b34;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  z-index: 3;
+}
+
+.index-card-shell-btn.is-peel-ready {
+  color: #9e5310;
+  border-color: rgba(217, 138, 43, 0.55);
+  background: rgba(217, 138, 43, 0.14);
+}
+
+.index-card-shell-btn:active {
+  transform: scale(0.95);
+}
+
+/* Shadowbox Yearbook SHELLS museum grid */
+.shells-summary-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  color: var(--text-secondary);
+  padding: 2px 2px 8px;
+  border-bottom: 1px solid var(--hairline-brass);
+  margin-bottom: 10px;
+}
+
+.shells-museum-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (min-width: 640px) {
+  .shells-museum-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.shell-slot-card {
+  position: relative;
+  border-radius: 6px;
+  padding: 8px 6px 7px;
+  background: #100f0d;
+  border: 1px solid var(--hairline-brass);
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.72);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  text-align: center;
+  min-width: 0;
+}
+
+.shell-slot-card.is-unlocked {
+  cursor: pointer;
+  background: linear-gradient(180deg, #191713 0%, #100f0d 100%);
+  border-color: rgba(194, 166, 121, 0.28);
+}
+
+.shell-slot-card.is-unlocked:active {
+  transform: scale(0.97);
+}
+
+.shell-slot-card.is-locked {
+  opacity: 0.62;
+  cursor: default;
+}
+
+.shell-slot-thumb-wrap {
+  position: relative;
+  width: 68%;
+  aspect-ratio: 160 / 204;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.shell-slot-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: bottom center;
+}
+
+.shell-slot-thumb.is-silhouette {
+  filter: brightness(0.26) contrast(0.9) grayscale(1);
+}
+
+.shell-slot-count {
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: var(--accent-brass);
+}
+
+.shell-slot-name {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.shell-slot-card.is-locked .shell-slot-name {
+  color: var(--text-muted);
+}
+
+.shell-slot-dx {
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: var(--text-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .peel-idle-corner,
+  .peel-modal-shell,
+  .shell-dossier-card {
+    animation: none;
+  }
+  .peel-canister-stage {
+    transition: none;
+  }
+}

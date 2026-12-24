@@ -19,6 +19,7 @@ from app.db import Base, create_session_factory, create_sqlite_engine
 from app.routers import auth, frames, jobs, push, rolls, system, uploads, vault
 from app.services.background_jobs import BackgroundJobManager
 from app.services.border import BorderRunner
+from app.services.donor_shells import backfill_respooled_donor_shells, discover_available_shell_ids
 from app.services.exif import ExifRunner
 from app.services.push import MockPushSender, PushSender, PushService, WebPushSender
 from app.services.raw_library import ensure_raw_library_dirs, sync_raw_library_index
@@ -154,6 +155,14 @@ def create_app(
             cleanup_orphan_uploads(db, cfg)
             cleanup_empty_rolls(db, cfg)
             cleanup_vault_cache(cfg)
+            backfilled_shells = backfill_respooled_donor_shells(
+                db, discover_available_shell_ids(cfg)
+            )
+            if backfilled_shells:
+                logger.info(
+                    "Donor shell backfill assigned %d historical respooled roll(s).",
+                    backfilled_shells,
+                )
             logger.info("Startup recovery complete: %s", summary)
 
         gc_task = asyncio.create_task(_orphan_chunk_gc_loop(app))

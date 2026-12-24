@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CreateRollInput, DevelopRollOptions, filmLabApi } from "./api/client";
+import { CanisterPeelModal, CanisterPeelModalState } from "./components/CanisterPeelModal";
 import { DryCabinetDoorOverlay } from "./components/DryCabinetDoorOverlay";
 import { ModalStatusDrawer } from "./components/ModalStatusDrawer";
 import { ShadowboxView } from "./components/ShadowboxView";
-import { HomeViewMode, TopBar } from "./components/TopBar";
+import { HomeViewMode, ShadowboxDisplayMode, TopBar } from "./components/TopBar";
 import { RollWorkspacePage } from "./pages/RollWorkspacePage";
 import { RollsListPage } from "./pages/RollsListPage";
 import { blurActiveElement } from "./utils/dom";
@@ -27,6 +28,7 @@ import {
   ProcessMode,
   RollDetail,
   RollSummary,
+  ShellCollectionStatsResponse,
   StockId,
   StorageStatusResponse,
   UploadProgress,
@@ -64,6 +66,10 @@ function isAbortError(err: unknown): boolean {
 
 export function App() {
   const [homeView, setHomeView] = useState<HomeViewMode>("shelf");
+  const [shadowboxDisplayMode, setShadowboxDisplayMode] =
+    useState<ShadowboxDisplayMode>("shells");
+  const [shellStats, setShellStats] = useState<ShellCollectionStatsResponse | null>(null);
+  const [peelModalState, setPeelModalState] = useState<CanisterPeelModalState | null>(null);
   const [statusDrawerOpen, setStatusDrawerOpen] = useState(false);
   const [authenticated, setAuthenticated] = useState<boolean>(filmLabApi.isDemoMode);
   const [doorOpen, setDoorOpen] = useState<boolean>(false);
@@ -707,6 +713,20 @@ export function App() {
     await Promise.all([refreshActiveRoll(activeRoll.id), refreshGlobals()]);
   };
 
+  const refreshShellStats = useCallback(async () => {
+    try {
+      const data = await filmLabApi.getShellCollectionStats();
+      setShellStats(data);
+    } catch {
+      // Non-critical easter egg stats
+    }
+  }, []);
+
+  const hasPeeledShells = useMemo(
+    () => rolls.some((r) => Boolean(r.donor_shell?.peeled)),
+    [rolls]
+  );
+
   const showClosedCabinet = !doorOpen && !activeRoll;
 
   return (
@@ -719,12 +739,18 @@ export function App() {
       {!activeRoll && (
         <TopBar
           homeView={homeView}
+          shadowboxDisplayMode={shadowboxDisplayMode}
+          hasPeeledShells={hasPeeledShells}
           isDemoMode={filmLabApi.isDemoMode}
           modalStatus={modalStatus}
           storageStatus={storageStatus}
           onToggleHomeView={() =>
             setHomeView((prev) => (prev === "shelf" ? "shadowbox" : "shelf"))
           }
+          onToggleShadowboxDisplayMode={() => {
+            playMechanicalSound("detent");
+            setShadowboxDisplayMode((prev) => (prev === "shells" ? "labels" : "shells"));
+          }}
           onOpenStatusDrawer={() => {
             blurActiveElement();
             setStatusDrawerOpen(true);
@@ -795,6 +821,7 @@ export function App() {
             onApplyRollStock={handleApplyRollStock}
             onPrintRoll={handlePrintRoll}
             onDeleteRollRaw={handleDeleteRollRaw}
+            onOpenPeelRoll={() => setPeelModalState({ mode: "roll", roll: activeRoll })}
             onUploadFiles={handleUploadFiles}
             onVaultImported={handleVaultImported}
           />
@@ -802,8 +829,14 @@ export function App() {
           <ShadowboxView
             rolls={rolls}
             archiveStats={archiveStats}
+            shellStats={shellStats}
+            displayMode={shadowboxDisplayMode}
             onOpenRoll={(id) => void handleOpenRoll(id)}
             onSwitchToCabinet={() => setHomeView("shelf")}
+            onRequestShellStats={() => void refreshShellStats()}
+            onSelectShellSpecimen={(entry) =>
+              setPeelModalState({ mode: "specimen", entry })
+            }
           />
         ) : (
           <RollsListPage
@@ -815,10 +848,32 @@ export function App() {
             onRenameRollById={handleRenameRollById}
             onDeleteRollById={handleDeleteRollById}
             onDevelopRollById={handleDevelopRollById}
+            onOpenPeelRoll={(target) => setPeelModalState({ mode: "roll", roll: target })}
             onApplyRollStockById={handleApplyRollStockById}
           />
         )}
       </main>
+
+      {peelModalState && (
+        <CanisterPeelModal
+          state={peelModalState}
+          onClose={() => setPeelModalState(null)}
+          onOpenRoll={(id) => {
+            setPeelModalState(null);
+            void handleOpenRoll(id);
+          }}
+          onPeeled={(resp) => {
+            if (activeRollIdRef.current === resp.roll.id) {
+              setActiveRoll(resp.roll);
+            }
+            setRolls((prev) =>
+              prev.map((r) => (r.id === resp.roll.id ? { ...r, donor_shell: resp.roll.donor_shell } : r))
+            );
+            void refreshShellStats();
+            void refreshGlobals();
+          }}
+        />
+      )}
 
       {showClosedCabinet && (
         <DryCabinetDoorOverlay

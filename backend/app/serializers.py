@@ -11,11 +11,14 @@ from app.schemas import (
     MAX_FRAMES_PER_ROLL,
     AiRollRecommendation,
     DarkroomParams,
+    DonorShellMetaResponse,
     FrameRecord,
     RollDetail,
+    RollDonorShellSummary,
     RollSummary,
     is_frame_params_adjusted,
 )
+from app.services.donor_shells import RESPOOLED_STOCK_IDS, DonorShellSpec
 
 _EXIF_DATE_PREFIX_RE = re.compile(r"^(\d{4}):(\d{2}):(\d{2})(.*)$")
 _PRINT_URL_EXIF_REV = "o1"
@@ -151,9 +154,73 @@ def _preview_urls(frames: list[Frame]) -> list[str]:
     return urls
 
 
+def serialize_donor_shell_meta(
+    spec: DonorShellSpec,
+    *,
+    reveal: bool = True,
+) -> DonorShellMetaResponse:
+    if not reveal:
+        return DonorShellMetaResponse(
+            shell_id=spec.shell_id,
+            display_name="UNKNOWN SHELL",
+            short_name="???",
+            brand="",
+            iso_dx=None,
+            process_label="—",
+            tier=spec.tier,
+            is_bonus_asset=spec.is_bonus_asset,
+            introduced_year="",
+            discontinued_year=None,
+            status_badge="LOCKED",
+            history_zh="",
+            wikipedia_title="",
+            badge_color="#5C564C",
+            image_url=None,
+            thumb_url=None,
+        )
+    return DonorShellMetaResponse(
+        shell_id=spec.shell_id,
+        display_name=spec.display_name,
+        short_name=spec.short_name,
+        brand=spec.brand,
+        iso_dx=spec.iso_dx,
+        process_label=spec.process_label,
+        tier=spec.tier,
+        is_bonus_asset=spec.is_bonus_asset,
+        introduced_year=spec.introduced_year,
+        discontinued_year=spec.discontinued_year,
+        status_badge=spec.status_badge,
+        history_zh=spec.history_zh,
+        wikipedia_title=spec.wikipedia_title,
+        badge_color=spec.badge_color,
+        image_url=spec.image_url,
+        thumb_url=spec.thumb_url,
+    )
+
+
+def _serialize_roll_donor_shell(roll: Roll, contact_ready_count: int) -> RollDonorShellSummary | None:
+    if roll.default_stock not in RESPOOLED_STOCK_IDS or not roll.donor_shell_id:
+        return None
+    peeled = roll.donor_shell_peeled_at is not None
+    peel_available = bool(roll.stock_locked and contact_ready_count > 0 and not peeled)
+    return RollDonorShellSummary(
+        peel_available=peel_available,
+        peeled=peeled,
+        # Never leak the hidden donor shell before the user peels the sticker.
+        shell_id=roll.donor_shell_id if peeled else None,
+        dx_mismatch=bool(roll.donor_shell_dx_mismatch) if peeled else False,
+        peeled_at=to_utc_iso_z(roll.donor_shell_peeled_at) if roll.donor_shell_peeled_at else None,
+    )
+
+
 def serialize_roll_summary(roll: Roll) -> RollSummary:
     frames = sorted(roll.frames, key=lambda f: f.frame_index)
     sort_dt, captured_iso = roll_sort_datetime(roll)
+    contact_ready_count = sum(
+        1
+        for f in frames
+        if f.contact_relpath is not None and f.status not in ("uploading", "contact_queued")
+    )
     return RollSummary(
         id=roll.id,
         slug=roll.slug,
@@ -175,11 +242,7 @@ def serialize_roll_summary(roll: Roll) -> RollSummary:
         selected_count=sum(1 for f in frames if f.selected_for_print),
         latent_count=sum(1 for f in frames if f.status == "latent_ready"),
         developing_count=sum(1 for f in frames if f.status == "contact_queued"),
-        contact_ready_count=sum(
-            1
-            for f in frames
-            if f.contact_relpath is not None and f.status not in ("uploading", "contact_queued")
-        ),
+        contact_ready_count=contact_ready_count,
         printing_count=sum(1 for f in frames if f.status == "print_queued"),
         print_ready_count=sum(
             1
@@ -189,6 +252,7 @@ def serialize_roll_summary(roll: Roll) -> RollSummary:
             and f.status not in ("uploading", "print_queued")
         ),
         preview_urls=_preview_urls(frames),
+        donor_shell=_serialize_roll_donor_shell(roll, contact_ready_count),
     )
 
 

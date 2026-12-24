@@ -2,7 +2,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "re
 import { CreateRollInput, DevelopRollOptions } from "../api/client";
 import { CanisterCard, isRollUndeveloped } from "../components/CanisterCard";
 import { FilmStockDrawer } from "../components/FilmStockDrawer";
-import { IconDevTank, IconPencil, IconReRoll, IconTrash } from "../components/icons/EtchedIcons";
+import { IconDevTank, IconPeelCorner, IconPencil, IconReRoll, IconTrash } from "../components/icons/EtchedIcons";
 import { useBottomDrawerDrag } from "../hooks/useBottomDrawerDrag";
 import { usePinchHierarchy } from "../hooks/usePinchHierarchy";
 import { ExposureRating, ProcessMode, RollSummary, StockId } from "../types/api";
@@ -21,6 +21,7 @@ interface RollsListPageProps {
   onRenameRollById?: (rollId: string, title: string) => Promise<void>;
   onDeleteRollById?: (rollId: string) => Promise<void>;
   onDevelopRollById?: (rollId: string, opts: DevelopRollOptions) => Promise<void>;
+  onOpenPeelRoll?: (roll: RollSummary) => void;
   onApplyRollStockById?: (
     rollId: string,
     stock: StockId,
@@ -90,6 +91,7 @@ export function RollsListPage({
   onRenameRollById,
   onDeleteRollById,
   onDevelopRollById,
+  onOpenPeelRoll,
   onApplyRollStockById,
 }: RollsListPageProps) {
   const [showCreate, setShowCreate] = useState(false);
@@ -833,6 +835,27 @@ export function RollsListPage({
                 <span>RE-ROLL</span>
               </button>
             )}
+
+            {onOpenPeelRoll &&
+              (quickMenu.roll.donor_shell?.peel_available ||
+                quickMenu.roll.donor_shell?.peeled) && (
+                <button
+                  type="button"
+                  className={`canister-quick-btn ${
+                    quickMenu.roll.donor_shell.peel_available ? "is-accent" : ""
+                  }`}
+                  onClick={() => {
+                    const target = quickMenu.roll;
+                    setQuickMenu(null);
+                    blurActiveElement();
+                    playMechanicalSound("detent");
+                    onOpenPeelRoll(target);
+                  }}
+                >
+                  <IconPeelCorner size={13} />
+                  <span>{quickMenu.roll.donor_shell.peel_available ? "PEEL" : "SHELL"}</span>
+                </button>
+              )}
           </div>
         </div>
       )}

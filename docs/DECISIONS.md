@@ -389,3 +389,12 @@
   4. **`500T / 200T` `AE=OFF` `+0.25 EV` 偏移与乘法 `stock_base_gamma_factors = 1.15`（兼容 `ADR-037`）**：在 `modal_worker/pipeline.py` 新增 `stock_base_gamma_factors` 并与 `process_mode` 的 `gamma_factor` 相乘叠加（`normal=1.15`, `push_1=1.3225`, `push_2=1.495`）；`AE=OFF` 时 `500T/200T` 叠加 `+0.25 EV`（总 `1.10 EV`），`AE=ON` 时严格遵循 `ADR-037` 使用统一 `ae_prep_exposure_ev = +0.45 EV` 并跳过分卷偏移防过曝，同时保留 `tungsten` WB、`black_correction=true` 与 `base_gamma=1.15`；`800T` 维持 `prep=0.85 EV`（`AE=OFF`）与 `base_gamma=1.0`。
   5. **AI 顾问同步提示**：`ai_advisor.py` 的 `build_calibration_prompt_summary()` 从 `house_calibration.json` 动态注入 `Tungsten WB (2850K)` 说明（明确仅限夜景/室内混光，避开含多张傍晚/白天帧的混合卷），并保持 `len(sys_prompt) < 3500`（`ADR-032`）。
 * **影响**：`house_calibration.json` 升级至 `0.15.0-stage2r-tungsten-calibrated`，`WORKER_VERSION = 0.11.0`；完整保留 `ADR-037` `AUTO METER` 与零放印提亮规则，其余 24 款胶卷参数零改动；同步部署 `modal_worker` 与 `mac-server` 后端容器。
+
+## ADR-039：分装电影卷回收暗盒开盲盒彩蛋（Peel-to-Reveal）与原壳图鉴收藏
+* **状态**：Accepted（2026-12-25）
+* **背景**：散装分装的 35mm 电影卷与航空卷（`Vision3 50D/200T/250D/500T`、`Double-X 5222`、`Aerocolor IV 2460`）现实中常灌装于回收商业暗盒外贴分装标；冲洗后撕除贴纸露出干净原暗盒具有极强的开盲盒收藏感。
+* **决策**：
+  1. **零渲染计费、零残胶与动态限定壳池**：新增 Alembic `0009_cinema_donor_shells`（`rolls.donor_shell_*` 与无级联外键的永久收藏表 `shell_collection_records`）。预注册 **40 枚原壳图鉴**（复用现有 `19` 枚非分装商业暗盒 + `21` 枚限定绝版/经典暗盒，清单见 `docs/DONOR_SHELL_CATALOG_SPEC.md` 与 `scripts/specs/donor_shells.json`）。`discover_available_shell_ids()` 仅激活磁盘上已存在归一化文件的限定壳，确保未入库前零裂图、入库后零改代码自动激活。
+  2. **ISO 精准对应 + `16%` `NON-DX MIX` 混装引擎与防刷卡**：`donor_shells.py` 按分装卷 ISO 加权抽取，保留 `16%` 跨 ISO 混装池（倾向反转片、停产经典与 `Kodachrome 64` 等博物馆级彩蛋）。同卷 `RE-ROLL` 改 EI/Push/AE 保持原壳不变；改换非分装卷清空卷绑定但保留永久图鉴记录；启动时幂等补发历史已显影分装卷。`RollSummary` 在撕标前严禁暴露 `donor_shell.shell_id`。
+  3. **120fps 物理撕标台、贴纸翘角与收藏柜默认剥皮视图**：干燥箱保持分装卷外观，未撕标卷右上标签缘呈现微翘贴纸角；`CanisterPeelModal` 以 `clip-path` 严丝合缝固定钢盖与绒边、支持 1:1 拇指右向左拖拽撕标与 Web Audio 撕纸微声（`<65%` 回弹、`≥65%` 落库）；档案卡内绘制真实 ISO 1007 `6×2` DX 编码矩阵并展示基于 Wikipedia 核验的京华老宋体中文历史小志（所有交互控件维持德系零汉字英文蚀刻风）。Collector Shadowbox 默认以 `"shells"` 模式优先展示剥皮原壳（顶栏可一键切换回 `"labels"`），底部 Yearbook 抽屉升级为 `EMULSIONS | OPTICS | SHELLS`。
+* **影响**：控制面新增 Alembic `0009`；`scripts/normalize_canisters.py` 新增 `--shells` / `--skip-missing` 模式；零修改 `modal_worker/`。

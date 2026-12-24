@@ -45,6 +45,12 @@ class Roll(Base):
     auto_created: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     raw_purged: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     ai_recommendation_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    donor_shell_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    donor_shell_stock: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    donor_shell_dx_mismatch: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    donor_shell_peeled_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
@@ -270,3 +276,25 @@ class BackgroundJob(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
     )
+
+
+class ShellCollectionRecord(Base):
+    """Permanent donor shell museum record (intentionally decoupled from Roll cascade deletes)."""
+
+    __tablename__ = "shell_collection_records"
+    __table_args__ = (
+        UniqueConstraint(
+            "roll_id",
+            "shell_id",
+            "source_stock",
+            name="uq_shell_collection_roll_shell_stock",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    shell_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    roll_id: Mapped[str | None] = mapped_column(String(32), index=True, nullable=True)
+    roll_title: Mapped[str] = mapped_column(String(120), nullable=False)
+    source_stock: Mapped[str] = mapped_column(String(64), nullable=False)
+    dx_mismatch: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    peeled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
