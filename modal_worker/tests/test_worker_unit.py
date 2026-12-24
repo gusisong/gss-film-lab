@@ -163,7 +163,7 @@ def test_authentic_velvia_50_profile_and_no_custom_builder() -> None:
 
 def test_house_calibration_negs_stage0_baseline() -> None:
     cal = load_calibration()
-    assert cal["version"] == "0.14.0-stage2q-ae-calibrated-zero-lift"
+    assert cal["version"] == "0.15.0-stage2r-tungsten-calibrated"
     assert cal["film_format_mm"] == 36.0
     assert cal["raw_decode"]["wb_mode"] == "as_shot"
     assert cal["raw_decode"]["lens_correction_enabled"] is False
@@ -175,8 +175,8 @@ def test_house_calibration_negs_stage0_baseline() -> None:
         "fuji_pro_400h": 0.15,
         "fuji_superia_xtra_400": 0.15,
         "fuji_c200": 0.15,
-        "kodak_vision3_500t": 0.15,
-        "kodak_vision3_200t": 0.15,
+        "kodak_vision3_500t": 0.25,
+        "kodak_vision3_200t": 0.25,
     }
     assert cal["negative_defaults"]["print_render"] == {"glare": {"active": False}}
     assert cal["negative_defaults"]["halation"] == {
@@ -252,8 +252,8 @@ def test_house_calibration_negs_stage0_baseline() -> None:
     assert resolve_paper_name(RenderParams(stock="cinestill_400d"), cal) == "kodak_portra_endura"
     assert resolve_paper_name(RenderParams(stock="cinestill_800t"), cal) == "kodak_portra_endura"
     assert resolve_paper_name(RenderParams(stock="kodak_vision3_250d"), cal) == "kodak_2383"
-    assert resolve_paper_name(RenderParams(stock="kodak_vision3_200t"), cal) == "kodak_2383"
-    assert resolve_paper_name(RenderParams(stock="kodak_vision3_500t"), cal) == "kodak_2383"
+    assert resolve_paper_name(RenderParams(stock="kodak_vision3_200t"), cal) == "kodak_portra_endura"
+    assert resolve_paper_name(RenderParams(stock="kodak_vision3_500t"), cal) == "kodak_portra_endura"
     assert resolve_paper_name(RenderParams(stock="kodak_vision3_50d"), cal) == "kodak_2383"
     assert resolve_paper_name(RenderParams(stock="ilford_fp4_plus"), cal) == "ilford_mgrc_deluxe_grade2"
     assert resolve_paper_name(RenderParams(stock="ilford_hp5_plus"), cal) == "ilford_mgrc_deluxe_grade2"
@@ -485,19 +485,20 @@ def test_stage2f_all_27_stocks_push_granularity_and_halation_gatekeeping() -> No
     )
     assert trix_p1["film_render"]["grain"]["rms_granularity"] == [21.25, 21.25, 21.25]
 
-    # Stage 2N regression: ALL 27 stocks inherit scatter_amount=0.30 @ 1.0,
-    # while back-reflection halation whitelist stays strictly intact
+    # Stage 2N/2R regression: 26 stocks inherit scatter_amount=0.30 @ 1.0,
+    # cinestill_800t uses red_rich scatter_amount=0.15, and back-reflection halation whitelist stays strictly intact
     expected_halation = {
         "cinestill_400d": 1.0,
         "cinestill_800t": 1.0,
         "harman_phoenix_200": 1.0,
         "kodak_aerocolor_iv_2460": 0.5,
     }
+    expected_scatter = {"cinestill_800t": 0.15}
     for stock_id in STOCK_CATALOG:
         rt = build_spektrafilm_runtime_params(RenderParams(stock=stock_id), cal)  # type: ignore[arg-type]
         hal = rt["film_render"]["halation"]
         assert hal["active"] is True
-        assert hal["scatter_amount"] == 0.30, stock_id
+        assert hal["scatter_amount"] == expected_scatter.get(stock_id, 0.30), stock_id
         assert hal["scatter_spatial_scale"] == 1.0, stock_id
         assert hal["halation_amount"] == expected_halation.get(stock_id, 0.0), stock_id
 
@@ -774,7 +775,7 @@ def test_stage2g_prep_print_render_and_rating_lift_hooks() -> None:
             RenderParams(stock=cine_t_stock, output_mode="print"),  # type: ignore[arg-type]
             cal_default,
         )
-        assert rt_cine_t["prep"] == {"exposure_ev": 1.0}
+        assert rt_cine_t["prep"] == {"exposure_ev": 1.1}
 
     for unchanged_stock in ("cinestill_800t", "kodak_vision3_50d", "kodak_vision3_250d"):
         rt_base = build_spektrafilm_runtime_params(
@@ -782,6 +783,118 @@ def test_stage2g_prep_print_render_and_rating_lift_hooks() -> None:
             cal_default,
         )
         assert rt_base["prep"] == {"exposure_ev": 0.85}
+
+
+def test_stage2r_tungsten_wb_halation_bc_gamma_and_ae_compat() -> None:
+    from modal_worker import WORKER_VERSION
+
+    assert WORKER_VERSION == "0.11.0"
+    cal = load_calibration()
+    cal_ae = load_calibration(
+        overrides={
+            "negative_defaults": {"auto_exposure": True},
+            "positive_defaults": {"auto_exposure": True},
+        }
+    )
+    tungsten_stocks = {"cinestill_800t", "kodak_vision3_500t", "kodak_vision3_200t"}
+
+    for stock_id in STOCK_CATALOG:
+        rt_contact = build_spektrafilm_runtime_params(
+            RenderParams(stock=stock_id, output_mode="contact"),  # type: ignore[arg-type]
+            cal,
+        )
+        rt_print = build_spektrafilm_runtime_params(
+            RenderParams(stock=stock_id, output_mode="print"),  # type: ignore[arg-type]
+            cal,
+        )
+        if stock_id in tungsten_stocks:
+            assert rt_print["io"]["raw_white_balance"]["mode"] == "tungsten", stock_id
+            assert rt_contact["io"]["raw_white_balance"]["mode"] == "tungsten", stock_id
+            assert rt_contact["scanner"]["black_correction"] is True, stock_id
+            assert rt_contact["scanner"]["black_level"] == 0.01, stock_id
+            assert rt_contact["scanner"]["chroma_noise_reduction"] == 0.0, stock_id
+            assert rt_print["scanner"]["black_correction"] is True, stock_id
+            assert rt_print["scanner"]["black_level"] == 0.01, stock_id
+            assert rt_print["scanner"]["chroma_noise_reduction"] == 65.0, stock_id
+        else:
+            assert rt_print["io"]["raw_white_balance"]["mode"] == "as_shot", stock_id
+            assert rt_print["scanner"]["black_correction"] is False, stock_id
+
+    # Explicit color_temp filter still overrides stock tungsten WB via mired shift
+    rt_filtered = build_spektrafilm_runtime_params(
+        RenderParams(
+            stock="kodak_vision3_500t",
+            lens_filter=LensFilterParams(color_temp="85b"),
+            output_mode="print",
+        ),
+        cal,
+        as_shot_kelvin=5500.0,
+    )
+    assert rt_filtered["io"]["raw_white_balance"]["mode"] == "custom"
+
+    # CineStill 800T red_rich halation; Vision3 500T/200T stay remjet-protected (0.0)
+    rt_800t = build_spektrafilm_runtime_params(
+        RenderParams(stock="cinestill_800t", output_mode="print"), cal
+    )
+    assert rt_800t["film_render"]["halation"] == {
+        "active": True,
+        "scatter_amount": 0.15,
+        "scatter_spatial_scale": 1.0,
+        "halation_amount": 1.0,
+        "halation_strength": [1.5, 0.12, 0.0],
+        "halation_first_sigma_um": [200.0, 120.0, 65.0],
+        "halation_renormalize": True,
+        "boost_ev": 0.0,
+    }
+    assert rt_800t["film_render"]["density_curves_morph"] == {"active": False}
+    rt_800t_p1 = build_spektrafilm_runtime_params(
+        RenderParams(stock="cinestill_800t", process_mode="push_1", output_mode="print"),
+        cal,
+    )
+    assert rt_800t_p1["film_render"]["density_curves_morph"] == {
+        "active": True,
+        "gamma_factor": 1.15,
+    }
+
+    # Multiplicative base_gamma stacking & AE=ON compatibility (ADR-037: unified +0.45 EV, zero offset)
+    for stock_id in ("kodak_vision3_500t", "kodak_vision3_200t"):
+        rt_n = build_spektrafilm_runtime_params(
+            RenderParams(stock=stock_id, process_mode="normal", output_mode="print"),  # type: ignore[arg-type]
+            cal,
+        )
+        rt_p1 = build_spektrafilm_runtime_params(
+            RenderParams(stock=stock_id, process_mode="push_1", output_mode="print"),  # type: ignore[arg-type]
+            cal,
+        )
+        rt_p2 = build_spektrafilm_runtime_params(
+            RenderParams(stock=stock_id, process_mode="push_2", output_mode="print"),  # type: ignore[arg-type]
+            cal,
+        )
+        rt_ae = build_spektrafilm_runtime_params(
+            RenderParams(stock=stock_id, process_mode="normal", output_mode="print"),  # type: ignore[arg-type]
+            cal_ae,
+        )
+        assert rt_n["film_render"]["halation"]["halation_amount"] == 0.0, stock_id
+        assert rt_n["film_render"]["density_curves_morph"] == {
+            "active": True,
+            "gamma_factor": 1.15,
+        }
+        assert rt_p1["film_render"]["density_curves_morph"] == {
+            "active": True,
+            "gamma_factor": 1.3225,
+        }
+        assert rt_p2["film_render"]["density_curves_morph"] == {
+            "active": True,
+            "gamma_factor": 1.495,
+        }
+        assert rt_ae["camera"]["auto_exposure"] is True, stock_id
+        assert rt_ae["prep"] == {"exposure_ev": 0.45}, stock_id
+        assert rt_ae["io"]["raw_white_balance"]["mode"] == "tungsten", stock_id
+        assert rt_ae["scanner"]["black_correction"] is True, stock_id
+        assert rt_ae["film_render"]["density_curves_morph"] == {
+            "active": True,
+            "gamma_factor": 1.15,
+        }
 
 
 def test_stage2q_ae_unified_prep_and_zero_print_lift() -> None:
@@ -827,5 +940,5 @@ def test_stage2q_ae_unified_prep_and_zero_print_lift() -> None:
     # Under AE=False, legacy Stage 2O prep baselines (0.85 / 1.0 / 0.95) stay intact
     assert build_spektrafilm_runtime_params(RenderParams(stock="kodak_portra_160"), cal)["prep"] == {"exposure_ev": 0.85}
     assert build_spektrafilm_runtime_params(RenderParams(stock="fuji_pro_400h"), cal)["prep"] == {"exposure_ev": 1.0}
-    assert build_spektrafilm_runtime_params(RenderParams(stock="kodak_vision3_500t"), cal)["prep"] == {"exposure_ev": 1.0}
+    assert build_spektrafilm_runtime_params(RenderParams(stock="kodak_vision3_500t"), cal)["prep"] == {"exposure_ev": 1.1}
     assert build_spektrafilm_runtime_params(RenderParams(stock="fuji_provia_100f"), cal)["prep"] == {"exposure_ev": 0.95}

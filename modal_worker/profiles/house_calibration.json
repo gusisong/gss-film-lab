@@ -1,5 +1,5 @@
 {
-  "version": "0.14.0-stage2q-ae-calibrated-zero-lift",
+  "version": "0.15.0-stage2r-tungsten-calibrated",
   "camera_baseline": "Leica M10",
   "lens_baseline": "Summicron-M 35mm f/2 ASPH (11879)",
   "film_format_mm": 36.0,
@@ -40,6 +40,17 @@
       }
     }
   },
+  "stock_raw_wb_overrides": {
+    "cinestill_800t": {
+      "mode": "tungsten"
+    },
+    "kodak_vision3_500t": {
+      "mode": "tungsten"
+    },
+    "kodak_vision3_200t": {
+      "mode": "tungsten"
+    }
+  },
   "default_negative_paper": "kodak_portra_endura",
   "stock_default_papers": {
     "kodak_portra_160": "kodak_portra_endura",
@@ -57,8 +68,8 @@
     "cinestill_800t": "kodak_portra_endura",
     "kodak_vision3_50d": "kodak_2383",
     "kodak_vision3_250d": "kodak_2383",
-    "kodak_vision3_200t": "kodak_2383",
-    "kodak_vision3_500t": "kodak_2383",
+    "kodak_vision3_200t": "kodak_portra_endura",
+    "kodak_vision3_500t": "kodak_portra_endura",
     "ilford_fp4_plus": "ilford_mgrc_deluxe_grade2",
     "ilford_hp5_plus": "ilford_mgrc_deluxe_grade2",
     "ilford_delta_3200": "ilford_mgrc_deluxe_grade2",
@@ -107,8 +118,12 @@
     "fuji_pro_400h": 0.15,
     "fuji_superia_xtra_400": 0.15,
     "fuji_c200": 0.15,
-    "kodak_vision3_500t": 0.15,
-    "kodak_vision3_200t": 0.15
+    "kodak_vision3_500t": 0.25,
+    "kodak_vision3_200t": 0.25
+  },
+  "stock_base_gamma_factors": {
+    "kodak_vision3_500t": 1.15,
+    "kodak_vision3_200t": 1.15
   },
   "positive_defaults": {
     "auto_exposure": false,
@@ -246,7 +261,12 @@
     "cinestill_800t": {
       "halation": {
         "active": true,
-        "halation_amount": 1.0
+        "scatter_amount": 0.15,
+        "halation_amount": 1.0,
+        "halation_strength": [1.5, 0.12, 0.0],
+        "halation_first_sigma_um": [200.0, 120.0, 65.0],
+        "halation_renormalize": true,
+        "boost_ev": 0.0
       }
     },
     "harman_phoenix_200": {
@@ -267,19 +287,25 @@
       "chroma_noise_reduction": 65.0
     },
     "cinestill_800t": {
-      "chroma_noise_reduction": 65.0
+      "chroma_noise_reduction": 65.0,
+      "black_correction": true,
+      "black_level": 0.01
     },
     "kodak_vision3_50d": {
       "chroma_noise_reduction": 65.0
     },
     "kodak_vision3_200t": {
-      "chroma_noise_reduction": 65.0
+      "chroma_noise_reduction": 65.0,
+      "black_correction": true,
+      "black_level": 0.01
     },
     "kodak_vision3_250d": {
       "chroma_noise_reduction": 65.0
     },
     "kodak_vision3_500t": {
-      "chroma_noise_reduction": 65.0
+      "chroma_noise_reduction": 65.0,
+      "black_correction": true,
+      "black_level": 0.01
     }
   }
 }

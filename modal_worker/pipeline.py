@@ -239,11 +239,19 @@ def build_spektrafilm_runtime_params(
     elif eff_color_temp != "none" and isinstance(filter_wb_map.get(eff_color_temp), dict):
         raw_wb = dict(filter_wb_map[eff_color_temp])
     else:
-        raw_wb = {
-            "mode": str(raw_decode.get("wb_mode", "as_shot")),
-            "temperature": 5500.0,
-            "tint": 1.0,
-        }
+        stock_wb = calibration.get("stock_raw_wb_overrides", {}).get(params.stock)
+        if isinstance(stock_wb, dict) and stock_wb.get("mode"):
+            raw_wb = {
+                "mode": str(stock_wb["mode"]),
+                "temperature": float(stock_wb.get("temperature", 5500.0)),
+                "tint": float(stock_wb.get("tint", 1.0)),
+            }
+        else:
+            raw_wb = {
+                "mode": str(raw_decode.get("wb_mode", "as_shot")),
+                "temperature": 5500.0,
+                "tint": 1.0,
+            }
     lens_correction = {
         "enabled": bool(raw_decode.get("lens_correction_enabled", False))
     }
@@ -314,12 +322,18 @@ def build_spektrafilm_runtime_params(
         elif bool(process_cfg.get("morph_active", False)):
             grain_cfg["rms_granularity"] = [round(4.5 * rms_scale, 3)] * 3
 
+        base_gamma = float(
+            calibration.get("stock_base_gamma_factors", {}).get(params.stock, 1.0)
+        )
+        proc_gamma = float(process_cfg.get("gamma_factor", 1.0))
+        effective_gamma = round(base_gamma * proc_gamma, 4)
+        morph_active = (
+            bool(process_cfg.get("morph_active", False))
+            or abs(base_gamma - 1.0) > 1e-6
+        )
         morph_cfg: dict[str, Any] = (
-            {
-                "active": True,
-                "gamma_factor": float(process_cfg["gamma_factor"]),
-            }
-            if bool(process_cfg.get("morph_active", False))
+            {"active": True, "gamma_factor": effective_gamma}
+            if morph_active
             else {"active": False}
         )
 

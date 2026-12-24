@@ -278,3 +278,16 @@
   4. **E-6 观片灯箱曝光基准与白点校正**：保持 `as_shot` WB（`ADR-006`）不变，将 `positive_defaults.prep_exposure_ev` 由 `+0.65 EV` 抬升至 **`+0.95 EV`** 并保留 **`scanner.white_correction = true`**。`L1000260` 与 3 帧人像 DNG 实测全部 **`0.0%` 死白溢出**（`L1000287` 白瓷砖墙 `L*: 60.9 → 66.7`、肤色 `L*: 46.0 → 52.2`；`L1000290` `Provia`/`E100` 肤色清透自然且暗部呈现干净蓝紫层次 `a=+3.82, b=-4.92` / `a=+4.10, b=-5.60`）。对比确认关闭 `white_correction` 会令高光发灰（`p99` 下降 `3.1–3.8 L*`）且削弱肤色红润度。
 * **Round 3 回归修复 `P1`（`L1000211.DNG` + `L1000260.DNG`，总算力 `40.0s` / `\$0.01364`）**：实测 `v0.9.0` 将 `mult_usm_amount` 由原生 `1.5` 降为 `0.9` 后，与 `grain.blur = 0.89` 叠加损失了 15%–22% 的 1–3px 颗粒振幅（`L1000211` 平坦区 `l1: 1.47 → 1.17`，亮部水泥贴平数码直出）。恢复上游原生 **`mult_usm_amount = 1.5`**（保持 `micro_structure` 与 `scanner.unsharp_mask = [0.7, 0.45]` 不变）后，`L1000211` 平坦区恢复至 `l1=1.39 / l2=3.05 / l3=3.97`，`L1000260` `Portra 400` `H_Y[0.12-0.18] = 1.0077`（`5207` `l1: 2.72 → 3.31`）。
 * **锁定配置版本**：`house_calibration.json` `0.13.1-stage2o-p1-grain-usm-restored` · `WORKER_VERSION = 0.9.1`。
+
+---
+
+## 14. Stage 2R 灯光电影卷（`800T / 500T / 200T`）物理重标定归档（2026-12-24 锁定）
+
+* **评测与依据**：对标用户 3 张实拍 `Kodak Vision3 500T (5219)` 夜景扫描真图，完成 Stage 2Q（124 帧）+ Stage 2Q-R（49 帧，含 3 列大图与 Phase 0 探针）+ 4 帧合体配方闸门实测，并完整叠加于 `ADR-037`（`AUTO METER +0.45 EV` / 零放印提亮）之上；详见 [`docs/references/STAGE2QR_TUNGSTEN_CALIBRATION.md`](./references/STAGE2QR_TUNGSTEN_CALIBRATION.md) 与 `ADR-038`。
+* **最终锁定参数（其余 24 款零改动）**：
+  1. **W1 白平衡分治**：仅 `cinestill_800t / kodak_vision3_500t / kodak_vision3_200t` 通过 `stock_raw_wb_overrides` 默认锁定 `mode: "tungsten"`；其余 24 款保持全局 `as_shot`。
+  2. **`CineStill 800T` 纯红光晕（`red_rich`）**：`scatter_amount = 0.15`、`halation_amount = 1.0`、`halation_strength = [1.5, 0.12, 0.0]`、`halation_first_sigma_um = [200.0, 120.0, 65.0]`、`halation_renormalize = true`、`boost_ev = 0.0`；`500T / 200T` 维持 `halation_amount = 0.0`。
+  3. **相纸、黑位与 `CNR`**：三款 `T` 卷统一配对 `kodak_portra_endura` + `black_correction = true (black_level = 0.01)` 并保持 `print` `CNR = 65.0`（`contact = 0.0`）；`50D / 250D` 保持 `kodak_2383`。
+  4. **`500T / 200T` 曝光与乘法反差（兼容 `ADR-037`）**：`AE=OFF` 下 `stock_prep_exposure_offsets_ev = 0.25`（总 `1.10 EV`），`AE=ON` 下统一 `ae_prep_exposure_ev = 0.45 EV`（跳过偏移防过曝）；新增 `stock_base_gamma_factors = 1.15`（与 `push_1 / push_2` 相乘：`1.15 / 1.3225 / 1.495`）；`800T` 维持 `prep = 0.85 EV`（`AE=OFF`）与 `base_gamma = 1.0`。
+  5. **AI 选卷提示同步**：`ai_advisor.py` 动态注入 `Tungsten WB (2850K)` 说明，避免向包含多张傍晚/白天帧的混合卷推荐 `T` 卷。
+* **锁定配置版本**：`house_calibration.json` `0.15.0-stage2r-tungsten-calibrated` · `WORKER_VERSION = 0.11.0`。

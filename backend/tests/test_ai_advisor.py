@@ -85,12 +85,14 @@ def test_color_contact_sheets_chunking_up_to_36_frames(tmp_path: Path) -> None:
     assert "Kodak Portra Endura" in sys_prompt
     assert "fujifilm_crystal_archive_typeii" in sys_prompt
     assert "fuji_pro_400h (+0.15 EV)" in sys_prompt
-    assert "kodak_vision3_500t (+0.15 EV)" in sys_prompt
-    assert "kodak_vision3_200t (+0.15 EV)" in sys_prompt
+    assert "kodak_vision3_500t (+0.25 EV)" in sys_prompt
+    assert "kodak_vision3_200t (+0.25 EV)" in sys_prompt
     assert "harman_phoenix_200" in sys_prompt
     assert "prep.exposure_ev" in sys_prompt
     assert "+0.15 EV" in sys_prompt
-    assert "0.14.0-stage2q-ae-calibrated-zero-lift" in sys_prompt
+    assert "0.15.0-stage2r-tungsten-calibrated" in sys_prompt
+    assert "Tungsten WB (2850K):" in sys_prompt
+    assert "avoid rolls with multiple dusk/daylight frames" in sys_prompt
     assert "+0.95 EV E-6" in sys_prompt
     assert "AE unified (+0.45 EV, zero offsets)" in sys_prompt
     assert "over_2_3 (+0.00 EV), over_1 (+0.00 EV)" in sys_prompt
