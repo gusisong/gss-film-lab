@@ -1,6 +1,5 @@
 /**
- * Donor shell archive catalog (40 shells: 19 active reused + 21 bonus pending art)
- * and exact ISO 1007 DX (Camera Auto Sensing) 6x2 contact matrix generator (ADR-039).
+ * Donor shell archive catalog (40 shells: 19 active reused + 21 bonus pending art) (ADR-039).
  */
 
 import { DonorShellMeta, ShellTier, StockId } from "../types/api";
@@ -781,58 +780,5 @@ export function toDonorShellMeta(def: DonorShellStaticDef): DonorShellMeta {
     badge_color: def.badgeColor,
     image_url: getDonorShellImageUrl(def.shellId, def.isBonusAsset),
     thumb_url: getDonorShellThumbUrl(def.shellId, def.isBonusAsset),
-  };
-}
-
-export interface DxContactMatrix {
-  row1: readonly boolean[]; // [G, S1, S2, S3, S4, S5] true=silver conductive, false=matte black insulated
-  row2: readonly boolean[]; // [G, L1, L2, L3, T1, T2]
-  row1Labels: readonly string[];
-  row2Labels: readonly string[];
-}
-
-// Exact ISO 1007 CAS (Camera Auto Sensing) speed patterns: (S1, S2, S3, S4, S5)
-const ISO_DX_BITS: Readonly<Record<number, readonly [boolean, boolean, boolean, boolean, boolean]>> = {
-  25: [false, false, false, true, false],
-  32: [false, false, false, false, true],
-  40: [false, false, false, true, true],
-  50: [true, false, false, true, false],
-  64: [true, false, false, false, true],
-  80: [true, false, false, true, true],
-  100: [false, true, false, true, false],
-  125: [false, true, false, false, true],
-  160: [false, true, false, true, true],
-  200: [true, true, false, true, false],
-  250: [true, true, false, false, true],
-  320: [true, true, false, true, true],
-  400: [false, false, true, true, false],
-  500: [false, false, true, false, true],
-  640: [false, false, true, true, true],
-  800: [true, false, true, true, false],
-  1000: [true, false, true, false, true],
-  1250: [true, false, true, true, true],
-  1600: [false, true, true, true, false],
-  2000: [false, true, true, false, true],
-  2500: [false, true, true, true, true],
-  3200: [true, true, true, true, false],
-  4000: [true, true, true, false, true],
-  5000: [true, true, true, true, true],
-};
-
-/**
- * Compute authentic ISO 1007 6x2 DX metallic/insulated contact matrix for 36-exp cartridges.
- */
-export function getDxContactMatrix(iso: number, processLabel: string): DxContactMatrix {
-  const speedBits = ISO_DX_BITS[iso] ?? ISO_DX_BITS[200];
-  // 36 exposures: L1=0, L2=1, L3=1
-  // Exposure latitude: slide (E-6/K-14) ±1/2 EV = (0,0); negative C-41/B&W wide = (1,1)
-  const isSlide = processLabel === "E-6" || processLabel === "K-14";
-  const t1 = !isSlide;
-  const t2 = !isSlide;
-  return {
-    row1: [true, speedBits[0], speedBits[1], speedBits[2], speedBits[3], speedBits[4]],
-    row2: [true, false, true, true, t1, t2],
-    row1Labels: ["G", "S1", "S2", "S3", "S4", "S5"],
-    row2Labels: ["G", "L1", "L2", "L3", "T1", "T2"],
   };
 }

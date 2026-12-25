@@ -1,7 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { createPortal } from "react-dom";
 import { filmLabApi } from "../api/client";
-import { getDxContactMatrix } from "../config/donorShells";
+import { useBottomDrawerDrag } from "../hooks/useBottomDrawerDrag";
 import {
   DonorShellMeta,
   PeelDonorShellResponse,
@@ -13,7 +19,7 @@ import {
   getStockMeta,
 } from "../types/api";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
-import { IconPeelCorner } from "./icons/EtchedIcons";
+import { IconReplayPeel } from "./icons/EtchedIcons";
 
 export type CanisterPeelModalState =
   | { mode: "roll"; roll: RollSummary }
@@ -26,70 +32,60 @@ interface CanisterPeelModalProps {
   onOpenRoll?: (rollId: string) => void;
 }
 
-const PEEL_THRESHOLD = 0.65;
+const PEEL_THRESHOLD = 0.62;
 
-function DxContactMatrixSvg({
-  iso,
-  processLabel,
-}: {
-  iso: number;
-  processLabel: string;
-}) {
-  const matrix = useMemo(() => getDxContactMatrix(iso, processLabel), [iso, processLabel]);
-  const cellW = 16;
-  const cellH = 14;
-  const gap = 2.5;
-  const startX = 2;
-  const row1Y = 3;
-  const row2Y = 21;
+// Exact measured 20° cylinder label geometry on normalized 660x840 canister canvas.
+const CYL_CX = 310;
+const CYL_RX = 162;
+const X_START = 472;
+const X_END = 104;
+const SAMPLES = 8;
 
-  return (
-    <svg
-      className="shell-dx-svg"
-      viewBox="0 0 112 44"
-      role="img"
-      aria-label={`ISO 1007 DX code for ISO ${iso}`}
-    >
-      <rect x="0.5" y="0.5" width="111" height="43" rx="2.5" fill="#171614" stroke="rgba(194,166,121,0.22)" />
-      {matrix.row1.map((silver, i) => (
-        <rect
-          key={`r1-${i}`}
-          x={startX + i * (cellW + gap)}
-          y={row1Y}
-          width={cellW}
-          height={cellH}
-          rx="1"
-          fill={silver ? "#D2CEC3" : "#0A0A0B"}
-          stroke={silver ? "rgba(255,255,255,0.25)" : "rgba(194,166,121,0.16)"}
-          strokeWidth="0.6"
-        />
-      ))}
-      {matrix.row2.map((silver, i) => (
-        <rect
-          key={`r2-${i}`}
-          x={startX + i * (cellW + gap)}
-          y={row2Y}
-          width={cellW}
-          height={cellH}
-          rx="1"
-          fill={silver ? "#D2CEC3" : "#0A0A0B"}
-          stroke={silver ? "rgba(255,255,255,0.25)" : "rgba(194,166,121,0.16)"}
-          strokeWidth="0.6"
-        />
-      ))}
-      <text
-        x="4"
-        y="40.5"
-        fontSize="5.2"
-        letterSpacing="0.5"
-        fill="#8E8678"
-        fontFamily="var(--font-mono)"
-      >
-        ISO 1007 · CAS
-      </text>
-    </svg>
-  );
+function cylArcYTop(x: number): number {
+  const u = Math.max(-1, Math.min(1, (x - CYL_CX) / CYL_RX));
+  return 212 + 50 * Math.sqrt(Math.max(0, 1 - u * u));
 }
+
+function cylArcYBot(x: number): number {
+  const u = Math.max(-1, Math.min(1, (x - CYL_CX) / CYL_RX));
+  return 716 + 62 * Math.sqrt(Math.max(0, 1 - u * u));
+}
+
+function buildCurvedRibbonPath(
+  x0: number,
+  x1: number,
+  liftTop: number,
+  liftBot: number
+): string {
+  const clamped0 = Math.max(148, Math.min(472, x0));
+  const clamped1 = Math.max(clamped0 + 0.5, Math.min(486, x1));
+  const topPts: string[] = [];
+  const botPts: string[] = [];
+  for (let i = 0; i <= SAMPLES; i += 1) {
+    const t = i / SAMPLES;
+    const x = clamped0 + (clamped1 - clamped0) * t;
+    const liftT = Math.pow(t, 1.35);
+    const yt = cylArcYTop(Math.min(472, x)) - liftTop * liftT;
+    const yb = cylArcYBot(Math.min(472, x)) - liftBot * liftT;
+    topPts.push(`${x.toFixed(1)},${yt.toFixed(1)}`);
+    botPts.unshift(`${x.toFixed(1)},${yb.toFixed(1)}`);
+  }
+  return `M ${topPts[0]} L ${topPts.slice(1).join(" L ")} L ${botPts.join(" L ")} Z`;
+}
+
+function buildIdleSeamPath(): string {
+  const ptsTop: string[] = [];
+  const ptsBot: string[] = [];
+  for (let i = 0; i <= 4; i += 1) {
+    const t = i / 4;
+    const x = 467 + t * 5;
+    ptsTop.push(`${x.toFixed(1)},${(cylArcYTop(x) + 1).toFixed(1)}`);
+    ptsBot.unshift(`${x.toFixed(1)},${(cylArcYBot(x) - 1).toFixed(1)}`);
+  }
+  return `M ${ptsTop[0]} L ${ptsTop.slice(1).join(" L ")} L ${ptsBot.join(" L ")} Z`;
+}
+
+const IDLE_SEAM_PATH = buildIdleSeamPath();
 
 function getStatusPillClass(shell: DonorShellMeta): string {
   if (shell.tier === "chrome") return "is-chrome";
@@ -113,7 +109,15 @@ export function CanisterPeelModal({
   const [isDragging, setIsDragging] = useState(false);
   const [donorImgFallback, setDonorImgFallback] = useState(false);
 
+  const backdropRef = useRef<HTMLDivElement | null>(null);
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const labelImgRef = useRef<HTMLImageElement | null>(null);
+  const ribbonSvgRef = useRef<SVGSVGElement | null>(null);
+  const ribbonPathRef = useRef<SVGPathElement | null>(null);
+  const shadowPathRef = useRef<SVGPathElement | null>(null);
+
   const dragRef = useRef<{
     active: boolean;
     pointerId: number;
@@ -132,10 +136,59 @@ export function CanisterPeelModal({
     rafId: null,
   });
 
-  const setPeelVar = useCallback((val: number) => {
-    const el = stageRef.current;
-    if (el) {
-      el.style.setProperty("--peel", val.toFixed(4));
+  const { dismissAnimated } = useBottomDrawerDrag({
+    open: true,
+    sheetRef,
+    backdropRef,
+    scrollRef: bodyRef,
+    disabled: isDragging,
+    onClose,
+  });
+
+  // Pure ref-driven 120fps update for clip-path + curved 3D SVG paper ribbon (zero re-renders).
+  const setPeelVisual = useCallback((rawVal: number) => {
+    const val = Math.max(0, Math.min(1, rawVal));
+    const labelEl = labelImgRef.current;
+    const ribbonPath = ribbonPathRef.current;
+    const shadowPath = shadowPathRef.current;
+    const ribbonSvg = ribbonSvgRef.current;
+
+    if (labelEl) {
+      if (val <= 0.001) {
+        labelEl.style.clipPath = "none";
+        labelEl.style.setProperty("-webkit-clip-path", "none");
+        labelEl.style.opacity = "1";
+      } else {
+        const xPeel = X_START - val * (X_START - X_END);
+        const rightInsetPct = Math.max(0, Math.min(100, ((660 - xPeel) / 660) * 100));
+        const clip = `inset(0 ${rightInsetPct.toFixed(3)}% 0 0)`;
+        labelEl.style.clipPath = clip;
+        labelEl.style.setProperty("-webkit-clip-path", clip);
+        const fade = val > 0.84 ? Math.max(0, 1 - (val - 0.84) / 0.16) : 1;
+        labelEl.style.opacity = fade.toFixed(3);
+      }
+    }
+
+    if (ribbonPath && shadowPath && ribbonSvg) {
+      if (val <= 0.002 || val >= 0.995) {
+        ribbonSvg.style.opacity = "0";
+      } else {
+        const xPeel = X_START - val * (X_START - X_END);
+        const x0 = Math.max(148, Math.min(472, xPeel));
+        const ribbonW = Math.sin(Math.min(1, val * 1.12) * Math.PI) * 56;
+        const x1 = Math.min(486, x0 + Math.max(2, ribbonW));
+        const fadeOut = val > 0.82 ? Math.max(0, 1 - (val - 0.82) / 0.18) : 1;
+        const fadeIn = Math.min(1, val * 14);
+        ribbonSvg.style.opacity = (fadeIn * fadeOut).toFixed(3);
+        ribbonPath.setAttribute(
+          "d",
+          buildCurvedRibbonPath(x0, x1, 5.5 * fadeIn, 4.0 * fadeIn)
+        );
+        shadowPath.setAttribute(
+          "d",
+          buildCurvedRibbonPath(Math.max(148, x1 - 4), Math.min(474, x1 + 24), 0, 0)
+        );
+      }
     }
   }, []);
 
@@ -161,7 +214,8 @@ export function CanisterPeelModal({
         if (cancelled) return;
         setInspectData(resp);
         setRevealed(resp.peeled);
-        setPeelVar(resp.peeled ? 1 : 0);
+        dragRef.current.progress = resp.peeled ? 1 : 0;
+        requestAnimationFrame(() => setPeelVisual(resp.peeled ? 1 : 0));
       })
       .catch((err) => {
         if (cancelled) return;
@@ -174,15 +228,15 @@ export function CanisterPeelModal({
     return () => {
       cancelled = true;
     };
-  }, [setPeelVar, state]);
+  }, [setPeelVisual, state]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") dismissAnimated();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+  }, [dismissAnimated]);
 
   const animatePeelTo = useCallback(
     (from: number, to: number, durationMs: number, onDone?: () => void) => {
@@ -195,7 +249,7 @@ export function CanisterPeelModal({
         window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       if (reduced || durationMs <= 0) {
         dragRef.current.progress = to;
-        setPeelVar(to);
+        setPeelVisual(to);
         onDone?.();
         return;
       }
@@ -205,7 +259,7 @@ export function CanisterPeelModal({
         const eased = 1 - Math.pow(1 - t, 3);
         const cur = from + (to - from) * eased;
         dragRef.current.progress = cur;
-        setPeelVar(cur);
+        setPeelVisual(cur);
         if (t < 1) {
           dragRef.current.rafId = requestAnimationFrame(step);
         } else {
@@ -215,7 +269,7 @@ export function CanisterPeelModal({
       };
       dragRef.current.rafId = requestAnimationFrame(step);
     },
-    [setPeelVar]
+    [setPeelVisual]
   );
 
   useEffect(() => {
@@ -233,7 +287,8 @@ export function CanisterPeelModal({
     }
 
     const from = dragRef.current.progress;
-    animatePeelTo(from, 1, 280, () => {
+    const duration = from < 0.05 ? 460 : 280;
+    animatePeelTo(from, 1, duration, () => {
       setRevealed(true);
       setReplayMode(false);
     });
@@ -288,10 +343,10 @@ export function CanisterPeelModal({
   const handlePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
     const d = dragRef.current;
     if (!d.active || d.pointerId !== e.pointerId) return;
-    const dx = d.startX - e.clientX; // drag right -> left to peel off sticker
+    const dx = d.startX - e.clientX;
     const raw = Math.max(0, Math.min(1, dx / d.width));
     d.progress = raw;
-    setPeelVar(raw);
+    setPeelVisual(raw);
     const bucket = Math.floor(raw / 0.08);
     if (bucket !== d.lastTickBucket && raw > 0.02 && raw < 0.98) {
       d.lastTickBucket = bucket;
@@ -320,7 +375,7 @@ export function CanisterPeelModal({
     setReplayMode(true);
     setRevealed(false);
     dragRef.current.progress = 0;
-    requestAnimationFrame(() => setPeelVar(0));
+    requestAnimationFrame(() => setPeelVisual(0));
     playMechanicalSound("detent");
   };
 
@@ -340,33 +395,52 @@ export function CanisterPeelModal({
       : state.entry.dx_mismatch_count > 0 &&
         state.entry.dx_mismatch_count === state.entry.count;
 
+  const isRevealedView = revealed && !replayMode;
   const headTitle =
     state.mode === "roll"
-      ? `${state.roll.title} · ${sourceMeta.shortName.toUpperCase()}`
-      : `SPECIMEN · ${activeShell?.short_name.toUpperCase() ?? "SHELL"}`;
+      ? state.roll.title
+      : activeShell?.short_name.toUpperCase() ?? "SPECIMEN";
+  const headSubtitle =
+    state.mode === "roll"
+      ? sourceMeta.shortName.toUpperCase()
+      : `COLLECTED ×${state.entry.count}`;
 
   return createPortal(
     <div
+      ref={backdropRef}
       className="peel-modal-backdrop"
       role="dialog"
       aria-modal="true"
       aria-label="Donor Shell Peel Bench"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) dismissAnimated();
       }}
     >
-      <div className="peel-modal-shell">
-        <div className="peel-modal-head mono">
-          <div className="peel-head-meta">
-            <IconPeelCorner size={14} />
-            <span className="peel-head-title">{headTitle}</span>
+      <div ref={sheetRef} className="peel-modal-shell">
+        <div className="drawer-handle-bar" aria-hidden="true" />
+        <div className="drawer-head-bar peel-drawer-head">
+          <div className="drawer-title-stack mono">
+            <span className="drawer-title-row">
+              <span className="drawer-title-dot" aria-hidden="true" />
+              <span className="peel-head-title">{headTitle}</span>
+            </span>
+            <span className="drawer-subtitle">{headSubtitle}</span>
           </div>
-          <button type="button" className="peel-close-btn mono" onClick={onClose}>
-            DONE
-          </button>
+
+          {isRevealedView && activeShell && (
+            <button
+              type="button"
+              className="peel-replay-icon-btn"
+              onClick={handleReplay}
+              aria-label="Replay peel animation"
+              title="REPLAY PEEL"
+            >
+              <IconReplayPeel size={15} />
+            </button>
+          )}
         </div>
 
-        <div className="peel-modal-body">
+        <div ref={bodyRef} className="peel-modal-body">
           {loading ? (
             <div className="peel-loading-state mono">INSPECTING RETURNED CANISTER...</div>
           ) : error && !activeShell ? (
@@ -379,8 +453,7 @@ export function CanisterPeelModal({
                   ref={stageRef}
                   className={`peel-canister-stage ${canPeelNow ? "is-peelable" : ""} ${
                     isDragging ? "is-dragging" : ""
-                  } ${revealed && !replayMode ? "is-revealed" : ""}`}
-                  style={{ "--peel": revealed && !replayMode ? 1 : 0 } as React.CSSProperties}
+                  } ${isRevealedView ? "is-revealed" : ""}`}
                   onPointerDown={handlePointerDown}
                   onPointerMove={handlePointerMove}
                   onPointerUp={finishPointerDrag}
@@ -388,113 +461,139 @@ export function CanisterPeelModal({
                 >
                   <img
                     src={donorSrc}
-                    alt={revealed ? activeShell.display_name : "Underlying donor canister"}
+                    alt={isRevealedView ? activeShell.display_name : "Underlying donor canister"}
                     className="peel-layer-img peel-layer-donor"
                     draggable={false}
                     onError={() => {
                       if (!donorImgFallback) setDonorImgFallback(true);
                     }}
                   />
-                  {(!revealed || replayMode) && (
+                  {!isRevealedView && (
                     <>
                       <img
+                        ref={labelImgRef}
                         src={labelSrc}
                         alt={sourceMeta.displayName}
                         className="peel-layer-img peel-layer-label"
                         draggable={false}
                       />
-                      <div className="peel-curl-flap" aria-hidden="true" />
-                      {!isDragging && (
+
+                      {/* Dynamic 20° curved cylindrical paper backing ribbon (zero rectangle bleed) */}
+                      <svg
+                        ref={ribbonSvgRef}
+                        className="peel-ribbon-svg"
+                        viewBox="0 0 660 840"
+                        preserveAspectRatio="xMidYMax meet"
+                        style={{ opacity: 0 }}
+                        aria-hidden="true"
+                      >
+                        <defs>
+                          <linearGradient id="peelPaperGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                            <stop offset="0%" stopColor="#9C9282" />
+                            <stop offset="28%" stopColor="#E6DFCE" />
+                            <stop offset="56%" stopColor="#F4EFE3" />
+                            <stop offset="84%" stopColor="#CFC6B5" />
+                            <stop offset="100%" stopColor="#8F8678" />
+                          </linearGradient>
+                          <filter id="peelShadowBlur" x="-30%" y="-10%" width="160%" height="120%">
+                            <feGaussianBlur stdDeviation="5.5" />
+                          </filter>
+                        </defs>
+                        <path
+                          ref={shadowPathRef}
+                          fill="rgba(0, 0, 0, 0.56)"
+                          filter="url(#peelShadowBlur)"
+                        />
+                        <path
+                          ref={ribbonPathRef}
+                          fill="url(#peelPaperGrad)"
+                          stroke="rgba(120, 108, 92, 0.38)"
+                          strokeWidth="0.9"
+                        />
+                      </svg>
+
+                      {/* Idle right-edge vertical seam gleam matching right-to-left peel axis */}
+                      {canPeelNow && !isDragging && (
                         <svg
-                          className="peel-idle-corner"
-                          viewBox="0 0 32 32"
-                          fill="none"
+                          className="peel-idle-seam-svg"
+                          viewBox="0 0 660 840"
+                          preserveAspectRatio="xMidYMax meet"
                           aria-hidden="true"
                         >
-                          <path d="M12 0L32 0L32 20Z" fill="#0B0A08" fillOpacity="0.92" />
-                          <path d="M12 0C16 7 18 11 19 15C23 16 27 17 32 20L12 0Z" fill="#EAE2D0" />
-                          <path
-                            d="M12 0L19 15L32 20"
-                            stroke="rgba(160,145,120,0.65)"
-                            strokeWidth="0.8"
-                          />
+                          <defs>
+                            <linearGradient id="peelSeamGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                              <stop offset="0%" stopColor="rgba(12, 10, 8, 0.55)" />
+                              <stop offset="55%" stopColor="rgba(236, 228, 210, 0.85)" />
+                              <stop offset="100%" stopColor="rgba(200, 188, 166, 0.35)" />
+                            </linearGradient>
+                          </defs>
+                          <path d={IDLE_SEAM_PATH} fill="url(#peelSeamGrad)" />
                         </svg>
                       )}
                     </>
                   )}
                 </div>
 
+                {/* Pure geometric etched swipe rail (zero English sentences) */}
                 {canPeelNow && (
-                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <span className="peel-drag-prompt mono">← DRAG LABEL TO PEEL</span>
-                    <button
-                      type="button"
-                      className="peel-drag-prompt-btn mono"
-                      onClick={() => void commitReveal()}
+                  <button
+                    type="button"
+                    className="peel-swipe-rail"
+                    onClick={() => void commitReveal()}
+                    aria-label="Peel cinema sticker"
+                  >
+                    <span className="peel-rail-line" aria-hidden="true" />
+                    <svg
+                      className="peel-rail-chevrons"
+                      width="42"
+                      height="12"
+                      viewBox="0 0 42 12"
+                      fill="none"
+                      aria-hidden="true"
                     >
-                      PEEL
-                    </button>
-                  </div>
+                      <polyline className="peel-chev c3" points="35 2 31 6 35 10" />
+                      <polyline className="peel-chev c2" points="23 2 19 6 23 10" />
+                      <polyline className="peel-chev c1" points="11 2 7 6 11 10" />
+                    </svg>
+                    <span className="peel-rail-line" aria-hidden="true" />
+                  </button>
                 )}
               </div>
 
-              {revealed && !replayMode && (
+              {isRevealedView && (
                 <div className="shell-dossier-card">
-                  <div className="shell-dossier-top">
-                    <div className="shell-dossier-identity">
-                      <span className="shell-dossier-brand mono">
-                        {activeShell.brand} · {activeShell.process_label}
-                        {activeShell.introduced_year ? ` · ${activeShell.introduced_year}` : ""}
-                        {activeShell.discontinued_year ? `–${activeShell.discontinued_year}` : ""}
-                      </span>
-                      <h2 className="shell-dossier-name">{activeShell.display_name}</h2>
-                    </div>
-                    <div className="shell-dossier-badges mono">
-                      {isFirstDiscovery && (
-                        <span className="shell-status-pill is-new">NEW ENTRY</span>
-                      )}
-                      <span className={`shell-status-pill ${getStatusPillClass(activeShell)}`}>
-                        {activeShell.status_badge}
-                      </span>
-                    </div>
+                  <div className="shell-dossier-eyebrow mono">
+                    <span className="shell-dossier-brand">
+                      {activeShell.brand} · {activeShell.process_label}
+                    </span>
+                    <span className={`shell-status-pill ${getStatusPillClass(activeShell)}`}>
+                      {activeShell.status_badge}
+                    </span>
                   </div>
 
-                  {activeShell.iso_dx !== null && (
-                    <div className="shell-dx-panel">
-                      <DxContactMatrixSvg
-                        iso={activeShell.iso_dx}
-                        processLabel={activeShell.process_label}
-                      />
-                      <div className="shell-dx-meta mono">
-                        <span className="shell-dx-iso">DX {activeShell.iso_dx} · 36 EXP</span>
-                        <span
-                          className={`shell-dx-match ${dxMismatch ? "is-mismatch" : ""}`}
-                        >
-                          {dxMismatch
-                            ? "NON-DX MIX · MANUAL BODY"
-                            : "MATCHED DX · STANDARD"}
-                        </span>
+                  <div className="shell-dossier-title-row">
+                    <h2 className="shell-dossier-name">{activeShell.display_name}</h2>
+                    {(isFirstDiscovery || dxMismatch) && (
+                      <div className="shell-inline-tags mono">
+                        {isFirstDiscovery && (
+                          <span className="shell-status-pill is-new">NEW</span>
+                        )}
+                        {dxMismatch && (
+                          <span className="shell-status-pill is-mixed">MIXED</span>
+                        )}
                       </div>
-                    </div>
-                  )}
+                    )}
+                  </div>
 
                   {activeShell.history_zh && (
                     <div className="shell-history-box">
                       <p className="shell-history-zh">{activeShell.history_zh}</p>
-                      <span className="shell-history-source mono">
-                        SOURCE · WIKIPEDIA
-                        {activeShell.wikipedia_title
-                          ? ` — ${activeShell.wikipedia_title.toUpperCase()}`
-                          : ""}
-                      </span>
+                      <span className="shell-history-source mono">WIKIPEDIA ARCHIVE</span>
                     </div>
                   )}
 
                   {state.mode === "specimen" && state.entry.rolls.length > 0 && (
                     <div className="shell-dossier-rolls">
-                      <span className="shell-dossier-rolls-label mono">
-                        UNWRAPPED FROM ({state.entry.count})
-                      </span>
                       <div className="shell-roll-chip-list">
                         {state.entry.rolls.map((ref, idx) => (
                           <button
@@ -504,33 +603,18 @@ export function CanisterPeelModal({
                             disabled={!ref.roll_id || !onOpenRoll}
                             onClick={() => {
                               if (ref.roll_id && onOpenRoll) {
-                                onClose();
+                                dismissAnimated();
                                 onOpenRoll(ref.roll_id);
                               }
                             }}
                           >
-                            {ref.roll_title} · {getStockMeta(ref.source_stock).shortName.toUpperCase()}
+                            {ref.roll_title} ·{" "}
+                            {getStockMeta(ref.source_stock).shortName.toUpperCase()}
                           </button>
                         ))}
                       </div>
                     </div>
                   )}
-
-                  <div className="shell-dossier-foot mono">
-                    <span>
-                      {state.mode === "roll"
-                        ? `FROM ${sourceMeta.shortName.toUpperCase()}`
-                        : `COLLECTED ×${state.entry.count}`}
-                    </span>
-                    <button
-                      type="button"
-                      className="peel-replay-btn mono"
-                      onClick={handleReplay}
-                    >
-                      <IconPeelCorner size={12} />
-                      <span>REPLAY PEEL</span>
-                    </button>
-                  </div>
                 </div>
               )}
 

@@ -560,7 +560,9 @@ export function ShadowboxView({
                         }`}
                   </span>
                 </div>
+              </div>
 
+              <div className="breakdown-tab-bar">
                 <div className="breakdown-tab-switch">
                   <SegmentedDetentControl<BreakdownTab>
                     options={BREAKDOWN_TAB_OPTIONS}
@@ -735,34 +737,33 @@ export function ShadowboxView({
                               <span className="shell-slot-count mono">×{entry.count}</span>
                             )}
                             <div className="shell-slot-thumb-wrap">
-                              <img
-                                src={
-                                  entry.unlocked && entry.shell.thumb_url
-                                    ? entry.shell.thumb_url
-                                    : visual.thumbUrl
-                                }
-                                alt={entry.unlocked ? entry.shell.display_name : "Locked Shell"}
-                                className={`shell-slot-thumb ${
-                                  entry.unlocked ? "" : "is-silhouette"
-                                }`}
-                                loading="lazy"
-                                draggable={false}
-                                onError={(e) => {
-                                  if (e.currentTarget.dataset.fallbackApplied) return;
-                                  e.currentTarget.dataset.fallbackApplied = "1";
-                                  e.currentTarget.src = UNEXPOSED_CANISTER_THUMB;
-                                }}
-                              />
+                              {entry.unlocked ? (
+                                <img
+                                  src={entry.shell.thumb_url ?? visual.thumbUrl}
+                                  alt={entry.shell.display_name}
+                                  className="shell-slot-thumb"
+                                  loading="lazy"
+                                  draggable={false}
+                                  onError={(e) => {
+                                    if (e.currentTarget.dataset.fallbackApplied) return;
+                                    e.currentTarget.dataset.fallbackApplied = "1";
+                                    e.currentTarget.src = UNEXPOSED_CANISTER_THUMB;
+                                  }}
+                                />
+                              ) : (
+                                <div
+                                  className="shell-silhouette-halo"
+                                  role="img"
+                                  aria-label="Locked donor shell"
+                                >
+                                  <span className="shell-silhouette-mask" aria-hidden="true" />
+                                </div>
+                              )}
                             </div>
                             <span className="shell-slot-name mono">
                               {entry.unlocked
                                 ? entry.shell.short_name.toUpperCase()
                                 : "UNKNOWN"}
-                            </span>
-                            <span className="shell-slot-dx mono">
-                              {entry.unlocked && entry.shell.iso_dx !== null
-                                ? `DX ${entry.shell.iso_dx}`
-                                : "DX ???"}
                             </span>
                           </button>
                         );

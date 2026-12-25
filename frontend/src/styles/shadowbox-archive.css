@@ -376,9 +376,22 @@
   color: var(--accent-champagne, #c2a679);
 }
 
-.breakdown-tab-switch {
+.breakdown-tab-bar {
   flex-shrink: 0;
-  width: 176px;
+  padding: 8px 16px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+
+.breakdown-tab-switch {
+  width: 100%;
+}
+
+.breakdown-tab-switch .seg-btn {
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+  padding: 6px 4px;
 }
 
 .optics-card {
