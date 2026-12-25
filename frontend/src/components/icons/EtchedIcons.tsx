@@ -550,3 +550,13 @@ export function IconShellDisplayToggle({
     </svg>
   );
 }
+
+/** Tier 1: Circular rewind/replay emblem for Donor Shell Peel Bench */
+export function IconReplayPeel({ size = 16, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <path d="M4.2 6.7A5.25 5.25 0 1 1 3.75 9.8" />
+      <polyline points="2.75 4.2 4.2 6.95 6.95 5.65" />
+    </svg>
+  );
+}

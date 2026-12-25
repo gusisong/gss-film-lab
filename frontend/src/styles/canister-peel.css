@@ -1,13 +1,14 @@
 /* ==========================================================================
- * Respooled Cinema Canister Blind-Box — 120fps Peel Bench & Specimen Dossier
- * ADR-039: Warm vulcanite charcoal, West German etched hardware & KingHwaOldSong
+ * Respooled Cinema Canister Blind-Box — Bottom Sheet Peel Bench & Archive
+ * ADR-039: Zero-blur compositing, 20° curved SVG peel & rim-lit silhouettes
  * ========================================================================== */
 
+/* Dry Cabinet & Shadowbox subtle peeled sticker corner cue (anchored cleanly on label) */
 .peel-corner-cue {
   position: absolute;
-  top: 25.8%;
-  right: 25.4%;
-  width: 24%;
+  top: 28.5%;
+  right: 27.5%;
+  width: 19%;
   aspect-ratio: 1 / 1;
   pointer-events: none;
   z-index: 4;
@@ -21,15 +22,16 @@
 
 .shadowbox-peel-cue {
   position: absolute;
-  top: 25.8%;
-  right: 25.4%;
-  width: 22%;
+  top: 28.5%;
+  right: 27.5%;
+  width: 18%;
   aspect-ratio: 1 / 1;
   pointer-events: none;
   z-index: 3;
   filter: drop-shadow(-1px 1px 2px rgba(0, 0, 0, 0.76));
 }
 
+/* Bottom Darkroom Sheet (matches PrinterNoteDrawer & Yearbook Drawer) */
 .peel-modal-backdrop {
   position: fixed;
   top: 0;
@@ -37,100 +39,77 @@
   right: 0;
   height: var(--app-vh);
   z-index: var(--z-modal);
-  background: radial-gradient(
-      ellipse 68% 48% at 50% 28%,
-      rgba(48, 40, 30, 0.56) 0%,
-      rgba(12, 11, 9, 0.96) 72%
-    ),
-    rgba(8, 7, 6, 0.94);
+  background: var(--drawer-scrim);
   display: flex;
-  animation: backdropFadeIn 200ms ease-out both;
-  flex-direction: column;
-  align-items: center;
+  align-items: flex-end;
   justify-content: center;
-  padding: calc(16px + var(--safe-top)) 16px calc(20px + var(--safe-bottom));
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  animation: backdropFadeIn 200ms ease-out both;
 }
 
 .peel-modal-shell {
-  width: min(440px, 100%);
-  max-height: 100%;
+  width: min(560px, 100vw);
+  max-height: calc(var(--app-vh) * 0.86);
   display: flex;
   flex-direction: column;
-  background: linear-gradient(180deg, #1b1815 0%, #12110f 100%);
-  border: 1px solid var(--border-medium);
-  border-radius: 12px;
-  box-shadow:
-    inset 0 1px 0 rgba(234, 227, 210, 0.12),
-    0 24px 64px rgba(0, 0, 0, 0.9);
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border-medium);
+  border-left: 1px solid var(--border-subtle);
+  border-right: 1px solid var(--border-subtle);
+  border-radius: 14px 14px 0 0;
+  box-shadow: var(--shadow-modal);
   overflow: hidden;
-  animation: peelPanelIn 280ms var(--ease-mechanical) both;
+  animation: drawerSlideUp var(--duration-drawer) var(--ease-mechanical) both;
 }
 
-@keyframes peelPanelIn {
-  from {
-    opacity: 0;
-    transform: translate3d(0, 14px, 0) scale(0.98);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
-  }
-}
-
-.peel-modal-head {
-  height: 44px;
-  padding: 0 14px;
-  border-bottom: 1px solid var(--hairline-brass);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-shrink: 0;
-}
-
-.peel-head-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  font-size: 12px;
-  letter-spacing: 0.14em;
-  color: var(--text-secondary);
+.peel-drawer-head {
+  gap: 12px;
 }
 
 .peel-head-title {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  max-width: 68vw;
 }
 
-.peel-close-btn {
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 4px;
-  border: 1px solid var(--border-subtle);
-  background: rgba(255, 245, 224, 0.03);
-  color: var(--text-secondary);
-  font-size: 12px;
-  letter-spacing: 0.14em;
+.peel-replay-icon-btn {
+  width: 32px;
+  height: 32px;
   flex-shrink: 0;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(194, 166, 121, 0.28);
+  background: rgba(255, 245, 224, 0.04);
+  color: var(--text-secondary);
+  transition:
+    border-color 150ms ease,
+    color 150ms ease,
+    background 150ms ease,
+    transform 120ms var(--ease-detent);
 }
 
-.peel-close-btn:active {
-  transform: translate3d(0, 1px, 0);
+.peel-replay-icon-btn:hover {
+  border-color: rgba(194, 166, 121, 0.52);
+  color: var(--text-primary);
+  background: rgba(194, 166, 121, 0.1);
+}
+
+.peel-replay-icon-btn:active {
+  transform: scale(0.92) rotate(-24deg);
 }
 
 .peel-modal-body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 16px 18px 20px;
+  padding: 12px 18px calc(22px + var(--safe-bottom));
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
+  -webkit-overflow-scrolling: touch;
 }
 
 .peel-stage-wrap {
@@ -139,20 +118,20 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
-  padding: 8px 0 6px;
+  gap: 14px;
+  padding: 6px 0 4px;
 }
 
 .peel-spotlight-ring {
   position: absolute;
-  bottom: 12px;
-  width: 68%;
-  height: 26px;
+  bottom: 18px;
+  width: 58%;
+  height: 22px;
   border-radius: 50%;
   background: radial-gradient(
     ellipse at center,
     rgba(0, 0, 0, 0.85) 0%,
-    rgba(0, 0, 0, 0.35) 56%,
+    rgba(0, 0, 0, 0.34) 56%,
     transparent 80%
   );
   pointer-events: none;
@@ -160,7 +139,6 @@
 }
 
 .peel-canister-stage {
-  --peel: 0;
   position: relative;
   width: min(232px, 58vw);
   aspect-ratio: 660 / 840;
@@ -168,7 +146,7 @@
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
-  transition: transform 420ms var(--ease-mechanical);
+  transition: width 360ms var(--ease-mechanical), transform 360ms var(--ease-mechanical);
 }
 
 .peel-canister-stage.is-peelable {
@@ -180,7 +158,8 @@
 }
 
 .peel-canister-stage.is-revealed {
-  transform: translate3d(0, -4px, 0) scale(0.96);
+  width: min(172px, 42vw);
+  transform: translate3d(0, -2px, 0);
 }
 
 .peel-layer-img {
@@ -195,113 +174,117 @@
 
 .peel-layer-donor {
   z-index: 1;
-  filter: drop-shadow(0 10px 24px rgba(0, 0, 0, 0.72));
+  filter: drop-shadow(0 10px 22px rgba(0, 0, 0, 0.72));
 }
 
 .peel-layer-label {
   z-index: 2;
-  /* Clipped strictly to the cylindrical label band so steel caps & velvet lip stay stationary */
-  clip-path: inset(25.8% calc(26.5% + var(--peel) * 52%) 10.6% 20.8% round 2px);
-  -webkit-clip-path: inset(25.8% calc(26.5% + var(--peel) * 52%) 10.6% 20.8% round 2px);
-  opacity: calc(1 - max(0, (var(--peel) - 0.82) / 0.18));
   will-change: clip-path, opacity;
 }
 
-/* Exposed adhesive paper backing curl moving 1:1 with pointer drag */
-.peel-curl-flap {
+.peel-ribbon-svg,
+.peel-idle-seam-svg {
   position: absolute;
-  top: 25.8%;
-  bottom: 10.6%;
-  left: calc(73.5% - var(--peel) * 52%);
-  width: calc(4% + min(var(--peel), 0.5) * 14%);
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
   z-index: 3;
-  pointer-events: none;
-  opacity: calc(min(1, var(--peel) * 9 + 0.08) * (1 - max(0, (var(--peel) - 0.86) / 0.14)));
-  background: linear-gradient(
-    90deg,
-    rgba(198, 190, 174, 0.96) 0%,
-    rgba(238, 232, 218, 0.98) 38%,
-    rgba(218, 210, 194, 0.95) 72%,
-    rgba(156, 148, 134, 0.88) 100%
-  );
-  border-radius: 1px 4px 4px 1px;
-  box-shadow:
-    -2px 0 6px rgba(0, 0, 0, 0.45),
-    4px 0 12px rgba(0, 0, 0, 0.55);
-  transform-origin: left center;
-  transform: perspective(360px) rotateY(calc(-18deg - var(--peel) * 16deg));
-  will-change: left, width, opacity, transform;
 }
 
-.peel-idle-corner {
-  position: absolute;
-  top: 25.8%;
-  right: 26.5%;
-  width: 14%;
-  aspect-ratio: 1 / 1;
-  z-index: 4;
-  pointer-events: none;
-  animation: peelCornerBreath 2.6s ease-in-out infinite;
-  filter: drop-shadow(-2px 3px 4px rgba(0, 0, 0, 0.78));
+.peel-idle-seam-svg {
+  animation: peelSeamPulse 2.4s ease-in-out infinite;
 }
 
-@keyframes peelCornerBreath {
+@keyframes peelSeamPulse {
   0%,
   100% {
-    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.45;
   }
   50% {
-    transform: translate3d(-2px, 1px, 0) scale(1.08);
+    opacity: 0.92;
   }
 }
 
-.peel-drag-prompt {
+/* Tactile etched swipe rail (pure geometric chevrons, zero English sentences) */
+.peel-swipe-rail {
+  width: min(192px, 52vw);
+  height: 28px;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  letter-spacing: 0.16em;
-  color: var(--accent-safelight-bright);
-  padding: 6px 12px;
+  justify-content: center;
+  gap: 10px;
+  padding: 0 4px;
   border-radius: 999px;
-  border: 1px solid rgba(217, 138, 43, 0.34);
-  background: rgba(217, 138, 43, 0.08);
+  border: 1px solid rgba(194, 166, 121, 0.22);
+  background: rgba(16, 14, 12, 0.68);
+  transition: border-color 150ms ease, transform 120ms var(--ease-detent);
 }
 
-.peel-drag-prompt-btn {
-  color: var(--text-primary);
-  font-size: 12px;
-  letter-spacing: 0.14em;
-  padding: 4px 10px;
-  border-radius: 4px;
-  border: 1px solid var(--border-medium);
-  background: linear-gradient(180deg, #27231e 0%, #191714 100%);
+.peel-swipe-rail:active {
+  transform: scale(0.97);
+  border-color: rgba(217, 138, 43, 0.55);
 }
 
-.peel-drag-prompt-btn:active {
-  transform: translate3d(0, 1.5px, 0);
+.peel-rail-line {
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(194, 166, 121, 0.34) 50%,
+    transparent 100%
+  );
 }
 
-/* Specimen Dossier Card (revealed after peel) */
+.peel-rail-chevrons {
+  stroke: var(--accent-safelight-bright);
+  stroke-width: 1.5;
+  stroke-linecap: square;
+  stroke-linejoin: miter;
+  flex-shrink: 0;
+}
+
+.peel-chev {
+  animation: peelChevWave 1.6s ease-in-out infinite;
+}
+
+.peel-chev.c2 {
+  animation-delay: 0.16s;
+}
+
+.peel-chev.c1 {
+  animation-delay: 0.32s;
+}
+
+@keyframes peelChevWave {
+  0%,
+  100% {
+    opacity: 0.22;
+  }
+  50% {
+    opacity: 0.95;
+  }
+}
+
+/* Streamlined single-screen Specimen Dossier Card (no DX block) */
 .shell-dossier-card {
   width: 100%;
-  background: linear-gradient(180deg, rgba(28, 25, 21, 0.96) 0%, rgba(20, 18, 15, 0.98) 100%);
+  background: linear-gradient(180deg, rgba(28, 25, 21, 0.96) 0%, rgba(19, 17, 14, 0.98) 100%);
   border: 1px solid var(--border-medium);
   border-radius: 8px;
-  padding: 14px 15px 13px;
+  padding: 13px 14px 12px;
   display: flex;
   flex-direction: column;
-  gap: 11px;
-  box-shadow:
-    inset 0 1px 0 rgba(234, 227, 210, 0.08),
-    0 10px 24px rgba(0, 0, 0, 0.52);
-  animation: dossierReveal 360ms var(--ease-mechanical) both;
+  gap: 10px;
+  box-shadow: inset 0 1px 0 rgba(234, 227, 210, 0.08);
+  animation: dossierReveal 320ms var(--ease-mechanical) both;
 }
 
 @keyframes dossierReveal {
   from {
     opacity: 0;
-    transform: translate3d(0, 12px, 0);
+    transform: translate3d(0, 10px, 0);
   }
   to {
     opacity: 1;
@@ -309,44 +292,52 @@
   }
 }
 
-.shell-dossier-top {
+.shell-dossier-eyebrow {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 10px;
-}
-
-.shell-dossier-identity {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
+  gap: 8px;
   min-width: 0;
 }
 
 .shell-dossier-brand {
-  font-size: 12px;
-  letter-spacing: 0.16em;
+  font-size: 11px;
+  letter-spacing: 0.15em;
   color: var(--accent-brass);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.shell-dossier-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
 }
 
 .shell-dossier-name {
-  font-size: 19px;
+  margin: 0;
+  font-size: 18px;
   font-weight: 700;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
   color: var(--text-primary);
-  line-height: 1.15;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.shell-dossier-badges {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 4px;
+.shell-inline-tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   flex-shrink: 0;
 }
 
 .shell-status-pill {
-  font-size: 10.5px;
+  font-size: 10px;
   letter-spacing: 0.12em;
   padding: 2px 7px;
   border-radius: 3px;
@@ -354,6 +345,7 @@
   color: var(--text-secondary);
   background: rgba(255, 245, 224, 0.04);
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .shell-status-pill.is-discontinued {
@@ -368,53 +360,11 @@
   background: rgba(74, 168, 174, 0.1);
 }
 
-.shell-status-pill.is-new {
+.shell-status-pill.is-new,
+.shell-status-pill.is-mixed {
   color: var(--accent-safelight-bright);
-  border-color: rgba(232, 158, 63, 0.6);
-  background: rgba(217, 138, 43, 0.18);
-}
-
-.shell-dx-panel {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 8px 10px;
-  border-radius: 6px;
-  background: #100f0d;
-  border: 1px solid var(--hairline-brass);
-}
-
-.shell-dx-svg {
-  width: 112px;
-  height: 44px;
-  flex-shrink: 0;
-}
-
-.shell-dx-meta {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 3px;
-  text-align: right;
-  min-width: 0;
-}
-
-.shell-dx-iso {
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  color: var(--text-primary);
-}
-
-.shell-dx-match {
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  color: var(--text-secondary);
-}
-
-.shell-dx-match.is-mismatch {
-  color: var(--accent-safelight-bright);
+  border-color: rgba(232, 158, 63, 0.56);
+  background: rgba(217, 138, 43, 0.16);
 }
 
 .shell-history-box {
@@ -429,8 +379,8 @@
 
 .shell-history-zh {
   font-family: var(--font-retro-zh);
-  font-size: 14px;
-  line-height: 1.72;
+  font-size: 13.5px;
+  line-height: 1.65;
   color: var(--text-primary);
   margin: 0;
 }
@@ -439,18 +389,11 @@
   font-size: 10px;
   letter-spacing: 0.14em;
   color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .shell-dossier-rolls {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.shell-dossier-rolls-label {
-  font-size: 10.5px;
-  letter-spacing: 0.14em;
-  color: var(--text-muted);
+  padding-top: 2px;
 }
 
 .shell-roll-chip-list {
@@ -474,40 +417,9 @@
   color: var(--text-primary);
 }
 
-.shell-dossier-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding-top: 8px;
-  border-top: 1px solid var(--hairline-brass);
-  font-size: 11px;
-  letter-spacing: 0.1em;
-  color: var(--text-muted);
-}
-
-.peel-replay-btn {
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 4px;
-  border: 1px solid var(--border-medium);
-  background: linear-gradient(180deg, #27231e 0%, #191714 100%);
-  color: var(--text-primary);
-  font-size: 11px;
-  letter-spacing: 0.12em;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  white-space: nowrap;
-}
-
-.peel-replay-btn:active {
-  transform: translate3d(0, 1px, 0);
-}
-
 .peel-loading-state,
 .peel-error-state {
-  padding: 32px 12px;
+  padding: 28px 12px;
   text-align: center;
   font-size: 12px;
   letter-spacing: 0.14em;
@@ -555,7 +467,7 @@
   transform: scale(0.95);
 }
 
-/* Shadowbox Yearbook SHELLS museum grid */
+/* Shadowbox Yearbook SHELLS museum grid (clean single-line caption + rim-lit mystery silhouettes) */
 .shells-summary-bar {
   display: flex;
   align-items: center;
@@ -583,14 +495,14 @@
 .shell-slot-card {
   position: relative;
   border-radius: 6px;
-  padding: 8px 6px 7px;
+  padding: 10px 6px 8px;
   background: #100f0d;
   border: 1px solid var(--hairline-brass);
   box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.72);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
+  gap: 7px;
   text-align: center;
   min-width: 0;
 }
@@ -606,8 +518,13 @@
 }
 
 .shell-slot-card.is-locked {
-  opacity: 0.62;
   cursor: default;
+  background: radial-gradient(
+      ellipse 70% 58% at 50% 42%,
+      rgba(194, 166, 121, 0.08) 0%,
+      rgba(12, 11, 9, 0.96) 72%
+    ),
+    #0e0d0b;
 }
 
 .shell-slot-thumb-wrap {
@@ -626,8 +543,36 @@
   object-position: bottom center;
 }
 
-.shell-slot-thumb.is-silhouette {
-  filter: brightness(0.26) contrast(0.9) grayscale(1);
+/* Spoiler-free obsidian canister silhouette with warm champagne optical rim light */
+.shell-silhouette-halo {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  filter:
+    drop-shadow(0 -1.5px 1.5px rgba(218, 190, 142, 0.56))
+    drop-shadow(1px 0 1.2px rgba(194, 166, 121, 0.26))
+    drop-shadow(-1px 0 1.2px rgba(194, 166, 121, 0.26))
+    drop-shadow(0 0 8px rgba(194, 166, 121, 0.22));
+}
+
+.shell-silhouette-mask {
+  position: absolute;
+  inset: 0;
+  -webkit-mask-image: url("/canisters/thumbs/unexposed_black.webp");
+  mask-image: url("/canisters/thumbs/unexposed_black.webp");
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: bottom center;
+  mask-position: bottom center;
+  background: linear-gradient(
+    160deg,
+    rgba(218, 192, 146, 0.22) 0%,
+    rgba(38, 34, 28, 0.96) 24%,
+    #11100e 66%,
+    rgba(194, 166, 121, 0.14) 100%
+  );
 }
 
 .shell-slot-count {
@@ -641,7 +586,7 @@
 
 .shell-slot-name {
   font-size: 11px;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.05em;
   color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
@@ -651,16 +596,12 @@
 
 .shell-slot-card.is-locked .shell-slot-name {
   color: var(--text-muted);
-}
-
-.shell-slot-dx {
-  font-size: 10px;
-  letter-spacing: 0.1em;
-  color: var(--text-muted);
+  letter-spacing: 0.12em;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .peel-idle-corner,
+  .peel-idle-seam-svg,
+  .peel-chev,
   .peel-modal-shell,
   .shell-dossier-card {
     animation: none;
