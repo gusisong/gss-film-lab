@@ -358,6 +358,32 @@
       "notes": "Pine green paired with rich vintage plum magenta"
     },
     {
+      "stock_id": "fuji_velvia_100",
+      "brand_text": "FUJIFILM",
+      "model_text": "VELVIA 100",
+      "process_group": "E-6",
+      "process_label": "E-6",
+      "emulsion_code": null,
+      "layout_style": "framed_center_band",
+      "primary_color": {
+        "name": "deep pine green",
+        "hex": "#0E7C41"
+      },
+      "secondary_color": {
+        "name": "soft lavender archival white",
+        "hex": "#E8E4EC"
+      },
+      "accent_color": {
+        "name": "royal indigo blue",
+        "hex": "#2D3E96"
+      },
+      "text_color": "#EDE6D6",
+      "has_leader": false,
+      "palette_status": "verified",
+      "ref_photo_path": "scratch/ref_photos/fuji_velvia_100.jpg",
+      "notes": "Classic forest green with lavender-white 100 band and royal blue daylight strip"
+    },
+    {
       "stock_id": "kodak_ektachrome_e100",
       "brand_text": "KODAK",
       "model_text": "E100",
@@ -486,6 +512,32 @@
       "palette_status": "verified",
       "ref_photo_path": "scratch/ref_photos/kodak_vision3_500t.jpg",
       "notes": "Three-band Vision3 5219 steel-blue and cream look"
+    },
+    {
+      "stock_id": "cinestill_50d",
+      "brand_text": "CINESTILL",
+      "model_text": "50D",
+      "process_group": "CINE",
+      "process_label": "C-41",
+      "emulsion_code": null,
+      "layout_style": "cine_sprocket_band",
+      "primary_color": {
+        "name": "daylight cobalt blue",
+        "hex": "#206FB5"
+      },
+      "secondary_color": {
+        "name": "matte dark charcoal",
+        "hex": "#1A1B1E"
+      },
+      "accent_color": {
+        "name": "archival cream white",
+        "hex": "#EDE6D6"
+      },
+      "text_color": "#EDE6D6",
+      "has_leader": false,
+      "palette_status": "verified",
+      "ref_photo_path": null,
+      "notes": "Cobalt daylight blue CineStill 50D body with matte black top and bottom sprocket bands"
     },
     {
       "stock_id": "cinestill_400d",

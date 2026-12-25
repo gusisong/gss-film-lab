@@ -305,18 +305,28 @@ def test_roll_level_develop_and_apply_stock_params(client: TestClient) -> None:
         assert fr["params"]["process_mode"] == "normal"
 
 
-def test_twenty_seven_stock_catalog_capabilities() -> None:
+def test_twenty_nine_stock_catalog_capabilities() -> None:
     from app.schemas import STOCK_CATALOG, DarkroomParams, LensFilterParams
 
-    assert len(STOCK_CATALOG) == 27
+    assert len(STOCK_CATALOG) == 29
 
     slides = [s for s in STOCK_CATALOG.values() if s.category == "positive"]
     bw_stocks = [s for s in STOCK_CATALOG.values() if s.is_bw]
     color_negs = [s for s in STOCK_CATALOG.values() if s.category == "negative" and not s.is_bw]
 
-    assert len(slides) == 3
+    assert len(slides) == 4
     assert len(bw_stocks) == 7
-    assert len(color_negs) == 17
+    assert len(color_negs) == 18
+
+    v100 = DarkroomParams(
+        stock="fuji_velvia_100",
+        exposure_rating="over_1",
+        process_mode="push_2",
+        lens_filter=LensFilterParams(diffusion="bpm_1_8", color_temp="80a"),
+    ).normalized()
+    assert v100.exposure_rating == "box"
+    assert v100.process_mode == "normal"
+    assert v100.lens_filter.color_temp == "80a"
 
     new_stocks = (
         "kodak_gold_200",
@@ -327,6 +337,7 @@ def test_twenty_seven_stock_catalog_capabilities() -> None:
         "fuji_superia_xtra_400",
         "fuji_c200",
         "harman_phoenix_200",
+        "cinestill_50d",
         "cinestill_400d",
         "kodak_vision3_200t",
         "kodak_double_x_5222",
@@ -601,6 +612,7 @@ def test_film35_upstream_mapping_and_ondemand_upgrade() -> None:
     )
 
     assert set(STOCK_TO_UPSTREAM_FILM).issubset(set(STOCK_CATALOG))
+    assert resolve_upstream_film_name("cinestill_50d") == "kodak_vision3_50d"
     assert resolve_upstream_film_name("fuji_pro_400h") == "fujifilm_pro_400h"
     assert resolve_upstream_film_name("kodak_trix_400") == "kodak_trix400_d76_8min"
     assert resolve_upstream_film_name("kodak_double_x_5222") == "kodak_doublex"

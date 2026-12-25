@@ -34,14 +34,15 @@ def _wait_for_contacts(client: TestClient, roll_id: str) -> dict:
 
 def test_catalog_and_dynamic_bonus_discovery(tmp_path: Path, test_settings: Settings) -> None:
     assert len(RESPOOLED_STOCK_IDS) == 6
+    assert "cinestill_50d" not in RESPOOLED_STOCK_IDS
     assert "cinestill_400d" not in RESPOOLED_STOCK_IDS
     assert "cinestill_800t" not in RESPOOLED_STOCK_IDS
     assert len(DONOR_SHELL_CATALOG) == 40
 
     active = discover_available_shell_ids(test_settings)
     active_count = sum(1 for s in DONOR_SHELL_CATALOG.values() if not s.is_bonus_asset)
-    assert active_count == 19
-    assert len(active) == 19
+    assert active_count == 20
+    assert len(active) == 20
 
     # Place one normalized bonus shell file under frontend_dist_dir/canisters/shells/
     shells_dir = tmp_path / "dist" / "canisters" / "shells"
@@ -51,7 +52,7 @@ def test_catalog_and_dynamic_bonus_discovery(tmp_path: Path, test_settings: Sett
     updated = discover_available_shell_ids(test_settings)
     assert "kodak_colorplus_200" in updated
     assert "fuji_natura_1600" not in updated
-    assert len(updated) == 20
+    assert len(updated) == 21
 
 
 def test_draw_distribution_iso_and_mix() -> None:
@@ -73,7 +74,7 @@ def test_draw_distribution_iso_and_mix() -> None:
 
 
 def test_non_respooled_stocks_excluded(client: TestClient) -> None:
-    for stock in ("kodak_portra_400", "cinestill_400d", "cinestill_800t"):
+    for stock in ("kodak_portra_400", "cinestill_50d", "cinestill_400d", "cinestill_800t"):
         roll = client.post("/api/v1/rolls", json={"title": f"Commercial {stock}"}).json()
         _upload_one_dng(client, roll["id"], f"{stock}.DNG")
         dev = client.post(f"/api/v1/rolls/{roll['id']}/develop", json={"stock": stock})
@@ -155,8 +156,8 @@ def test_respooled_peel_lifecycle_and_anti_farming(client: TestClient) -> None:
     stats = client.get("/api/v1/stats/shells")
     assert stats.status_code == 200
     sdata = stats.json()
-    assert sdata["total_available_shells"] == 19
-    assert sdata["pending_bonus_shells"] == 21
+    assert sdata["total_available_shells"] == 20
+    assert sdata["pending_bonus_shells"] == 20
     assert sdata["unlocked_shell_count"] == 1
     assert sdata["total_peeled_count"] == 1
     unlocked = [e for e in sdata["shells"] if e["unlocked"]]

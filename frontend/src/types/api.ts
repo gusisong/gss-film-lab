@@ -6,6 +6,7 @@ export type StockId =
   | "fuji_provia_100f"
   | "kodak_ektachrome_e100"
   | "fuji_velvia_50"
+  | "fuji_velvia_100"
   | "kodak_portra_160"
   | "kodak_portra_400"
   | "kodak_portra_800"
@@ -17,6 +18,7 @@ export type StockId =
   | "fuji_superia_xtra_400"
   | "fuji_c200"
   | "harman_phoenix_200"
+  | "cinestill_50d"
   | "cinestill_400d"
   | "cinestill_800t"
   | "kodak_vision3_50d"
@@ -74,7 +76,7 @@ export const UNEXPOSED_CANISTER_IMAGE = "/canisters/unexposed_black.png";
 export const UNEXPOSED_CANISTER_THUMB = "/canisters/thumbs/unexposed_black.webp";
 
 export const STOCK_CATALOG: readonly StockMeta[] = [
-  // E-6 · SLIDE (3)
+  // E-6 · SLIDE (4)
   {
     id: "fuji_provia_100f",
     displayName: "Fujifilm Provia 100F",
@@ -125,6 +127,24 @@ export const STOCK_CATALOG: readonly StockMeta[] = [
     canisterImage: "/canisters/fuji_velvia_50.png",
     canisterThumbImage: "/canisters/thumbs/fuji_velvia_50.webp",
     shortNote: "E-6 · RVP 50",
+    supportsOverexposureRating: false,
+    supportsPushProcess: false,
+    supportsColorTempFilter: true,
+  },
+  {
+    id: "fuji_velvia_100",
+    displayName: "Fujifilm Velvia 100",
+    shortName: "Velvia 100",
+    category: "positive",
+    brand: "fuji",
+    isBw: false,
+    isCinema: false,
+    processLabel: "E-6",
+    edgeMark: "FUJICHROME RVP 100",
+    badgeVar: "var(--stock-velvia100)",
+    canisterImage: "/canisters/fuji_velvia_100.png",
+    canisterThumbImage: "/canisters/thumbs/fuji_velvia_100.webp",
+    shortNote: "E-6 · RVP 100",
     supportsOverexposureRating: false,
     supportsPushProcess: false,
     supportsColorTempFilter: true,
@@ -329,7 +349,25 @@ export const STOCK_CATALOG: readonly StockMeta[] = [
     supportsPushProcess: true,
     supportsColorTempFilter: true,
   },
-  // CINE · MOTION (6)
+  // CINE · MOTION (7)
+  {
+    id: "cinestill_50d",
+    displayName: "CineStill 50D",
+    shortName: "CineStill 50D",
+    category: "negative",
+    brand: "cinestill",
+    isBw: false,
+    isCinema: true,
+    processLabel: "C-41",
+    edgeMark: "CINESTILL 50D",
+    badgeVar: "var(--stock-cinestill50d)",
+    canisterImage: "/canisters/cinestill_50d.png",
+    canisterThumbImage: "/canisters/thumbs/cinestill_50d.webp",
+    shortNote: "C-41 · 5500K",
+    supportsOverexposureRating: true,
+    supportsPushProcess: true,
+    supportsColorTempFilter: true,
+  },
   {
     id: "cinestill_400d",
     displayName: "CineStill 400D",

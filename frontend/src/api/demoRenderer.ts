@@ -54,6 +54,15 @@ const STOCK_GRADES: Record<StockId, StockGrade> = {
     shadowTint: [8, 0, 10],
     highlightRoll: 0.92,
   },
+  fuji_velvia_100: {
+    contrast: 1.22,
+    saturation: 1.28,
+    rMul: 1.05,
+    gMul: 1.02,
+    bMul: 0.97,
+    shadowTint: [7, 0, 9],
+    highlightRoll: 0.92,
+  },
   kodak_portra_160: {
     contrast: 0.96,
     saturation: 0.94,
@@ -152,6 +161,15 @@ const STOCK_GRADES: Record<StockId, StockGrade> = {
     bMul: 0.9,
     shadowTint: [10, 2, 0],
     highlightRoll: 0.9,
+  },
+  cinestill_50d: {
+    contrast: 1.07,
+    saturation: 1.08,
+    rMul: 1.03,
+    gMul: 1.01,
+    bMul: 0.99,
+    shadowTint: [2, 3, 5],
+    highlightRoll: 0.96,
   },
   cinestill_400d: {
     contrast: 1.04,

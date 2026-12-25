@@ -35,7 +35,7 @@ class StockMeta:
 
 # Strictly locked 27 film stocks per docs/PRD.md §2.3, ADR-005 & ADR-014.
 STOCK_CATALOG: dict[str, StockMeta] = {
-    # E-6 · SLIDE (3)
+    # E-6 · SLIDE (4)
     "fuji_provia_100f": StockMeta(
         stock_id="fuji_provia_100f",
         upstream_name="fujifilm_provia_100f",
@@ -64,6 +64,17 @@ STOCK_CATALOG: dict[str, StockMeta] = {
         display_name="Fujifilm Velvia 50",
         is_positive=True,
         badge_color="#B22266",
+        brand="fuji",
+        supports_overexposure_rating=False,
+        supports_push_process=False,
+        supports_color_temp_filter=True,
+    ),
+    "fuji_velvia_100": StockMeta(
+        stock_id="fuji_velvia_100",
+        upstream_name="fujifilm_velvia_100",
+        display_name="Fujifilm Velvia 100",
+        is_positive=True,
+        badge_color="#9E245E",
         brand="fuji",
         supports_overexposure_rating=False,
         supports_push_process=False,
@@ -158,7 +169,15 @@ STOCK_CATALOG: dict[str, StockMeta] = {
         badge_color="#B84735",
         brand="harman",
     ),
-    # CINE · MOTION (6)
+    # CINE · MOTION (7)
+    "cinestill_50d": StockMeta(
+        stock_id="cinestill_50d",
+        upstream_name="kodak_vision3_50d",
+        display_name="CineStill 50D",
+        is_positive=False,
+        badge_color="#2A7AC4",
+        brand="cinestill",
+    ),
     "cinestill_400d": StockMeta(
         stock_id="cinestill_400d",
         upstream_name="cinestill_400d",
@@ -298,6 +317,7 @@ StockId = Literal[
     "fuji_provia_100f",
     "kodak_ektachrome_e100",
     "fuji_velvia_50",
+    "fuji_velvia_100",
     "kodak_portra_160",
     "kodak_portra_400",
     "kodak_portra_800",
@@ -309,6 +329,7 @@ StockId = Literal[
     "fuji_superia_xtra_400",
     "fuji_c200",
     "harman_phoenix_200",
+    "cinestill_50d",
     "cinestill_400d",
     "cinestill_800t",
     "kodak_vision3_50d",

@@ -552,7 +552,7 @@ export const DONOR_SHELL_CATALOG_LIST: readonly DonorShellStaticDef[] = [
     isoDx: 100,
     processLabel: "E-6",
     tier: "chrome",
-    isBonusAsset: true,
+    isBonusAsset: false,
     introducedYear: "2005",
     discontinuedYear: null,
     statusBadge: "E-6 CHROME",
