@@ -22,7 +22,7 @@ class StockMeta:
 
 
 STOCK_CATALOG: dict[str, StockMeta] = {
-    # E-6 · SLIDE (3)
+    # E-6 · SLIDE (4)
     "fuji_provia_100f": StockMeta(
         "fuji_provia_100f",
         "Fujifilm Provia 100F",
@@ -47,6 +47,16 @@ STOCK_CATALOG: dict[str, StockMeta] = {
         "fuji_velvia_50",
         "Fujifilm Velvia 50",
         "Velvia 50",
+        "positive",
+        "fuji",
+        supports_overexposure_rating=False,
+        supports_push_process=False,
+        supports_color_temp_filter=True,
+    ),
+    "fuji_velvia_100": StockMeta(
+        "fuji_velvia_100",
+        "Fujifilm Velvia 100",
+        "Velvia 100",
         "positive",
         "fuji",
         supports_overexposure_rating=False,
@@ -91,7 +101,10 @@ STOCK_CATALOG: dict[str, StockMeta] = {
     "harman_phoenix_200": StockMeta(
         "harman_phoenix_200", "Harman Phoenix 200", "Phoenix 200", "negative", "harman"
     ),
-    # CINE · MOTION (6)
+    # CINE · MOTION (7)
+    "cinestill_50d": StockMeta(
+        "cinestill_50d", "CineStill 50D", "CineStill 50D", "negative", "cinestill"
+    ),
     "cinestill_400d": StockMeta(
         "cinestill_400d", "CineStill 400D", "CineStill 400D", "negative", "cinestill"
     ),
@@ -194,6 +207,7 @@ StockId = Literal[
     "fuji_provia_100f",
     "kodak_ektachrome_e100",
     "fuji_velvia_50",
+    "fuji_velvia_100",
     "kodak_portra_160",
     "kodak_portra_400",
     "kodak_portra_800",
@@ -205,6 +219,7 @@ StockId = Literal[
     "fuji_superia_xtra_400",
     "fuji_c200",
     "harman_phoenix_200",
+    "cinestill_50d",
     "cinestill_400d",
     "cinestill_800t",
     "kodak_vision3_50d",

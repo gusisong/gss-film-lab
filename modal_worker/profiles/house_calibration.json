@@ -1,5 +1,5 @@
 {
-  "version": "0.15.0-stage2r-tungsten-calibrated",
+  "version": "0.16.0-velvia100-cinestill50d",
   "camera_baseline": "Leica M10",
   "lens_baseline": "Summicron-M 35mm f/2 ASPH (11879)",
   "film_format_mm": 36.0,
@@ -64,6 +64,7 @@
     "fuji_superia_xtra_400": "fujifilm_crystal_archive_typeii",
     "fuji_c200": "fujifilm_crystal_archive_typeii",
     "harman_phoenix_200": "kodak_portra_endura",
+    "cinestill_50d": "kodak_portra_endura",
     "cinestill_400d": "kodak_portra_endura",
     "cinestill_800t": "kodak_portra_endura",
     "kodak_vision3_50d": "kodak_2383",
@@ -166,6 +167,8 @@
     "fuji_provia_100f": [8.0, 8.0, 8.0],
     "kodak_ektachrome_e100": [8.0, 8.0, 8.0],
     "fuji_velvia_50": [9.0, 9.0, 9.0],
+    "fuji_velvia_100": [8.0, 8.0, 8.0],
+    "cinestill_50d": [7.0, 7.0, 12.0],
     "cinestill_400d": [10.0, 11.0, 18.0],
     "cinestill_800t": [9.0, 13.0, 30.0],
     "kodak_vision3_50d": [7.0, 7.0, 12.0],
@@ -226,6 +229,7 @@
     "fuji_provia_100f": 0.0,
     "kodak_ektachrome_e100": 0.0,
     "fuji_velvia_50": 0.0,
+    "fuji_velvia_100": 0.0,
     "kodak_portra_160": 0.0,
     "kodak_portra_400": 0.0,
     "kodak_portra_800": 0.0,
@@ -237,6 +241,7 @@
     "fuji_superia_xtra_400": 0.0,
     "fuji_c200": 0.0,
     "harman_phoenix_200": 0.0,
+    "cinestill_50d": 0.0,
     "cinestill_400d": 0.0,
     "cinestill_800t": 0.0,
     "kodak_vision3_50d": 0.0,
@@ -252,6 +257,14 @@
     "fuji_acros_100_ii": 0.0
   },
   "stock_film_render_overrides": {
+    "cinestill_50d": {
+      "halation": {
+        "active": true,
+        "halation_amount": 1.0,
+        "halation_strength": [0.3, 0.1, 0.015],
+        "halation_first_sigma_um": [65.0, 65.0, 65.0]
+      }
+    },
     "cinestill_400d": {
       "halation": {
         "active": true,
@@ -283,6 +296,9 @@
     }
   },
   "stock_scanner_overrides": {
+    "cinestill_50d": {
+      "chroma_noise_reduction": 65.0
+    },
     "cinestill_400d": {
       "chroma_noise_reduction": 65.0
     },

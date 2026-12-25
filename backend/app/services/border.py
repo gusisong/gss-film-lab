@@ -27,12 +27,14 @@ STOCK_TO_UPSTREAM_FILM: dict[str, str] = {
     "fuji_provia_100f": "fujifilm_provia_100f",
     "kodak_ektachrome_e100": "kodak_ektachrome_100",
     "fuji_velvia_50": "fujifilm_velvia_50",
+    "fuji_velvia_100": "fujifilm_velvia_100",
     "kodak_aerocolor_iv_2460": "kodak_aerocolor_2460",
     "fuji_pro_400h": "fujifilm_pro_400h",
     "fuji_superia_xtra_400": "fujifilm_xtra_400",
     "fuji_c200": "fujifilm_c200",
     "kodak_trix_400": "kodak_trix400_d76_8min",
     "kodak_double_x_5222": "kodak_doublex",
+    "cinestill_50d": "kodak_vision3_50d",
     "fuji_acros_100_ii": "fujifilm_acros_100_ii",
 }
 

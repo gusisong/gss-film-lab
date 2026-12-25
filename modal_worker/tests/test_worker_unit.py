@@ -50,8 +50,8 @@ FORBIDDEN_CUSTOM_MATH_SYMBOLS = {
 }
 
 
-def test_locked_twenty_seven_stocks_and_physical_param_validation() -> None:
-    assert len(STOCK_CATALOG) == 27
+def test_locked_twenty_nine_stocks_and_physical_param_validation() -> None:
+    assert len(STOCK_CATALOG) == 29
     for stock_id in STOCK_CATALOG:
         p = RenderParams(stock=stock_id)  # type: ignore[arg-type]
         assert p.exposure_rating == "box"
@@ -64,6 +64,7 @@ def test_locked_twenty_seven_stocks_and_physical_param_validation() -> None:
     assert STOCK_CATALOG["kodak_vision3_200t"].upstream_name == "kodak_vision3_200t"
     assert STOCK_CATALOG["kodak_vision3_500t"].upstream_name == "kodak_vision3_500t"
     assert STOCK_CATALOG["kodak_vision3_50d"].upstream_name == "kodak_vision3_50d"
+    assert STOCK_CATALOG["cinestill_50d"].upstream_name == "kodak_vision3_50d"
     assert STOCK_CATALOG["cinestill_400d"].upstream_name == "cinestill_400d"
     assert STOCK_CATALOG["cinestill_800t"].upstream_name == "cinestill_800t"
     assert STOCK_CATALOG["kodak_aerocolor_iv_2460"].upstream_name == "kodak_aerocolor_2460"
@@ -76,9 +77,10 @@ def test_locked_twenty_seven_stocks_and_physical_param_validation() -> None:
     assert STOCK_CATALOG["kodak_double_x_5222"].is_bw is True
     assert STOCK_CATALOG["fuji_acros_100_ii"].upstream_name == "fujifilm_acros_100_ii"
     assert STOCK_CATALOG["fuji_acros_100_ii"].is_bw is True
+    assert STOCK_CATALOG["fuji_velvia_100"].upstream_name == "fujifilm_velvia_100"
 
     # Reversal films are locked to box speed, normal E-6, and scan_film=True
-    for slide in ("fuji_provia_100f", "kodak_ektachrome_e100", "fuji_velvia_50"):
+    for slide in ("fuji_provia_100f", "kodak_ektachrome_e100", "fuji_velvia_50", "fuji_velvia_100"):
         p = RenderParams(
             stock=slide,  # type: ignore[arg-type]
             exposure_rating="over_1",
@@ -163,7 +165,7 @@ def test_authentic_velvia_50_profile_and_no_custom_builder() -> None:
 
 def test_house_calibration_negs_stage0_baseline() -> None:
     cal = load_calibration()
-    assert cal["version"] == "0.15.0-stage2r-tungsten-calibrated"
+    assert cal["version"] == "0.16.0-velvia100-cinestill50d"
     assert cal["film_format_mm"] == 36.0
     assert cal["raw_decode"]["wb_mode"] == "as_shot"
     assert cal["raw_decode"]["lens_correction_enabled"] is False
@@ -228,10 +230,13 @@ def test_house_calibration_negs_stage0_baseline() -> None:
     assert cal["stock_rms_granularity"]["kodak_ultramax_400"] == [6.0, 6.0, 6.0]
     assert cal["stock_rms_granularity"]["kodak_aerocolor_iv_2460"] == [8.5, 8.5, 8.5]
     assert cal["stock_rms_granularity"]["harman_phoenix_200"] == [9.5, 9.5, 9.5]
+    assert cal["stock_rms_granularity"]["cinestill_50d"] == [7.0, 7.0, 12.0]
     assert cal["stock_rms_granularity"]["cinestill_400d"] == [10.0, 11.0, 18.0]
+    assert cal["stock_rms_granularity"]["fuji_velvia_100"] == [8.0, 8.0, 8.0]
     assert cal["process_mode_presets"]["push_2"]["gamma_factor"] == 1.30
     assert cal["process_mode_presets"]["push_2"]["rms_scale"] == 1.50
     assert set(cal["stock_film_render_overrides"].keys()) == {
+        "cinestill_50d",
         "cinestill_400d",
         "cinestill_800t",
         "harman_phoenix_200",
@@ -249,6 +254,7 @@ def test_house_calibration_negs_stage0_baseline() -> None:
     assert resolve_paper_name(RenderParams(stock="fuji_superia_xtra_400"), cal) == "fujifilm_crystal_archive_typeii"
     assert resolve_paper_name(RenderParams(stock="fuji_c200"), cal) == "fujifilm_crystal_archive_typeii"
     assert resolve_paper_name(RenderParams(stock="harman_phoenix_200"), cal) == "kodak_portra_endura"
+    assert resolve_paper_name(RenderParams(stock="cinestill_50d"), cal) == "kodak_portra_endura"
     assert resolve_paper_name(RenderParams(stock="cinestill_400d"), cal) == "kodak_portra_endura"
     assert resolve_paper_name(RenderParams(stock="cinestill_800t"), cal) == "kodak_portra_endura"
     assert resolve_paper_name(RenderParams(stock="kodak_vision3_250d"), cal) == "kodak_2383"
@@ -488,6 +494,7 @@ def test_stage2f_all_27_stocks_push_granularity_and_halation_gatekeeping() -> No
     # Stage 2N/2R regression: 26 stocks inherit scatter_amount=0.30 @ 1.0,
     # cinestill_800t uses red_rich scatter_amount=0.15, and back-reflection halation whitelist stays strictly intact
     expected_halation = {
+        "cinestill_50d": 1.0,
         "cinestill_400d": 1.0,
         "cinestill_800t": 1.0,
         "harman_phoenix_200": 1.0,
@@ -505,8 +512,8 @@ def test_stage2f_all_27_stocks_push_granularity_and_halation_gatekeeping() -> No
 
 def test_stage2o_dye_cloud_clumping_usm_and_e6_lightbox_baseline() -> None:
     cal = load_calibration()
-    pos_stocks = {"fuji_provia_100f", "kodak_ektachrome_e100", "fuji_velvia_50"}
-    assert len(STOCK_CATALOG) == 27
+    pos_stocks = {"fuji_provia_100f", "kodak_ektachrome_e100", "fuji_velvia_50", "fuji_velvia_100"}
+    assert len(STOCK_CATALOG) == 29
     for stock_id, meta in STOCK_CATALOG.items():
         rt = build_spektrafilm_runtime_params(
             RenderParams(stock=stock_id, output_mode="print"),  # type: ignore[arg-type]
@@ -536,8 +543,9 @@ def test_scanner_chroma_noise_reduction_defaults_and_stock_overrides() -> None:
         )
         assert rt_contact["scanner"]["chroma_noise_reduction"] == 0.0
 
-    # 24MP Print: ONLY the 6 asymmetric cinema stocks keep CNR = 65.0; all other 21 stocks use native CNR = 0.0
+    # 24MP Print: ONLY the 7 asymmetric cinema stocks keep CNR = 65.0; all other 22 stocks use native CNR = 0.0
     cinema_cnr_stocks = {
+        "cinestill_50d",
         "cinestill_400d",
         "cinestill_800t",
         "kodak_vision3_50d",
@@ -788,7 +796,7 @@ def test_stage2g_prep_print_render_and_rating_lift_hooks() -> None:
 def test_stage2r_tungsten_wb_halation_bc_gamma_and_ae_compat() -> None:
     from modal_worker import WORKER_VERSION
 
-    assert WORKER_VERSION == "0.11.0"
+    assert WORKER_VERSION == "0.12.0"
     cal = load_calibration()
     cal_ae = load_calibration(
         overrides={
@@ -831,6 +839,19 @@ def test_stage2r_tungsten_wb_halation_bc_gamma_and_ae_compat() -> None:
         as_shot_kelvin=5500.0,
     )
     assert rt_filtered["io"]["raw_white_balance"]["mode"] == "custom"
+
+    # CineStill 50D uses explicit negs native still_no preset (overrides Vision3 50D strong AHU)
+    rt_50d = build_spektrafilm_runtime_params(
+        RenderParams(stock="cinestill_50d", output_mode="print"), cal
+    )
+    assert rt_50d["film_render"]["halation"] == {
+        "active": True,
+        "scatter_amount": 0.30,
+        "scatter_spatial_scale": 1.0,
+        "halation_amount": 1.0,
+        "halation_strength": [0.3, 0.1, 0.015],
+        "halation_first_sigma_um": [65.0, 65.0, 65.0],
+    }
 
     # CineStill 800T red_rich halation; Vision3 500T/200T stay remjet-protected (0.0)
     rt_800t = build_spektrafilm_runtime_params(

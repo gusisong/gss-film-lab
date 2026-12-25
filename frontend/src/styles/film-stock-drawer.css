@@ -1,5 +1,6 @@
 /* ==========================================================================
- * 3-Part Fixed FilmStockDrawer & Knurled Drum Dials
+ * FilmStockDrawer — Scheme A: 3D Canister Specimen Tray
+ * Unified 1960s West German darkroom hardware language (matches RAW LIBRARY)
  * ========================================================================== */
 .film-drawer-backdrop {
   position: fixed;
@@ -98,141 +99,321 @@
   box-shadow: 0 0 6px var(--accent-safelight-glow);
 }
 
-.film-process-anchors {
-  position: relative;
+/* Recessed Segmented Process Filter + Brand Chip Strip */
+.film-filter-deck {
   flex-shrink: 0;
-  height: 34px;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  align-items: stretch;
-  background: var(--bg-surface);
+  background: var(--bg-elevated);
   border-bottom: 1px solid var(--border-subtle);
-  padding: 0 8px;
+  padding: 8px 12px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
-.film-anchor-indicator {
+.film-process-seg {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--seg-count, 4), minmax(0, 1fr));
+  padding: 2px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+  background: var(--bg-input);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.55);
+}
+
+.film-process-seg-thumb {
   position: absolute;
-  bottom: 0;
-  left: 8px;
-  width: calc((100% - 16px) / 4);
-  height: 2px;
-  background: var(--accent-brass);
-  transform: translate3d(calc(var(--anchor-idx, 0) * 100%), 0, 0);
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  width: calc((100% - 4px) / var(--seg-count, 4));
+  border-radius: 5px;
+  background: linear-gradient(180deg, #2d2924 0%, #23201c 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(234, 227, 210, 0.1),
+    inset 0 0 0 1px rgba(194, 166, 121, 0.24),
+    0 1px 3px rgba(0, 0, 0, 0.45);
+  transform: translate3d(calc(var(--seg-index, 0) * 100%), 0, 0);
   transition: transform 200ms var(--ease-mechanical);
   pointer-events: none;
+  z-index: 0;
 }
 
-.film-anchor-btn {
+.film-process-seg-btn {
   position: relative;
-  display: flex;
+  z-index: 1;
+  height: 28px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 12px;
-  letter-spacing: 0.12em;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.11em;
   color: var(--text-muted);
   transition:
     color var(--duration-fast) var(--ease-detent),
     transform var(--duration-press) var(--ease-detent);
+  -webkit-tap-highlight-color: transparent;
 }
 
-.film-anchor-btn:active {
-  transform: scale(0.95);
+.film-process-seg-btn:active {
+  transform: scale(0.96);
 }
 
-.film-anchor-btn.is-active {
+.film-process-seg-btn.is-active {
   color: var(--accent-brass);
 }
 
+.film-process-seg-count {
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: rgba(180, 170, 154, 0.5);
+}
+
+.film-process-seg-btn.is-active .film-process-seg-count {
+  color: rgba(234, 227, 210, 0.72);
+}
+
+.film-brand-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  white-space: nowrap;
+  scrollbar-width: none;
+  padding: 1px 0;
+}
+
+.film-brand-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.film-brand-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 25px;
+  padding: 0 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 5px;
+  background: var(--bg-input);
+  color: var(--text-secondary);
+  font-size: 10px;
+  letter-spacing: 0.09em;
+  flex-shrink: 0;
+  transition:
+    border-color 120ms ease,
+    color 120ms ease,
+    background 120ms ease,
+    transform var(--duration-press) var(--ease-detent);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.film-brand-chip:active {
+  transform: scale(0.95);
+}
+
+.film-brand-chip.is-active {
+  border-color: var(--accent-brass);
+  background: linear-gradient(180deg, #2d2822 0%, #201c17 100%);
+  color: var(--accent-brass);
+  font-weight: 600;
+}
+
+.film-brand-count {
+  font-size: 9px;
+  color: var(--text-muted);
+}
+
+.film-brand-chip.is-active .film-brand-count {
+  color: rgba(234, 227, 210, 0.65);
+}
+
+/* Scrollable 3D Canister Specimen Tray */
 .film-drawer-wall {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   padding: 12px 12px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+  background:
+    radial-gradient(120% 60% at 50% 0%, rgba(194, 166, 121, 0.045) 0%, transparent 65%),
+    var(--bg-base);
 }
 
-.film-group-block {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  scroll-margin-top: 8px;
-}
-
-.film-group-heading {
-  font-size: 12px;
-  letter-spacing: 0.14em;
-  color: var(--text-secondary);
-}
-
-.film-tab-grid {
+.film-specimen-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 9px;
 }
 
-.film-tab-tile {
-  padding: 0;
-  text-align: left;
-}
-
-.film-tab-box {
+.film-specimen-tile {
   position: relative;
-  aspect-ratio: 1 / 1;
-  border-radius: 5px;
-  overflow: hidden;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-subtle);
+  padding: 10px 7px 9px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #161412 0%, #1c1916 100%);
+  border: 1px solid rgba(194, 166, 121, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.03),
+    inset 0 -10px 18px rgba(0, 0, 0, 0.34);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  text-align: center;
   transition:
     border-color var(--duration-fast) var(--ease-detent),
+    background var(--duration-fast) var(--ease-detent),
     box-shadow var(--duration-fast) var(--ease-detent),
     transform var(--duration-key-release) var(--ease-mechanical);
+  -webkit-tap-highlight-color: transparent;
 }
 
-.film-tab-tile:active .film-tab-box {
+.film-specimen-tile:active {
   transform: scale(0.96);
 }
 
-.film-tab-tile.is-selected .film-tab-box {
+.film-specimen-tile.is-selected {
   border: 1.5px solid var(--accent-brass);
+  background:
+    radial-gradient(95% 70% at 50% 6%, rgba(194, 166, 121, 0.18) 0%, rgba(194, 166, 121, 0.03) 55%, transparent 100%),
+    linear-gradient(180deg, #211d18 0%, #181512 100%);
   box-shadow:
-    0 4px 12px rgba(0, 0, 0, 0.55),
-    0 0 0 1px rgba(194, 166, 121, 0.35);
-  transform: translateY(-1px);
+    0 6px 16px rgba(0, 0, 0, 0.52),
+    0 0 0 1px rgba(194, 166, 121, 0.28),
+    inset 0 1px 0 rgba(234, 227, 210, 0.14);
 }
 
-.film-tab-img {
+.film-specimen-pilot {
+  position: absolute;
+  top: 7px;
+  left: 7px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent-brass);
+  box-shadow: 0 0 6px rgba(194, 166, 121, 0.72);
+  opacity: 0;
+  transform: scale(0.6);
+  transition: opacity 140ms ease, transform 160ms var(--ease-mechanical);
+  pointer-events: none;
+}
+
+.film-specimen-tile.is-selected .film-specimen-pilot {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.film-specimen-badge {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  padding: 1px 4px;
+  border-radius: 3px;
+  font-size: 9px;
+  line-height: 1.25;
+  letter-spacing: 0.05em;
+  color: rgba(180, 170, 154, 0.78);
+  background: rgba(12, 11, 9, 0.68);
+  border: 1px solid rgba(194, 166, 121, 0.16);
+  pointer-events: none;
+}
+
+.film-specimen-badge.is-tungsten {
+  color: #9ecae0;
+  background: rgba(24, 54, 72, 0.62);
+  border-color: rgba(116, 178, 212, 0.36);
+}
+
+.film-specimen-stage {
+  position: relative;
   width: 100%;
-  height: 100%;
-  object-fit: cover;
+  height: 82px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  margin-top: 2px;
+}
+
+.film-specimen-shadow {
+  position: absolute;
+  bottom: 2px;
+  width: 54px;
+  height: 10px;
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(0, 0, 0, 0.68) 0%,
+    rgba(0, 0, 0, 0.28) 52%,
+    rgba(0, 0, 0, 0) 100%
+  );
+  pointer-events: none;
+}
+
+.film-specimen-canister {
+  position: relative;
+  z-index: 1;
+  height: 80px;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
   display: block;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition: transform 180ms var(--ease-mechanical);
 }
 
-.film-tab-fallback {
+.film-specimen-tile.is-selected .film-specimen-canister {
+  transform: translate3d(0, -2px, 0) scale(1.03);
+}
+
+.film-specimen-plate {
   width: 100%;
-  height: 100%;
-  padding: 8px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(194, 166, 121, 0.1);
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
-  gap: 2px;
-  background: linear-gradient(180deg, #24201c 0%, #171512 100%);
+  align-items: center;
+  gap: 1px;
+  min-width: 0;
 }
 
-.film-tab-brand {
-  font-size: 12px;
-  letter-spacing: 0.08em;
-  color: var(--text-secondary);
+.film-specimen-tile.is-selected .film-specimen-plate {
+  border-top-color: rgba(194, 166, 121, 0.28);
 }
 
-.film-tab-name {
-  font-size: 12px;
+.film-specimen-name {
+  width: 100%;
+  font-size: 10.5px;
   font-weight: 600;
-  color: var(--text-primary);
+  letter-spacing: 0.04em;
+  line-height: 1.2;
+  color: rgba(234, 227, 210, 0.88);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.film-specimen-tile.is-selected .film-specimen-name {
+  color: var(--text-primary);
+}
+
+.film-specimen-brand {
+  width: 100%;
+  font-size: 9px;
+  letter-spacing: 0.07em;
+  line-height: 1.2;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.film-specimen-tile.is-selected .film-specimen-brand {
+  color: rgba(194, 166, 121, 0.88);
 }
 
 /* Permanently Pinned Anodized Black Aluminum Control Deck */
@@ -411,6 +592,5 @@
 .film-drawer-trigger {
   width: 100%;
   height: 40px;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.12em;
 }
-

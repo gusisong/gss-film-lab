@@ -122,7 +122,7 @@ class CanisterPalettesDocument(BaseModel):
             missing = sorted(expected_28 - actual_28)
             extra = sorted(actual_28 - expected_28)
             raise ValueError(
-                f"canister_palettes.json must match 27 stocks + unexposed_black; missing={missing}, extra={extra}"
+                f"canister_palettes.json must match {len(expected_27)} stocks + unexposed_black; missing={missing}, extra={extra}"
             )
 
         for entry in self.stocks:
@@ -199,7 +199,7 @@ def render_swatch_sheet(doc: CanisterPalettesDocument, out_path: Path) -> Path:
     verified_cnt = sum(1 for s in doc.stocks if s.palette_status == "verified")
     draw.text(
         (pad_x, 18),
-        f"ADR-015 v4 GATE 1 · 27+1 CANISTER PALETTE MATRIX ({verified_cnt}/{len(doc.stocks)} VERIFIED)",
+        f"ADR-015 v4 GATE 1 · {len(doc.stocks) - 1}+1 CANISTER PALETTE MATRIX ({verified_cnt}/{len(doc.stocks)} VERIFIED)",
         fill=(242, 240, 235),
         font=f_title,
     )

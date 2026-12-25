@@ -90,7 +90,7 @@ def test_color_contact_sheets_chunking_up_to_36_frames(tmp_path: Path) -> None:
     assert "harman_phoenix_200" in sys_prompt
     assert "prep.exposure_ev" in sys_prompt
     assert "+0.15 EV" in sys_prompt
-    assert "0.15.0-stage2r-tungsten-calibrated" in sys_prompt
+    assert "0.16.0-velvia100-cinestill50d" in sys_prompt
     assert "Tungsten WB (2850K):" in sys_prompt
     assert "avoid rolls with multiple dusk/daylight frames" in sys_prompt
     assert "+0.95 EV E-6" in sys_prompt
@@ -100,6 +100,11 @@ def test_color_contact_sheets_chunking_up_to_36_frames(tmp_path: Path) -> None:
     assert "340-390 characters" in sys_prompt
     assert "145-170字" in sys_prompt
     assert len(sys_prompt) < 3500
+    assert "fuji_velvia_100" in sys_prompt
+    assert "cinestill_50d" in sys_prompt
+    assert "VALID 29-STOCK IDs" in usr_prompt
+    assert "fuji_velvia_100 | Fujifilm Velvia 100 | E-6 Slide" in usr_prompt
+    assert "cinestill_50d | CineStill 50D | ECN-2 / Cine Color Negative" in usr_prompt
     assert "kodak_aerocolor_iv_2460 | Kodak Aerocolor 100 | C-41 Color Negative" in usr_prompt
 
 

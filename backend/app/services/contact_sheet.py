@@ -73,6 +73,7 @@ _BW_BASE = dict(family="bw", rgb=(184, 180, 168), use_sans=True)
 _REBATE_STYLES: dict[str, _RebateSpec] = {
     "fuji_provia_100f": _RebateSpec(top_label="FUJI  RDPIII", **_FUJI_BASE),
     "fuji_velvia_50": _RebateSpec(top_label="FUJI  RVP50", **_FUJI_BASE),
+    "fuji_velvia_100": _RebateSpec(top_label="FUJI  RVP100", **_FUJI_BASE),
     "fuji_pro_400h": _RebateSpec(top_label="FUJI  PRO 400H", **_FUJI_BASE),
     "fuji_superia_xtra_400": _RebateSpec(top_label="FUJI  SUPERIA 400", **_FUJI_BASE),
     "fuji_c200": _RebateSpec(top_label="FUJI  C200", **_FUJI_BASE),
@@ -97,6 +98,9 @@ _REBATE_STYLES: dict[str, _RebateSpec] = {
     "fuji_acros_100_ii": _RebateSpec(top_label="FUJI ACROS 100 II", arrow="hollow", **_BW_BASE),
     "cinestill_800t": _RebateSpec(
         family="cinestill", rgb=(214, 124, 62), top_label="CINESTILL 800T", arrow="solid", use_sans=False
+    ),
+    "cinestill_50d": _RebateSpec(
+        family="cinestill", rgb=(214, 124, 62), top_label="CINESTILL 50D", arrow="solid", use_sans=False
     ),
     "cinestill_400d": _RebateSpec(
         family="cinestill", rgb=(214, 124, 62), top_label="CINESTILL 400D", arrow="solid", use_sans=False

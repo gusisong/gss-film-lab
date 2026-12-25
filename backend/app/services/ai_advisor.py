@@ -406,12 +406,12 @@ def build_calibration_prompt_summary(calibration_path: Path | None = None) -> st
         return (
             "3. House Lab Physical Print & Film Calibration Baseline:\n"
             "   - Leica M10 RAW alignment & glare-free paper calibration: manual AE=OFF uses prep.exposure_ev (+0.85 EV neg, +0.95 EV E-6; Fuji C-41 +0.15 EV & Vision3 500T/200T +0.25 EV); "
-            "AUTO METER AE=ON uses unified +0.45 EV across all 27 stocks (zero per-stock prep offsets); negative viewing glare disabled, scanner white_correction enabled.\n"
+            f"AUTO METER AE=ON uses unified +0.45 EV across all {len(STOCK_CATALOG)} stocks (zero per-stock prep offsets); negative viewing glare disabled, scanner white_correction enabled.\n"
             "   - Print papers & E-6 scanning: Kodak/CineStill/Harman C-41 & Vision3 500T/200T print on Kodak Portra Endura (`kodak_portra_endura`); "
             "Fujifilm C-41 negatives (fuji_pro_400h, fuji_superia_xtra_400, fuji_c200) print on Fujifilm Crystal Archive Type II (`fujifilm_crystal_archive_typeii`); "
             "Vision3 50D/250D print on Kodak 2383 (`kodak_2383`); all 7 B&W stocks print on Ilford Multigrade RC Deluxe Grade 2 (`ilford_mgrc_deluxe_grade2`); E-6 slides use SCAN_FILM.\n"
-            "   - Emulsion scatter is active on all 27 stocks; back-reflection red halation is enabled exclusively on un-remjet / weak-AHU stocks "
-            "(cinestill_400d, cinestill_800t, harman_phoenix_200, kodak_aerocolor_iv_2460).\n"
+            f"   - Emulsion scatter is active on all {len(STOCK_CATALOG)} stocks; back-reflection red halation is enabled exclusively on un-remjet / weak-AHU stocks "
+            "(cinestill_50d, cinestill_400d, cinestill_800t, harman_phoenix_200, kodak_aerocolor_iv_2460).\n"
             "   - Overexposure rating & print lift: over_2_3 / over_1 keep +0.00 EV print lift (pure shadow toe lift & highlight shoulder compression, unchanged exposure level).\n"
             "   - 35mm silver-halide grain follows the lab's calibrated per-stock 35mm ladder; push_1 (~1.25x) and push_2 (~1.50x) scale grain and contrast.\n"
             "   - Tungsten WB (2850K): cinestill_800t, kodak_vision3_500t, kodak_vision3_200t (night/indoor only; avoid rolls with multiple dusk/daylight frames).\n"
@@ -526,7 +526,7 @@ def build_calibration_prompt_summary(calibration_path: Path | None = None) -> st
         f"   - {camera_baseline} RAW alignment: manual prep.exposure_ev ({_format_signed_ev(neg_prep)} neg, {_format_signed_ev(pos_prep)} E-6; "
         f"offsets: {prep_offset_desc}); AE unified ({ae_prep_desc}, zero offsets), glare off, white_correction on.\n"
         f"   - Papers & scanning: {'; '.join(paper_clauses)}; E-6 slides use direct SCAN_FILM (D50 lightbox).\n"
-        f"   - Scatter on all 27 stocks; red halation ONLY on {', '.join(halation_stocks) or 'none'}.\n"
+        f"   - Scatter on all {len(STOCK_CATALOG)} stocks; red halation ONLY on {', '.join(halation_stocks) or 'none'}.\n"
         f"   - EI print lift: over_2_3 ({lift_2_3}), over_1 ({lift_1}); 35mm grain ({', '.join(c41_samples)}); "
         f"CNR (C-41 {neg_cnr:g}, E-6 {pos_cnr:g}, B&W 0); push_1 ({push1_rms:.2f}x), push_2 ({push2_rms:.2f}x).\n"
         f"{wb_line}"
@@ -542,6 +542,12 @@ def _build_system_and_user_prompts(
     scene_telemetry: dict[str, Any] | None = None,
     auto_exposure: bool = False,
 ) -> tuple[str, str]:
+    stock_count = len(STOCK_CATALOG)
+    locked_slide_ids = ", ".join(
+        sid
+        for sid, meta in STOCK_CATALOG.items()
+        if not meta.supports_overexposure_rating and not meta.supports_push_process
+    )
     catalog_lines = [
         f"- {sid} | {STOCK_CATALOG[sid].display_name} | {_process_label(sid)}"
         for sid in STOCK_CATALOG
@@ -556,7 +562,7 @@ def _build_system_and_user_prompts(
         "1. Roll-Level EI & Push:\n"
         "   - exposure_rating: box (native contrast/blacks), over_2_3 (+2/3 EI, lifts shadows/softens highlights), over_1 (+1 EI, creamy mids/open shadows).\n"
         "   - process_mode: normal, push_1 (steeper contrast, ~1.25x grain), push_2 (bold contrast, ~1.50x grain).\n"
-        "   - E-6 Lock: fuji_provia_100f, fuji_velvia_50, kodak_ektachrome_e100 MUST use box + normal.\n"
+        f"   - E-6 Lock: {locked_slide_ids} MUST use box + normal.\n"
         "2. Whole-Roll Exposure Discipline (NO per-frame EV/filters):\n"
         "   - Judge ambient light from actual frames, Measured Luminance Telemetry, and ISO/shutter distribution rather than clock hours alone.\n"
         "   - over_2_3 / over_1 suit well-lit or moderate-ISO rolls with headroom; for dark/night high-ISO (>=1600, meanL < 45) rolls, weigh box/normal or push_1/push_2 instead of defaulting to overexposure.\n"
@@ -580,14 +586,14 @@ def _build_system_and_user_prompts(
         roll_title, frames, scene_telemetry=scene_telemetry
     )
     ae_note = (
-        "\n   - AUTO METER is ACTIVE for this roll (camera.auto_exposure=true + unified +0.45 EV AE prep across all 27 stocks, zero per-stock prep offsets); EI +2/3 / +1 purely shape shadow toe & highlight shoulder with 0.0 EV brightness lift.\n"
+        f"\n   - AUTO METER is ACTIVE for this roll (camera.auto_exposure=true + unified +0.45 EV AE prep across all {stock_count} stocks, zero per-stock prep offsets); EI +2/3 / +1 purely shape shadow toe & highlight shoulder with 0.0 EV brightness lift.\n"
         if auto_exposure
         else "\n"
     )
     user_prompt = (
         f"Attached are {sheet_count} sequential 3x3 color contact sheet(s) covering all {len(frames)} frames (each tile stamped with frame number + MM-DD HH:MM).\n\n"
         f"=== EXIF ITINERARY & TELEMETRY ===\n{exif_summary}{ae_note}\n"
-        f"=== VALID 27-STOCK IDs (NAMES & PROCESS ONLY — NO PRESET TRAIT HINTS) ===\n"
+        f"=== VALID {stock_count}-STOCK IDs (NAMES & PROCESS ONLY — NO PRESET TRAIT HINTS) ===\n"
         + "\n".join(catalog_lines)
     )
     return system_prompt, user_prompt

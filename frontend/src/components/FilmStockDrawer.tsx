@@ -1,4 +1,12 @@
-import { PointerEvent as ReactPointerEvent, useCallback, useEffect, useRef, useState } from "react";
+import {
+  CSSProperties,
+  PointerEvent as ReactPointerEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useBottomDrawerDrag } from "../hooks/useBottomDrawerDrag";
 import {
   EXPOSURE_RATING_OPTIONS,
@@ -6,6 +14,8 @@ import {
   PROCESS_MODE_OPTIONS,
   ProcessMode,
   StockId,
+  StockMeta,
+  UNEXPOSED_CANISTER_THUMB,
   getStockMeta,
 } from "../types/api";
 import {
@@ -40,10 +50,10 @@ interface FilmStockDrawerProps {
   }) => Promise<void>;
 }
 
-type ProcessAnchorKey = "C-41" | "E-6" | "CINE" | "B&W";
+type ProcessFilterKey = "C-41" | "E-6" | "CINE" | "B&W";
 
 interface StockGroup {
-  key: ProcessAnchorKey;
+  key: ProcessFilterKey;
   label: string;
   stocks: readonly StockId[];
 }
@@ -51,7 +61,7 @@ interface StockGroup {
 const PROCESS_GROUPS: readonly StockGroup[] = [
   {
     key: "C-41",
-    label: "C-41 · NEG",
+    label: "C-41",
     stocks: [
       "kodak_portra_160",
       "kodak_portra_400",
@@ -68,24 +78,25 @@ const PROCESS_GROUPS: readonly StockGroup[] = [
   },
   {
     key: "E-6",
-    label: "E-6 · SLIDE",
-    stocks: ["fuji_provia_100f", "fuji_velvia_50", "kodak_ektachrome_e100"],
+    label: "E-6",
+    stocks: ["fuji_provia_100f", "fuji_velvia_50", "fuji_velvia_100", "kodak_ektachrome_e100"],
   },
   {
     key: "CINE",
-    label: "CINE · MOTION",
+    label: "CINE",
     stocks: [
       "kodak_vision3_50d",
       "kodak_vision3_250d",
       "kodak_vision3_200t",
       "kodak_vision3_500t",
+      "cinestill_50d",
       "cinestill_400d",
       "cinestill_800t",
     ],
   },
   {
     key: "B&W",
-    label: "B&W · SILVER",
+    label: "B&W",
     stocks: [
       "ilford_fp4_plus",
       "ilford_hp5_plus",
@@ -97,6 +108,42 @@ const PROCESS_GROUPS: readonly StockGroup[] = [
     ],
   },
 ];
+
+const TUNGSTEN_STOCK_IDS = new Set<string>([
+  "cinestill_800t",
+  "kodak_vision3_200t",
+  "kodak_vision3_500t",
+]);
+
+function findProcessForStock(stockId: StockId): ProcessFilterKey {
+  for (const grp of PROCESS_GROUPS) {
+    if (grp.stocks.includes(stockId)) {
+      return grp.key;
+    }
+  }
+  return "C-41";
+}
+
+function getSpecimenPresentation(meta: StockMeta): {
+  microBadge: string | null;
+  isTungsten: boolean;
+  subLabel: string;
+} {
+  const isTungsten =
+    TUNGSTEN_STOCK_IDS.has(meta.id) ||
+    meta.shortNote.includes("3200K") ||
+    meta.shortNote.includes("3100K");
+
+  let microBadge: string | null = null;
+  if (isTungsten) {
+    microBadge = meta.shortNote.includes("3100K") ? "3100K" : "3200K";
+  } else if (meta.emulsionCode) {
+    microBadge = meta.emulsionCode;
+  }
+
+  const subLabel = `${meta.brand.toUpperCase()} · ${meta.processLabel}`;
+  return { microBadge, isTungsten, subLabel };
+}
 
 interface DialOption<T extends string> {
   id: T;
@@ -162,7 +209,6 @@ function KnurledDrumDial<T extends string>({
     }
   }, []);
 
-  // Sync position when external value changes (and not dragging/animating)
   useEffect(() => {
     if (dragRef.current || animRafRef.current !== null) return;
     setStripPosition(-activeIdx * DIAL_STEP_PX);
@@ -298,7 +344,6 @@ function KnurledDrumDial<T extends string>({
       return;
     }
 
-    // Compute instantaneous velocity (px/frame at 60Hz) from last 3 pointer intervals
     let vPerFrame = 0;
     const s = state.samples;
     if (s.length >= 2) {
@@ -324,7 +369,6 @@ function KnurledDrumDial<T extends string>({
         v = decayAt60Hz(v, outOfBounds ? 0.25 : 0.9, dtMs);
         x += v * (dtMs / 16.6667);
 
-        // Clamp soft outer limit
         if (x > BOUNDARY_LIMIT_PX) x = BOUNDARY_LIMIT_PX;
         if (x < minTranslateX - BOUNDARY_LIMIT_PX) x = minTranslateX - BOUNDARY_LIMIT_PX;
 
@@ -440,13 +484,16 @@ export function FilmStockDrawer({
   const [rating, setRating] = useState<ExposureRating>(initialRating);
   const [processMode, setProcessMode] = useState<ProcessMode>(initialProcess);
   const [autoExposure, setAutoExposure] = useState<boolean>(initialAutoExposure);
-  const [failedTabs, setFailedTabs] = useState<Record<string, boolean>>({});
-  const [activeAnchor, setActiveAnchor] = useState<ProcessAnchorKey>("C-41");
+  const [failedCanisters, setFailedCanisters] = useState<Record<string, boolean>>({});
+  const [activeProcess, setActiveProcess] = useState<ProcessFilterKey>(() =>
+    findProcessForStock(initialStock)
+  );
+  const [activeBrand, setActiveBrand] = useState<string>("ALL");
 
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const wallRef = useRef<HTMLDivElement | null>(null);
-  const groupRefs = useRef<Partial<Record<ProcessAnchorKey, HTMLDivElement | null>>>({});
+  const selectedTileRef = useRef<HTMLButtonElement | null>(null);
 
   const { dismissAnimated } = useBottomDrawerDrag({
     open,
@@ -465,7 +512,13 @@ export function FilmStockDrawer({
     setRating(meta.supportsOverexposureRating ? initialRating : "box");
     setProcessMode(meta.supportsPushProcess ? initialProcess : "normal");
     setAutoExposure(initialAutoExposure);
-    setActiveAnchor("C-41");
+    setActiveProcess(findProcessForStock(initialStock));
+    setActiveBrand("ALL");
+
+    const raf = requestAnimationFrame(() => {
+      selectedTileRef.current?.scrollIntoView({ block: "nearest", behavior: "auto" });
+    });
+    return () => cancelAnimationFrame(raf);
   }, [initialAutoExposure, initialProcess, initialRating, initialStock, open]);
 
   useEffect(() => {
@@ -477,50 +530,35 @@ export function FilmStockDrawer({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [busy, dismissAnimated, open]);
 
-  useEffect(() => {
-    if (!open) return;
-    const rootEl = wallRef.current;
-    if (!rootEl || typeof IntersectionObserver === "undefined") return;
+  const activeGroup = useMemo(
+    () => PROCESS_GROUPS.find((g) => g.key === activeProcess) ?? PROCESS_GROUPS[0],
+    [activeProcess]
+  );
 
-    const visibleRatios = new Map<ProcessAnchorKey, number>();
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          const key = entry.target.getAttribute("data-process-key") as ProcessAnchorKey | null;
-          if (!key) continue;
-          if (entry.isIntersecting) {
-            visibleRatios.set(key, entry.intersectionRatio);
-          } else {
-            visibleRatios.delete(key);
-          }
-        }
-        // Pick topmost visible group by natural order
-        for (const grp of PROCESS_GROUPS) {
-          if (visibleRatios.has(grp.key)) {
-            setActiveAnchor(grp.key);
-            break;
-          }
-        }
-      },
-      {
-        root: rootEl,
-        rootMargin: "-8% 0px -65% 0px",
-        threshold: [0, 0.1, 0.25],
-      }
-    );
-
-    for (const grp of PROCESS_GROUPS) {
-      const el = groupRefs.current[grp.key];
-      if (el) observer.observe(el);
+  const brandChips = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const stockId of activeGroup.stocks) {
+      const brand = getStockMeta(stockId).brand.toUpperCase();
+      counts.set(brand, (counts.get(brand) ?? 0) + 1);
     }
+    return Array.from(counts.entries()).map(([brand, count]) => ({ brand, count }));
+  }, [activeGroup]);
 
-    return () => observer.disconnect();
-  }, [open]);
+  const visibleStocks = useMemo(() => {
+    if (activeBrand === "ALL") return activeGroup.stocks;
+    return activeGroup.stocks.filter(
+      (stockId) => getStockMeta(stockId).brand.toUpperCase() === activeBrand
+    );
+  }, [activeBrand, activeGroup]);
 
   if (!open) return null;
 
   const meta = getStockMeta(selectedStock);
   const isE6Locked = !meta.supportsOverexposureRating && !meta.supportsPushProcess;
+  const activeProcessIdx = Math.max(
+    0,
+    PROCESS_GROUPS.findIndex((g) => g.key === activeProcess)
+  );
 
   const handleSelectStock = (stockId: StockId) => {
     playMechanicalSound("detent");
@@ -530,12 +568,22 @@ export function FilmStockDrawer({
     if (!nextMeta.supportsPushProcess) setProcessMode("normal");
   };
 
-  const handleAnchorJump = (key: ProcessAnchorKey) => {
+  const handleProcessChange = (key: ProcessFilterKey) => {
+    if (key === activeProcess) return;
     playMechanicalSound("detent");
-    setActiveAnchor(key);
-    const target = groupRefs.current[key];
-    if (target) {
-      target.scrollIntoView({ behavior: "smooth", block: "start" });
+    setActiveProcess(key);
+    setActiveBrand("ALL");
+    if (wallRef.current) {
+      wallRef.current.scrollTop = 0;
+    }
+  };
+
+  const handleBrandChange = (brand: string) => {
+    if (brand === activeBrand) return;
+    playMechanicalSound("detent");
+    setActiveBrand(brand);
+    if (wallRef.current) {
+      wallRef.current.scrollTop = 0;
     }
   };
 
@@ -549,11 +597,6 @@ export function FilmStockDrawer({
       auto_exposure: autoExposure,
     });
   };
-
-  const activeAnchorIdx = Math.max(
-    0,
-    PROCESS_GROUPS.findIndex((g) => g.key === activeAnchor)
-  );
 
   return (
     <div
@@ -569,7 +612,7 @@ export function FilmStockDrawer({
       <div ref={sheetRef} className="film-drawer-sheet">
         <div className="drawer-handle-bar" aria-hidden="true" />
 
-        {/* 1. Unified Sticky Header */}
+        {/* 1. Unified Sticky Header (RAW LIBRARY darkroom hierarchy) */}
         <div className="drawer-head-bar film-drawer-header">
           <div className="drawer-title-stack mono">
             <span className="drawer-title-row">
@@ -599,87 +642,125 @@ export function FilmStockDrawer({
           </button>
         </div>
 
-        {/* Sticky 34px Process Quick-Jump Anchor Bar with Sliding Brass Indicator */}
-        <nav
-          className="film-process-anchors"
-          aria-label="Film Process Jump"
-          style={{ "--anchor-idx": activeAnchorIdx } as React.CSSProperties}
-        >
-          <span className="film-anchor-indicator" aria-hidden="true" />
-          {PROCESS_GROUPS.map((grp) => {
-            const isActive = activeAnchor === grp.key;
-            return (
-              <button
-                key={grp.key}
-                type="button"
-                className={`film-anchor-btn mono ${isActive ? "is-active" : ""}`}
-                onClick={() => handleAnchorJump(grp.key)}
-                aria-current={isActive ? "true" : undefined}
-              >
-                {grp.key}
-              </button>
-            );
-          })}
-        </nav>
+        {/* Filter Controls: Recessed Segmented Process Switch + Horizontal Brand Chips */}
+        <div className="film-filter-deck">
+          <nav
+            className="film-process-seg"
+            aria-label="Film Process Filter"
+            style={
+              {
+                "--seg-count": PROCESS_GROUPS.length,
+                "--seg-index": activeProcessIdx,
+              } as CSSProperties
+            }
+          >
+            <span className="film-process-seg-thumb" aria-hidden="true" />
+            {PROCESS_GROUPS.map((grp) => {
+              const isActive = activeProcess === grp.key;
+              return (
+                <button
+                  key={grp.key}
+                  type="button"
+                  data-testid={`film-process-tab-${grp.key}`}
+                  className={`film-process-seg-btn mono ${isActive ? "is-active" : ""}`}
+                  onClick={() => handleProcessChange(grp.key)}
+                  aria-pressed={isActive}
+                >
+                  <span>{grp.label}</span>
+                  <span className="film-process-seg-count">{grp.stocks.length}</span>
+                </button>
+              );
+            })}
+          </nav>
 
-        {/* 2. Independently Scrollable 1:1 Film-Tab Wall (3 large columns, zero overlaid text) */}
-        <div ref={wallRef} className="film-drawer-wall">
-          {PROCESS_GROUPS.map((group) => (
+          {brandChips.length >= 2 && (
             <div
-              key={group.key}
-              ref={(el) => {
-                groupRefs.current[group.key] = el;
-              }}
-              data-process-key={group.key}
-              className="film-group-block"
+              className="film-brand-strip"
+              role="group"
+              aria-label="Film Brand Filter"
+              data-no-drawer-drag="true"
             >
-              <div className="film-group-heading mono">{group.label}</div>
-              <div className="film-tab-grid">
-                {group.stocks.map((stockId) => {
-                  const s = getStockMeta(stockId);
-                  const active = selectedStock === stockId;
-                  const isFailed = Boolean(failedTabs[stockId]);
-                  return (
-                    <button
-                      key={stockId}
-                      type="button"
-                      className={`film-tab-tile ${active ? "is-selected" : ""}`}
-                      onClick={() => handleSelectStock(stockId)}
-                      aria-label={s.displayName}
-                      aria-pressed={active}
-                    >
-                      <div className="film-tab-box">
-                        {isFailed ? (
-                          <div className="film-tab-fallback">
-                            <span className="film-tab-brand mono">
-                              {s.brand.toUpperCase()}
-                              {s.emulsionCode ? ` · ${s.emulsionCode}` : ""}
-                            </span>
-                            <span className="film-tab-name mono">
-                              {s.shortName.toUpperCase()}
-                            </span>
-                          </div>
-                        ) : (
-                          <img
-                            src={`/film-tabs/${stockId}.webp`}
-                            alt={s.shortName}
-                            className="film-tab-img"
-                            loading="lazy"
-                            draggable={false}
-                            onError={() =>
-                              setFailedTabs((prev) =>
-                                prev[stockId] ? prev : { ...prev, [stockId]: true }
-                              )
-                            }
-                          />
-                        )}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+              <button
+                type="button"
+                className={`film-brand-chip mono ${activeBrand === "ALL" ? "is-active" : ""}`}
+                onClick={() => handleBrandChange("ALL")}
+                aria-pressed={activeBrand === "ALL"}
+              >
+                <span>ALL</span>
+                <span className="film-brand-count">{activeGroup.stocks.length}</span>
+              </button>
+              {brandChips.map(({ brand, count }) => {
+                const isActive = activeBrand === brand;
+                return (
+                  <button
+                    key={brand}
+                    type="button"
+                    className={`film-brand-chip mono ${isActive ? "is-active" : ""}`}
+                    onClick={() => handleBrandChange(brand)}
+                    aria-pressed={isActive}
+                  >
+                    <span>{brand}</span>
+                    <span className="film-brand-count">{count}</span>
+                  </button>
+                );
+              })}
             </div>
-          ))}
+          )}
+        </div>
+
+        {/* 2. Scrollable 3D Canister Specimen Tray */}
+        <div ref={wallRef} className="film-drawer-wall">
+          <div className="film-specimen-grid">
+            {visibleStocks.map((stockId) => {
+              const s = getStockMeta(stockId);
+              const active = selectedStock === stockId;
+              const isFailed = Boolean(failedCanisters[stockId]);
+              const { microBadge, isTungsten, subLabel } = getSpecimenPresentation(s);
+              return (
+                <button
+                  key={stockId}
+                  ref={active ? selectedTileRef : null}
+                  type="button"
+                  data-testid={`film-specimen-${stockId}`}
+                  className={`film-specimen-tile ${active ? "is-selected" : ""}`}
+                  onClick={() => handleSelectStock(stockId)}
+                  aria-label={s.displayName}
+                  aria-pressed={active}
+                >
+                  <span className="film-specimen-pilot" aria-hidden="true" />
+                  {microBadge && (
+                    <span
+                      className={`film-specimen-badge mono ${isTungsten ? "is-tungsten" : ""}`}
+                      aria-hidden="true"
+                    >
+                      {microBadge}
+                    </span>
+                  )}
+
+                  <div className="film-specimen-stage" aria-hidden="true">
+                    <span className="film-specimen-shadow" />
+                    <img
+                      src={isFailed ? UNEXPOSED_CANISTER_THUMB : s.canisterThumbImage}
+                      alt=""
+                      className="film-specimen-canister"
+                      loading="lazy"
+                      draggable={false}
+                      onError={() =>
+                        setFailedCanisters((prev) =>
+                          prev[stockId] ? prev : { ...prev, [stockId]: true }
+                        )
+                      }
+                    />
+                  </div>
+
+                  <div className="film-specimen-plate">
+                    <span className="film-specimen-name mono">{s.shortName.toUpperCase()}</span>
+                    <span className="film-specimen-brand mono">{subLabel}</span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* 3. Permanently Pinned Anodized Aluminum Control Deck */}
@@ -715,7 +796,11 @@ export function FilmStockDrawer({
           >
             {mode === "dev" ? <IconDevTank size={16} /> : <IconReRoll size={16} />}
             <span>
-              {busy ? (mode === "dev" ? "DEV..." : "RE-ROLL...") : mode === "dev" ? "DEV" : "RE-ROLL"}
+              {busy
+                ? mode === "dev"
+                  ? "DEV..."
+                  : "RE-ROLL..."
+                : `${mode === "dev" ? "DEV" : "RE-ROLL"} · ${meta.shortName.toUpperCase()}`}
             </span>
           </button>
         </div>
