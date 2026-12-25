@@ -23,6 +23,7 @@ import tempfile
 from collections import deque
 from pathlib import Path
 
+import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -40,6 +41,49 @@ WORK_W, WORK_H = 1320, 1680
 OUT_W, OUT_H = 660, 840
 THUMB_W, THUMB_H = 160, 204
 TARGET_BOT_Y_WORK = 1615  # maps to bottom row 807 (exclusive bbox bottom 808) at 660x840
+
+# Mapping of user-supplied New Version white-studio JPEGs to canonical (id, is_bonus_shell).
+NEW_VERSION_IMPORT_MAP: dict[str, tuple[str, bool]] = {
+    "Gemini_Generated_Image_new canister.jpeg": ("unexposed_black", False),
+    "Gemini_Generated_Image_CineStill 50D.jpeg": ("cinestill_50d", False),
+    "Gemini_Generated_Image_CineStill400D.jpeg": ("cinestill_400d", False),
+    "Gemini_Generated_Image_CineStill 800T.jpeg": ("cinestill_800t", False),
+    "Gemini_Generated_Image_Ektar100.jpeg": ("kodak_ektar_100", False),
+    "Gemini_Generated_Image_FUJI C200.jpeg": ("fuji_c200", False),
+    "Gemini_Generated_Image_Fuji ACROS100.jpeg": ("fuji_acros_100_ii", False),
+    "Gemini_Generated_Image_Gold200.jpeg": ("kodak_gold_200", False),
+    "Gemini_Generated_Image_Ilford Delta3200.jpeg": ("ilford_delta_3200", False),
+    "Gemini_Generated_Image_Ilford FP4.jpeg": ("ilford_fp4_plus", False),
+    "Gemini_Generated_Image_Ilford HP5 Plus.jpeg": ("ilford_hp5_plus", False),
+    "Gemini_Generated_Image_Kodak 400TX.jpeg": ("kodak_trix_400", False),
+    "Gemini_Generated_Image_Kodak 5203.jpeg": ("kodak_vision3_50d", False),
+    "Gemini_Generated_Image_Kodak 5207.jpeg": ("kodak_vision3_250d", False),
+    "Gemini_Generated_Image_Kodak 5213.jpeg": ("kodak_vision3_200t", False),
+    "Gemini_Generated_Image_Kodak 5219.jpeg": ("kodak_vision3_500t", False),
+    "Gemini_Generated_Image_Kodak DoubleX 5222.jpeg": ("kodak_double_x_5222", False),
+    "Gemini_Generated_Image_Kodak E100.jpeg": ("kodak_ektachrome_e100", False),
+    "Gemini_Generated_Image_Kodak TMax100.jpeg": ("kodak_tmax_100", False),
+    "Gemini_Generated_Image_Phoenix200.jpeg": ("harman_phoenix_200", False),
+    "Gemini_Generated_Image_Portra160.jpeg": ("kodak_portra_160", False),
+    "Gemini_Generated_Image_Portra400.jpeg": ("kodak_portra_400", False),
+    "Gemini_Generated_Image_Portra800.jpeg": ("kodak_portra_800", False),
+    "Gemini_Generated_Image_Pro400H.jpeg": ("fuji_pro_400h", False),
+    "Gemini_Generated_Image_Provia100F.jpeg": ("fuji_provia_100f", False),
+    "Gemini_Generated_Image_UltraMax400.jpeg": ("kodak_ultramax_400", False),
+    "Gemini_Generated_Image_Velvia50.jpeg": ("fuji_velvia_50", False),
+    "Gemini_Generated_Image_Velvia100.jpeg": ("fuji_velvia_100", False),
+    "Gemini_Generated_Image_Aerocolor2460.jpeg": ("kodak_aerocolor_iv_2460", False),
+    "Gemini_Generated_Image_Xtra400.jpeg": ("fuji_superia_xtra_400", False),
+    # 8 bonus donor shells -> frontend/public/canisters/shells/
+    "Gemini_Generated_Image_AgfaPhoto Vista Plus 200.jpeg": ("agfa_vista_plus_200", True),
+    "Gemini_Generated_Image_Fujichrome Provia 400X.jpeg": ("fuji_provia_400x", True),
+    "Gemini_Generated_Image_Fujifilm Industrial 100 (業務用 100).jpeg": ("fuji_industrial_100", True),
+    "Gemini_Generated_Image_Fujifilm Natura 1600.jpeg": ("fuji_natura_1600", True),
+    "Gemini_Generated_Image_Fujifilm Neopan 400 Presto.jpeg": ("fuji_neopan_400_presto", True),
+    "Gemini_Generated_Image_Fujifilm Superia Premium 400.jpeg": ("fuji_superia_premium_400", True),
+    "Gemini_Generated_Image_Kodak ColorPlus 200.jpeg": ("kodak_colorplus_200", True),
+    "Gemini_Generated_Image_Kodak Kodachrome 64.jpeg": ("kodak_kodachrome_64", True),
+}
 
 
 def _hex_to_rgb(hex_str: str) -> tuple[int, int, int]:
@@ -338,13 +382,293 @@ def _decontaminate_checkerboard_fringe(
     return out_rgba
 
 
+def _fill_enclosed_holes(alpha_hard: Image.Image) -> Image.Image:
+    """Fill any transparent holes strictly enclosed inside the foreground silhouette."""
+    w, h = alpha_hard.size
+    raw = bytearray(alpha_hard.tobytes())
+    # Exterior candidates: alpha == 0
+    cand = bytearray(1 if v == 0 else 0 for v in raw)
+    q: deque[tuple[int, int]] = deque()
+    for x in range(w):
+        if cand[x] == 1:
+            q.append((x, 0))
+        if cand[(h - 1) * w + x] == 1:
+            q.append((x, h - 1))
+    for y in range(1, h - 1):
+        if cand[y * w] == 1:
+            q.append((0, y))
+        if cand[y * w + (w - 1)] == 1:
+            q.append((w - 1, y))
+    while q:
+        sx, sy = q.popleft()
+        off = sy * w
+        if cand[off + sx] != 1:
+            continue
+        lx = sx
+        while lx > 0 and cand[off + lx - 1] == 1:
+            lx -= 1
+        rx = sx
+        while rx + 1 < w and cand[off + rx + 1] == 1:
+            rx += 1
+        cand[off + lx : off + rx + 1] = b"\x02" * (rx - lx + 1)
+        for ny in (sy - 1, sy + 1):
+            if 0 <= ny < h:
+                noff = ny * w
+                p = noff + lx
+                end_p = noff + rx + 1
+                while p < end_p:
+                    hit = cand.find(1, p, end_p)
+                    if hit < 0:
+                        break
+                    q.append((hit - noff, ny))
+                    nxt0 = cand.find(0, hit + 1, end_p)
+                    nxt2 = cand.find(2, hit + 1, end_p)
+                    if nxt0 < 0 and nxt2 < 0:
+                        break
+                    if nxt0 < 0:
+                        p = nxt2 + 1
+                    elif nxt2 < 0:
+                        p = nxt0 + 1
+                    else:
+                        p = min(nxt0, nxt2) + 1
+    # Anything not reached from border (0 or 1) becomes solid foreground (255)
+    return Image.frombytes("L", (w, h), bytes(0 if v == 2 else 255 for v in cand))
+
+
+def _fit_white_studio_right_wall(
+    arr: np.ndarray,
+    luma: np.ndarray,
+    y_top: int,
+    y_bot: int,
+) -> tuple[float, float, int, int]:
+    """Fit straight tapered cylinder right wall x = m*y + b using cap notches & edge jumps."""
+    h, w = luma.shape
+    bh = y_bot - y_top + 1
+    y_start = max(0, y_top + int(bh * 0.195))
+    y_end = min(h - 1, y_top + int(bh * 0.835))
+
+    # Coarse upper anchor from top black cap overhang edge
+    cap_band = luma[y_top + int(bh * 0.11) : y_top + int(bh * 0.155), :]
+    cap_rs = []
+    for row in cap_band:
+        idx = np.where(row < 220)[0]
+        if idx.size >= 10 and idx[-1] > w * 0.55:
+            cap_rs.append(float(idx[-1]))
+    coarse_r = float(np.median(cap_rs)) if cap_rs else w * 0.78
+
+    # Measure rightmost non-white cylinder pixel across mid rows inside width-proportional band
+    scale_w = w / 1790.0
+    x_lo = max(0, int(coarse_r - max(12, 45 * scale_w)))
+    x_hi = min(w - 1, int(coarse_r + max(2, 4 * scale_w)))
+    min_wall_in = max(2, int(round(6 * scale_w)))
+    max_wall_in = max(12, int(round(36 * scale_w)))
+    inlier_tol = max(1.5, 2.5 * scale_w)
+    bg_off = max(4, int(round(8 * scale_w)))
+    sample_ys = np.linspace(y_start, y_end, num=37, dtype=int)
+    pts_y: list[float] = []
+    pts_x: list[float] = []
+    for sy in sample_ys:
+        row_l = luma[sy, x_lo : x_hi + 1]
+        # Background on the right edge is >=244; white labels sit around 226-234.
+        # Look for the rightmost pixel significantly darker than the outer white band.
+        bg_sample_x0 = min(w - max(6, int(20 * scale_w)), x_hi + bg_off)
+        bg_ref = float(np.median(luma[sy, bg_sample_x0 : w - 2]))
+        thresh = min(240.0, bg_ref - 9.0)
+        hits = np.where(row_l < thresh)[0]
+        if hits.size > 0:
+            rx = x_lo + int(hits[-1])
+            # Reject outliers caused by stray shadows or missing white wall
+            if coarse_r - max_wall_in <= rx <= coarse_r - min_wall_in:
+                pts_y.append(float(sy))
+                pts_x.append(float(rx))
+
+    if len(pts_y) >= 8:
+        # Robust linear fit (two-pass median trim around OLS)
+        ys_arr = np.array(pts_y, dtype=np.float64)
+        xs_arr = np.array(pts_x, dtype=np.float64)
+        m, b = np.polyfit(ys_arr, xs_arr, 1)
+        resid = xs_arr - (m * ys_arr + b)
+        med = float(np.median(resid))
+        inliers = np.abs(resid - med) <= inlier_tol
+        if inliers.sum() >= 6:
+            m, b = np.polyfit(ys_arr[inliers], xs_arr[inliers], 1)
+        # Guard against impossible slope (real cylinders taper gently -0.008..+0.004)
+        if not (-0.015 <= m <= 0.010):
+            m = -0.0045
+            b = float(np.median(xs_arr)) - m * float(np.median(ys_arr))
+    else:
+        m = -0.0045
+        b = (coarse_r - max(6.0, 18.0 * scale_w)) - m * (y_top + bh * 0.25)
+
+    return float(m), float(b), y_start, y_end
+
+
+def _matte_white_studio_canister(rgb_img: Image.Image) -> Image.Image:
+    """Pixel-exact matting for pure-white studio 35mm canister JPEGs with baked floor shadows.
+
+    1. Anchors top/bottom dark caps and fits the straight tapered right cylinder wall so
+       white/cream labels (HP5 Plus, FP4, T-Max, Industrial 100, Kodachrome 64) never leak.
+    2. Strips baked light-gray studio floor shadow beneath/around the bottom black cap.
+    3. Un-premultiplies white boundary fringe & replaces dark-edge bleed with true interior RGB.
+    """
+    arr = np.asarray(rgb_img.convert("RGB"), dtype=np.float32)
+    h, w, _ = arr.shape
+    luma = 0.299 * arr[:, :, 0] + 0.587 * arr[:, :, 1] + 0.114 * arr[:, :, 2]
+    mn = arr.min(axis=2)
+    mx = arr.max(axis=2)
+    chroma = mx - mn
+
+    # 1. Detect vertical dark bounds (immune to light-gray studio shadows)
+    scale_w = w / 1790.0
+    min_dark_cols = max(8, int(round(20 * scale_w)))
+    cap_protrude_max = max(8, int(round(24 * scale_w)))
+    dark_rows = (luma < 120.0).sum(axis=1) >= min_dark_cols
+    ys = np.where(dark_rows)[0]
+    if ys.size < 100:
+        # Fallback if image doesn't match expected dark-cap structure
+        cand = (mn >= 232.0) & (chroma <= 16.0)
+        alpha_hard = _border_flood_fill_mask(bytearray(cand.astype(np.uint8).tobytes()), w, h)
+        return _decontaminate_checkerboard_fringe(rgb_img.convert("RGB"), alpha_hard)
+
+    y_top, y_bot = int(ys[0]), int(ys[-1])
+    bh = y_bot - y_top + 1
+
+    # 2. Fit exact straight tapered cylinder right wall line
+    wall_m, wall_b, y_wall_start, y_wall_end = _fit_white_studio_right_wall(arr, luma, y_top, y_bot)
+
+    # 3. Build candidate background mask (vectorized & hole-proof for white/cream labels)
+    # Base pure-white studio background
+    cand = (mn >= 239.0) & (chroma <= 10.0)
+    # Also mark faint upper studio wall gradient only where very bright and neutral
+    shadow_y0 = max(0, y_top + int(bh * 0.835))
+    cand[:shadow_y0, :] |= (mn[:shadow_y0, :] >= 242.0) & (chroma[:shadow_y0, :] <= 8.0)
+
+    # Aggressive gray floor-shadow stripping in the bottom band (luma >= 142, low chroma)
+    cand[shadow_y0:, :] |= (luma[shadow_y0:, :] >= 142.0) & (chroma[shadow_y0:, :] <= 18.0)
+    if y_bot + 1 < h:
+        cand[y_bot + 1 :, :] = True
+
+    # Protect the entire solid cylinder interior between left dark edge (velvet/cap) and right wall
+    # down to the bottom cap curvature (~0.895*bh). This guarantees white bands (HP5 Plus, FP4,
+    # Delta 3200, T-Max, Industrial 100, Kodachrome 64) can NEVER be sliced horizontally or leak!
+    y_cyl_protect_end = min(h - 1, y_top + int(bh * 0.895))
+    for y in range(y_wall_start, y_cyl_protect_end + 1):
+        xr_wall = int(round(wall_m * y + wall_b))
+        # Left outer dark boundary (velvet lip or cap rim)
+        left_dark = np.where(luma[y, : w // 2] < 130.0)[0]
+        xl_safe = int(left_dark[0]) if left_dark.size > 0 else int(w * 0.22)
+        # Right outer boundary: fitted wall, or wider dark bottom cap rim once cap protrudes
+        right_dark = np.where(luma[y, w // 2 :] < 120.0)[0]
+        xr_dark = (w // 2 + int(right_dark[-1])) if right_dark.size > 0 else xr_wall
+        # Note: in the label-only zone, ignore stray shadows; cap rim protrudes at most ~20px past wall
+        xr_safe = xr_wall
+        if y >= shadow_y0 and xr_wall < xr_dark <= xr_wall + cap_protrude_max:
+            xr_safe = xr_dark
+        if 2 <= xl_safe < xr_safe < w - 2:
+            # Entire interior span is strictly solid canister foreground
+            cand[y, xl_safe : xr_safe + 1] = False
+            # Exterior right of the wall/cap (allowing 1px AA margin) is background
+            if y <= y_wall_end and xr_wall + 2 < w and xr_safe == xr_wall:
+                cand[y, xr_wall + 2 :] = True
+
+    # Bottom curved cap band (below 0.895*bh): protect everything strictly between outer dark
+    # left & right edges of the solid black steel cap (handles curved bottom smile + rim cleanly).
+    for y in range(y_cyl_protect_end + 1, min(h, y_bot + 1)):
+        left_dark = np.where(luma[y, : w // 2] < 128.0)[0]
+        right_dark = np.where(luma[y, w // 2 :] < 128.0)[0]
+        if left_dark.size > 0 and right_dark.size > 0:
+            xl = int(left_dark[0])
+            xr = w // 2 + int(right_dark[-1])
+            if xr > xl + min_dark_cols:
+                cand[y, xl : xr + 1] = False
+
+    alpha_hard = _border_flood_fill_mask(bytearray(cand.astype(np.uint8).tobytes()), w, h)
+    alpha_hard = _fill_enclosed_holes(alpha_hard)
+
+    # Trim any tiny stray cap/shadow nubs strictly below y_bot
+    a_arr = np.array(alpha_hard, dtype=np.uint8)
+    if y_bot + 1 < h:
+        a_arr[y_bot + 1 :, :] = 0
+    alpha_hard = Image.fromarray(a_arr, mode="L")
+
+    # 4. Crisp 2px outer anti-aliasing + mathematical white-background RGB decontamination
+    eroded = np.asarray(alpha_hard.filter(ImageFilter.MinFilter(5)), dtype=np.uint8)
+    ext_dil = np.asarray(ImageChops.invert(alpha_hard).filter(ImageFilter.MaxFilter(5)), dtype=np.uint8)
+    hard_np = a_arr
+
+    rgb_out = arr.copy()
+    alpha_out = a_arr.astype(np.float32)
+
+    # Sample corner background reference (usually ~255)
+    bg_luma_default = float(np.median([luma[4, 4], luma[4, w - 5], luma[20, 4], luma[20, w - 5]]))
+
+    fringe_ys, fringe_xs = np.where((hard_np > 0) & (eroded == 0) & (ext_dil > 0))
+    for fy, fx in zip(fringe_ys.tolist(), fringe_xs.tolist()):
+        y0, y1 = max(0, fy - 3), min(h, fy + 4)
+        x0, x1 = max(0, fx - 3), min(w, fx + 4)
+        fg_mask = eroded[y0:y1, x0:x1] > 0
+        if not np.any(fg_mask):
+            fg_mask = hard_np[y0:y1, x0:x1] > 0
+        bg_mask = hard_np[y0:y1, x0:x1] == 0
+        if not np.any(fg_mask):
+            continue
+
+        fg_rgb = arr[y0:y1, x0:x1][fg_mask].mean(axis=0)
+        fg_l = 0.299 * fg_rgb[0] + 0.587 * fg_rgb[1] + 0.114 * fg_rgb[2]
+        if np.any(bg_mask):
+            bg_rgb = arr[y0:y1, x0:x1][bg_mask].mean(axis=0)
+            bg_l = 0.299 * bg_rgb[0] + 0.587 * bg_rgb[1] + 0.114 * bg_rgb[2]
+        else:
+            bg_rgb = np.array([bg_luma_default, bg_luma_default, bg_luma_default], dtype=np.float32)
+            bg_l = bg_luma_default
+
+        obs = arr[fy, fx]
+        obs_l = luma[fy, fx]
+        obs_c = chroma[fy, fx]
+
+        # On bright white wall edges, keep crisp solid alpha right up to the fitted wall
+        # so the white label doesn't turn semi-transparent.
+        if y_wall_start <= fy <= y_wall_end and abs(fx - (wall_m * fy + wall_b)) <= 1.8 and fg_l >= 185.0:
+            # Slight sub-pixel anti-aliasing on exact outer wall column
+            if obs_l >= bg_l - 6.0 and obs_c <= 8.0:
+                alpha_out[fy, fx] = 0.0
+            else:
+                alpha_out[fy, fx] = 255.0
+            continue
+
+        # Standard matte un-premultiply for dark/colored silhouette edges against bright studio bg
+        if bg_l > fg_l + 24.0 and obs_l > fg_l + 10.0 and obs_c <= 28.0:
+            a = (bg_l - obs_l) / (bg_l - fg_l)
+            a = float(max(0.0, min(1.0, a)))
+            if a <= 0.10:
+                alpha_out[fy, fx] = 0.0
+            else:
+                alpha_out[fy, fx] = a * 255.0
+                if a < 0.85:
+                    # Un-premultiply and blend safely toward clean interior foreground color
+                    unpre = np.clip((obs - (1.0 - a) * bg_rgb) / max(a, 0.20), 0.0, 255.0)
+                    w_fg = float(min(1.0, max(0.35, 1.0 - a)))
+                    rgb_out[fy, fx] = unpre * (1.0 - w_fg) + fg_rgb * w_fg
+        elif bg_l > obs_l + 12.0 and obs_l >= 185.0 and obs_c <= 14.0 and fg_l < 140.0:
+            # Bright stray halo clinging to black cap / velvet -> clear completely
+            alpha_out[fy, fx] = 0.0
+
+    # Mild 0.4px smoothing strictly on the outermost alpha pixel? Keep razor sharp at 1790x2240
+    # since Lanczos downscale to 660x840 already yields silky sub-pixel AA!
+    out_rgb = Image.fromarray(np.clip(np.round(rgb_out), 0, 255).astype(np.uint8), mode="RGB")
+    out_alpha = Image.fromarray(np.clip(np.round(alpha_out), 0, 255).astype(np.uint8), mode="L")
+    out_rgba = out_rgb.convert("RGBA")
+    out_rgba.putalpha(out_alpha)
+    return out_rgba
+
+
 def matte_canister_image(
     src_img: Image.Image,
     *,
     bg_rgb: tuple[int, int, int] = (13, 13, 15),
     bg_tolerance: float = 18.0,
 ) -> Image.Image:
-    """Remove solid dark or fake-checkerboard background via flood-fill + fringe decontamination."""
+    """Remove solid dark, pure-white studio, or fake-checkerboard background + decontaminate fringe."""
     rgba = src_img.convert("RGBA")
     if _has_transparent_corners(rgba):
         cleaned_a = _keep_primary_component(rgba.getchannel("A"))
@@ -370,6 +694,8 @@ def matte_canister_image(
         return _decontaminate_checkerboard_fringe(rgb, alpha_hard)
 
     effective_bg = _sample_corner_bg_rgb(rgb, bg_rgb)
+    if (effective_bg[0] + effective_bg[1] + effective_bg[2]) / 3.0 >= 232.0:
+        return _matte_white_studio_canister(rgb)
 
     diff = ImageChops.difference(rgb, Image.new("RGB", (w, h), effective_bg))
     r_d, g_d, b_d = diff.split()
@@ -615,45 +941,76 @@ def _straighten_canister_sidewalls(rgba_img: Image.Image) -> Image.Image:
 def _apply_darkroom_edge_wrap(
     master: Image.Image,
     ambient_rgb: tuple[int, int, int] = (18, 16, 14),
+    *,
+    cylindrical_falloff: bool = True,
 ) -> Image.Image:
-    """Melt bright/mid-gray studio cutout fringes into warm darkroom ambient along a 2-3px rim."""
-    w, h = master.size
+    """Melt bright studio cutout fringes into warm darkroom ambient and softly wrap side edges."""
+    arr = np.asarray(master.convert("RGBA"), dtype=np.float32)
     alpha = master.getchannel("A")
-    # Erode inward ~3px and blur to build smooth 0..1 rim weight (1 at silhouette edge, 0 inside)
-    inner = alpha.filter(ImageFilter.MinFilter(7)).filter(ImageFilter.GaussianBlur(radius=2.2))
+    a_np = np.asarray(alpha, dtype=np.float32)
 
-    rgb_bytes = bytearray(master.convert("RGB").tobytes())
-    a_bytes = alpha.tobytes()
-    inner_bytes = inner.tobytes()
-    ar, ag, ab = ambient_rgb
+    # Erode inward ~3-4px and blur to build smooth 0..1 rim weight (1 at silhouette edge, 0 inside)
+    inner = np.asarray(
+        alpha.filter(ImageFilter.MinFilter(7)).filter(ImageFilter.GaussianBlur(radius=2.4)),
+        dtype=np.float32,
+    )
+    edge_weight = np.clip((255.0 - inner) / 255.0, 0.0, 1.0)
 
-    for idx in range(w * h):
-        a = a_bytes[idx]
-        if a == 0:
-            continue
-        edge_weight = (255 - inner_bytes[idx]) / 255.0
-        if edge_weight <= 0.02:
-            continue
-        p3 = idx * 3
-        pr = rgb_bytes[p3]
-        pg = rgb_bytes[p3 + 1]
-        pb = rgb_bytes[p3 + 2]
-        luma = (pr + pg + pb) / 3.0
-        chroma = max(pr, pg, pb) - min(pr, pg, pb)
+    rgb = arr[:, :, :3].copy()
+    luma = 0.299 * rgb[:, :, 0] + 0.587 * rgb[:, :, 1] + 0.114 * rgb[:, :, 2]
+    chroma = rgb.max(axis=2) - rgb.min(axis=2)
+    fg = a_np > 0
 
-        if luma > 95.0 and chroma < 28:
-            blend = min(0.68, 0.56 * edge_weight)
-        else:
-            blend = min(0.55, 0.44 * edge_weight)
+    # Stronger wrap on bright neutral studio-white edges to eliminate sticker/paper cutout feel
+    is_bright_neutral = (luma > 125.0) & (chroma < 28.0)
+    blend = np.where(
+        is_bright_neutral,
+        np.minimum(0.76, 0.68 * edge_weight),
+        np.minimum(0.56, 0.45 * edge_weight),
+    )
+    blend = np.where(fg & (edge_weight > 0.02), blend, 0.0)
 
-        inv = 1.0 - blend
-        rgb_bytes[p3] = round(pr * inv + ar * blend)
-        rgb_bytes[p3 + 1] = round(pg * inv + ag * blend)
-        rgb_bytes[p3 + 2] = round(pb * inv + ab * blend)
+    amb = np.array(ambient_rgb, dtype=np.float32)
+    inv = (1.0 - blend)[:, :, None]
+    rgb = rgb * inv + amb[None, None, :] * blend[:, :, None]
 
-    out = Image.frombytes("RGB", (w, h), bytes(rgb_bytes)).convert("RGBA")
+    # Subtle physical cylindrical rim shading along the outermost ~6% left/right body edges
+    # so white-studio bounce reflections settle naturally into darkroom lighting.
+    if cylindrical_falloff:
+        h, w = a_np.shape
+        # Estimate canister main horizontal span row-by-row for accurate edge distance
+        # Use alpha erosion with larger kernel horizontally (approx 16px = ~4.5% of cylinder width)
+        alpha_wide_inner = np.asarray(
+            alpha.filter(ImageFilter.MinFilter(19)).filter(ImageFilter.GaussianBlur(radius=8.0)),
+            dtype=np.float32,
+        )
+        rim_band = np.clip((255.0 - alpha_wide_inner) / 255.0, 0.0, 1.0)
+        # Apply gentle warm shadow wrap ONLY on bright/mid regions (don't crush black caps/velvet)
+        shade_strength = np.where(luma > 75.0, 0.26 * rim_band, 0.08 * rim_band)
+        # Slightly stronger on the bottom third where the canister approaches the dark shelf
+        y_grad = np.linspace(0.75, 1.25, h, dtype=np.float32)[:, None]
+        shade = np.clip(shade_strength * y_grad, 0.0, 0.34)
+        shade = np.where(fg, shade, 0.0)
+        rgb = rgb * (1.0 - shade[:, :, None]) + amb[None, None, :] * shade[:, :, None]
+
+    out_rgb = Image.fromarray(np.clip(np.round(rgb), 0, 255).astype(np.uint8), mode="RGB")
+    out = out_rgb.convert("RGBA")
     out.putalpha(alpha)
     return out
+
+
+def _enhance_matte_black_unexposed(master: Image.Image) -> Image.Image:
+    """Subtly lift specular mid-highlights on the matte-black blank canister for dark-shelf legibility."""
+    arr = np.asarray(master.convert("RGBA"), dtype=np.float32)
+    rgb = arr[:, :, :3] / 255.0
+    a = arr[:, :, 3]
+    fg = a > 0
+    # Smooth S-lift focused on mid-dark metallic bevels (keeps deep shadow black rich)
+    lifted = np.power(np.clip(rgb, 0.0, 1.0), 0.78) * 1.06 + 0.025
+    out_rgb = np.where(fg[:, :, None], np.clip(lifted * 255.0, 0.0, 255.0), arr[:, :, :3])
+    res = Image.fromarray(np.round(out_rgb).astype(np.uint8), mode="RGB").convert("RGBA")
+    res.putalpha(master.getchannel("A"))
+    return res
 
 
 def normalize_canister(
@@ -665,6 +1022,7 @@ def normalize_canister(
     center_x_ratio: float = 0.47,
     target_bot_y_work: int = TARGET_BOT_Y_WORK,
     tone_factor: float = 1.0,
+    is_unexposed_matte_black: bool = False,
 ) -> tuple[Image.Image, Image.Image, Image.Image, dict[str, float]]:
     """Matte, height-normalize, and 0px bottom-align a canister image, returning work/master/thumb RGBA."""
     src_rgba = src_img.convert("RGBA")
@@ -707,8 +1065,10 @@ def normalize_canister(
         canvas = _apply_tone_scale(canvas, tone_factor)
 
     master = canvas.resize((OUT_W, OUT_H), Image.Resampling.LANCZOS)
+    if is_unexposed_matte_black and is_bright_studio_bg:
+        master = _enhance_matte_black_unexposed(master)
     if is_bright_studio_bg:
-        master = _apply_darkroom_edge_wrap(master)
+        master = _apply_darkroom_edge_wrap(master, cylindrical_falloff=not is_unexposed_matte_black)
     thumb = master.resize((THUMB_W, THUMB_H), Image.Resampling.LANCZOS)
 
     _, m_y_bot, m_body_h, m_body_cx, _ = measure_canister_geometry(master)
@@ -727,21 +1087,23 @@ def render_review_collage(
     stock_ids: list[str],
     out_dir: Path,
     review_path: Path,
+    *,
+    title: str | None = None,
 ) -> Path:
-    """Render Gate 3 review collage: 4x7 drying-cabinet shelf view + 5x6 shadowbox simulation."""
+    """Render Gate 3 review collage: drying-cabinet shelf view + 5x6 shadowbox simulation."""
     f_title = _load_font(D_DIN_BOLD, 22)
     f_sub = _load_font(D_DIN_REG, 14)
     f_lbl = _load_font(D_DIN_REG, 12)
 
-    # Left panel: 7 cols x 4 rows drying cabinet simulation (each cell 180x236)
-    cols_s, rows_s = 7, 4
+    cols_s = 6 if len(stock_ids) > 12 else min(4, max(1, len(stock_ids)))
+    rows_s = max(1, (len(stock_ids) + cols_s - 1) // cols_s)
     cell_w, cell_h = 176, 224
     shelf_h = 18
     left_w = 40 + cols_s * cell_w + (cols_s - 1) * 10 + 40
     left_h = 90 + rows_s * (cell_h + shelf_h + 24) + 30
 
     # Right panel: 5x6 shadowbox simulation
-    sb_cols, sb_rows = 5, 6
+    sb_cols, sb_rows = 5, max(2, (len(stock_ids) + 4) // 5)
     sb_cell_w, sb_cell_h = 104, 134
     right_w = 48 + sb_cols * sb_cell_w + 48
     total_w = left_w + right_w + 24
@@ -752,7 +1114,7 @@ def render_review_collage(
 
     draw.text(
         (32, 22),
-        f"ADR-015 v4 GATE 3 · 28 CANISTER NORMALIZATION & 5x6 SHADOWBOX REVIEW ({len(stock_ids)} ITEMS)",
+        title or f"CANISTER NORMALIZATION & SHADOWBOX REVIEW ({len(stock_ids)} ITEMS)",
         fill=(242, 240, 235),
         font=f_title,
     )
@@ -764,7 +1126,7 @@ def render_review_collage(
     )
 
     thumbs_dir = out_dir / "thumbs"
-    for idx, stock_id in enumerate(stock_ids[:28]):
+    for idx, stock_id in enumerate(stock_ids):
         r = idx // cols_s
         c = idx % cols_s
         x0 = 32 + c * (cell_w + 10)
@@ -781,7 +1143,7 @@ def render_review_collage(
             # Amber dashed reference line right at baseline
             for dx in range(0, cell_w, 8):
                 draw.line([(x0 + dx, base_y), (x0 + dx + 3, base_y)], fill=(217, 138, 43), width=1)
-            draw.text((x0 + 4, base_y + shelf_h + 4), stock_id[:22], fill=(158, 155, 147), font=f_lbl)
+            draw.text((x0 + 4, base_y + shelf_h + 4), stock_id[:24], fill=(158, 155, 147), font=f_lbl)
 
     # 5x6 Shadowbox frame on right
     sb_x0 = left_w + 16
@@ -811,6 +1173,158 @@ def render_review_collage(
     review_path.parent.mkdir(parents=True, exist_ok=True)
     sheet.save(review_path, format="PNG")
     return review_path
+
+
+def render_edge_zoom_audit(
+    items: list[tuple[str, Path]],
+    out_path: Path,
+) -> Path:
+    """Render 300%-zoom darkroom (#0D0D0F) inspection crops of left velvet, right wall, and bottom cap."""
+    f_title = _load_font(D_DIN_BOLD, 20)
+    f_lbl = _load_font(D_DIN_REG, 13)
+    crop_w, crop_h = 90, 90
+    zoom = 3
+    zw, zh = crop_w * zoom, crop_h * zoom
+    pad = 16
+    row_h = zh + 34
+    header_h = 58
+    total_w = pad + 3 * (zw + pad)
+    total_h = header_h + len(items) * row_h + pad
+    sheet = Image.new("RGB", (total_w, total_h), (13, 13, 15))
+    draw = ImageDraw.Draw(sheet)
+    draw.text(
+        (pad, 16),
+        "300% DARKROOM EDGE AUDIT (#0D0D0F): LEFT VELVET · RIGHT WALL · BOTTOM CAP BASELINE (y=807)",
+        fill=(242, 240, 235),
+        font=f_title,
+    )
+    for r_idx, (sid, path) in enumerate(items):
+        if not path.exists():
+            continue
+        im = Image.open(path).convert("RGBA")
+        bg = Image.new("RGB", im.size, (13, 13, 15))
+        bg.paste(im, (0, 0), mask=im.getchannel("A"))
+        y0 = header_h + r_idx * row_h
+        crops = [
+            ("LEFT VELVET", (95, 390, 95 + crop_w, 390 + crop_h)),
+            ("RIGHT WALL", (460, 390, 460 + crop_w, 390 + crop_h)),
+            ("BOTTOM CAP", (295, 735, 295 + crop_w, 735 + crop_h)),
+        ]
+        for c_idx, (clabel, box) in enumerate(crops):
+            x0 = pad + c_idx * (zw + pad)
+            zoomed = bg.crop(box).resize((zw, zh), Image.Resampling.NEAREST)
+            sheet.paste(zoomed, (x0, y0 + 20))
+            if c_idx == 2:
+                # Draw amber hairline at y=807 inside the zoomed crop
+                line_y = y0 + 20 + (807 - box[1]) * zoom + zoom - 1
+                draw.line([(x0, line_y), (x0 + zw, line_y)], fill=(217, 138, 43), width=1)
+            draw.rectangle([x0, y0 + 20, x0 + zw, y0 + 20 + zh], outline=(55, 50, 44), width=1)
+            draw.text((x0, y0 + 2), f"{sid} · {clabel}", fill=(180, 170, 154), font=f_lbl)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    sheet.save(out_path, format="PNG")
+    return out_path
+
+
+def run_import_dir(
+    *,
+    import_dir: Path,
+    out_dir: Path,
+    shells_out_dir: Path,
+    body_height_ratio: float = 0.85,
+    center_x_ratio: float = 0.515,
+    tone_normalize: bool = False,
+    review_active_out: Path | None = None,
+    review_shells_out: Path | None = None,
+    edge_zoom_out: Path | None = None,
+) -> tuple[dict[str, dict[str, float]], dict[str, dict[str, float]]]:
+    """Import and normalize all mapped New Version JPEGs directly into canisters/ and canisters/shells/."""
+    loaded_active: list[tuple[str, Image.Image]] = []
+    loaded_shells: list[tuple[str, Image.Image]] = []
+    unmapped: list[str] = []
+
+    for entry in sorted(import_dir.iterdir()):
+        if not entry.is_file() or entry.suffix.lower() not in {".png", ".webp", ".jpg", ".jpeg"}:
+            continue
+        mapping = NEW_VERSION_IMPORT_MAP.get(entry.name)
+        if mapping is None:
+            unmapped.append(entry.name)
+            continue
+        sid, is_shell = mapping
+        im = Image.open(entry).convert("RGBA")
+        if is_shell:
+            loaded_shells.append((sid, im))
+        else:
+            loaded_active.append((sid, im))
+
+    if unmapped:
+        print(f"WARNING: unmapped files in {import_dir}: {unmapped}", file=sys.stderr)
+
+    # Compute optional gentle tone normalization across all non-black canisters together
+    all_loaded = loaded_active + loaded_shells
+    tone_factors: dict[str, float] = {sid: 1.0 for sid, _ in all_loaded}
+    if tone_normalize and len(all_loaded) > 1:
+        lumas = {}
+        for sid, im in all_loaded:
+            if sid == "unexposed_black":
+                continue
+            matted = matte_canister_image(im)
+            lumas[sid] = _compute_mean_luma(matted)
+        target_luma = statistics.median(lumas.values())
+        for sid, luma in lumas.items():
+            if luma > 1.0:
+                tone_factors[sid] = max(0.95, min(1.05, target_luma / luma))
+
+    def _export(items: list[tuple[str, Image.Image]], dest_dir: Path) -> dict[str, dict[str, float]]:
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        thumbs_dir = dest_dir / "thumbs"
+        thumbs_dir.mkdir(parents=True, exist_ok=True)
+        res: dict[str, dict[str, float]] = {}
+        for sid, im in items:
+            _, master, thumb, metrics = normalize_canister(
+                im,
+                body_height_ratio=body_height_ratio,
+                center_x_ratio=center_x_ratio,
+                tone_factor=tone_factors[sid],
+                is_unexposed_matte_black=(sid == "unexposed_black"),
+            )
+            master.save(dest_dir / f"{sid}.png", format="PNG", optimize=True)
+            master.save(dest_dir / f"{sid}.webp", format="WEBP", quality=92, method=6)
+            thumb.save(thumbs_dir / f"{sid}.webp", format="WEBP", quality=88, method=6)
+            res[sid] = metrics
+        return res
+
+    active_res = _export(loaded_active, out_dir)
+    shells_res = _export(loaded_shells, shells_out_dir)
+
+    if review_active_out is not None:
+        all_pal_ids = [s["stock_id"] for s in json.loads(PALETTES_PATH.read_text(encoding="utf-8"))["stocks"]]
+        render_review_collage(
+            all_pal_ids,
+            out_dir,
+            review_active_out,
+            title=f"ACTIVE CANISTERS REVIEW ({len(all_pal_ids)} ITEMS · {len(active_res)} NEW)",
+        )
+    if review_shells_out is not None:
+        shell_ids = [sid for sid, _ in loaded_shells]
+        render_review_collage(
+            shell_ids,
+            shells_out_dir,
+            review_shells_out,
+            title=f"NEWLY ACTIVATED BONUS DONOR SHELLS ({len(shell_ids)} ITEMS)",
+        )
+    if edge_zoom_out is not None:
+        audit_targets = [
+            ("ilford_hp5_plus", out_dir / "ilford_hp5_plus.png"),
+            ("ilford_fp4_plus", out_dir / "ilford_fp4_plus.png"),
+            ("ilford_delta_3200", out_dir / "ilford_delta_3200.png"),
+            ("fuji_industrial_100", shells_out_dir / "fuji_industrial_100.png"),
+            ("kodak_kodachrome_64", shells_out_dir / "kodak_kodachrome_64.png"),
+            ("kodak_vision3_250d", out_dir / "kodak_vision3_250d.png"),
+            ("unexposed_black", out_dir / "unexposed_black.png"),
+        ]
+        render_edge_zoom_audit(audit_targets, edge_zoom_out)
+
+    return active_res, shells_res
 
 
 def run_batch(
@@ -872,6 +1386,7 @@ def run_batch(
             body_height_ratio=body_height_ratio,
             center_x_ratio=center_x_ratio,
             tone_factor=tone_factors[sid],
+            is_unexposed_matte_black=(sid == "unexposed_black"),
         )
         master.save(out_dir / f"{sid}.png", format="PNG", optimize=True)
         master.save(out_dir / f"{sid}.webp", format="WEBP", quality=92, method=6)
@@ -971,9 +1486,37 @@ def run_self_test() -> None:
             f"Leader shifted center axis: leader={leader_cx}, others={cx_vals}"
         )
         assert review_path.exists()
+
+        # Synthetic white-studio white-label canister with baked gray floor shadow
+        white_img = Image.new("RGB", (1200, 1500), (255, 255, 255))
+        wd = ImageDraw.Draw(white_img)
+        # Baked gray floor shadow extending below bottom cap
+        wd.ellipse([260, 1340, 960, 1435], fill=(212, 212, 212))
+        # Black velvet left lip
+        wd.rectangle([240, 290, 310, 1290], fill=(22, 22, 24))
+        # Near-white label cylinder (232,232,232 vs 255 bg)
+        wd.rectangle([300, 280, 920, 1300], fill=(232, 232, 232))
+        # Dark circular caps positioned at realistic proportions (~10-16% & ~88-99%)
+        wd.ellipse([290, 220, 934, 345], fill=(24, 24, 26))
+        wd.ellipse([290, 1275, 934, 1385], fill=(24, 24, 26))
+        # Hollow top spool
+        wd.ellipse([490, 140, 734, 230], fill=(18, 18, 20))
+        _, w_master, _, w_metrics = normalize_canister(
+            white_img, body_height_ratio=0.85, center_x_ratio=0.515
+        )
+        assert w_metrics["master_y_bot"] == 807.0, f"White-bg y_bot mismatch: {w_metrics['master_y_bot']}"
+        assert w_master.getpixel((0, 0))[3] == 0
+        # White label interior must stay 100% opaque (no white-on-white leak)
+        assert w_master.getpixel((490, 460))[3] == 255, "White label interior leaked transparent!"
+        # Below bottom cap baseline must be fully transparent (floor shadow stripped)
+        assert w_master.getpixel((340, 816))[3] == 0, "Baked studio floor shadow was not stripped!"
+        # Top cap rim pixel must not have a bright white halo
+        cap_px = w_master.getpixel((340, 96))
+        assert cap_px[3] == 0 or (cap_px[0] + cap_px[1] + cap_px[2]) / 3.0 < 180.0
+
         print(
-            f"SELF-TEST PASSED: 4 synthetic canisters aligned at y_bot={y_bots[0]:.0f}px "
-            f"(0px delta), body_h={body_hs[0]:.0f}px, leader_cx={leader_cx:.1f}px"
+            f"SELF-TEST PASSED: 4 dark-bg + 1 white-studio white-label canister aligned "
+            f"(y_bot={y_bots[0]:.0f}px, white_y_bot={w_metrics['master_y_bot']:.0f}px, leader_cx={leader_cx:.1f}px)"
         )
 
 
@@ -982,20 +1525,45 @@ def main() -> None:
     parser.add_argument("--raw-dir", type=Path, default=None)
     parser.add_argument("--out-dir", type=Path, default=None)
     parser.add_argument("--palettes", type=Path, default=None)
+    parser.add_argument("--import-dir", type=Path, default=None, help="Import & split New Version JPEGs using canonical mapping")
     parser.add_argument("--shells", action="store_true", help="Normalize bonus donor shell assets from scratch/ai_shells_raw/")
     parser.add_argument("--skip-missing", action="store_true", help="Skip entries missing raw images without failing")
     parser.add_argument("--bg-hex", type=str, default="#0D0D0F")
     parser.add_argument("--bg-tolerance", type=float, default=18.0)
-    parser.add_argument("--body-height-ratio", type=float, default=0.72)
-    parser.add_argument("--center-x-ratio", type=float, default=0.47)
+    parser.add_argument("--body-height-ratio", type=float, default=0.85)
+    parser.add_argument("--center-x-ratio", type=float, default=0.515)
     parser.add_argument("--tone-normalize", action="store_true")
     parser.add_argument("--stocks", type=str, default="", help="Optional comma-separated stock_id filter")
     parser.add_argument("--review-out", type=Path, default=None)
+    parser.add_argument("--review-shells-out", type=Path, default=None)
+    parser.add_argument("--edge-zoom-out", type=Path, default=None)
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
 
     if args.self_test:
         run_self_test()
+        return
+
+    if args.import_dir is not None:
+        out_dir = args.out_dir or DEFAULT_OUT_DIR
+        shells_out_dir = out_dir / "shells"
+        active_res, shells_res = run_import_dir(
+            import_dir=args.import_dir,
+            out_dir=out_dir,
+            shells_out_dir=shells_out_dir,
+            body_height_ratio=args.body_height_ratio,
+            center_x_ratio=args.center_x_ratio,
+            tone_normalize=args.tone_normalize,
+            review_active_out=args.review_out,
+            review_shells_out=args.review_shells_out,
+            edge_zoom_out=args.edge_zoom_out,
+        )
+        print(f"=== ACTIVE CANISTERS ({len(active_res)}) ===")
+        for sid, m in active_res.items():
+            print(f"  {sid:26s} -> y_bot={m['master_y_bot']:.0f}, body_h={m['master_body_h']:.0f}, cx={m['master_body_cx']:.1f}")
+        print(f"=== BONUS DONOR SHELLS ({len(shells_res)}) ===")
+        for sid, m in shells_res.items():
+            print(f"  {sid:26s} -> y_bot={m['master_y_bot']:.0f}, body_h={m['master_body_h']:.0f}, cx={m['master_body_cx']:.1f}")
         return
 
     if args.shells:

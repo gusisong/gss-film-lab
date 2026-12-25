@@ -6,8 +6,8 @@
 /* Dry Cabinet & Shadowbox subtle peeled sticker corner cue (anchored cleanly on label) */
 .peel-corner-cue {
   position: absolute;
-  top: 28.5%;
-  right: 27.5%;
+  top: 27.2%;
+  right: 22.0%;
   width: 19%;
   aspect-ratio: 1 / 1;
   pointer-events: none;
@@ -22,9 +22,9 @@
 
 .shadowbox-peel-cue {
   position: absolute;
-  top: 28.5%;
-  right: 27.5%;
-  width: 18%;
+  top: 27.0%;
+  right: 22.0%;
+  width: 21%;
   aspect-ratio: 1 / 1;
   pointer-events: none;
   z-index: 3;
@@ -125,7 +125,7 @@
 .peel-spotlight-ring {
   position: absolute;
   bottom: 18px;
-  width: 58%;
+  width: 64%;
   height: 22px;
   border-radius: 50%;
   background: radial-gradient(
@@ -558,8 +558,8 @@
 .shell-silhouette-mask {
   position: absolute;
   inset: 0;
-  -webkit-mask-image: url("/canisters/thumbs/unexposed_black.webp");
-  mask-image: url("/canisters/thumbs/unexposed_black.webp");
+  -webkit-mask-image: url("/canisters/thumbs/unexposed_black.webp?v=2");
+  mask-image: url("/canisters/thumbs/unexposed_black.webp?v=2");
   -webkit-mask-size: contain;
   mask-size: contain;
   -webkit-mask-repeat: no-repeat;

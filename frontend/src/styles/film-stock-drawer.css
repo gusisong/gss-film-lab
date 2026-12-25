@@ -341,17 +341,25 @@
 
 .film-specimen-shadow {
   position: absolute;
-  bottom: 2px;
-  width: 54px;
+  bottom: 1px;
+  left: 51.2%;
+  transform: translateX(-50%);
+  width: 60px;
   height: 10px;
   border-radius: 50%;
   background: radial-gradient(
     ellipse at center,
-    rgba(0, 0, 0, 0.68) 0%,
-    rgba(0, 0, 0, 0.28) 52%,
+    rgba(0, 0, 0, 0.72) 0%,
+    rgba(0, 0, 0, 0.30) 54%,
     rgba(0, 0, 0, 0) 100%
   );
   pointer-events: none;
+  transition: transform 180ms var(--ease-mechanical), opacity 180ms var(--ease-mechanical);
+}
+
+.film-specimen-tile.is-selected .film-specimen-shadow {
+  transform: translateX(-50%) scale(0.94);
+  opacity: 0.78;
 }
 
 .film-specimen-canister {
@@ -361,6 +369,7 @@
   width: auto;
   max-width: 100%;
   object-fit: contain;
+  filter: brightness(0.89) contrast(1.04) saturate(0.92);
   display: block;
   transform: translate3d(0, 0, 0) scale(1);
   transition: transform 180ms var(--ease-mechanical);

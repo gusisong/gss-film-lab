@@ -5,8 +5,15 @@
     "camera_pitch_deg": 20,
     "background_hex": "#0D0D0F",
     "reference_anchor_path": "scratch/ai_canisters_raw/_anchor_reference.png",
-    "output_master_size": [660, 840],
-    "output_thumb_size": [160, 204]
+    "output_master_size": [
+      660,
+      840
+    ],
+    "output_thumb_size": [
+      160,
+      204
+    ],
+    "notes": "Updated Dec 2026: 8 bonus shells normalized from New Version white-studio masters (~13.5 deg pitch, 0px baseline y=807, cx=340)."
   },
   "stocks": [
     {
@@ -17,12 +24,21 @@
       "process_label": "C-41",
       "emulsion_code": null,
       "layout_style": "vertical_split_band",
-      "primary_color": {"name": "classic kodak mustard yellow", "hex": "#DC9E22"},
-      "secondary_color": {"name": "muted brick red", "hex": "#A83028"},
-      "accent_color": {"name": "deep charcoal black", "hex": "#1D1E21"},
+      "primary_color": {
+        "name": "classic kodak mustard yellow",
+        "hex": "#DC9E22"
+      },
+      "secondary_color": {
+        "name": "muted brick red",
+        "hex": "#A83028"
+      },
+      "accent_color": {
+        "name": "deep charcoal black",
+        "hex": "#1D1E21"
+      },
       "text_color": "#1A1B1E",
       "has_leader": false,
-      "palette_status": "pending_raw",
+      "palette_status": "verified",
       "notes": "Most common real-world respooled 5207 donor shell"
     },
     {
@@ -33,9 +49,18 @@
       "process_label": "C-41",
       "emulsion_code": null,
       "layout_style": "solid_with_accent_stripe",
-      "primary_color": {"name": "warm amber gold", "hex": "#CFA02E"},
-      "secondary_color": {"name": "deep charcoal black", "hex": "#1D1E20"},
-      "accent_color": {"name": "archival cream white", "hex": "#EDE6D6"},
+      "primary_color": {
+        "name": "warm amber gold",
+        "hex": "#CFA02E"
+      },
+      "secondary_color": {
+        "name": "deep charcoal black",
+        "hex": "#1D1E20"
+      },
+      "accent_color": {
+        "name": "archival cream white",
+        "hex": "#EDE6D6"
+      },
       "text_color": "#EDE6D6",
       "has_leader": false,
       "palette_status": "pending_raw",
@@ -49,12 +74,21 @@
       "process_label": "K-14",
       "emulsion_code": "KR",
       "layout_style": "three_band_horizontal",
-      "primary_color": {"name": "vintage deep crimson", "hex": "#9E2626"},
-      "secondary_color": {"name": "warm kodachrome gold", "hex": "#D89A24"},
-      "accent_color": {"name": "archival cream white", "hex": "#ECE4D2"},
+      "primary_color": {
+        "name": "vintage deep crimson",
+        "hex": "#9E2626"
+      },
+      "secondary_color": {
+        "name": "warm kodachrome gold",
+        "hex": "#D89A24"
+      },
+      "accent_color": {
+        "name": "archival cream white",
+        "hex": "#ECE4D2"
+      },
       "text_color": "#1A1B1E",
       "has_leader": false,
-      "palette_status": "pending_raw",
+      "palette_status": "verified",
       "notes": "Discontinued June 2009; museum-grade grail shell"
     },
     {
@@ -65,9 +99,18 @@
       "process_label": "E-6",
       "emulsion_code": null,
       "layout_style": "vertical_split_band",
-      "primary_color": {"name": "deep cobalt blue", "hex": "#1B4684"},
-      "secondary_color": {"name": "vivid amber orange", "hex": "#C86228"},
-      "accent_color": {"name": "archival cream white", "hex": "#EDE6D6"},
+      "primary_color": {
+        "name": "deep cobalt blue",
+        "hex": "#1B4684"
+      },
+      "secondary_color": {
+        "name": "vivid amber orange",
+        "hex": "#C86228"
+      },
+      "accent_color": {
+        "name": "archival cream white",
+        "hex": "#EDE6D6"
+      },
       "text_color": "#EDE6D6",
       "has_leader": false,
       "palette_status": "pending_raw",
@@ -81,9 +124,18 @@
       "process_label": "B&W",
       "emulsion_code": "125PX",
       "layout_style": "three_band_horizontal",
-      "primary_color": {"name": "deep charcoal black", "hex": "#1E1F22"},
-      "secondary_color": {"name": "warm mustard yellow", "hex": "#D49A28"},
-      "accent_color": {"name": "archival cream white", "hex": "#EAE2D0"},
+      "primary_color": {
+        "name": "deep charcoal black",
+        "hex": "#1E1F22"
+      },
+      "secondary_color": {
+        "name": "warm mustard yellow",
+        "hex": "#D49A28"
+      },
+      "accent_color": {
+        "name": "archival cream white",
+        "hex": "#EAE2D0"
+      },
       "text_color": "#1A1B1E",
       "has_leader": false,
       "palette_status": "pending_raw",
@@ -97,9 +149,18 @@
       "process_label": "C-41",
       "emulsion_code": null,
       "layout_style": "minimal_monochrome",
-      "primary_color": {"name": "matte charcoal slate", "hex": "#24262A"},
-      "secondary_color": {"name": "cool brushed silver", "hex": "#92979E"},
-      "accent_color": {"name": "warm amber stripe", "hex": "#C88A2E"},
+      "primary_color": {
+        "name": "matte charcoal slate",
+        "hex": "#24262A"
+      },
+      "secondary_color": {
+        "name": "cool brushed silver",
+        "hex": "#92979E"
+      },
+      "accent_color": {
+        "name": "warm amber stripe",
+        "hex": "#C88A2E"
+      },
       "text_color": "#EAE4D6",
       "has_leader": false,
       "palette_status": "pending_raw",
@@ -113,12 +174,21 @@
       "process_label": "C-41",
       "emulsion_code": null,
       "layout_style": "framed_center_band",
-      "primary_color": {"name": "vintage fuji dark green", "hex": "#277446"},
-      "secondary_color": {"name": "archival ivory white", "hex": "#ECE6D8"},
-      "accent_color": {"name": "muted crimson red", "hex": "#A83634"},
+      "primary_color": {
+        "name": "vintage fuji dark green",
+        "hex": "#277446"
+      },
+      "secondary_color": {
+        "name": "archival ivory white",
+        "hex": "#ECE6D8"
+      },
+      "accent_color": {
+        "name": "muted crimson red",
+        "hex": "#A83634"
+      },
       "text_color": "#1A221A",
       "has_leader": false,
-      "palette_status": "pending_raw",
+      "palette_status": "verified",
       "notes": "Japan domestic commercial/bulk Fujicolor 100"
     },
     {
@@ -129,9 +199,18 @@
       "process_label": "C-41",
       "emulsion_code": null,
       "layout_style": "solid_with_accent_stripe",
-      "primary_color": {"name": "retro emerald green", "hex": "#338E52"},
-      "secondary_color": {"name": "archival cream white", "hex": "#ECE4D4"},
-      "accent_color": {"name": "muted crimson red", "hex": "#B23836"},
+      "primary_color": {
+        "name": "retro emerald green",
+        "hex": "#338E52"
+      },
+      "secondary_color": {
+        "name": "archival cream white",
+        "hex": "#ECE4D4"
+      },
+      "accent_color": {
+        "name": "muted crimson red",
+        "hex": "#B23836"
+      },
       "text_color": "#EDE6D6",
       "has_leader": false,
       "palette_status": "pending_raw",
@@ -145,12 +224,21 @@
       "process_label": "C-41",
       "emulsion_code": null,
       "layout_style": "vertical_split_band",
-      "primary_color": {"name": "classic fuji green", "hex": "#247C4B"},
-      "secondary_color": {"name": "warm antique gold", "hex": "#C89836"},
-      "accent_color": {"name": "archival ivory white", "hex": "#EDE6D6"},
+      "primary_color": {
+        "name": "classic fuji green",
+        "hex": "#247C4B"
+      },
+      "secondary_color": {
+        "name": "warm antique gold",
+        "hex": "#C89836"
+      },
+      "accent_color": {
+        "name": "archival ivory white",
+        "hex": "#EDE6D6"
+      },
       "text_color": "#EDE6D6",
       "has_leader": false,
-      "palette_status": "pending_raw",
+      "palette_status": "verified",
       "notes": "Japan-market Superia variant tuned for skin tones"
     },
     {
@@ -161,9 +249,18 @@
       "process_label": "C-41",
       "emulsion_code": null,
       "layout_style": "vertical_split_band",
-      "primary_color": {"name": "deep slate indigo", "hex": "#2A3B6E"},
-      "secondary_color": {"name": "emerald fuji green", "hex": "#2E7E52"},
-      "accent_color": {"name": "warm gold accent", "hex": "#CF9838"},
+      "primary_color": {
+        "name": "deep slate indigo",
+        "hex": "#2A3B6E"
+      },
+      "secondary_color": {
+        "name": "emerald fuji green",
+        "hex": "#2E7E52"
+      },
+      "accent_color": {
+        "name": "warm gold accent",
+        "hex": "#CF9838"
+      },
       "text_color": "#EDE6D6",
       "has_leader": false,
       "palette_status": "pending_raw",
@@ -177,12 +274,21 @@
       "process_label": "C-41",
       "emulsion_code": null,
       "layout_style": "solid_with_accent_stripe",
-      "primary_color": {"name": "deep forest green", "hex": "#1F5B42"},
-      "secondary_color": {"name": "archival warm cream", "hex": "#EAE2CE"},
-      "accent_color": {"name": "vintage coral red", "hex": "#B44438"},
+      "primary_color": {
+        "name": "deep forest green",
+        "hex": "#1F5B42"
+      },
+      "secondary_color": {
+        "name": "archival warm cream",
+        "hex": "#EAE2CE"
+      },
+      "accent_color": {
+        "name": "vintage coral red",
+        "hex": "#B44438"
+      },
       "text_color": "#EDE6D6",
       "has_leader": false,
-      "palette_status": "pending_raw",
+      "palette_status": "verified",
       "notes": "Discontinued globally 2016 / Japan 2017; iconic ISO 1600"
     },
     {
@@ -193,9 +299,18 @@
       "process_label": "E-6",
       "emulsion_code": "RVP 100",
       "layout_style": "vertical_split_band",
-      "primary_color": {"name": "deep pine green", "hex": "#287C4C"},
-      "secondary_color": {"name": "deep burgundy plum", "hex": "#822A4C"},
-      "accent_color": {"name": "archival cream stripe", "hex": "#E8E1CF"},
+      "primary_color": {
+        "name": "deep pine green",
+        "hex": "#287C4C"
+      },
+      "secondary_color": {
+        "name": "deep burgundy plum",
+        "hex": "#822A4C"
+      },
+      "accent_color": {
+        "name": "archival cream stripe",
+        "hex": "#E8E1CF"
+      },
       "text_color": "#EDE6D6",
       "has_leader": false,
       "palette_status": "pending_raw",
@@ -209,12 +324,21 @@
       "process_label": "E-6",
       "emulsion_code": "RXP",
       "layout_style": "vertical_split_band",
-      "primary_color": {"name": "deep pine green", "hex": "#297448"},
-      "secondary_color": {"name": "deep prussian indigo", "hex": "#23346E"},
-      "accent_color": {"name": "cool silver cream", "hex": "#D8D6CE"},
+      "primary_color": {
+        "name": "deep pine green",
+        "hex": "#297448"
+      },
+      "secondary_color": {
+        "name": "deep prussian indigo",
+        "hex": "#23346E"
+      },
+      "accent_color": {
+        "name": "cool silver cream",
+        "hex": "#D8D6CE"
+      },
       "text_color": "#EDE6D6",
       "has_leader": false,
-      "palette_status": "pending_raw",
+      "palette_status": "verified",
       "notes": "Discontinued 2013; high-speed E-6 slide legend"
     },
     {
@@ -225,9 +349,18 @@
       "process_label": "E-6",
       "emulsion_code": "RAP 100F",
       "layout_style": "vertical_split_band",
-      "primary_color": {"name": "muted pine green", "hex": "#2D7850"},
-      "secondary_color": {"name": "dusty mauve plum", "hex": "#6E4A68"},
-      "accent_color": {"name": "archival cream stripe", "hex": "#E8E1CF"},
+      "primary_color": {
+        "name": "muted pine green",
+        "hex": "#2D7850"
+      },
+      "secondary_color": {
+        "name": "dusty mauve plum",
+        "hex": "#6E4A68"
+      },
+      "accent_color": {
+        "name": "archival cream stripe",
+        "hex": "#E8E1CF"
+      },
       "text_color": "#EDE6D6",
       "has_leader": false,
       "palette_status": "pending_raw",
@@ -241,12 +374,21 @@
       "process_label": "B&W",
       "emulsion_code": "PRESTO",
       "layout_style": "minimal_monochrome",
-      "primary_color": {"name": "deep matte charcoal", "hex": "#202226"},
-      "secondary_color": {"name": "cool archival silver", "hex": "#8D929A"},
-      "accent_color": {"name": "archival off-white", "hex": "#EAE4D6"},
+      "primary_color": {
+        "name": "deep matte charcoal",
+        "hex": "#202226"
+      },
+      "secondary_color": {
+        "name": "cool archival silver",
+        "hex": "#8D929A"
+      },
+      "accent_color": {
+        "name": "archival off-white",
+        "hex": "#EAE4D6"
+      },
       "text_color": "#EAE4D6",
       "has_leader": false,
-      "palette_status": "pending_raw",
+      "palette_status": "verified",
       "notes": "Discontinued 2013; classic Japanese B&W"
     },
     {
@@ -257,12 +399,21 @@
       "process_label": "C-41",
       "emulsion_code": null,
       "layout_style": "vertical_split_band",
-      "primary_color": {"name": "vintage agfa vermilion red", "hex": "#B82E26"},
-      "secondary_color": {"name": "archival ivory white", "hex": "#ECE5D6"},
-      "accent_color": {"name": "deep charcoal black", "hex": "#1D1E21"},
+      "primary_color": {
+        "name": "vintage agfa vermilion red",
+        "hex": "#B82E26"
+      },
+      "secondary_color": {
+        "name": "archival ivory white",
+        "hex": "#ECE5D6"
+      },
+      "accent_color": {
+        "name": "deep charcoal black",
+        "hex": "#1D1E21"
+      },
       "text_color": "#EDE6D6",
       "has_leader": false,
-      "palette_status": "pending_raw",
+      "palette_status": "verified",
       "notes": "Discontinued 2018; licensed Fujifilm-made stock"
     },
     {
@@ -273,9 +424,18 @@
       "process_label": "C-41",
       "emulsion_code": null,
       "layout_style": "vertical_split_band",
-      "primary_color": {"name": "vintage agfa vermilion red", "hex": "#B02822"},
-      "secondary_color": {"name": "warm charcoal grey", "hex": "#2E3034"},
-      "accent_color": {"name": "archival ivory white", "hex": "#ECE5D6"},
+      "primary_color": {
+        "name": "vintage agfa vermilion red",
+        "hex": "#B02822"
+      },
+      "secondary_color": {
+        "name": "warm charcoal grey",
+        "hex": "#2E3034"
+      },
+      "accent_color": {
+        "name": "archival ivory white",
+        "hex": "#ECE5D6"
+      },
       "text_color": "#EDE6D6",
       "has_leader": false,
       "palette_status": "pending_raw",
@@ -289,9 +449,18 @@
       "process_label": "C-41",
       "emulsion_code": null,
       "layout_style": "minimal_monochrome",
-      "primary_color": {"name": "archival warm off-white", "hex": "#ECE7DC"},
-      "secondary_color": {"name": "muted violet indigo", "hex": "#4A3C6E"},
-      "accent_color": {"name": "deep charcoal black", "hex": "#1D1E20"},
+      "primary_color": {
+        "name": "archival warm off-white",
+        "hex": "#ECE7DC"
+      },
+      "secondary_color": {
+        "name": "muted violet indigo",
+        "hex": "#4A3C6E"
+      },
+      "accent_color": {
+        "name": "deep charcoal black",
+        "hex": "#1D1E20"
+      },
       "text_color": "#1D1E20",
       "has_leader": false,
       "palette_status": "pending_raw",
@@ -305,9 +474,18 @@
       "process_label": "B&W",
       "emulsion_code": null,
       "layout_style": "minimal_monochrome",
-      "primary_color": {"name": "archival warm off-white", "hex": "#ECE7DC"},
-      "secondary_color": {"name": "muted brick red", "hex": "#9E3430"},
-      "accent_color": {"name": "deep charcoal black", "hex": "#1D1E20"},
+      "primary_color": {
+        "name": "archival warm off-white",
+        "hex": "#ECE7DC"
+      },
+      "secondary_color": {
+        "name": "muted brick red",
+        "hex": "#9E3430"
+      },
+      "accent_color": {
+        "name": "deep charcoal black",
+        "hex": "#1D1E20"
+      },
       "text_color": "#1D1E20",
       "has_leader": false,
       "palette_status": "pending_raw",
@@ -321,9 +499,18 @@
       "process_label": "C-41",
       "emulsion_code": null,
       "layout_style": "three_band_horizontal",
-      "primary_color": {"name": "retro cobalt blue", "hex": "#285896"},
-      "secondary_color": {"name": "archival cream white", "hex": "#EBE4D4"},
-      "accent_color": {"name": "muted brick red", "hex": "#B43832"},
+      "primary_color": {
+        "name": "retro cobalt blue",
+        "hex": "#285896"
+      },
+      "secondary_color": {
+        "name": "archival cream white",
+        "hex": "#EBE4D4"
+      },
+      "accent_color": {
+        "name": "muted brick red",
+        "hex": "#B43832"
+      },
       "text_color": "#1A1B1E",
       "has_leader": false,
       "palette_status": "pending_raw",
@@ -337,9 +524,18 @@
       "process_label": "B&W",
       "emulsion_code": null,
       "layout_style": "solid_with_accent_stripe",
-      "primary_color": {"name": "deep charcoal black", "hex": "#1D1E21"},
-      "secondary_color": {"name": "vintage burnt orange", "hex": "#C86428"},
-      "accent_color": {"name": "archival off-white", "hex": "#EAE2D0"},
+      "primary_color": {
+        "name": "deep charcoal black",
+        "hex": "#1D1E21"
+      },
+      "secondary_color": {
+        "name": "vintage burnt orange",
+        "hex": "#C86428"
+      },
+      "accent_color": {
+        "name": "archival off-white",
+        "hex": "#EAE2D0"
+      },
       "text_color": "#EDE6D6",
       "has_leader": false,
       "palette_status": "pending_raw",
