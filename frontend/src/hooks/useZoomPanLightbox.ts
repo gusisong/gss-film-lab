@@ -1,4 +1,4 @@
-import { RefObject, useCallback, useEffect, useRef } from "react";
+import { RefObject, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import {
   computeReleaseVelocity,
   decayAt60Hz,
@@ -16,6 +16,8 @@ interface UseZoomPanLightboxOptions {
   enabled?: boolean;
   viewportRef: RefObject<HTMLElement | null>;
   targetRef: RefObject<HTMLElement | null>;
+  swipeTrackRef?: RefObject<HTMLElement | null>;
+  swipeSlideGapPx?: number;
   backdropRef?: RefObject<HTMLElement | null>;
   minScale?: number;
   maxScale?: number;
@@ -58,6 +60,8 @@ export function useZoomPanLightbox({
   enabled = true,
   viewportRef,
   targetRef,
+  swipeTrackRef,
+  swipeSlideGapPx = 24,
   backdropRef,
   minScale = 1,
   maxScale = 8,
@@ -79,6 +83,7 @@ export function useZoomPanLightbox({
   getTransformState: () => ZoomPanTransformState;
   resetTransform: (animate?: boolean) => void;
   syncTargetTransform: () => void;
+  animateSwipeBy: (dir: "prev" | "next", onCommit: () => void) => void;
 } {
   const scaleRef = useRef(minScale);
   const panXRef = useRef(0);
@@ -86,11 +91,14 @@ export function useZoomPanLightbox({
   const animRafRef = useRef<number | null>(null);
   const settleTimerRef = useRef<number | null>(null);
   const navTimerRef = useRef<number | null>(null);
+  const swipeCommitTimerRef = useRef<number | null>(null);
+  const pendingSwipeCommitRef = useRef<(() => void) | null>(null);
 
   const optsRef = useRef({
     minScale,
     maxScale,
     zoomSteps,
+    swipeSlideGapPx,
     canSwipePrev,
     canSwipeNext,
     enablePullDismiss,
@@ -108,6 +116,7 @@ export function useZoomPanLightbox({
     minScale,
     maxScale,
     zoomSteps,
+    swipeSlideGapPx,
     canSwipePrev,
     canSwipeNext,
     enablePullDismiss,
@@ -135,6 +144,24 @@ export function useZoomPanLightbox({
       window.clearTimeout(navTimerRef.current);
       navTimerRef.current = null;
     }
+  }, []);
+
+  const clearSwipeCommit = useCallback(() => {
+    if (swipeCommitTimerRef.current !== null) {
+      window.clearTimeout(swipeCommitTimerRef.current);
+      swipeCommitTimerRef.current = null;
+    }
+    pendingSwipeCommitRef.current = null;
+  }, []);
+
+  const flushPendingSwipeCommit = useCallback(() => {
+    const fn = pendingSwipeCommitRef.current;
+    if (swipeCommitTimerRef.current !== null) {
+      window.clearTimeout(swipeCommitTimerRef.current);
+      swipeCommitTimerRef.current = null;
+    }
+    pendingSwipeCommitRef.current = null;
+    if (fn) fn();
   }, []);
 
   const getPanBounds = useCallback((totalScale: number) => {
@@ -225,6 +252,52 @@ export function useZoomPanLightbox({
     [backdropRef]
   );
 
+  const writeTrackTransform = useCallback(
+    (
+      tx: number,
+      animateMs = 0,
+      easing = "cubic-bezier(0.22, 1, 0.36, 1)"
+    ) => {
+      const track = swipeTrackRef?.current;
+      if (!track) {
+        writeTransform(tx, 0, optsRef.current.minScale, animateMs, easing);
+        return;
+      }
+      track.style.transition =
+        animateMs > 0 && !prefersReducedMotion()
+          ? `transform ${animateMs}ms ${easing}`
+          : "none";
+      track.style.transform = `translate3d(${tx.toFixed(2)}px, 0, 0)`;
+    },
+    [swipeTrackRef, writeTransform]
+  );
+
+  const animateSwipeBy = useCallback(
+    (dir: "prev" | "next", onCommit: () => void) => {
+      const track = swipeTrackRef?.current;
+      if (!track || prefersReducedMotion()) {
+        onCommit();
+        return;
+      }
+      if (pendingSwipeCommitRef.current) {
+        flushPendingSwipeCommit();
+      }
+      clearTimers();
+      const stride =
+        (viewportRef.current?.clientWidth || window.innerWidth || 390) +
+        optsRef.current.swipeSlideGapPx;
+      pendingSwipeCommitRef.current = onCommit;
+      writeTrackTransform(dir === "prev" ? stride : -stride, 240);
+      swipeCommitTimerRef.current = window.setTimeout(() => {
+        swipeCommitTimerRef.current = null;
+        const fn = pendingSwipeCommitRef.current;
+        pendingSwipeCommitRef.current = null;
+        fn?.();
+      }, 245);
+    },
+    [clearTimers, flushPendingSwipeCommit, swipeTrackRef, viewportRef, writeTrackTransform]
+  );
+
   const syncTargetTransform = useCallback(() => {
     writeTransform(panXRef.current, panYRef.current, scaleRef.current, 0);
   }, [writeTransform]);
@@ -232,15 +305,19 @@ export function useZoomPanLightbox({
   const resetTransform = useCallback(
     (animate = false) => {
       clearTimers();
+      clearSwipeCommit();
       scaleRef.current = optsRef.current.minScale;
       panXRef.current = 0;
       panYRef.current = 0;
       writeTransform(0, 0, optsRef.current.minScale, animate ? 240 : 0);
+      if (swipeTrackRef?.current) {
+        writeTrackTransform(0, animate ? 240 : 0);
+      }
       writeBackdropOpacity(null);
       optsRef.current.onScaleChange?.(optsRef.current.minScale);
       optsRef.current.onZoomSettled?.(optsRef.current.minScale);
     },
-    [clearTimers, writeBackdropOpacity, writeTransform]
+    [clearSwipeCommit, clearTimers, swipeTrackRef, writeBackdropOpacity, writeTrackTransform, writeTransform]
   );
 
   const getTransformState = useCallback(
@@ -320,20 +397,24 @@ export function useZoomPanLightbox({
     [clampPan, clearTimers, viewportRef, writeTransform]
   );
 
-  // Reset strictly when resetKey changes (e.g. frame id or border mode)
+  // Reset synchronously before paint when resetKey changes (prevents 1-frame track jump)
   const prevResetKeyRef = useRef<string | number | undefined>(resetKey);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (prevResetKeyRef.current === resetKey) return;
     prevResetKeyRef.current = resetKey;
     clearTimers();
+    clearSwipeCommit();
     scaleRef.current = optsRef.current.minScale;
     panXRef.current = 0;
     panYRef.current = 0;
+    if (swipeTrackRef?.current) {
+      writeTrackTransform(0, 0);
+    }
     writeTransform(0, 0, optsRef.current.minScale, 0);
     writeBackdropOpacity(null);
     optsRef.current.onScaleChange?.(optsRef.current.minScale);
     optsRef.current.onZoomSettled?.(optsRef.current.minScale);
-  }, [clearTimers, resetKey, writeBackdropOpacity, writeTransform]);
+  }, [clearSwipeCommit, clearTimers, resetKey, swipeTrackRef, writeBackdropOpacity, writeTrackTransform, writeTransform]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -518,6 +599,9 @@ export function useZoomPanLightbox({
     };
 
     const onTouchStart = (e: TouchEvent) => {
+      if (pendingSwipeCommitRef.current) {
+        flushPendingSwipeCommit();
+      }
       if (e.touches.length === 2) {
         clearTimers();
         clearSingleTap();
@@ -626,7 +710,7 @@ export function useZoomPanLightbox({
         const visualDx = atEdge ? rubberBand(dx, 72, 160) : dx;
         panXRef.current = visualDx;
         panYRef.current = 0;
-        scheduleRender(() => writeTransform(visualDx, 0, optsRef.current.minScale, 0));
+        scheduleRender(() => writeTrackTransform(visualDx, 0));
       } else if (mode === "pull_exit") {
         if (e.cancelable) e.preventDefault();
         const clampedDy = Math.max(0, dy);
@@ -702,16 +786,16 @@ export function useZoomPanLightbox({
           (latestDx < -SWIPE_COMMIT_DIST_PX || vx < -SWIPE_COMMIT_VEL_PX_MS) &&
           optsRef.current.canSwipeNext;
         if (goPrev && optsRef.current.onSwipePrev) {
-          optsRef.current.onSwipePrev();
+          animateSwipeBy("prev", optsRef.current.onSwipePrev);
           return;
         }
         if (goNext && optsRef.current.onSwipeNext) {
-          optsRef.current.onSwipeNext();
+          animateSwipeBy("next", optsRef.current.onSwipeNext);
           return;
         }
         panXRef.current = 0;
         panYRef.current = 0;
-        writeTransform(0, 0, optsRef.current.minScale, 240);
+        writeTrackTransform(0, 240);
         return;
       }
 
@@ -837,6 +921,7 @@ export function useZoomPanLightbox({
       clearSingleTap();
       flushPendingRender();
       clearTimers();
+      clearSwipeCommit();
       if (wheelSettleTimer !== null) window.clearTimeout(wheelSettleTimer);
       vp.removeEventListener("touchstart", onTouchStart);
       vp.removeEventListener("touchmove", onTouchMove);
@@ -849,16 +934,20 @@ export function useZoomPanLightbox({
       vp.removeEventListener("wheel", onWheel);
     };
   }, [
+    animateSwipeBy,
     clampPan,
+    clearSwipeCommit,
     clearTimers,
     enabled,
+    flushPendingSwipeCommit,
     getPanBounds,
     performDoubleTapZoom,
     rubberPan,
     viewportRef,
     writeBackdropOpacity,
+    writeTrackTransform,
     writeTransform,
   ]);
 
-  return { getTransformState, resetTransform, syncTargetTransform };
+  return { getTransformState, resetTransform, syncTargetTransform, animateSwipeBy };
 }
