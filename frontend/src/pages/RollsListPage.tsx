@@ -189,6 +189,24 @@ export function RollsListPage({
     let prevScrollTop = scrollEl.scrollTop;
     let lastFrameTime = performance.now();
     let vel = 0;
+    let vpHeight = Math.max(1, scrollEl.clientHeight || window.innerHeight || 844);
+    let tierMetrics: Array<{ top: number; height: number } | null> = [];
+
+    const measureTiers = () => {
+      const vpEl = rootRef.current ?? scrollEl;
+      const vpRect = vpEl.getBoundingClientRect();
+      const winH = typeof window !== "undefined" ? window.innerHeight : vpRect.height;
+      vpHeight = Math.max(1, Math.min(vpRect.height || winH, winH || vpRect.height));
+      const baseTop = vpRect.top - scrollEl.scrollTop;
+      tierMetrics = tierRefs.current.map((el) => {
+        if (!el) return null;
+        const rect = el.getBoundingClientRect();
+        return {
+          top: rect.top - baseTop,
+          height: Math.max(120, rect.height || 160),
+        };
+      });
+    };
 
     const clearTierVisuals = (idx: number) => {
       const plank = plankRefs.current[idx];
@@ -234,21 +252,16 @@ export function RollsListPage({
         backplate.style.transform = `translate3d(0, ${offset.toFixed(2)}px, 0)`;
       }
 
-      const tiers = tierRefs.current;
-      const vpEl = rootRef.current ?? scroller;
-      const vpRect = vpEl.getBoundingClientRect();
-      const winH = typeof window !== "undefined" ? window.innerHeight : vpRect.height;
-      const vpHeight = Math.max(1, Math.min(vpRect.height, winH || vpRect.height));
+      // Pure arithmetic parallax using cached tier metrics (zero forced layout reads in rAF)
       const y0 = 0.34 * vpHeight;
       const halfVp = 0.5 * vpHeight;
 
-      for (let i = 0; i < tiers.length; i += 1) {
-        const el = tiers[i];
-        if (!el) continue;
-        const rect = el.getBoundingClientRect();
-        const rowH = Math.max(120, rect.height || 160);
-        const relTop = rect.top - vpRect.top;
-        const relBottom = rect.bottom - vpRect.top;
+      for (let i = 0; i < tierMetrics.length; i += 1) {
+        const m = tierMetrics[i];
+        if (!m) continue;
+        const rowH = m.height;
+        const relTop = m.top - scrollTop;
+        const relBottom = relTop + rowH;
 
         if (relBottom < -rowH || relTop > vpHeight + rowH) {
           clearTierVisuals(i);
@@ -292,14 +305,31 @@ export function RollsListPage({
       }
     };
 
+    const onResize = () => {
+      measureTiers();
+      schedule();
+    };
+
+    measureTiers();
+    const ro =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => {
+            measureTiers();
+            schedule();
+          })
+        : null;
+    ro?.observe(scrollEl);
+    if (contentWrapRef.current) ro?.observe(contentWrapRef.current);
+
     schedule();
     scrollEl.addEventListener("scroll", schedule, { passive: true });
-    window.addEventListener("resize", schedule);
+    window.addEventListener("resize", onResize);
 
     return () => {
       if (rafId !== null) cancelAnimationFrame(rafId);
+      ro?.disconnect();
       scrollEl.removeEventListener("scroll", schedule);
-      window.removeEventListener("resize", schedule);
+      window.removeEventListener("resize", onResize);
     };
   }, [monthGroups, cols]);
 

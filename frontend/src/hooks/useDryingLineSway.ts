@@ -1,7 +1,23 @@
 import { RefObject, useEffect } from "react";
+import { prefersReducedMotion } from "../utils/motionPhysics";
+
+interface CachedCard {
+  el: HTMLElement;
+  hangTilt: number;
+  swayFactor: number;
+  sagFactor: number;
+}
+
+interface CachedLineRow {
+  top: number;
+  bottom: number;
+  cord: SVGElement | null;
+  cards: CachedCard[];
+}
 
 /**
- * Drives damped 120Hz scroll-impulse sway & cord sag CSS variables on the 24MP drying rack.
+ * Drives damped scroll-impulse sway & cord sag directly on visible leaf elements
+ * (zero container CSS variable cascade, zero per-frame layout reads).
  */
 export function useDryingLineSway(
   dryingLinesRef: RefObject<HTMLDivElement | null>,
@@ -9,13 +25,7 @@ export function useDryingLineSway(
 ): void {
   useEffect(() => {
     const el = dryingLinesRef.current;
-    if (!enabled || !el) return;
-    if (
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    ) {
-      return;
-    }
+    if (!enabled || !el || prefersReducedMotion()) return;
 
     let angle = 0;
     let vel = 0;
@@ -25,12 +35,71 @@ export function useDryingLineSway(
     let lastEventT = performance.now();
     let lastFrameT = 0;
     let rafId: number | null = null;
+    let rows: CachedLineRow[] = [];
 
-    const writeVars = (a: number, s: number) => {
-      el.style.setProperty("--sway-deg", `${a.toFixed(3)}deg`);
-      el.style.setProperty("--cord-sag-y", `${s.toFixed(2)}px`);
-      el.style.setProperty("--cord-sag-abs", Math.abs(s).toFixed(2));
+    const parseVar = (node: HTMLElement, name: string, fallback: number): number => {
+      const raw = node.style.getPropertyValue(name);
+      const val = parseFloat(raw);
+      return Number.isFinite(val) ? val : fallback;
     };
+
+    const measureRows = () => {
+      const sy = window.scrollY;
+      const rowEls = Array.from(el.querySelectorAll<HTMLElement>(".drying-line-row"));
+      rows = rowEls.map((rowEl) => {
+        const rect = rowEl.getBoundingClientRect();
+        const cord = rowEl.querySelector<SVGElement>(".drying-cord-svg");
+        const cardEls = Array.from(rowEl.querySelectorAll<HTMLElement>(".drying-print-card"));
+        const cards: CachedCard[] = cardEls.map((cardEl) => ({
+          el: cardEl,
+          hangTilt: parseVar(cardEl, "--hang-tilt", 0),
+          swayFactor: parseVar(cardEl, "--sway-factor", 1),
+          sagFactor: parseVar(cardEl, "--sag-factor", 1),
+        }));
+        return {
+          top: rect.top + sy,
+          bottom: rect.bottom + sy,
+          cord,
+          cards,
+        };
+      });
+    };
+
+    const clearInlineTransforms = () => {
+      for (const row of rows) {
+        if (row.cord) row.cord.style.transform = "";
+        for (const c of row.cards) {
+          c.el.style.transform = "";
+        }
+      }
+    };
+
+    const writeVisibleTransforms = (a: number, s: number) => {
+      const sy = window.scrollY;
+      const minY = sy - 240;
+      const maxY = sy + window.innerHeight + 240;
+      const cordY = (s * 0.55).toFixed(2);
+      const cordScaleY = (1 + Math.abs(s) * 0.045).toFixed(4);
+      const cordTransform = `translate3d(0, ${cordY}px, 0) scaleY(${cordScaleY})`;
+
+      for (const row of rows) {
+        if (row.bottom < minY || row.top > maxY) {
+          continue;
+        }
+        if (row.cord) {
+          row.cord.style.transform = cordTransform;
+        }
+        for (const c of row.cards) {
+          const ty = (s * c.sagFactor).toFixed(2);
+          const rot = (c.hangTilt + a * c.swayFactor).toFixed(3);
+          c.el.style.transform = `translate3d(0, ${ty}px, 0) rotate(${rot}deg)`;
+        }
+      }
+    };
+
+    measureRows();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measureRows) : null;
+    ro?.observe(el);
 
     const tick = (now: number) => {
       if (lastFrameT === 0) lastFrameT = now;
@@ -45,8 +114,6 @@ export function useDryingLineSway(
       sagVel += sagAcc * dtSec;
       sag = Math.max(-2.2, Math.min(2.2, sag + sagVel * dtSec));
 
-      writeVars(angle, sag);
-
       if (
         Math.abs(angle) < 0.02 &&
         Math.abs(vel) < 0.02 &&
@@ -57,12 +124,13 @@ export function useDryingLineSway(
         vel = 0;
         sag = 0;
         sagVel = 0;
-        writeVars(0, 0);
+        clearInlineTransforms();
         rafId = null;
         lastFrameT = 0;
         return;
       }
 
+      writeVisibleTransforms(angle, sag);
       rafId = requestAnimationFrame(tick);
     };
 
@@ -86,10 +154,13 @@ export function useDryingLineSway(
     };
 
     window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", measureRows);
     return () => {
       window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", measureRows);
+      ro?.disconnect();
       if (rafId !== null) cancelAnimationFrame(rafId);
-      writeVars(0, 0);
+      clearInlineTransforms();
     };
   }, [dryingLinesRef, enabled]);
 }

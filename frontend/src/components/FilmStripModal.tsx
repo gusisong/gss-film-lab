@@ -457,6 +457,13 @@ export function FilmStripModal({
               easing: enterEase,
             }
           );
+          viewportEl.animate(
+            [{ filter: "blur(2.2px)" }, { filter: "blur(0px)" }],
+            {
+              duration: 180,
+              easing: "ease-out",
+            }
+          );
         }
 
         if (loupeEl && typeof loupeEl.animate === "function") {
@@ -634,6 +641,14 @@ export function FilmStripModal({
       {
         duration: 220,
         easing: exitEase,
+        fill: "forwards",
+      }
+    );
+    viewportEl.animate(
+      [{ filter: "blur(0px)" }, { filter: "blur(1.6px)" }],
+      {
+        duration: 160,
+        easing: "ease-out",
         fill: "forwards",
       }
     );

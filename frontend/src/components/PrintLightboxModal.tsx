@@ -470,6 +470,7 @@ export function PrintLightboxModal({
     canSwipePrev: activeIndex > 0,
     canSwipeNext: activeIndex < frames.length - 1,
     enablePullDismiss: true,
+    enableOpticalBlurPulse: true,
     resetKey: `${frame?.id ?? ""}:${currentBorder}`,
     getBaseSize: () => baseSheetSizeRef.current,
     getSettledScale: () => settledZoomRef.current,
@@ -514,6 +515,13 @@ export function PrintLightboxModal({
         {
           duration: 300,
           easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+        }
+      );
+      sheet.animate(
+        [{ filter: "blur(1.8px)" }, { filter: "blur(0px)" }],
+        {
+          duration: 180,
+          easing: "ease-out",
         }
       );
     }
