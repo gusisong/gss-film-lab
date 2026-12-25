@@ -398,3 +398,13 @@
   2. **ISO 精准对应 + `16%` `NON-DX MIX` 混装引擎与防刷卡**：`donor_shells.py` 按分装卷 ISO 加权抽取，保留 `16%` 跨 ISO 混装池（倾向反转片、停产经典与 `Kodachrome 64` 等博物馆级彩蛋）。同卷 `RE-ROLL` 改 EI/Push/AE 保持原壳不变；改换非分装卷清空卷绑定但保留永久图鉴记录；启动时幂等补发历史已显影分装卷。`RollSummary` 在撕标前严禁暴露 `donor_shell.shell_id`。
   3. **120fps 物理撕标台、贴纸翘角与收藏柜默认剥皮视图**：干燥箱保持分装卷外观，未撕标卷右上标签缘呈现微翘贴纸角；`CanisterPeelModal` 采用全站统一的底部抽屉语言（顶部凹槽下拉/点遮罩关闭、零 `DONE`/大字英文提示按钮、纯几何蚀刻滑轨与圆形重播图标），基于 `660×840` 实测 20° 椭圆曲率驱动动态 SVG 曲面纸背卷边与整高无缝裁切（静止零穿帮、无右上违和折角）；档案卡移除 DX 码区域并精简为单屏布局，展示基于 Wikipedia 核验的京华老宋体中文历史小志。Collector Shadowbox 默认以 `"shells"` 模式优先展示剥皮原壳（顶栏可一键切换回 `"labels"`）；Yearbook `EMULSIONS | OPTICS | SHELLS` 升级为全宽独立分段条，`SHELLS` 图鉴去除冗余 DX 行，未解锁槽位改用素面黑曜石轮廓光剪影杜绝剧透。
 * **影响**：控制面新增 Alembic `0009`；`scripts/normalize_canisters.py` 新增 `--shells` / `--skip-missing` 模式；零修改 `modal_worker/`。
+
+## ADR-040：全套 38 枚 35mm 暗盒比例重构、白底暗室无损抠图管线、彩蛋撕标曲面重标定与 8 枚绝版盲盒激活
+* **状态**：Accepted（2026-12-26）
+* **背景**：旧版暗盒素材为 `20°` 偏瘦长比例（`W/H = 0.503`），与真实 135 暗盒观感存在偏差；用户重新整理全套白底棚拍新素材（共 **38 张**：29 款现役胶卷 + 1 枚纯哑黑初始暗盒 `unexposed_black` + 8 枚绝版/限定盲盒原壳）。白底原图自带底部棚拍灰影，且 `HP5 Plus / FP4 / Delta 3200 / Velvia 100 / 业务 100 / Kodachrome 64` 等白标签外壁与纯白底极近，旧版暗底容差 Flood-Fill 会直接抠穿白标签并产生纸片白边与货架悬浮。
+* **决策**：
+  1. **分辨率自适应白底棚拍无损抠图与暗室融合管线（`scripts/normalize_canisters.py`）**：新增 `_matte_white_studio_canister()`，按宽度等比缩放阈值（兼容 `1790×2240` 与 `818×1024` 原图），基于顶/底黑盖锚定并拟合圆柱右壁直线形成 `[xl_safe, xr_safe]` 实心保护区，杜绝白标签渗漏或横缝；彻底剥离底部烘焙灰影；对轮廓过渡带执行白底 un-premultiply 反解与暖炭暗室边缘包裹（`#12100E`）+ 极轻柱面侧缘暗角衰减消除纸片感；为纯哑黑 `unexposed_black` 追加中高光微提保证深黑货架轮廓立体清晰。全量 38 枚统一对齐 `660×840` 画布、`y_bot = 807 px`（0px 底边差）、`body_h = 714–715 px`、`cx = 339.5–340.0 px`（`center_x_ratio = 0.515`）。
+  2. **全端暗室光影、接触影与等比折角容器重校准**：`dry-cabinet.css` 水平光轴与阴影锚点移至 `51.4%`（接触 AO `78%`、投射影 `98%`、货架倒影 `96%` 严密贴底）；`shadowbox-archive.css` 调整 `scale(1.02)` 并新增等比 `shadowbox-thumb-frame`（`aspect-ratio: 660 / 840`），确保任意视口比例下未撕标折角提示严密贴合标签右上角；`film-stock-drawer.css` 底座阴影扩至 `60px` 并居中至 `51.2%`。
+  3. **Peel-to-Reveal 彩蛋撕标曲面重标定与 8 枚盲盒壳激活**：基于新版 `Vision3` 四款 + `Double-X 5222` + `Aerocolor IV 2460` 实测重标定 `CanisterPeelModal.tsx`（`CYL_CX=340, CYL_RX=177, X_START=517, X_END=128`, `cylArcYTop: 213 + 32*sqrt(1-u²)`, `cylArcYBot: 717 + 49*sqrt(1-u²)`，匹配 `~13.5°` 新倾角）；`canister-peel.css` 更新 `.peel-corner-cue` / `.shadowbox-peel-cue`（`top: 27.0%–27.2%; right: 22.0%`）与 `.peel-spotlight-ring`（`64%`）。8 枚新原壳写入 `frontend/public/canisters/shells/` 后自动激活，可用原壳池升至 **`28 / 40`**（`12` 待补齐）。
+  4. **静态资源缓存破坏（`?v=2`）**：`types/api.ts`、`donorShells.ts`、`donor_shells.py` 与 `.shell-silhouette-mask` 统一追加 `?v=2`，并修复 `CanisterCard.tsx` / `CanisterPeelModal.tsx` 的扩展名替换正则以兼容查询参数。
+* **影响**：替换全部 30 枚现役暗盒并新增 8 枚盲盒限定壳（共 38 枚）；零数据库迁移；零修改 `modal_worker/`；须同步更新并重启 `mac-server` 统一容器。

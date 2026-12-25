@@ -2,7 +2,7 @@
   "schema_version": "adr-015-v4",
   "style_anchor": {
     "aesthetic": "1960s West German industrial product catalog airbrush illustration (Leitz / Agfa catalog style)",
-    "camera_pitch_deg": 20,
+    "camera_pitch_deg": 14,
     "background_hex": "#0D0D0F",
     "reference_anchor_path": "scratch/ai_canisters_raw/_anchor_reference.png",
     "output_master_size": [
@@ -782,22 +782,22 @@
       "emulsion_code": null,
       "layout_style": "minimal_monochrome",
       "primary_color": {
-        "name": "brushed raw stainless steel",
-        "hex": "#8E8A82"
-      },
-      "secondary_color": {
-        "name": "satin charcoal steel cap",
+        "name": "satin matte black cylinder",
         "hex": "#1E1F22"
       },
+      "secondary_color": {
+        "name": "matte charcoal cap",
+        "hex": "#141517"
+      },
       "accent_color": {
-        "name": "warm champagne bronze rim",
-        "hex": "#A88663"
+        "name": "soft gunmetal highlight",
+        "hex": "#52555A"
       },
       "text_color": "#DDD3BE",
       "has_leader": false,
       "palette_status": "verified",
       "ref_photo_path": null,
-      "notes": "Brushed raw metallic blank 35mm canister without printed label or protruding film leader"
+      "notes": "Blank satin matte-black 35mm canister without printed label or protruding film leader (ADR-040)"
     }
   ]
 }

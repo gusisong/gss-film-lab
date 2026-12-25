@@ -719,18 +719,37 @@ export const DONOR_SHELL_MAP: Readonly<Record<string, DonorShellStaticDef>> = Ob
   DONOR_SHELL_CATALOG_LIST.map((item) => [item.shellId, item])
 );
 
+export const SHIPPED_BONUS_SHELL_IDS: ReadonlySet<string> = new Set<string>([
+  "agfa_vista_plus_200",
+  "fuji_provia_400x",
+  "fuji_industrial_100",
+  "fuji_natura_1600",
+  "fuji_neopan_400_presto",
+  "fuji_superia_premium_400",
+  "kodak_colorplus_200",
+  "kodak_kodachrome_64",
+]);
+
+export function getActiveDemoShellDefs(): readonly DonorShellStaticDef[] {
+  return DONOR_SHELL_CATALOG_LIST.filter(
+    (s) => !s.isBonusAsset || SHIPPED_BONUS_SHELL_IDS.has(s.shellId)
+  );
+}
+
 export function getDonorShellImageUrl(shellId: string, isBonusAsset?: boolean): string {
   const def = DONOR_SHELL_MAP[shellId];
   const bonus = isBonusAsset ?? def?.isBonusAsset ?? false;
-  return bonus ? `/canisters/shells/${shellId}.webp` : `/canisters/${shellId}.webp`;
+  return bonus
+    ? `/canisters/shells/${shellId}.webp?v=2`
+    : `/canisters/${shellId}.webp?v=2`;
 }
 
 export function getDonorShellThumbUrl(shellId: string, isBonusAsset?: boolean): string {
   const def = DONOR_SHELL_MAP[shellId];
   const bonus = isBonusAsset ?? def?.isBonusAsset ?? false;
   return bonus
-    ? `/canisters/shells/thumbs/${shellId}.webp`
-    : `/canisters/thumbs/${shellId}.webp`;
+    ? `/canisters/shells/thumbs/${shellId}.webp?v=2`
+    : `/canisters/thumbs/${shellId}.webp?v=2`;
 }
 
 export function getDonorShellVisual(shellId: string): {
@@ -744,8 +763,8 @@ export function getDonorShellVisual(shellId: string): {
   const def = DONOR_SHELL_MAP[shellId];
   if (!def) {
     return {
-      imageUrl: `/canisters/${shellId}.webp`,
-      thumbUrl: `/canisters/thumbs/${shellId}.webp`,
+      imageUrl: `/canisters/${shellId}.webp?v=2`,
+      thumbUrl: `/canisters/thumbs/${shellId}.webp?v=2`,
       shortName: shellId.replace(/_/g, " ").toUpperCase(),
       displayName: shellId.replace(/_/g, " "),
       isoDx: null,

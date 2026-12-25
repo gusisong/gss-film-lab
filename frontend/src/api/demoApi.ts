@@ -48,6 +48,7 @@ import {
   DONOR_SHELL_CATALOG_LIST,
   DONOR_SHELL_MAP,
   RESPOOLED_STOCK_SET,
+  getActiveDemoShellDefs,
   toDonorShellMeta,
 } from "../config/donorShells";
 import { CreateRollInput, DevelopRollOptions, FilmLabApi, sortFilesNaturally } from "./client";
@@ -633,7 +634,7 @@ export class DemoFilmLabApi implements FilmLabApi {
   private syncDemoDonorShell(r: InternalRoll): void {
     if (r.stock_locked && RESPOOLED_STOCK_SET.has(r.default_stock)) {
       if (r.donor_shell_id && r.donor_shell_stock === r.default_stock) return;
-      const activePool = DONOR_SHELL_CATALOG_LIST.filter((s) => !s.isBonusAsset);
+      const activePool = getActiveDemoShellDefs();
       const isMix = Math.random() < 0.16;
       const preferredIso =
         r.default_stock === "kodak_vision3_50d"
@@ -2317,8 +2318,8 @@ export class DemoFilmLabApi implements FilmLabApi {
   }
 
   async getShellCollectionStats(): Promise<ShellCollectionStatsResponse> {
-    const activeDefs = DONOR_SHELL_CATALOG_LIST.filter((s) => !s.isBonusAsset);
-    const pendingBonus = DONOR_SHELL_CATALOG_LIST.filter((s) => s.isBonusAsset).length;
+    const activeDefs = getActiveDemoShellDefs();
+    const pendingBonus = DONOR_SHELL_CATALOG_LIST.length - activeDefs.length;
     const tierOrder: Record<string, number> = {
       grail: 0,
       chrome: 1,

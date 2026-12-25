@@ -413,38 +413,40 @@ export function ShadowboxView({
                 }}
                 aria-label={`${roll.title} · ${thumbAlt} · ${roll.total_frames}/${roll.max_frames}`}
               >
-                <img
-                  src={thumbSrc}
-                  alt={thumbAlt}
-                  className={`shadowbox-thumb ${isUnexposedAsset ? "is-unexposed-asset" : ""}`}
-                  loading="eager"
-                  decoding="async"
-                  draggable={false}
-                  onError={(e) => {
-                    if (e.currentTarget.dataset.fallbackApplied) return;
-                    e.currentTarget.dataset.fallbackApplied = "1";
-                    e.currentTarget.src = shellVisual
-                      ? meta.canisterThumbImage
-                      : UNEXPOSED_CANISTER_THUMB;
-                    if (!shellVisual) {
-                      e.currentTarget.classList.add("is-unexposed-asset");
-                    }
-                  }}
-                />
-                {showPeelCue && (
-                  <svg
-                    className="shadowbox-peel-cue"
-                    viewBox="0 0 28 28"
-                    fill="none"
-                    aria-hidden="true"
-                  >
-                    <path d="M12 1L27 1L27 16Z" fill="#0B0A08" fillOpacity="0.9" />
-                    <path
-                      d="M12 1C15.2 6.8 17.1 10.6 18 14C21.4 14.9 24.4 15.6 27 16L12 1Z"
-                      fill="#EAE2D0"
-                    />
-                  </svg>
-                )}
+                <div className="shadowbox-thumb-frame">
+                  <img
+                    src={thumbSrc}
+                    alt={thumbAlt}
+                    className={`shadowbox-thumb ${isUnexposedAsset ? "is-unexposed-asset" : ""}`}
+                    loading="eager"
+                    decoding="async"
+                    draggable={false}
+                    onError={(e) => {
+                      if (e.currentTarget.dataset.fallbackApplied) return;
+                      e.currentTarget.dataset.fallbackApplied = "1";
+                      e.currentTarget.src = shellVisual
+                        ? meta.canisterThumbImage
+                        : UNEXPOSED_CANISTER_THUMB;
+                      if (!shellVisual) {
+                        e.currentTarget.classList.add("is-unexposed-asset");
+                      }
+                    }}
+                  />
+                  {showPeelCue && (
+                    <svg
+                      className="shadowbox-peel-cue"
+                      viewBox="0 0 28 28"
+                      fill="none"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 1L27 1L27 16Z" fill="#0B0A08" fillOpacity="0.9" />
+                      <path
+                        d="M12 1C15.2 6.8 17.1 10.6 18 14C21.4 14.9 24.4 15.6 27 16L12 1Z"
+                        fill="#EAE2D0"
+                      />
+                    </svg>
+                  )}
+                </div>
               </button>
             );
           })}

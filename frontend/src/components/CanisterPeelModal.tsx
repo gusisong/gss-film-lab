@@ -34,21 +34,22 @@ interface CanisterPeelModalProps {
 
 const PEEL_THRESHOLD = 0.62;
 
-// Exact measured 20° cylinder label geometry on normalized 660x840 canister canvas.
-const CYL_CX = 310;
-const CYL_RX = 162;
-const X_START = 472;
-const X_END = 104;
+// Exact measured ~13.5° cylinder label geometry on normalized 660x840 canister canvas.
+const CYL_CX = 340;
+const CYL_RX = 177;
+const X_START = 517;
+const X_END = 128;
+const CYL_MIN_X = CYL_CX - CYL_RX;
 const SAMPLES = 8;
 
 function cylArcYTop(x: number): number {
   const u = Math.max(-1, Math.min(1, (x - CYL_CX) / CYL_RX));
-  return 212 + 50 * Math.sqrt(Math.max(0, 1 - u * u));
+  return 213 + 32 * Math.sqrt(Math.max(0, 1 - u * u));
 }
 
 function cylArcYBot(x: number): number {
   const u = Math.max(-1, Math.min(1, (x - CYL_CX) / CYL_RX));
-  return 716 + 62 * Math.sqrt(Math.max(0, 1 - u * u));
+  return 717 + 49 * Math.sqrt(Math.max(0, 1 - u * u));
 }
 
 function buildCurvedRibbonPath(
@@ -57,16 +58,16 @@ function buildCurvedRibbonPath(
   liftTop: number,
   liftBot: number
 ): string {
-  const clamped0 = Math.max(148, Math.min(472, x0));
-  const clamped1 = Math.max(clamped0 + 0.5, Math.min(486, x1));
+  const clamped0 = Math.max(CYL_MIN_X, Math.min(X_START, x0));
+  const clamped1 = Math.max(clamped0 + 0.5, Math.min(X_START + 14, x1));
   const topPts: string[] = [];
   const botPts: string[] = [];
   for (let i = 0; i <= SAMPLES; i += 1) {
     const t = i / SAMPLES;
     const x = clamped0 + (clamped1 - clamped0) * t;
     const liftT = Math.pow(t, 1.35);
-    const yt = cylArcYTop(Math.min(472, x)) - liftTop * liftT;
-    const yb = cylArcYBot(Math.min(472, x)) - liftBot * liftT;
+    const yt = cylArcYTop(Math.min(X_START, x)) - liftTop * liftT;
+    const yb = cylArcYBot(Math.min(X_START, x)) - liftBot * liftT;
     topPts.push(`${x.toFixed(1)},${yt.toFixed(1)}`);
     botPts.unshift(`${x.toFixed(1)},${yb.toFixed(1)}`);
   }
@@ -78,7 +79,7 @@ function buildIdleSeamPath(): string {
   const ptsBot: string[] = [];
   for (let i = 0; i <= 4; i += 1) {
     const t = i / 4;
-    const x = 467 + t * 5;
+    const x = X_START - 5 + t * 5;
     ptsTop.push(`${x.toFixed(1)},${(cylArcYTop(x) + 1).toFixed(1)}`);
     ptsBot.unshift(`${x.toFixed(1)},${(cylArcYBot(x) - 1).toFixed(1)}`);
   }
@@ -174,9 +175,9 @@ export function CanisterPeelModal({
         ribbonSvg.style.opacity = "0";
       } else {
         const xPeel = X_START - val * (X_START - X_END);
-        const x0 = Math.max(148, Math.min(472, xPeel));
+        const x0 = Math.max(CYL_MIN_X, Math.min(X_START, xPeel));
         const ribbonW = Math.sin(Math.min(1, val * 1.12) * Math.PI) * 56;
-        const x1 = Math.min(486, x0 + Math.max(2, ribbonW));
+        const x1 = Math.min(X_START + 14, x0 + Math.max(2, ribbonW));
         const fadeOut = val > 0.82 ? Math.max(0, 1 - (val - 0.82) / 0.18) : 1;
         const fadeIn = Math.min(1, val * 14);
         ribbonSvg.style.opacity = (fadeIn * fadeOut).toFixed(3);
@@ -186,7 +187,7 @@ export function CanisterPeelModal({
         );
         shadowPath.setAttribute(
           "d",
-          buildCurvedRibbonPath(Math.max(148, x1 - 4), Math.min(474, x1 + 24), 0, 0)
+          buildCurvedRibbonPath(Math.max(CYL_MIN_X, x1 - 4), Math.min(X_START + 2, x1 + 24), 0, 0)
         );
       }
     }
@@ -387,8 +388,8 @@ export function CanisterPeelModal({
       : (state.entry.rolls[0]?.source_stock ?? "kodak_vision3_250d");
   const sourceMeta = getStockMeta(sourceStockId);
   const donorWebp = activeShell?.image_url ?? UNEXPOSED_CANISTER_IMAGE;
-  const donorSrc = donorImgFallback ? donorWebp.replace(/\.webp$/i, ".png") : donorWebp;
-  const labelSrc = sourceMeta.canisterImage.replace(/\.png$/i, ".webp");
+  const donorSrc = donorImgFallback ? donorWebp.replace(/\.webp(?=$|\?)/i, ".png") : donorWebp;
+  const labelSrc = sourceMeta.canisterImage.replace(/\.png(?=$|\?)/i, ".webp");
   const dxMismatch =
     state.mode === "roll"
       ? Boolean(inspectData?.dx_mismatch)

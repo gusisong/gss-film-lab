@@ -477,12 +477,12 @@
   height: 100%;
   object-fit: contain;
   object-position: bottom center;
-  filter: brightness(0.84) contrast(1.05) saturate(0.88) sepia(0.06);
+  filter: brightness(0.82) contrast(1.04) saturate(0.90) sepia(0.05);
   transition: transform var(--duration-base) var(--ease-mechanical);
 }
 
 .canister-asset.is-unexposed-asset {
-  filter: brightness(0.98) contrast(1.03);
+  filter: brightness(1.06) contrast(1.04);
 }
 
 .canister-ambient-mask {
@@ -558,16 +558,16 @@
 .canister-cast-shadow {
   position: absolute;
   bottom: -1px;
-  left: 50%;
-  width: 96%;
+  left: 51.4%;
+  width: 98%;
   height: 22px;
   transform: translateX(-50%);
   border-radius: 50%;
   background: radial-gradient(
     ellipse 50% 50% at 50% 50%,
-    rgba(0, 0, 0, 0.72) 0%,
-    rgba(0, 0, 0, 0.34) 50%,
-    transparent 76%
+    rgba(0, 0, 0, 0.76) 0%,
+    rgba(0, 0, 0, 0.36) 52%,
+    transparent 78%
   );
   pointer-events: none;
   z-index: 0;
@@ -576,16 +576,16 @@
 .canister-contact-ao {
   position: absolute;
   bottom: -2px;
-  left: 50%;
-  width: 72%;
+  left: 51.4%;
+  width: 78%;
   height: 9px;
   transform: translateX(-50%);
   border-radius: 50%;
   background: radial-gradient(
     ellipse 50% 50% at 50% 50%,
-    rgba(0, 0, 0, 0.94) 0%,
-    rgba(0, 0, 0, 0.45) 56%,
-    transparent 80%
+    rgba(0, 0, 0, 0.95) 0%,
+    rgba(0, 0, 0, 0.48) 58%,
+    transparent 82%
   );
   pointer-events: none;
   z-index: 1;
@@ -594,14 +594,14 @@
 .canister-deck-reflection {
   position: absolute;
   left: 50%;
-  bottom: 2px;
-  width: 78%;
-  height: 84%;
+  bottom: 1px;
+  width: 96%;
+  height: 96%;
   object-fit: contain;
   object-position: bottom center;
   transform-origin: bottom center;
   transform: translateX(-50%) scaleY(-0.14);
-  opacity: 0.12;
+  opacity: 0.13;
   pointer-events: none;
   z-index: 1;
   -webkit-mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.85), transparent 76%);
@@ -610,7 +610,7 @@
 
 /* Proposal A: Darkroom Optical Light Spill + Shelf Telemetry Strip (GPU-only, zero backdrop-filter) */
 .canister-optical-spill {
-  --canister-axis-x: 46.8%;
+  --canister-axis-x: 51.4%;
   position: absolute;
   inset: -12% -16% 0;
   pointer-events: none;

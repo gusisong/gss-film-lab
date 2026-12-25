@@ -57,14 +57,14 @@ class DonorShellSpec:
     @property
     def image_url(self) -> str:
         if self.is_bonus_asset:
-            return f"/canisters/shells/{self.shell_id}.webp"
-        return f"/canisters/{self.shell_id}.webp"
+            return f"/canisters/shells/{self.shell_id}.webp?v=2"
+        return f"/canisters/{self.shell_id}.webp?v=2"
 
     @property
     def thumb_url(self) -> str:
         if self.is_bonus_asset:
-            return f"/canisters/shells/thumbs/{self.shell_id}.webp"
-        return f"/canisters/thumbs/{self.shell_id}.webp"
+            return f"/canisters/shells/thumbs/{self.shell_id}.webp?v=2"
+        return f"/canisters/thumbs/{self.shell_id}.webp?v=2"
 
 
 DONOR_SHELL_CATALOG: dict[str, DonorShellSpec] = {

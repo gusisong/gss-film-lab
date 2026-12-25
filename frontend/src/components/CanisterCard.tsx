@@ -94,7 +94,7 @@ export function CanisterCard({
 
   const isUnexposedAsset = unexposed || imgFallback;
   const resolvedPng = isUnexposedAsset ? UNEXPOSED_CANISTER_IMAGE : canisterPng;
-  const resolvedWebp = resolvedPng.replace(/\.png$/i, ".webp");
+  const resolvedWebp = resolvedPng.replace(/\.png(?=$|\?)/i, ".webp");
   const resolvedThumbWebp = isUnexposedAsset
     ? UNEXPOSED_CANISTER_THUMB
     : stockMeta.canisterThumbImage;

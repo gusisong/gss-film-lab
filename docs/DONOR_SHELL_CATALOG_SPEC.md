@@ -10,10 +10,10 @@
 
 * **适用分装卷（共 6 款）**：`Vision3 50D (5203)`、`Vision3 200T (5213)`、`Vision3 250D (5207)`、`Vision3 500T (5219)`、`Double-X 5222`、`Aerocolor IV 2460`
 * **排除商业原厂卷**：`CineStill 400D`、`CineStill 800T` 及全部常规零售胶卷
-* **原壳总池**：`19` 枚现役复用暗盒 + **`21` 枚盲盒限定暗盒** = **`40` 枚完整图鉴**
-* **已复用现役 19 枚**（无需重复收集）：
+* **原壳总池**：`20` 枚现役复用暗盒（含已入库的 `Velvia 100`）+ **`8` 枚已激活盲盒限定暗盒** = **`28 / 40` 已上线**（其余 `12` 枚保持休眠待补齐）
+* **已复用现役 20 枚**（无需重复收集）：
   * Kodak：`Portra 160`、`Portra 400`、`Portra 800`、`Ektar 100`、`Gold 200`、`Ultramax 400`、`Ektachrome E100`、`T-MAX 100`、`Tri-X 400`
-  * Fujifilm：`Pro 400H`、`Superia X-TRA 400`、`C200`、`Provia 100F`、`Velvia 50`、`Acros 100 II`
+  * Fujifilm：`Pro 400H`、`Superia X-TRA 400`、`C200`、`Provia 100F`、`Velvia 50`、`Velvia 100`、`Acros 100 II`
   * Ilford / Harman：`FP4 Plus`、`HP5 Plus`、`Delta 3200`、`Phoenix 200`
 
 ---
@@ -38,9 +38,9 @@
 
 | 状态 | `shell_id` | 名称 | DX ISO | 工艺 | 历史状态（Wikipedia） | 建议视觉特征 |
 | :-: | :--- | :--- | :-: | :-: | :--- | :--- |
-| [ ] | `kodak_colorplus_200` | Kodak ColorPlus 200 | 200 | C-41 | 在产 · 分装 5207 头号常见原壳 | 经典柯达黄底、深红黑边饰与简约 `ColorPlus 200` 字样 |
+| [x] | `kodak_colorplus_200` | Kodak ColorPlus 200 | 200 | C-41 | 在产 · 分装 5207 头号常见原壳 | 经典柯达黄底、深红黑边饰与简约 `ColorPlus 200` 字样 |
 | [ ] | `kodak_proimage_100` | Kodak Pro Image 100 | 100 | C-41 | 在产 · 专为温暖潮湿气候设计 | 哑光暖黄与炭黑双段，白字 `PRO IMAGE 100` |
-| [ ] | `kodak_kodachrome_64` | Kodak Kodachrome 64 | 64 | K-14 | **已停产（2009年6月）** · 博物馆级彩蛋 | 复古深红/琥珀黄/象牙白经典配色，`KODACHROME 64` |
+| [x] | `kodak_kodachrome_64` | Kodak Kodachrome 64 | 64 | K-14 | **已停产（2009年6月）** · 博物馆级彩蛋 | 复古深红/琥珀黄/象牙白经典配色，`KODACHROME 64` |
 | [ ] | `kodak_ektachrome_e100vs` | Kodak Ektachrome E100VS | 100 | E-6 | **已停产（2012）** · 高饱和反转片 | 深钴蓝与暖橙黄竖向分割，`E100VS` |
 | [ ] | `kodak_plus_x_125` | Kodak Plus-X 125 (PXP) | 125 | B&W | **已停产（1954–2011）** · 经典细腻黑白 | 经典哑黑/黄/象牙白三段，`PLUS-X 125` |
 | [ ] | `kodak_bw400cn` | Kodak BW400CN | 400 | C-41 | **已停产（2014）** · 染料型 C-41 黑白 | 炭黑与冷银灰主调配琥珀细条，`BW400CN` |
@@ -49,21 +49,21 @@
 
 | 状态 | `shell_id` | 名称 | DX ISO | 工艺 | 历史状态（Wikipedia） | 建议视觉特征 |
 | :-: | :--- | :--- | :-: | :-: | :--- | :--- |
-| [ ] | `fuji_industrial_100` | Fujifilm Industrial 100 (業務用 100) | 100 | C-41 | **已停产** · 日本商用大宗卷 | 朴素深绿与白底，`業務用 100` / `FUJICOLOR 100` |
+| [x] | `fuji_industrial_100` | Fujifilm Industrial 100 (業務用 100) | 100 | C-41 | **已停产** · 日本商用大宗卷 | 朴素深绿与白底，`業務用 100` / `FUJICOLOR 100` |
 | [ ] | `fuji_superia_200` | Fujifilm Superia 200 | 200 | C-41 | **已停产** · 经典消费负片 | 复古翠绿、米白与暗红条纹，`SUPERIA 200` |
-| [ ] | `fuji_superia_premium_400` | Fujifilm Superia Premium 400 | 400 | C-41 | 日本市场限定（人像肤色特调） | 经典富士绿配金色/暗红竖条，`PREMIUM 400` |
+| [x] | `fuji_superia_premium_400` | Fujifilm Superia Premium 400 | 400 | C-41 | 日本市场限定（人像肤色特调） | 经典富士绿配金色/暗红竖条，`PREMIUM 400` |
 | [ ] | `fuji_superia_venus_800` | Fujifilm Superia Venus 800 | 800 | C-41 | **已停产（2019年12月）** · 日本四感色层高感 | 深蓝紫与翠绿拼接，`VENUS 800` |
-| [ ] | `fuji_natura_1600` | Fujifilm Natura 1600 | 1600 | C-41 | **已停产（全球 2016 / 日本 2017）** · 传奇夜拍 | 经典暗墨绿/浅米白与金红细节，`NATURA 1600` |
-| [ ] | `fuji_velvia_100` | Fujichrome Velvia 100 | 100 | E-6 | 经典高饱和反转片 | 森林绿与深洋红/品红双拼，`Velvia 100` |
-| [ ] | `fuji_provia_400x` | Fujichrome Provia 400X | 400 | E-6 | **已停产（2013）** · 高速反转片绝唱 | 森林绿、深靛蓝与银白分割，`PROVIA 400X` |
+| [x] | `fuji_natura_1600` | Fujifilm Natura 1600 | 1600 | C-41 | **已停产（全球 2016 / 日本 2017）** · 传奇夜拍 | 经典暗墨绿/浅米白与金红细节，`NATURA 1600` |
+| [x] | `fuji_velvia_100` | Fujichrome Velvia 100 | 100 | E-6 | 经典高饱和反转片（已作为现役胶卷入库复用 `/canisters/`） | 森林绿与深洋红/品红双拼，`Velvia 100` |
+| [x] | `fuji_provia_400x` | Fujichrome Provia 400X | 400 | E-6 | **已停产（2013）** · 高速反转片绝唱 | 森林绿、深靛蓝与银白分割，`PROVIA 400X` |
 | [ ] | `fuji_astia_100f` | Fujichrome Astia 100F | 100 | E-6 | **已停产（2012年3月）** · 柔和肤色反转片 | 森林绿与柔和紫灰双拼，`ASTIA 100F` |
-| [ ] | `fuji_neopan_400_presto` | Fujifilm Neopan 400 Presto | 400 | B&W | **已停产（2013）** · 传奇黑白街拍卷 | 炭黑与冷银灰经典双色，`NEOPAN 400 PRESTO` |
+| [x] | `fuji_neopan_400_presto` | Fujifilm Neopan 400 Presto | 400 | B&W | **已停产（2013）** · 传奇黑白街拍卷 | 炭黑与冷银灰经典双色，`NEOPAN 400 PRESTO` |
 
 ### C. Agfa / Ilford / Konica / Foma（6 枚）
 
 | 状态 | `shell_id` | 名称 | DX ISO | 工艺 | 历史状态（Wikipedia） | 建议视觉特征 |
 | :-: | :--- | :--- | :-: | :-: | :--- | :--- |
-| [ ] | `agfa_vista_plus_200` | AgfaPhoto Vista Plus 200 | 200 | C-41 | **已停产（2018）** · 富士代工红白经典 | 暖朱红与象牙白经典大色块，`VISTA 200` |
+| [x] | `agfa_vista_plus_200` | AgfaPhoto Vista Plus 200 | 200 | C-41 | **已停产（2018）** · 富士代工红白经典 | 暖朱红与象牙白经典大色块，`VISTA 200` |
 | [ ] | `agfa_vista_plus_400` | AgfaPhoto Vista Plus 400 | 400 | C-41 | **已停产（2018）** · 高感红白壳 | 暖朱红、深炭灰与白条，`VISTA 400` |
 | [ ] | `ilford_xp2_super_400` | Ilford XP2 Super 400 | 400 | C-41 | 在产 · 染料型 C-41 黑白 | 哑光灰白底配经典深青紫/靛蓝边饰，`XP2 SUPER` |
 | [ ] | `ilford_pan_f_plus_50` | Ilford Pan F Plus 50 | 50 | B&W | 在产 · 超细颗粒低感黑白 | 灰白底配暗砖红竖带，`PAN F PLUS` |
