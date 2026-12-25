@@ -1,6 +1,7 @@
 import { CSSProperties, RefObject, useMemo, useRef } from "react";
 import { useDryingLineSway } from "../../hooks/useDryingLineSway";
 import { BorderMode, FrameRecord } from "../../types/api";
+import { preloadImage } from "../../utils/imagePreload";
 import { playMechanicalSound } from "../../utils/mechanicalAudio";
 import { SegmentedDetentControl } from "../DarkroomControls";
 import { IconExportTray } from "../icons/EtchedIcons";
@@ -149,6 +150,11 @@ export function DryingRoomPanel({
                             "--sag-factor": sagFactor,
                           } as CSSProperties
                         }
+                        onPointerDown={() => {
+                          if (frame.contact_url) {
+                            void preloadImage(frame.contact_url, "high");
+                          }
+                        }}
                         onClick={() => {
                           playMechanicalSound("switch");
                           onOpenPrintLightbox(printIdx);

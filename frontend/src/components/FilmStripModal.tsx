@@ -31,6 +31,7 @@ import {
   prefersReducedMotion,
   rubberBand,
 } from "../utils/motionPhysics";
+import { isImageDecoded, markImageDecoded, preloadImage } from "../utils/imagePreload";
 
 export interface StripSlot {
   slotNumber: number;
@@ -68,33 +69,20 @@ interface FilmStripModalProps {
   onClose: () => void;
 }
 
-function computeSlotFlip(
-  slotEl: HTMLElement,
-  stripEl: HTMLElement,
-  destRect: DOMRect,
-  baseTx: number
-): { origin: string; fromTransform: string; toTransform: string } | null {
-  const targetRect = slotEl.getBoundingClientRect();
-  const stripRect = stripEl.getBoundingClientRect();
-  if (
-    targetRect.width <= 0 ||
-    targetRect.height <= 0 ||
-    destRect.width <= 0 ||
-    destRect.height <= 0
-  ) {
-    return null;
+function computeAnchorDelta(
+  slotRect: DOMRect | null,
+  vpRect: DOMRect | null
+): { dx: number; dy: number } {
+  if (!slotRect || !vpRect || slotRect.width <= 0 || slotRect.height <= 0) {
+    return { dx: 0, dy: 0 };
   }
-  const ox = targetRect.left + targetRect.width / 2 - stripRect.left;
-  const oy = targetRect.top + targetRect.height / 2 - stripRect.top;
-  const dx = destRect.left + destRect.width / 2 - (targetRect.left + targetRect.width / 2);
-  const dy = destRect.top + destRect.height / 2 - (targetRect.top + targetRect.height / 2);
-  const sx = destRect.width / targetRect.width;
-  const sy = destRect.height / targetRect.height;
-  return {
-    origin: `${ox.toFixed(2)}px ${oy.toFixed(2)}px`,
-    fromTransform: `translate3d(${(baseTx + dx).toFixed(2)}px, ${dy.toFixed(2)}px, 0) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`,
-    toTransform: `translate3d(${baseTx.toFixed(2)}px, 0, 0) scale(1, 1)`,
-  };
+  const slotCx = slotRect.left + slotRect.width / 2;
+  const slotCy = slotRect.top + slotRect.height / 2;
+  const vpCx = vpRect.left + vpRect.width / 2;
+  const vpCy = vpRect.top + vpRect.height / 2;
+  const dx = Math.max(-90, Math.min(90, (slotCx - vpCx) * 0.42));
+  const dy = Math.max(-90, Math.min(90, (slotCy - vpCy) * 0.42));
+  return { dx, dy };
 }
 
 const ISO_SLOT_WIDTH_MM = 38;
@@ -187,12 +175,15 @@ export function FilmStripModal({
   const [isRemoving, setIsRemoving] = useState(false);
   const [isReproofing, setIsReproofing] = useState(false);
   const [isComparingAB, setIsComparingAB] = useState(false);
+  const [, setDecodedTick] = useState(0);
   const [draft, setDraft] = useState<DarkroomParams>(() =>
     normalizeDarkroomParams(firstFrameInActive?.params ?? FALLBACK_DRAFT_PARAMS)
   );
 
   const backdropRef = useRef<HTMLDivElement | null>(null);
+  const topbarRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const dockRef = useRef<HTMLDivElement | null>(null);
   const overflowWrapRef = useRef<HTMLDivElement | null>(null);
   const isComparingABRef = useRef(false);
   const verticalTrackRef = useRef<HTMLDivElement | null>(null);
@@ -203,7 +194,6 @@ export function FilmStripModal({
   const stageRefs = useRef<Array<HTMLDivElement | null>>([]);
   const stripRefs = useRef<Array<HTMLDivElement | null>>([]);
   const magStripRefs = useRef<Array<HTMLDivElement | null>>([]);
-  const bayRefs = useRef<Record<number, HTMLDivElement | null>>({});
   const hasPlayedEnterFlipRef = useRef(false);
   const isClosingRef = useRef(false);
   const closeFallbackTimerRef = useRef<number | null>(null);
@@ -214,7 +204,6 @@ export function FilmStripModal({
   const appliedInitialRef = useRef<string | null>(null);
   const abTimerRef = useRef<number | null>(null);
   const abTriggeredDuringPressRef = useRef(false);
-  const preloadedBaselineUrlsRef = useRef<Set<string>>(new Set());
   const stripPosRef = useRef<Record<number, number>>({});
   const stripTxRef = useRef<Record<number, number>>({});
   const stripMetricsRef = useRef<
@@ -417,9 +406,9 @@ export function FilmStripModal({
       targetOffset = findOffsetForDesiredCol(rowSlots, desiredColRef.current);
     }
 
-    // Position all strips synchronously so both vertical settle and horizontal loupe alignment never desync
+    // Position mounted nearby strips synchronously so both vertical settle and horizontal loupe alignment never desync
     strips.forEach((slots, sIdx) => {
-      if (slots.length === 0) return;
+      if (slots.length === 0 || Math.abs(sIdx - stripIndex) > 1) return;
       const offsetForStrip =
         sIdx === stripIndex ? targetOffset : findOffsetForDesiredCol(slots, desiredColRef.current);
       applyStripPosition(sIdx, offsetForStrip, 0, false);
@@ -436,76 +425,77 @@ export function FilmStripModal({
       hasPlayedEnterFlipRef.current = true;
       if (!prefersReducedMotion()) {
         const backdropEl = backdropRef.current;
+        const topbarEl = topbarRef.current;
+        const viewportEl = viewportRef.current;
+        const dockEl = dockRef.current;
+        const loupeEl = loupeOverlayRef.current;
+        const enterEase = "cubic-bezier(0.22, 1, 0.36, 1)";
+        const vpRect = viewportEl ? viewportEl.getBoundingClientRect() : null;
+        const { dx, dy } = computeAnchorDelta(originRect, vpRect);
+
         if (backdropEl && typeof backdropEl.animate === "function") {
           backdropEl.animate([{ opacity: 0 }, { opacity: 1 }], {
-            duration: 240,
+            duration: 220,
             easing: "ease-out",
           });
         }
 
-        const magClipEl = magClipRef.current;
-        if (magClipEl && typeof magClipEl.animate === "function") {
-          magClipEl.animate(
+        if (viewportEl && typeof viewportEl.animate === "function") {
+          viewportEl.animate(
             [
-              { opacity: 0 },
-              { opacity: 0, offset: 0.55 },
-              { opacity: 1 },
+              {
+                transform: `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(0.86)`,
+                opacity: 0,
+              },
+              {
+                transform: "translate3d(0, 0, 0) scale(1)",
+                opacity: 1,
+              },
             ],
             {
-              duration: 500,
-              easing: "ease-out",
-              fill: "both",
+              duration: 300,
+              easing: enterEase,
             }
           );
         }
 
-        const loupeEl = loupeOverlayRef.current;
         if (loupeEl && typeof loupeEl.animate === "function") {
           loupeEl.animate(
             [
-              { transform: "scale(1.16)", opacity: 0 },
+              { transform: "scale(1.08)", opacity: 0 },
               { transform: "scale(1)", opacity: 1 },
             ],
             {
-              duration: 480,
-              easing: "cubic-bezier(0.22, 1.03, 0.36, 1)",
-              fill: "both",
+              duration: 300,
+              easing: enterEase,
             }
           );
         }
 
-        const stripEl = stripRefs.current[stripIndex];
-        const bayEl = targetSlot ? bayRefs.current[targetSlot.slotNumber] : null;
-        const slotEl =
-          bayEl?.querySelector<HTMLElement>(
-            ".celluloid-picture-window, .iso-cutout-aperture"
-          ) ?? null;
-        if (
-          originRect &&
-          stripEl &&
-          slotEl &&
-          typeof stripEl.animate === "function"
-        ) {
-          const baseTx = stripTxRef.current[stripIndex] ?? 0;
-          const flip = computeSlotFlip(slotEl, stripEl, originRect, baseTx);
-          if (flip) {
-            stripEl.style.transformOrigin = flip.origin;
-            const anim = stripEl.animate(
-              [
-                { transform: flip.fromTransform, opacity: 0.72 },
-                { transform: flip.toTransform, opacity: 1 },
-              ],
-              {
-                duration: 540,
-                easing: "cubic-bezier(0.22, 1.03, 0.36, 1)",
-              }
-            );
-            const clearOrigin = () => {
-              stripEl.style.transformOrigin = "";
-            };
-            anim.onfinish = clearOrigin;
-            anim.oncancel = clearOrigin;
-          }
+        if (topbarEl && typeof topbarEl.animate === "function") {
+          topbarEl.animate(
+            [
+              { transform: "translate3d(0, -10px, 0)", opacity: 0 },
+              { transform: "translate3d(0, 0, 0)", opacity: 1 },
+            ],
+            {
+              duration: 220,
+              easing: enterEase,
+            }
+          );
+        }
+
+        if (dockEl && typeof dockEl.animate === "function") {
+          dockEl.animate(
+            [
+              { transform: "translate3d(0, 14px, 0)", opacity: 0 },
+              { transform: "translate3d(0, 0, 0)", opacity: 1 },
+            ],
+            {
+              duration: 240,
+              easing: enterEase,
+            }
+          );
         }
       }
     }
@@ -557,26 +547,24 @@ export function FilmStripModal({
       activeStripSlots[Math.min(activeOffsetRef.current, Math.max(0, activeStripSlots.length - 1))] ??
       null;
     const backdropEl = backdropRef.current;
-    const stripEl = stripRefs.current[stripIndex];
+    const topbarEl = topbarRef.current;
+    const viewportEl = viewportRef.current;
+    const dockEl = dockRef.current;
     const loupeEl = loupeOverlayRef.current;
-    const magClipEl = magClipRef.current;
 
-    if (prefersReducedMotion() || !stripEl || typeof stripEl.animate !== "function") {
+    if (prefersReducedMotion() || !viewportEl || typeof viewportEl.animate !== "function") {
       onClose();
       return;
     }
 
+    const exitEase = "cubic-bezier(0.2, 0, 0, 1)";
+    const destRect = currentSlot ? getSlotRect?.(currentSlot.slotNumber) ?? null : null;
+    const vpRect = viewportEl.getBoundingClientRect();
+    const { dx, dy } = computeAnchorDelta(destRect, vpRect);
+
     if (backdropEl && typeof backdropEl.animate === "function") {
       backdropEl.animate([{ opacity: 1 }, { opacity: 0 }], {
-        duration: 320,
-        easing: "ease-out",
-        fill: "forwards",
-      });
-    }
-
-    if (magClipEl && typeof magClipEl.animate === "function") {
-      magClipEl.animate([{ opacity: 1 }, { opacity: 0 }], {
-        duration: 200,
+        duration: 220,
         easing: "ease-out",
         fill: "forwards",
       });
@@ -586,11 +574,39 @@ export function FilmStripModal({
       loupeEl.animate(
         [
           { transform: "scale(1)", opacity: 1 },
-          { transform: "scale(1.16)", opacity: 0 },
+          { transform: "scale(1.06)", opacity: 0 },
         ],
         {
-          duration: 380,
-          easing: "cubic-bezier(0.2, 0, 0, 1)",
+          duration: 200,
+          easing: exitEase,
+          fill: "forwards",
+        }
+      );
+    }
+
+    if (topbarEl && typeof topbarEl.animate === "function") {
+      topbarEl.animate(
+        [
+          { transform: "translate3d(0, 0, 0)", opacity: 1 },
+          { transform: "translate3d(0, -8px, 0)", opacity: 0 },
+        ],
+        {
+          duration: 180,
+          easing: exitEase,
+          fill: "forwards",
+        }
+      );
+    }
+
+    if (dockEl && typeof dockEl.animate === "function") {
+      dockEl.animate(
+        [
+          { transform: "translate3d(0, 0, 0)", opacity: 1 },
+          { transform: "translate3d(0, 10px, 0)", opacity: 0 },
+        ],
+        {
+          duration: 180,
+          easing: exitEase,
           fill: "forwards",
         }
       );
@@ -607,49 +623,24 @@ export function FilmStripModal({
       onClose();
     };
 
-    const destRect = currentSlot ? getSlotRect?.(currentSlot.slotNumber) ?? null : null;
-    const bayEl = currentSlot ? bayRefs.current[currentSlot.slotNumber] : null;
-    const slotEl =
-      bayEl?.querySelector<HTMLElement>(
-        ".celluloid-picture-window, .iso-cutout-aperture"
-      ) ?? null;
-
-    const baseTx = stripTxRef.current[stripIndex] ?? 0;
-    const flip = slotEl && destRect ? computeSlotFlip(slotEl, stripEl, destRect, baseTx) : null;
-    if (flip) {
-      stripEl.style.transformOrigin = flip.origin;
-      const anim = stripEl.animate(
-        [
-          { transform: flip.toTransform, opacity: 1 },
-          { transform: flip.fromTransform, opacity: 0.2 },
-        ],
-        {
-          duration: 460,
-          easing: "cubic-bezier(0.22, 1.03, 0.36, 1)",
-          fill: "forwards",
-        }
-      );
-      anim.onfinish = finish;
-      anim.oncancel = finish;
-      closeFallbackTimerRef.current = window.setTimeout(finish, 520);
-      return;
-    }
-
-    const fadeAnim = stripEl.animate(
+    const viewportAnim = viewportEl.animate(
       [
-        { transform: `translate3d(${baseTx.toFixed(2)}px, 0, 0) scale(1)`, opacity: 1 },
-        { transform: `translate3d(${baseTx.toFixed(2)}px, 0, 0) scale(0.92)`, opacity: 0 },
+        { transform: "translate3d(0, 0, 0) scale(1)", opacity: 1 },
+        {
+          transform: `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(0.88)`,
+          opacity: 0,
+        },
       ],
       {
-        duration: 360,
-        easing: "cubic-bezier(0.2, 0, 0, 1)",
+        duration: 220,
+        easing: exitEase,
         fill: "forwards",
       }
     );
-    fadeAnim.onfinish = finish;
-    fadeAnim.oncancel = finish;
-    closeFallbackTimerRef.current = window.setTimeout(finish, 420);
-  }, [activeStripSlots, getSlotRect, onClose, stripIndex]);
+    viewportAnim.onfinish = finish;
+    viewportAnim.oncancel = finish;
+    closeFallbackTimerRef.current = window.setTimeout(finish, 260);
+  }, [activeStripSlots, getSlotRect, onClose]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -725,11 +716,58 @@ export function FilmStripModal({
   // Quietly preload persistent A/B baseline image for zero-flash hold switching.
   useEffect(() => {
     const baseUrl = activeFrame?.baseline_contact_url;
-    if (!baseUrl || preloadedBaselineUrlsRef.current.has(baseUrl)) return;
-    preloadedBaselineUrlsRef.current.add(baseUrl);
-    const img = new Image();
-    img.src = baseUrl;
+    if (!baseUrl) return;
+    void preloadImage(baseUrl, "low");
   }, [activeFrame?.baseline_contact_url]);
+
+  // Strict P0 -> P1 bandwidth scheduler so focused frame never fights distant frames on cellular.
+  useEffect(() => {
+    let cancelled = false;
+    const p0Url = activeFrame?.contact_url ?? null;
+
+    const p1Urls: string[] = [];
+    const seen = new Set<string>();
+    if (p0Url) seen.add(p0Url);
+    const pushP1 = (url?: string | null) => {
+      if (!url || seen.has(url) || isImageDecoded(url)) return;
+      seen.add(url);
+      p1Urls.push(url);
+    };
+
+    const curSlots = strips[stripIndex] ?? [];
+    pushP1(curSlots[activeOffset + 1]?.frame?.contact_url);
+    pushP1(curSlots[activeOffset - 1]?.frame?.contact_url);
+
+    [stripIndex + 1, stripIndex - 1].forEach((adjIdx) => {
+      const adjSlots = strips[adjIdx];
+      if (!adjSlots || adjSlots.length === 0) return;
+      const colOffset = findOffsetForDesiredCol(adjSlots, desiredColRef.current);
+      pushP1(adjSlots[colOffset]?.frame?.contact_url);
+    });
+
+    const run = async () => {
+      if (p0Url && !isImageDecoded(p0Url)) {
+        await preloadImage(p0Url, "high");
+        if (cancelled) return;
+        setDecodedTick((n) => n + 1);
+      }
+      if (cancelled || p1Urls.length === 0) return;
+      // Preload P1 neighbors at max 2 concurrent
+      for (let i = 0; i < p1Urls.length; i += 2) {
+        if (cancelled) return;
+        const batch = p1Urls.slice(i, i + 2);
+        await Promise.all(batch.map((u) => preloadImage(u, "low")));
+        if (!cancelled) {
+          setDecodedTick((n) => n + 1);
+        }
+      }
+    };
+
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeFrame?.contact_url, activeOffset, findOffsetForDesiredCol, stripIndex, strips]);
 
   const activeIsAdjusted = activeFrame ? isFrameAdjusted(activeFrame) : false;
   const activeBaselineUrl = activeFrame?.baseline_contact_url ?? null;
@@ -1020,12 +1058,8 @@ export function FilmStripModal({
         const maxIdx = Math.max(0, deps.activeStripSlots.length - 1);
         let nextOffset = Math.round(state.dragU);
         const vx = computeReleaseVelocity(state.samplesX, now);
-        if (nextOffset === Math.round(state.startU)) {
-          if (Math.abs(vx) > 1.15) {
-            nextOffset += vx < 0 ? 2 : -2;
-          } else if (Math.abs(vx) > 0.28) {
-            nextOffset += vx < 0 ? 1 : -1;
-          }
+        if (nextOffset === Math.round(state.startU) && Math.abs(vx) > 0.28) {
+          nextOffset += vx < 0 ? 1 : -1;
         }
         nextOffset = Math.max(0, Math.min(maxIdx, nextOffset));
         if (nextOffset !== activeOffsetRef.current) {
@@ -1241,9 +1275,6 @@ export function FilmStripModal({
               return (
                 <div
                   key={`cut-${variant}-${slot.slotNumber}`}
-                  ref={(el) => {
-                    if (!isMag) bayRefs.current[slot.slotNumber] = el;
-                  }}
                   className="iso-frame-bay is-cutout-gap"
                   aria-hidden="true"
                 />
@@ -1261,11 +1292,22 @@ export function FilmStripModal({
               activeFrame?.id === frame.id && isComparingAB && canCompareAB
                 ? activeBaselineUrl
                 : null;
-            const imgUrl =
+            const thumbUrl = isReDeveloping
+              ? frame.latent_thumb_url ?? frame.latent_url ?? ""
+              : frame.contact_thumb_url ?? frame.latent_thumb_url ?? "";
+            const hiResUrl =
               baselineUrl ??
               (isReDeveloping
                 ? frame.latent_url ?? frame.contact_url ?? ""
                 : frame.contact_url ?? frame.latent_url ?? "");
+            const hasDistinctBase = Boolean(thumbUrl && hiResUrl && thumbUrl !== hiResUrl);
+            const shouldMountHiRes =
+              Boolean(hiResUrl) &&
+              (isFocused ||
+                (sIdx === stripIndex && Math.abs(offset - activeOffset) <= 1) ||
+                Boolean(baselineUrl) ||
+                isImageDecoded(hiResUrl));
+            const hiResReady = Boolean(baselineUrl) || isImageDecoded(hiResUrl);
             const isQueued =
               frame.status === "contact_queued" || frame.status === "print_queued";
             const isPortrait = frame.height > frame.width;
@@ -1273,12 +1315,23 @@ export function FilmStripModal({
               1000 + numParts.numeric * 15
             ).padStart(4, "0")}+00`;
 
+            const markDecoded = (el: HTMLImageElement | null, url: string) => {
+              if (!el || isImageDecoded(url)) return;
+              const commit = () => {
+                if (isImageDecoded(url)) return;
+                markImageDecoded(url);
+                setDecodedTick((n) => n + 1);
+              };
+              if (typeof el.decode === "function") {
+                el.decode().catch(() => undefined).finally(commit);
+              } else {
+                commit();
+              }
+            };
+
             return (
               <div
                 key={`${variant}-${frame.id}`}
-                ref={(el) => {
-                  if (!isMag) bayRefs.current[slot.slotNumber] = el;
-                }}
                 className={`iso-frame-bay ${
                   isSlide ? "is-slide" : "is-negative"
                 } ${isFocused ? "is-focused" : ""}`}
@@ -1319,13 +1372,46 @@ export function FilmStripModal({
                   }
                   aria-label={isMag ? undefined : `FRAME ${frame.frame_number}`}
                 >
-                  {imgUrl && !(isMag && !isNearbyStrip) ? (
+                  {hasDistinctBase ? (
+                    <>
+                      <img
+                        src={thumbUrl}
+                        alt={isMag ? "" : frame.original_filename}
+                        className={`celluloid-photo celluloid-photo-base ${
+                          isPortrait ? "is-portrait-ccw" : ""
+                        } ${isReDeveloping ? "is-latent-preview" : ""}`}
+                        draggable={false}
+                      />
+                      {shouldMountHiRes && (
+                        <img
+                          ref={(el) => {
+                            if (el && el.complete && el.naturalWidth > 0 && !hiResReady) {
+                              markDecoded(el, hiResUrl);
+                            }
+                          }}
+                          src={hiResUrl}
+                          alt=""
+                          aria-hidden="true"
+                          className={`celluloid-photo celluloid-photo-hires ${
+                            isPortrait ? "is-portrait-ccw" : ""
+                          } ${isReDeveloping ? "is-latent-preview" : ""} ${
+                            hiResReady ? "is-loaded" : ""
+                          }`}
+                          fetchPriority={isFocused ? "high" : "auto"}
+                          decoding="async"
+                          draggable={false}
+                          onLoad={(e) => markDecoded(e.currentTarget, hiResUrl)}
+                        />
+                      )}
+                    </>
+                  ) : hiResUrl || thumbUrl ? (
                     <img
-                      src={imgUrl}
+                      src={hiResUrl || thumbUrl}
                       alt={isMag ? "" : frame.original_filename}
                       className={`celluloid-photo ${isPortrait ? "is-portrait-ccw" : ""} ${
                         isReDeveloping ? "is-latent-preview" : ""
                       }`}
+                      decoding="async"
                       draggable={false}
                     />
                   ) : null}
@@ -1399,7 +1485,7 @@ export function FilmStripModal({
       }}
     >
       {/* Top Bar: 2-line Leica Engraving Header (Strictly Outside the Celluloid Strip) */}
-      <div className="strip-modal-topbar">
+      <div ref={topbarRef} className="strip-modal-topbar">
         {(() => {
           const activeMeta = activeFrame ? getStockMeta(activeFrame.params.stock) : firstMeta;
           const frameCode = activeFrame
@@ -1555,27 +1641,30 @@ export function FilmStripModal({
             transition: "transform 340ms var(--ease-mechanical)",
           }}
         >
-          {strips.map((stripSlots, sIdx) => (
-            <div
-              key={`l2-strip-${sIdx}`}
-              className="l2-strip-page"
-              onClick={(e) => {
-                if (e.target === e.currentTarget) handleAnimatedClose();
-              }}
-            >
+          {strips.map((stripSlots, sIdx) => {
+            const isNearby = Math.abs(sIdx - stripIndex) <= 1;
+            return (
               <div
-                className="strip-scroll-stage"
-                ref={(el) => {
-                  stageRefs.current[sIdx] = el;
-                }}
+                key={`l2-strip-${sIdx}`}
+                className="l2-strip-page"
                 onClick={(e) => {
                   if (e.target === e.currentTarget) handleAnimatedClose();
                 }}
               >
-                {renderIsoStrip(stripSlots, sIdx, "table")}
+                <div
+                  className="strip-scroll-stage"
+                  ref={(el) => {
+                    stageRefs.current[sIdx] = el;
+                  }}
+                  onClick={(e) => {
+                    if (e.target === e.currentTarget) handleAnimatedClose();
+                  }}
+                >
+                  {isNearby ? renderIsoStrip(stripSlots, sIdx, "table") : null}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
 
         {/* Synchronized 1.28x Magnified Inner Aperture Layer (120Hz rAF GPU-driven, locked vertical & horizontal tracks) */}
@@ -1590,7 +1679,9 @@ export function FilmStripModal({
           >
             {strips.map((stripSlots, sIdx) => (
               <div key={`l2-mag-strip-${sIdx}`} className="l2-mag-strip-page">
-                {renderIsoStrip(stripSlots, sIdx, "mag")}
+                {Math.abs(sIdx - stripIndex) <= 1
+                  ? renderIsoStrip(stripSlots, sIdx, "mag")
+                  : null}
               </div>
             ))}
           </div>
@@ -1601,7 +1692,7 @@ export function FilmStripModal({
       </div>
 
       {/* Embedded Anodized Black-Chrome Darkroom Control Deck (zero popup overlay) */}
-      <div className="strip-external-dock">
+      <div ref={dockRef} className="strip-external-dock">
         {activeFrame && activeStatus ? (
           (() => {
             const showFullDeck = !isUnexposed && !rawPurged;

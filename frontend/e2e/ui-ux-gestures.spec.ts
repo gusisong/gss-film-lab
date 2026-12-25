@@ -217,4 +217,73 @@ test.describe("UI/UX Gesture & Visual Language Regression Suite", () => {
     expect(overflow).toBe(true);
     errors.assertZeroErrors();
   });
+
+  test("PrintLightboxModal locks frame geometry (no tiny white box) and Loupe virtualizes distant strips", async ({
+    page,
+  }) => {
+    const errors = attachErrorGuards(page);
+
+    // Delay any real HTTP print requests if present
+    await page.route("**/print*", async (route) => {
+      await new Promise((r) => setTimeout(r, 800));
+      await route.continue();
+    });
+
+    await openFirstDevelopedRoll(page);
+
+    // 1. Loupe virtualization: non-nearby strips (|sIdx - 0| > 1) must not mount eager <img> tags
+    await page.locator('[data-testid="sleeve-frame-01A"]').click();
+    const stripModal = page.locator(".strip-modal-backdrop");
+    await expect(stripModal).toBeVisible();
+
+    const stripStats = await stripModal.evaluate((modal) => {
+      const tablePages = Array.from(modal.querySelectorAll<HTMLElement>(".l2-strip-page"));
+      const magPages = Array.from(modal.querySelectorAll<HTMLElement>(".l2-mag-strip-page"));
+      const distantTableImgs = tablePages
+        .slice(2)
+        .reduce((acc, el) => acc + el.querySelectorAll("img").length, 0);
+      const distantMagImgs = magPages
+        .slice(2)
+        .reduce((acc, el) => acc + el.querySelectorAll("img").length, 0);
+      return {
+        totalTablePages: tablePages.length,
+        distantTableImgs,
+        distantMagImgs,
+      };
+    });
+    expect(stripStats.distantTableImgs).toBe(0);
+    expect(stripStats.distantMagImgs).toBe(0);
+
+    await page.getByRole("button", { name: "Close Strip View" }).click();
+    await expect(stripModal).toBeHidden();
+
+    // 2. PrintLightboxModal geometry lock on initial open and right after ArrowRight
+    await page.getByRole("tab", { name: "24M Print Box" }).click();
+    await page.locator(".drying-print-card").first().click();
+
+    const lightbox = page.locator(".print-lb-backdrop");
+    const sheet = lightbox.locator(".print-lb-sheet");
+    const photoFrame = lightbox.locator(".print-lb-photo-frame");
+    await expect(lightbox).toBeVisible();
+
+    const initialSheetBox = await sheet.boundingBox();
+    const initialFrameBox = await photoFrame.boundingBox();
+    expect(initialSheetBox).not.toBeNull();
+    expect(initialFrameBox).not.toBeNull();
+    expect(initialSheetBox!.width).toBeGreaterThanOrEqual(220);
+    expect(initialSheetBox!.height).toBeGreaterThanOrEqual(150);
+    expect(initialFrameBox!.width).toBeGreaterThanOrEqual(180);
+
+    // Navigate to next print and immediately assert sheet doesn't collapse to a tiny box
+    await page.keyboard.press("ArrowRight");
+    await page.waitForTimeout(40);
+    const nextSheetBox = await sheet.boundingBox();
+    expect(nextSheetBox).not.toBeNull();
+    expect(nextSheetBox!.width).toBeGreaterThanOrEqual(220);
+    expect(nextSheetBox!.height).toBeGreaterThanOrEqual(150);
+
+    await page.getByRole("button", { name: "Back to Drying Line" }).click();
+    await expect(lightbox).toBeHidden({ timeout: 3000 });
+    errors.assertZeroErrors();
+  });
 });
