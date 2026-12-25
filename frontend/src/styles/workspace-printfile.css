@@ -1304,7 +1304,9 @@
 
 .print-lb-carousel-slide {
   position: absolute;
-  inset: 0;
+  top: 0;
+  bottom: 0;
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1326,6 +1328,9 @@
   align-items: center;
   justify-content: center;
   transform-origin: center center;
+}
+
+.print-lb-sheet {
   will-change: transform;
 }
 
