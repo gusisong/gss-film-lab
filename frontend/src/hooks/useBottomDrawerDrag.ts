@@ -1,8 +1,10 @@
 import { RefObject, useCallback, useEffect, useRef } from "react";
 import {
   computeReleaseVelocity,
+  computeVelocityExitDuration,
   prefersReducedMotion,
   rubberBand,
+  sampleSpring1D,
 } from "../utils/motionPhysics";
 
 interface UseBottomDrawerDragOptions {
@@ -25,6 +27,7 @@ const UPWARD_RUBBER_K = 48;
  * Pure useRef + single rAF pull-down-to-dismiss gesture for bottom drawers.
  * - Activates on the top 44px handle zone or when scrollRef is scrolled to top (<= 0).
  * - Smoothly dims backdropRef in sync with drag distance.
+ * - Uses velocity-inherited WAAPI spring-back (interruptible mid-flight) and velocity-aware exit.
  * - Exposes dismissAnimated() so backdrop clicks & Escape share the exact same exit motion.
  */
 export function useBottomDrawerDrag({
@@ -41,6 +44,7 @@ export function useBottomDrawerDrag({
   disabledRef.current = disabled;
   const isDismissingRef = useRef(false);
   const dismissTimerRef = useRef<number | null>(null);
+  const activeAnimRef = useRef<Animation | null>(null);
 
   const clearDismissTimer = useCallback(() => {
     if (dismissTimerRef.current !== null) {
@@ -53,6 +57,10 @@ export function useBottomDrawerDrag({
     if (disabledRef.current || isDismissingRef.current) return;
     const sheet = sheetRef.current;
     const backdrop = backdropRef?.current ?? null;
+    if (activeAnimRef.current) {
+      activeAnimRef.current.cancel();
+      activeAnimRef.current = null;
+    }
     if (!sheet || prefersReducedMotion()) {
       isDismissingRef.current = false;
       onCloseRef.current();
@@ -82,6 +90,10 @@ export function useBottomDrawerDrag({
   useEffect(() => {
     if (!open) {
       isDismissingRef.current = false;
+      if (activeAnimRef.current) {
+        activeAnimRef.current.cancel();
+        activeAnimRef.current = null;
+      }
       clearDismissTimer();
       return;
     }
@@ -104,6 +116,7 @@ export function useBottomDrawerDrag({
 
     let startX = 0;
     let startY = 0;
+    let baseDy = 0;
     let lock: "none" | "drag" | "ignore" = "none";
     let latestDy = 0;
     let rafId: number | null = null;
@@ -141,12 +154,27 @@ export function useBottomDrawerDrag({
         return;
       }
 
+      // Catch a rebounding drawer smoothly mid-flight without visual snap.
+      baseDy = 0;
+      if (activeAnimRef.current) {
+        if (typeof DOMMatrixReadOnly !== "undefined") {
+          const t = getComputedStyle(sheet).transform;
+          if (t && t !== "none") {
+            baseDy = Math.max(0, new DOMMatrixReadOnly(t).m42);
+          }
+        }
+        sheet.style.transition = "none";
+        sheet.style.transform = `translate3d(0, ${baseDy.toFixed(2)}px, 0)`;
+        activeAnimRef.current.cancel();
+        activeAnimRef.current = null;
+      }
+
       const touch = e.touches[0];
       const rect = sheet.getBoundingClientRect();
       const inHandleZone = touch.clientY - rect.top <= HANDLE_ZONE_PX;
       const scrollEl = scrollRef?.current;
       const atScrollTop = !scrollEl || scrollEl.scrollTop <= 0;
-      if (!inHandleZone && !atScrollTop) {
+      if (!inHandleZone && !atScrollTop && baseDy <= 1) {
         lock = "ignore";
         return;
       }
@@ -154,8 +182,8 @@ export function useBottomDrawerDrag({
       clearSettle();
       startX = touch.clientX;
       startY = touch.clientY;
-      lock = "none";
-      latestDy = 0;
+      lock = baseDy > 1 ? "drag" : "none";
+      latestDy = baseDy;
       samples = [{ v: touch.clientY, t: performance.now() }];
     };
 
@@ -198,8 +226,9 @@ export function useBottomDrawerDrag({
 
       if (lock === "drag") {
         if (e.cancelable) e.preventDefault();
+        const rawDy = baseDy + dy;
         latestDy =
-          dy >= 0 ? dy : rubberBand(dy, UPWARD_RUBBER_LIMIT_PX, UPWARD_RUBBER_K);
+          rawDy >= 0 ? rawDy : rubberBand(rawDy, UPWARD_RUBBER_LIMIT_PX, UPWARD_RUBBER_K);
         samples.push({ v: touch.clientY, t: performance.now() });
         if (samples.length > 5) samples.shift();
 
@@ -226,6 +255,7 @@ export function useBottomDrawerDrag({
         dragDist > DISMISS_DISTANCE_PX || (dragDist > 20 && vy > DISMISS_VELOCITY_PX_MS);
       const reduced = prefersReducedMotion();
       latestDy = 0;
+      baseDy = 0;
 
       if (shouldClose) {
         if (reduced) {
@@ -233,11 +263,13 @@ export function useBottomDrawerDrag({
           return;
         }
         isDismissingRef.current = true;
-        sheet.style.transition = "transform 220ms cubic-bezier(0.2, 0, 0, 1)";
+        const remPx = Math.max(40, (sheet.offsetHeight || 360) - dragDist);
+        const exitMs = computeVelocityExitDuration(remPx, vy, 130, 230);
+        sheet.style.transition = `transform ${exitMs}ms cubic-bezier(0.2, 0, 0, 1)`;
         sheet.style.transform = "translate3d(0, 100%, 0)";
         const bd = backdropRef?.current ?? null;
         if (bd) {
-          bd.style.transition = "opacity 200ms ease-out";
+          bd.style.transition = `opacity ${Math.max(120, exitMs - 20)}ms ease-out`;
           bd.style.opacity = "0";
         }
         clearDismissTimer();
@@ -245,17 +277,56 @@ export function useBottomDrawerDrag({
           dismissTimerRef.current = null;
           isDismissingRef.current = false;
           onCloseRef.current();
-        }, 210);
+        }, Math.max(120, exitMs - 10));
         return;
       }
 
-      sheet.style.transition = reduced
-        ? "none"
-        : "transform 300ms cubic-bezier(0.22, 1.04, 0.36, 1)";
-      sheet.style.transform = "translate3d(0, 0, 0)";
       const bd = backdropRef?.current ?? null;
+      if (!reduced && typeof sheet.animate === "function") {
+        const { values, durationMs } = sampleSpring1D({
+          from: dragDist,
+          to: 0,
+          velocity: vy,
+          stiffness: 420,
+          damping: 36,
+          maxDurationMs: 320,
+          samples: 20,
+        });
+        sheet.style.transition = "none";
+        sheet.style.transform = "translate3d(0, 0, 0)";
+        const anim = sheet.animate(
+          values.map((y) => ({ transform: `translate3d(0, ${y.toFixed(2)}px, 0)` })),
+          { duration: durationMs, easing: "linear" }
+        );
+        activeAnimRef.current = anim;
+        anim.onfinish = () => {
+          if (activeAnimRef.current === anim) activeAnimRef.current = null;
+          const el = sheetRef.current;
+          if (el && !isDismissingRef.current) {
+            el.style.transform = "";
+            el.style.transition = "";
+            el.style.willChange = "";
+          }
+          const curBd = backdropRef?.current ?? null;
+          if (curBd && !isDismissingRef.current) {
+            curBd.style.opacity = "";
+            curBd.style.transition = "";
+          }
+        };
+        anim.oncancel = () => {
+          if (activeAnimRef.current === anim) activeAnimRef.current = null;
+        };
+        if (bd) {
+          bd.style.transition = `opacity ${Math.min(260, durationMs)}ms ease-out`;
+          bd.style.opacity = "1";
+        }
+        return;
+      }
+
+      sheet.style.transition = "none";
+      sheet.style.transform = "translate3d(0, 0, 0)";
       if (bd) {
-        bd.style.transition = reduced ? "none" : "opacity 260ms ease-out";
+        bd.style.transition = "none";
         bd.style.opacity = "1";
       }
       clearSettle();
@@ -271,7 +342,7 @@ export function useBottomDrawerDrag({
           curBd.style.opacity = "";
           curBd.style.transition = "";
         }
-      }, reduced ? 20 : 320);
+      }, 20);
     };
 
     sheet.addEventListener("touchstart", onTouchStart, { passive: true });
@@ -281,6 +352,10 @@ export function useBottomDrawerDrag({
 
     return () => {
       if (rafId !== null) cancelAnimationFrame(rafId);
+      if (activeAnimRef.current) {
+        activeAnimRef.current.cancel();
+        activeAnimRef.current = null;
+      }
       clearSettle();
       clearDismissTimer();
       sheet.removeEventListener("touchstart", onTouchStart);

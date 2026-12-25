@@ -35,9 +35,7 @@
   position: sticky;
   top: 0;
   z-index: var(--z-topbar);
-  background: rgba(18, 17, 15, 0.94);
-  backdrop-filter: var(--glass-blur);
-  -webkit-backdrop-filter: var(--glass-blur);
+  background: rgba(18, 17, 15, 0.97);
 }
 
 .ws-topbar {
