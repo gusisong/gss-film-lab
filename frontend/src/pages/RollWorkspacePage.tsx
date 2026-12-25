@@ -46,6 +46,7 @@ import { RollDangerModals } from "../components/workspace/RollDangerModals";
 import { getDonorShellVisual } from "../config/donorShells";
 import { formatRollDateFull } from "../utils/dateFormat";
 import { blurActiveElement } from "../utils/dom";
+import { preloadImage, shouldConservativePreload } from "../utils/imagePreload";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
 import {
   BATCH_EXPORT_CHUNK_SIZE,
@@ -297,6 +298,32 @@ export function RollWorkspacePage({
   useEffect(() => {
     lastStripPosRef.current = { stripIdx: 0, frameId: null, slotNumber: null };
   }, [roll.id]);
+
+  // Speculative P2 preload of first 3 contact frames on Wi-Fi / fast connections while idle on PrintFile.
+  useEffect(() => {
+    if (activeTab !== "contact" || anyOverlayOpen || shouldConservativePreload()) return;
+    let cancelled = false;
+    const urls = roll.frames
+      .filter((f) => f.status === "contact_ready" || f.status === "print_ready" || f.status === "print_dirty")
+      .map((f) => f.contact_url)
+      .filter((u): u is string => Boolean(u))
+      .slice(0, 3);
+    if (urls.length === 0) return;
+
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        for (const u of urls) {
+          if (cancelled) return;
+          await preloadImage(u, "low");
+        }
+      })();
+    }, 1200);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [activeTab, anyOverlayOpen, roll.frames, roll.id]);
 
   useEffect(() => {
     setAiRecommendation(roll.ai_recommendation ?? null);

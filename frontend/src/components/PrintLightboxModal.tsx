@@ -6,6 +6,7 @@ import { SegmentedDetentControl } from "./DarkroomControls";
 import { DarkroomToast } from "./DarkroomToast";
 import { IconBack, IconExportTray } from "./icons/EtchedIcons";
 import { formatExifSummary } from "../utils/dateFormat";
+import { isImageDecoded, markImageDecoded, preloadImage } from "../utils/imagePreload";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
 import { prefersReducedMotion } from "../utils/motionPhysics";
 
@@ -55,8 +56,16 @@ export function PrintLightboxModal({
   const [zoom, setZoom] = useState(1);
   const [settledZoom, setSettledZoom] = useState(1);
   const [slideDir, setSlideDir] = useState<"prev" | "next" | null>(null);
-  const [imgLoadedId, setImgLoadedId] = useState<string | null>(null);
+  const [imgLoadedUrl, setImgLoadedUrl] = useState<string | null>(null);
+  const [midLoadedUrl, setMidLoadedUrl] = useState<string | null>(null);
   const [border35mmFallback, setBorder35mmFallback] = useState(false);
+  const [vpSize, setVpSize] = useState<{ w: number; h: number }>(() => {
+    if (typeof window === "undefined") return { w: 390, h: 660 };
+    return {
+      w: window.innerWidth,
+      h: Math.max(320, window.innerHeight - 130),
+    };
+  });
 
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -72,6 +81,26 @@ export function PrintLightboxModal({
 
   const currentBorder = frame ? (printBorders[frame.id] ?? defaultBorder) : defaultBorder;
 
+  useLayoutEffect(() => {
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const measure = () => {
+      const r = vp.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        setVpSize((prev) =>
+          Math.abs(prev.w - r.width) < 1 && Math.abs(prev.h - r.height) < 1
+            ? prev
+            : { w: r.width, h: r.height }
+        );
+      }
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(vp);
+    return () => ro.disconnect();
+  }, []);
+
   useEffect(() => {
     if (!frame || !onPrefetchPrint) return;
     const timer = window.setTimeout(() => {
@@ -79,6 +108,33 @@ export function PrintLightboxModal({
     }, 220);
     return () => window.clearTimeout(timer);
   }, [frame, currentBorder, onPrefetchPrint]);
+
+  // Preload lightweight contact_url (never 15MB 24MP masters) for immediate neighbors.
+  useEffect(() => {
+    const nextUrl = frames[activeIndex + 1]?.contact_url;
+    const prevUrl = frames[activeIndex - 1]?.contact_url;
+    if (nextUrl) void preloadImage(nextUrl, "low");
+    if (prevUrl) void preloadImage(prevUrl, "low");
+  }, [activeIndex, frames]);
+
+  const isPortraitFrame = frame ? frame.height > frame.width : false;
+  const frameAspect =
+    frame && frame.width > 0 && frame.height > 0
+      ? frame.width / frame.height
+      : isPortraitFrame
+        ? 2 / 3
+        : 3 / 2;
+  const padX = currentBorder === "paper" ? 36 : 0;
+  const padY = currentBorder === "paper" ? 44 : 0;
+  const maxBoxW = Math.max(160, Math.min(vpSize.w - 32 - padX, vpSize.w * 0.84, 620));
+  const maxBoxH = Math.max(160, vpSize.h - 32 - padY);
+  let fittedW = maxBoxW;
+  let fittedH = fittedW / frameAspect;
+  if (fittedH > maxBoxH) {
+    fittedH = maxBoxH;
+    fittedW = fittedH * frameAspect;
+  }
+  const fittedSize = { w: Math.round(fittedW), h: Math.round(fittedH) };
 
   const captureBaseSizes = useCallback(() => {
     const sheet = sheetRef.current;
@@ -89,12 +145,14 @@ export function PrintLightboxModal({
       if (sheetW > 0 && sheetH > 0) {
         baseSheetSizeRef.current = { w: sheetW, h: sheetH };
       }
-      const box = currentBorder === "35mm" ? contentBoxRef.current : imgRef.current;
+      const box = contentBoxRef.current ?? imgRef.current;
       if (box && box.offsetWidth > 0 && box.offsetHeight > 0) {
         baseContentSizeRef.current = { w: box.offsetWidth, h: box.offsetHeight };
+      } else if (currentBorder !== "35mm") {
+        baseContentSizeRef.current = { w: fittedSize.w, h: fittedSize.h };
       }
     }
-  }, [currentBorder]);
+  }, [currentBorder, fittedSize.h, fittedSize.w]);
 
   const getTransformStateRef = useRef<() => { scale: number; panX: number; panY: number }>(() => ({
     scale: 1,
@@ -274,18 +332,43 @@ export function PrintLightboxModal({
     !isDemoMode && frame.print_url
       ? `${frame.print_url}${frame.print_url.includes("?") ? "&" : "?"}border=none`
       : frame.print_url ?? frame.contact_url ?? "";
-  const placeholderUrl = frame.contact_url ?? frame.contact_thumb_url ?? "";
-  const isFullLoaded = imgLoadedId === frame.id;
+  const thumbUrl = frame.contact_thumb_url ?? "";
+  const midUrl =
+    frame.contact_url && frame.contact_url !== thumbUrl && frame.contact_url !== fullResUrl
+      ? frame.contact_url
+      : "";
+  const isFullLoaded =
+    Boolean(fullResUrl) && (imgLoadedUrl === fullResUrl || isImageDecoded(fullResUrl));
+  const isMidLoaded =
+    Boolean(midUrl) && (midLoadedUrl === midUrl || isImageDecoded(midUrl));
+  const hasPlaceholder = Boolean(thumbUrl || midUrl);
   const stockMeta = getStockMeta(frame.params.stock);
   const exifText = formatExifSummary([
     frame.aperture,
     frame.shutter_speed,
     frame.iso ? `ISO ${frame.iso}` : null,
   ]);
-  const isPortrait = frame.height > frame.width;
+  const isPortrait = isPortraitFrame;
   const border35mmSrc = border35mmFallback
     ? "/borders/35mm/generic.webp"
     : getBorder35mmImage(frame.params.stock);
+
+  const commitDecoded = (el: HTMLImageElement | null, url: string, kind: "mid" | "full") => {
+    if (!el || !url) return;
+    const done = () => {
+      markImageDecoded(url);
+      if (kind === "full") {
+        setImgLoadedUrl((prev) => (prev === url ? prev : url));
+      } else {
+        setMidLoadedUrl((prev) => (prev === url ? prev : url));
+      }
+    };
+    if (typeof el.decode === "function") {
+      el.decode().catch(() => undefined).finally(done);
+    } else {
+      done();
+    }
+  };
 
   const isLayoutZoomed = settledZoom > 1.05 && baseContentSizeRef.current !== null;
   const zoomedContentStyle = isLayoutZoomed
@@ -296,6 +379,13 @@ export function PrintLightboxModal({
         maxHeight: "none",
       }
     : undefined;
+  const photoFrameStyle =
+    isLayoutZoomed && zoomedContentStyle
+      ? zoomedContentStyle
+      : {
+          width: `${fittedSize.w}px`,
+          height: `${fittedSize.h}px`,
+        };
 
   const dimsLabel =
     frame.width > 0 && frame.height > 0
@@ -338,7 +428,11 @@ export function PrintLightboxModal({
           )}
           <span>·</span>
           <span>
-            {isFullLoaded ? (dimsLabel ? `24MP · ${dimsLabel}` : "24MP") : "24MP · LOADING"}
+            {isFullLoaded ? (
+              dimsLabel ? `24MP · ${dimsLabel}` : "24MP"
+            ) : (
+              <span className="print-lb-loading-tag">24MP · LOADING</span>
+            )}
             {zoom > 1.05 ? ` · ${zoom.toFixed(1)}×` : ""}
           </span>
         </div>
@@ -364,27 +458,48 @@ export function PrintLightboxModal({
               style={zoomedContentStyle}
             >
               <div className="print-lb-photo-frame is-35mm-gate">
-                {placeholderUrl && !isFullLoaded && (
+                {thumbUrl && !isFullLoaded && (
                   <img
-                    src={placeholderUrl}
+                    src={thumbUrl}
                     alt=""
                     aria-hidden="true"
-                    className="print-lb-img-placeholder"
+                    className="print-lb-img-placeholder is-l0"
                     draggable={false}
+                  />
+                )}
+                {midUrl && !isFullLoaded && (
+                  <img
+                    ref={(el) => {
+                      if (el && el.complete && el.naturalWidth > 0 && !isMidLoaded) {
+                        commitDecoded(el, midUrl, "mid");
+                      }
+                    }}
+                    src={midUrl}
+                    alt=""
+                    aria-hidden="true"
+                    className={`print-lb-img-placeholder is-l1 ${isMidLoaded ? "is-loaded" : ""}`}
+                    decoding="async"
+                    draggable={false}
+                    onLoad={(e) => commitDecoded(e.currentTarget, midUrl, "mid")}
                   />
                 )}
                 {fullResUrl && (
                   <img
-                    ref={imgRef}
+                    ref={(el) => {
+                      imgRef.current = el;
+                      if (el && el.complete && el.naturalWidth > 0 && !isFullLoaded) {
+                        commitDecoded(el, fullResUrl, "full");
+                      }
+                    }}
                     src={fullResUrl}
                     alt={frame.original_filename}
-                    className="print-lb-img is-35mm-img"
+                    className={`print-lb-img is-35mm-img ${isFullLoaded ? "is-loaded" : ""}`}
                     decoding="async"
                     draggable={false}
-                    onLoad={() => setImgLoadedId(frame.id)}
+                    onLoad={(e) => commitDecoded(e.currentTarget, fullResUrl, "full")}
                   />
                 )}
-                {!isFullLoaded && !placeholderUrl && (
+                {!isFullLoaded && !hasPlaceholder && (
                   <div className="print-lb-loading mono" aria-hidden="true">
                     <span className="safelight-orb" />
                   </div>
@@ -402,29 +517,53 @@ export function PrintLightboxModal({
               />
             </div>
           ) : (
-            <div className="print-lb-photo-frame">
-              {placeholderUrl && !isFullLoaded && (
+            <div
+              ref={contentBoxRef}
+              className="print-lb-photo-frame"
+              style={photoFrameStyle}
+            >
+              {thumbUrl && !isFullLoaded && (
                 <img
-                  src={placeholderUrl}
+                  src={thumbUrl}
                   alt=""
                   aria-hidden="true"
-                  className="print-lb-img-placeholder"
+                  className="print-lb-img-placeholder is-l0"
                   draggable={false}
+                />
+              )}
+              {midUrl && !isFullLoaded && (
+                <img
+                  ref={(el) => {
+                    if (el && el.complete && el.naturalWidth > 0 && !isMidLoaded) {
+                      commitDecoded(el, midUrl, "mid");
+                    }
+                  }}
+                  src={midUrl}
+                  alt=""
+                  aria-hidden="true"
+                  className={`print-lb-img-placeholder is-l1 ${isMidLoaded ? "is-loaded" : ""}`}
+                  decoding="async"
+                  draggable={false}
+                  onLoad={(e) => commitDecoded(e.currentTarget, midUrl, "mid")}
                 />
               )}
               {fullResUrl && (
                 <img
-                  ref={imgRef}
+                  ref={(el) => {
+                    imgRef.current = el;
+                    if (el && el.complete && el.naturalWidth > 0 && !isFullLoaded) {
+                      commitDecoded(el, fullResUrl, "full");
+                    }
+                  }}
                   src={fullResUrl}
                   alt={frame.original_filename}
-                  className="print-lb-img"
-                  style={zoomedContentStyle}
+                  className={`print-lb-img ${isFullLoaded ? "is-loaded" : ""}`}
                   decoding="async"
                   draggable={false}
-                  onLoad={() => setImgLoadedId(frame.id)}
+                  onLoad={(e) => commitDecoded(e.currentTarget, fullResUrl, "full")}
                 />
               )}
-              {!isFullLoaded && !placeholderUrl && (
+              {!isFullLoaded && !hasPlaceholder && (
                 <div className="print-lb-loading mono" aria-hidden="true">
                   <span className="safelight-orb" />
                 </div>

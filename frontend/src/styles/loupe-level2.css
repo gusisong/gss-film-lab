@@ -616,8 +616,28 @@
     filter var(--duration-base) var(--ease-detent);
 }
 
+.celluloid-photo-base {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+.celluloid-photo-hires {
+  position: relative;
+  z-index: 2;
+  opacity: 0;
+  transition:
+    opacity 150ms ease-out,
+    filter var(--duration-base) var(--ease-detent);
+}
+
+.celluloid-photo-hires.is-loaded {
+  opacity: 1;
+}
+
 .celluloid-photo.is-portrait-ccw {
   position: absolute;
+  inset: auto;
   top: 50%;
   left: 50%;
   width: 66.6667%;
@@ -629,6 +649,14 @@
 .celluloid-picture-window.culled .celluloid-photo {
   opacity: 0.35;
   filter: saturate(0.2);
+}
+
+.celluloid-picture-window.culled .celluloid-photo-hires:not(.is-loaded) {
+  opacity: 0;
+}
+
+.celluloid-picture-window.culled .celluloid-photo-hires.is-loaded {
+  opacity: 0.35;
 }
 
 .strip-external-dock {

@@ -5,6 +5,7 @@ import { HoldToEnlargeButton } from "../HoldToEnlargeButton";
 import { IconDevTank, IconPlus, IconPrinterNote } from "../icons/EtchedIcons";
 import { RollDetail, StockMeta, isFrameAdjusted } from "../../types/api";
 import { blurActiveElement } from "../../utils/dom";
+import { preloadImage } from "../../utils/imagePreload";
 import { playMechanicalSound } from "../../utils/mechanicalAudio";
 import { PilotLampState } from "../../utils/taskIndicators";
 
@@ -289,6 +290,11 @@ export function PrintFileSleeveView({
                               !isPrintReady && !isDirty && !isCulled ? "is-contact-tier" : ""
                             } ${isQueued ? "is-developing" : ""}`}
                             data-testid={`sleeve-frame-${frame.frame_number}`}
+                            onPointerDown={() => {
+                              if (frame.contact_url) {
+                                void preloadImage(frame.contact_url, "high");
+                              }
+                            }}
                             onClick={(e) => {
                               e.stopPropagation();
                               if (populatedIdx !== undefined) {
