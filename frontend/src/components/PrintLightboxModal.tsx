@@ -116,34 +116,26 @@ function PrintSlideCard({
   const [l1ReadyUrl, setL1ReadyUrl] = useState<string | null>(() =>
     midUrl && isImageDecoded(midUrl) ? midUrl : null
   );
-  // Per-instance decode state: ALWAYS starts false on mount so iOS WebKit never hides L0/L1
-  // while re-decoding a cached 15MB 24MP JPEG into a new <img> GPU texture.
+  // Per-instance decode state: ALWAYS starts false on mount and resets whenever the slide
+  // leaves active position so iOS WebKit never hides L0/L1 while re-decoding a 15MB 24MP JPEG.
   const [l2ReadyUrl, setL2ReadyUrl] = useState<string | null>(null);
-  const [l2PaintedUrl, setL2PaintedUrl] = useState<string | null>(null);
   const [border35mmFallback, setBorder35mmFallback] = useState(false);
 
   const isL1Loaded = Boolean(midUrl) && (l1ReadyUrl === midUrl || isImageDecoded(midUrl));
   const isL2Loaded = Boolean(fullResUrl) && l2ReadyUrl === fullResUrl;
-  const isL2Painted = Boolean(fullResUrl) && l2PaintedUrl === fullResUrl;
-  const showUnderlay = !isL2Painted;
   const hasPlaceholder = Boolean(thumbUrl || midUrl);
 
   useEffect(() => {
     setBorder35mmFallback(false);
   }, [slideFrame.id, border]);
 
-  // Keep L0/L1 mounted underneath until L2 finishes its 220ms opacity fade-in.
+  // Reset per-instance L2 decode state when demoted to peek slot so returning to this
+  // slide keeps L0/L1 visible until the fresh <img> finishes decode().
   useEffect(() => {
-    if (!isActive || !isL2Loaded || !fullResUrl) return;
-    if (prefersReducedMotion()) {
-      setL2PaintedUrl(fullResUrl);
-      return;
+    if (!isActive) {
+      setL2ReadyUrl(null);
     }
-    const timer = window.setTimeout(() => {
-      setL2PaintedUrl(fullResUrl);
-    }, 250);
-    return () => window.clearTimeout(timer);
-  }, [fullResUrl, isActive, isL2Loaded]);
+  }, [isActive]);
 
   useEffect(() => {
     if (isActive) {
@@ -188,17 +180,18 @@ function PrintSlideCard({
 
   const layers = (
     <>
-      {thumbUrl && showUnderlay && (
+      {thumbUrl && (
         <img
           src={thumbUrl}
           alt=""
           aria-hidden="true"
           className="print-lb-img-placeholder is-l0"
+          loading="eager"
           decoding="sync"
           draggable={false}
         />
       )}
-      {midUrl && showUnderlay && (
+      {midUrl && (
         <img
           ref={(el) => {
             if (el && el.complete && el.naturalWidth > 0 && !isL1Loaded) {
@@ -208,7 +201,10 @@ function PrintSlideCard({
           src={midUrl}
           alt={isActive ? "" : slideFrame.original_filename}
           aria-hidden={isActive ? true : undefined}
-          className={`print-lb-img-placeholder is-l1 ${isL1Loaded ? "is-loaded" : ""}`}
+          className={`print-lb-img-placeholder is-l1 ${
+            isL1Loaded || !thumbUrl ? "is-loaded" : ""
+          }`}
+          loading="eager"
           decoding="async"
           draggable={false}
           onLoad={(e) => commitDecoded(e.currentTarget, midUrl, "mid")}
@@ -245,7 +241,7 @@ function PrintSlideCard({
       className="print-lb-carousel-slide"
       data-slot={slotOffset}
       style={{
-        transform: `translate3d(calc(${slotOffset * 100}% + ${slotOffset * CAROUSEL_GAP_PX}px), 0, 0)`,
+        left: `calc(${slotOffset * 100}% + ${slotOffset * CAROUSEL_GAP_PX}px)`,
       }}
       aria-hidden={!isActive}
     >

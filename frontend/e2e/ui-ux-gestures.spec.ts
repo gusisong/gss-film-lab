@@ -277,13 +277,37 @@ test.describe("UI/UX Gesture & Visual Language Regression Suite", () => {
     expect(initialSheetBox!.height).toBeGreaterThanOrEqual(150);
     expect(initialFrameBox!.width).toBeGreaterThanOrEqual(180);
 
-    // Navigate to next print via carousel slide and assert active sheet stays full-size
+    // Navigate to next print after L2 loads and assert demoted peek slide keeps visible L0/L1 underlay
+    const assertPeekSlidesHaveVisibleImg = async () => {
+      const peekImgs = await lightbox.evaluate((lb) => {
+        const peeks = Array.from(lb.querySelectorAll<HTMLElement>(".print-lb-sheet-peek"));
+        return peeks.map((peek) => {
+          const imgs = Array.from(peek.querySelectorAll<HTMLImageElement>("img"));
+          return imgs.some(
+            (img) => img.naturalWidth > 0 && parseFloat(getComputedStyle(img).opacity) >= 0.9
+          );
+        });
+      });
+      expect(peekImgs.length).toBeGreaterThanOrEqual(1);
+      for (const ok of peekImgs) {
+        expect(ok).toBe(true);
+      }
+    };
+
+    await page.waitForTimeout(350);
+    await assertPeekSlidesHaveVisibleImg();
+
     await page.keyboard.press("ArrowRight");
-    await page.waitForTimeout(320);
+    await page.waitForTimeout(350);
     const nextSheetBox = await sheet.boundingBox();
     expect(nextSheetBox).not.toBeNull();
     expect(nextSheetBox!.width).toBeGreaterThanOrEqual(220);
     expect(nextSheetBox!.height).toBeGreaterThanOrEqual(150);
+    await assertPeekSlidesHaveVisibleImg();
+
+    await page.keyboard.press("ArrowLeft");
+    await page.waitForTimeout(350);
+    await assertPeekSlidesHaveVisibleImg();
 
     await page.getByRole("button", { name: "Back to Drying Line" }).click();
     await expect(lightbox).toBeHidden({ timeout: 3000 });
