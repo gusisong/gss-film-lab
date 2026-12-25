@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useZoomPanLightbox } from "../hooks/useZoomPanLightbox";
 import { BorderMode, FrameRecord, getBorder35mmImage, getStockMeta } from "../types/api";
@@ -34,6 +34,259 @@ const BORDER_MODE_OPTIONS = [
 ] as const;
 
 const ZOOM_STEPS = [2.6, 5.5] as const;
+const CAROUSEL_GAP_PX = 24;
+
+function computeFittedFrameSize(
+  slideFrame: FrameRecord,
+  border: BorderMode,
+  vpSize: { w: number; h: number }
+): { w: number; h: number } {
+  const isPortrait = slideFrame.height > slideFrame.width;
+  const aspect =
+    slideFrame.width > 0 && slideFrame.height > 0
+      ? slideFrame.width / slideFrame.height
+      : isPortrait
+        ? 2 / 3
+        : 3 / 2;
+  const padX = border === "paper" ? 36 : 0;
+  const padY = border === "paper" ? 44 : 0;
+  const maxBoxW = Math.max(160, Math.min(vpSize.w - 32 - padX, vpSize.w * 0.84, 620));
+  const maxBoxH = Math.max(160, vpSize.h - 32 - padY);
+  let fittedW = maxBoxW;
+  let fittedH = fittedW / aspect;
+  if (fittedH > maxBoxH) {
+    fittedH = maxBoxH;
+    fittedW = fittedH * aspect;
+  }
+  return { w: Math.round(fittedW), h: Math.round(fittedH) };
+}
+
+interface PrintSlideCardProps {
+  slideFrame: FrameRecord;
+  slotOffset: -1 | 0 | 1;
+  border: BorderMode;
+  isDemoMode: boolean;
+  vpSize: { w: number; h: number };
+  zoom: number;
+  isLayoutZoomed: boolean;
+  zoomedContentStyle?: {
+    width: string;
+    height: string;
+    maxWidth: string;
+    maxHeight: string;
+  };
+  sheetRef: RefObject<HTMLDivElement | null>;
+  contentBoxRef: RefObject<HTMLDivElement | null>;
+  imgRef: RefObject<HTMLImageElement | null>;
+  onActiveFullLoaded: (frameId: string, loaded: boolean) => void;
+}
+
+/**
+ * Single carousel slot keyed by `frame.id` so a peeking neighbor promoted into
+ * center reuses its exact DOM node and GPU-decoded image textures (zero flash).
+ */
+function PrintSlideCard({
+  slideFrame,
+  slotOffset,
+  border,
+  isDemoMode,
+  vpSize,
+  zoom,
+  isLayoutZoomed,
+  zoomedContentStyle,
+  sheetRef,
+  contentBoxRef,
+  imgRef,
+  onActiveFullLoaded,
+}: PrintSlideCardProps) {
+  const isActive = slotOffset === 0;
+  const isPortrait = slideFrame.height > slideFrame.width;
+  const fullResUrl =
+    !isDemoMode && slideFrame.print_url
+      ? `${slideFrame.print_url}${slideFrame.print_url.includes("?") ? "&" : "?"}border=none`
+      : slideFrame.print_url ?? slideFrame.contact_url ?? "";
+  const thumbUrl = slideFrame.contact_thumb_url ?? "";
+  const midUrl =
+    slideFrame.contact_url &&
+    slideFrame.contact_url !== thumbUrl &&
+    slideFrame.contact_url !== fullResUrl
+      ? slideFrame.contact_url
+      : "";
+
+  const [l1ReadyUrl, setL1ReadyUrl] = useState<string | null>(() =>
+    midUrl && isImageDecoded(midUrl) ? midUrl : null
+  );
+  // Per-instance decode state: ALWAYS starts false on mount so iOS WebKit never hides L0/L1
+  // while re-decoding a cached 15MB 24MP JPEG into a new <img> GPU texture.
+  const [l2ReadyUrl, setL2ReadyUrl] = useState<string | null>(null);
+  const [l2PaintedUrl, setL2PaintedUrl] = useState<string | null>(null);
+  const [border35mmFallback, setBorder35mmFallback] = useState(false);
+
+  const isL1Loaded = Boolean(midUrl) && (l1ReadyUrl === midUrl || isImageDecoded(midUrl));
+  const isL2Loaded = Boolean(fullResUrl) && l2ReadyUrl === fullResUrl;
+  const isL2Painted = Boolean(fullResUrl) && l2PaintedUrl === fullResUrl;
+  const showUnderlay = !isL2Painted;
+  const hasPlaceholder = Boolean(thumbUrl || midUrl);
+
+  useEffect(() => {
+    setBorder35mmFallback(false);
+  }, [slideFrame.id, border]);
+
+  // Keep L0/L1 mounted underneath until L2 finishes its 220ms opacity fade-in.
+  useEffect(() => {
+    if (!isActive || !isL2Loaded || !fullResUrl) return;
+    if (prefersReducedMotion()) {
+      setL2PaintedUrl(fullResUrl);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setL2PaintedUrl(fullResUrl);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [fullResUrl, isActive, isL2Loaded]);
+
+  useEffect(() => {
+    if (isActive) {
+      onActiveFullLoaded(slideFrame.id, isL2Loaded);
+    }
+  }, [isActive, isL2Loaded, onActiveFullLoaded, slideFrame.id]);
+
+  const commitDecoded = useCallback(
+    (el: HTMLImageElement | null, url: string, kind: "mid" | "full") => {
+      if (!el || !url) return;
+      const done = () => {
+        markImageDecoded(url);
+        if (kind === "full") {
+          setL2ReadyUrl((prev) => (prev === url ? prev : url));
+        } else {
+          setL1ReadyUrl((prev) => (prev === url ? prev : url));
+        }
+      };
+      if (typeof el.decode === "function") {
+        el.decode().catch(() => undefined).finally(done);
+      } else {
+        done();
+      }
+    },
+    []
+  );
+
+  const fittedSize = computeFittedFrameSize(slideFrame, border, vpSize);
+  const photoFrameStyle =
+    isActive && isLayoutZoomed && zoomedContentStyle
+      ? zoomedContentStyle
+      : {
+          width: `${fittedSize.w}px`,
+          height: `${fittedSize.h}px`,
+        };
+  const border35mmSrc = border35mmFallback
+    ? "/borders/35mm/generic.webp"
+    : getBorder35mmImage(slideFrame.params.stock);
+
+  const slideClass = isActive ? "print-lb-sheet" : "print-lb-sheet-peek";
+  const frameClass = isActive ? "print-lb-photo-frame" : "print-lb-photo-frame-peek";
+
+  const layers = (
+    <>
+      {thumbUrl && showUnderlay && (
+        <img
+          src={thumbUrl}
+          alt=""
+          aria-hidden="true"
+          className="print-lb-img-placeholder is-l0"
+          decoding="sync"
+          draggable={false}
+        />
+      )}
+      {midUrl && showUnderlay && (
+        <img
+          ref={(el) => {
+            if (el && el.complete && el.naturalWidth > 0 && !isL1Loaded) {
+              commitDecoded(el, midUrl, "mid");
+            }
+          }}
+          src={midUrl}
+          alt={isActive ? "" : slideFrame.original_filename}
+          aria-hidden={isActive ? true : undefined}
+          className={`print-lb-img-placeholder is-l1 ${isL1Loaded ? "is-loaded" : ""}`}
+          decoding="async"
+          draggable={false}
+          onLoad={(e) => commitDecoded(e.currentTarget, midUrl, "mid")}
+        />
+      )}
+      {isActive && fullResUrl && (
+        <img
+          ref={(el) => {
+            imgRef.current = el;
+            if (el && el.complete && el.naturalWidth > 0 && !isL2Loaded) {
+              commitDecoded(el, fullResUrl, "full");
+            }
+          }}
+          src={fullResUrl}
+          alt={slideFrame.original_filename}
+          className={`print-lb-img ${border === "35mm" ? "is-35mm-img" : ""} ${
+            isL2Loaded ? "is-loaded" : ""
+          }`}
+          decoding="async"
+          draggable={false}
+          onLoad={(e) => commitDecoded(e.currentTarget, fullResUrl, "full")}
+        />
+      )}
+      {!isL2Loaded && !hasPlaceholder && (
+        <div className="print-lb-loading mono" aria-hidden="true">
+          <span className="safelight-orb" />
+        </div>
+      )}
+    </>
+  );
+
+  return (
+    <div
+      className="print-lb-carousel-slide"
+      data-slot={slotOffset}
+      style={{
+        transform: `translate3d(calc(${slotOffset * 100}% + ${slotOffset * CAROUSEL_GAP_PX}px), 0, 0)`,
+      }}
+      aria-hidden={!isActive}
+    >
+      <div
+        ref={isActive ? sheetRef : undefined}
+        className={`${slideClass} is-mode-${border} ${
+          isPortrait ? "is-portrait" : "is-landscape"
+        } ${isActive && isLayoutZoomed ? "is-zoomed" : ""}`}
+        style={isActive ? { cursor: zoom > 1.02 ? "grab" : "zoom-in" } : undefined}
+      >
+        {border === "35mm" ? (
+          <div
+            ref={isActive ? contentBoxRef : undefined}
+            className={`print-lb-35mm-stage ${isPortrait ? "is-portrait" : "is-landscape"}`}
+            style={isActive ? zoomedContentStyle : undefined}
+          >
+            <div className={`${frameClass} is-35mm-gate`}>{layers}</div>
+            <img
+              src={border35mmSrc}
+              alt=""
+              aria-hidden="true"
+              className={`print-lb-35mm-overlay ${isPortrait ? "is-portrait" : ""}`}
+              draggable={false}
+              onError={() => {
+                if (!border35mmFallback) setBorder35mmFallback(true);
+              }}
+            />
+          </div>
+        ) : (
+          <div
+            ref={isActive ? contentBoxRef : undefined}
+            className={frameClass}
+            style={photoFrameStyle}
+          >
+            {layers}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
 
 export function PrintLightboxModal({
   frames,
@@ -55,10 +308,7 @@ export function PrintLightboxModal({
   const [cleanMode, setCleanMode] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [settledZoom, setSettledZoom] = useState(1);
-  const [slideDir, setSlideDir] = useState<"prev" | "next" | null>(null);
-  const [imgLoadedUrl, setImgLoadedUrl] = useState<string | null>(null);
-  const [midLoadedUrl, setMidLoadedUrl] = useState<string | null>(null);
-  const [border35mmFallback, setBorder35mmFallback] = useState(false);
+  const [activeFullLoadedId, setActiveFullLoadedId] = useState<string | null>(null);
   const [vpSize, setVpSize] = useState<{ w: number; h: number }>(() => {
     if (typeof window === "undefined") return { w: 390, h: 660 };
     return {
@@ -69,6 +319,7 @@ export function PrintLightboxModal({
 
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const trackRef = useRef<HTMLDivElement | null>(null);
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const contentBoxRef = useRef<HTMLDivElement | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
@@ -109,36 +360,30 @@ export function PrintLightboxModal({
     return () => window.clearTimeout(timer);
   }, [frame, currentBorder, onPrefetchPrint]);
 
-  // Preload lightweight contact_url (never 15MB 24MP masters) for immediate neighbors.
+  // Preload lightweight thumbs (±1 high, ±2 low) and contact_url (±1 low) — never 15MB masters.
   useEffect(() => {
-    const nextUrl = frames[activeIndex + 1]?.contact_url;
-    const prevUrl = frames[activeIndex - 1]?.contact_url;
-    if (nextUrl) void preloadImage(nextUrl, "low");
-    if (prevUrl) void preloadImage(prevUrl, "low");
+    [activeIndex + 1, activeIndex - 1].forEach((idx) => {
+      const f = frames[idx];
+      if (!f) return;
+      if (f.contact_thumb_url) void preloadImage(f.contact_thumb_url, "high");
+      if (f.contact_url) void preloadImage(f.contact_url, "low");
+    });
+    [activeIndex + 2, activeIndex - 2].forEach((idx) => {
+      const f = frames[idx];
+      if (f?.contact_thumb_url) void preloadImage(f.contact_thumb_url, "low");
+    });
   }, [activeIndex, frames]);
 
-  const isPortraitFrame = frame ? frame.height > frame.width : false;
-  const frameAspect =
-    frame && frame.width > 0 && frame.height > 0
-      ? frame.width / frame.height
-      : isPortraitFrame
-        ? 2 / 3
-        : 3 / 2;
-  const padX = currentBorder === "paper" ? 36 : 0;
-  const padY = currentBorder === "paper" ? 44 : 0;
-  const maxBoxW = Math.max(160, Math.min(vpSize.w - 32 - padX, vpSize.w * 0.84, 620));
-  const maxBoxH = Math.max(160, vpSize.h - 32 - padY);
-  let fittedW = maxBoxW;
-  let fittedH = fittedW / frameAspect;
-  if (fittedH > maxBoxH) {
-    fittedH = maxBoxH;
-    fittedW = fittedH * frameAspect;
-  }
-  const fittedSize = { w: Math.round(fittedW), h: Math.round(fittedH) };
+  const handleActiveFullLoaded = useCallback((frameId: string, loaded: boolean) => {
+    setActiveFullLoadedId((prev) => {
+      if (loaded) return prev === frameId ? prev : frameId;
+      return prev === frameId ? null : prev;
+    });
+  }, []);
 
   const captureBaseSizes = useCallback(() => {
     const sheet = sheetRef.current;
-    if (!sheet) return;
+    if (!sheet || !frame) return;
     if (settledZoomRef.current <= 1.02) {
       const sheetW = sheet.offsetWidth;
       const sheetH = sheet.offsetHeight;
@@ -149,10 +394,10 @@ export function PrintLightboxModal({
       if (box && box.offsetWidth > 0 && box.offsetHeight > 0) {
         baseContentSizeRef.current = { w: box.offsetWidth, h: box.offsetHeight };
       } else if (currentBorder !== "35mm") {
-        baseContentSizeRef.current = { w: fittedSize.w, h: fittedSize.h };
+        baseContentSizeRef.current = computeFittedFrameSize(frame, currentBorder, vpSize);
       }
     }
-  }, [currentBorder, fittedSize.h, fittedSize.w]);
+  }, [currentBorder, frame, vpSize]);
 
   const getTransformStateRef = useRef<() => { scale: number; panX: number; panY: number }>(() => ({
     scale: 1,
@@ -216,10 +461,12 @@ export function PrintLightboxModal({
     closeTimerRef.current = window.setTimeout(finish, 280);
   }, [onClose]);
 
-  const { getTransformState, syncTargetTransform } = useZoomPanLightbox({
+  const { getTransformState, syncTargetTransform, animateSwipeBy } = useZoomPanLightbox({
     enabled: Boolean(frame),
     viewportRef,
     targetRef: sheetRef,
+    swipeTrackRef: trackRef,
+    swipeSlideGapPx: CAROUSEL_GAP_PX,
     backdropRef,
     minScale: 1,
     maxScale: 8,
@@ -239,12 +486,10 @@ export function PrintLightboxModal({
     onSingleTap: () => setCleanMode((c) => !c),
     onSwipePrev: () => {
       playMechanicalSound("detent");
-      setSlideDir("prev");
       onSelectIndex(activeIndex - 1);
     },
     onSwipeNext: () => {
       playMechanicalSound("detent");
-      setSlideDir("next");
       onSelectIndex(activeIndex + 1);
     },
     onPullDismiss: () => {
@@ -278,12 +523,11 @@ export function PrintLightboxModal({
     }
   }, []);
 
-  // Reset base sizes & fallback flags strictly on frame/border change (NOT on cleanMode!)
+  // Reset base sizes strictly on frame/border change (NOT on cleanMode!)
   useEffect(() => {
     settledZoomRef.current = 1;
     baseSheetSizeRef.current = null;
     baseContentSizeRef.current = null;
-    setBorder35mmFallback(false);
   }, [frame?.id, currentBorder]);
 
   // Synchronously rebase GPU relative scale when layout dimensions resample at settledZoom
@@ -302,20 +546,18 @@ export function PrintLightboxModal({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") handleAnimatedClose();
-      if (e.key === "ArrowLeft" && activeIndex > 0) {
+      if (e.key === "ArrowLeft" && activeIndex > 0 && zoom <= 1.02) {
         playMechanicalSound("detent");
-        setSlideDir("prev");
-        onSelectIndex(activeIndex - 1);
+        animateSwipeBy("prev", () => onSelectIndex(activeIndex - 1));
       }
-      if (e.key === "ArrowRight" && activeIndex < frames.length - 1) {
+      if (e.key === "ArrowRight" && activeIndex < frames.length - 1 && zoom <= 1.02) {
         playMechanicalSound("detent");
-        setSlideDir("next");
-        onSelectIndex(activeIndex + 1);
+        animateSwipeBy("next", () => onSelectIndex(activeIndex + 1));
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeIndex, frames.length, handleAnimatedClose, onSelectIndex]);
+  }, [activeIndex, animateSwipeBy, frames.length, handleAnimatedClose, onSelectIndex, zoom]);
 
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -328,47 +570,14 @@ export function PrintLightboxModal({
 
   if (!frame) return null;
 
-  const fullResUrl =
-    !isDemoMode && frame.print_url
-      ? `${frame.print_url}${frame.print_url.includes("?") ? "&" : "?"}border=none`
-      : frame.print_url ?? frame.contact_url ?? "";
-  const thumbUrl = frame.contact_thumb_url ?? "";
-  const midUrl =
-    frame.contact_url && frame.contact_url !== thumbUrl && frame.contact_url !== fullResUrl
-      ? frame.contact_url
-      : "";
-  const isFullLoaded =
-    Boolean(fullResUrl) && (imgLoadedUrl === fullResUrl || isImageDecoded(fullResUrl));
-  const isMidLoaded =
-    Boolean(midUrl) && (midLoadedUrl === midUrl || isImageDecoded(midUrl));
-  const hasPlaceholder = Boolean(thumbUrl || midUrl);
+  const isFullLoaded = activeFullLoadedId === frame.id;
   const stockMeta = getStockMeta(frame.params.stock);
   const exifText = formatExifSummary([
     frame.aperture,
     frame.shutter_speed,
     frame.iso ? `ISO ${frame.iso}` : null,
   ]);
-  const isPortrait = isPortraitFrame;
-  const border35mmSrc = border35mmFallback
-    ? "/borders/35mm/generic.webp"
-    : getBorder35mmImage(frame.params.stock);
-
-  const commitDecoded = (el: HTMLImageElement | null, url: string, kind: "mid" | "full") => {
-    if (!el || !url) return;
-    const done = () => {
-      markImageDecoded(url);
-      if (kind === "full") {
-        setImgLoadedUrl((prev) => (prev === url ? prev : url));
-      } else {
-        setMidLoadedUrl((prev) => (prev === url ? prev : url));
-      }
-    };
-    if (typeof el.decode === "function") {
-      el.decode().catch(() => undefined).finally(done);
-    } else {
-      done();
-    }
-  };
+  const isPortrait = frame.height > frame.width;
 
   const isLayoutZoomed = settledZoom > 1.05 && baseContentSizeRef.current !== null;
   const zoomedContentStyle = isLayoutZoomed
@@ -379,13 +588,6 @@ export function PrintLightboxModal({
         maxHeight: "none",
       }
     : undefined;
-  const photoFrameStyle =
-    isLayoutZoomed && zoomedContentStyle
-      ? zoomedContentStyle
-      : {
-          width: `${fittedSize.w}px`,
-          height: `${fittedSize.h}px`,
-        };
 
   const dimsLabel =
     frame.width > 0 && frame.height > 0
@@ -394,8 +596,14 @@ export function PrintLightboxModal({
         : `${Math.max(frame.width, frame.height)}×${Math.min(frame.width, frame.height)}`
       : "";
 
-  const slideAnimClass =
-    slideDir === "next" ? "is-slide-next" : slideDir === "prev" ? "is-slide-prev" : "";
+  const visibleSlides: Array<{ slideFrame: FrameRecord; slotOffset: -1 | 0 | 1 }> = [];
+  if (frames[activeIndex - 1]) {
+    visibleSlides.push({ slideFrame: frames[activeIndex - 1], slotOffset: -1 });
+  }
+  visibleSlides.push({ slideFrame: frame, slotOffset: 0 });
+  if (frames[activeIndex + 1]) {
+    visibleSlides.push({ slideFrame: frames[activeIndex + 1], slotOffset: 1 });
+  }
 
   const modalNode = (
     <div
@@ -444,132 +652,26 @@ export function PrintLightboxModal({
 
       <div ref={viewportRef} className="print-lb-viewport">
         <div
-          key={frame.id}
-          ref={sheetRef}
-          className={`print-lb-sheet is-mode-${currentBorder} ${
-            isPortrait ? "is-portrait" : "is-landscape"
-          } ${isLayoutZoomed ? "is-zoomed" : ""} ${slideAnimClass}`}
-          style={{ cursor: zoom > 1.02 ? "grab" : "zoom-in" }}
+          ref={trackRef}
+          className={`print-lb-carousel-track ${zoom > 1.02 ? "is-zoomed-active" : ""}`}
         >
-          {currentBorder === "35mm" ? (
-            <div
-              ref={contentBoxRef}
-              className={`print-lb-35mm-stage ${isPortrait ? "is-portrait" : "is-landscape"}`}
-              style={zoomedContentStyle}
-            >
-              <div className="print-lb-photo-frame is-35mm-gate">
-                {thumbUrl && !isFullLoaded && (
-                  <img
-                    src={thumbUrl}
-                    alt=""
-                    aria-hidden="true"
-                    className="print-lb-img-placeholder is-l0"
-                    draggable={false}
-                  />
-                )}
-                {midUrl && !isFullLoaded && (
-                  <img
-                    ref={(el) => {
-                      if (el && el.complete && el.naturalWidth > 0 && !isMidLoaded) {
-                        commitDecoded(el, midUrl, "mid");
-                      }
-                    }}
-                    src={midUrl}
-                    alt=""
-                    aria-hidden="true"
-                    className={`print-lb-img-placeholder is-l1 ${isMidLoaded ? "is-loaded" : ""}`}
-                    decoding="async"
-                    draggable={false}
-                    onLoad={(e) => commitDecoded(e.currentTarget, midUrl, "mid")}
-                  />
-                )}
-                {fullResUrl && (
-                  <img
-                    ref={(el) => {
-                      imgRef.current = el;
-                      if (el && el.complete && el.naturalWidth > 0 && !isFullLoaded) {
-                        commitDecoded(el, fullResUrl, "full");
-                      }
-                    }}
-                    src={fullResUrl}
-                    alt={frame.original_filename}
-                    className={`print-lb-img is-35mm-img ${isFullLoaded ? "is-loaded" : ""}`}
-                    decoding="async"
-                    draggable={false}
-                    onLoad={(e) => commitDecoded(e.currentTarget, fullResUrl, "full")}
-                  />
-                )}
-                {!isFullLoaded && !hasPlaceholder && (
-                  <div className="print-lb-loading mono" aria-hidden="true">
-                    <span className="safelight-orb" />
-                  </div>
-                )}
-              </div>
-              <img
-                src={border35mmSrc}
-                alt=""
-                aria-hidden="true"
-                className={`print-lb-35mm-overlay ${isPortrait ? "is-portrait" : ""}`}
-                draggable={false}
-                onError={() => {
-                  if (!border35mmFallback) setBorder35mmFallback(true);
-                }}
-              />
-            </div>
-          ) : (
-            <div
-              ref={contentBoxRef}
-              className="print-lb-photo-frame"
-              style={photoFrameStyle}
-            >
-              {thumbUrl && !isFullLoaded && (
-                <img
-                  src={thumbUrl}
-                  alt=""
-                  aria-hidden="true"
-                  className="print-lb-img-placeholder is-l0"
-                  draggable={false}
-                />
-              )}
-              {midUrl && !isFullLoaded && (
-                <img
-                  ref={(el) => {
-                    if (el && el.complete && el.naturalWidth > 0 && !isMidLoaded) {
-                      commitDecoded(el, midUrl, "mid");
-                    }
-                  }}
-                  src={midUrl}
-                  alt=""
-                  aria-hidden="true"
-                  className={`print-lb-img-placeholder is-l1 ${isMidLoaded ? "is-loaded" : ""}`}
-                  decoding="async"
-                  draggable={false}
-                  onLoad={(e) => commitDecoded(e.currentTarget, midUrl, "mid")}
-                />
-              )}
-              {fullResUrl && (
-                <img
-                  ref={(el) => {
-                    imgRef.current = el;
-                    if (el && el.complete && el.naturalWidth > 0 && !isFullLoaded) {
-                      commitDecoded(el, fullResUrl, "full");
-                    }
-                  }}
-                  src={fullResUrl}
-                  alt={frame.original_filename}
-                  className={`print-lb-img ${isFullLoaded ? "is-loaded" : ""}`}
-                  decoding="async"
-                  draggable={false}
-                  onLoad={(e) => commitDecoded(e.currentTarget, fullResUrl, "full")}
-                />
-              )}
-              {!isFullLoaded && !hasPlaceholder && (
-                <div className="print-lb-loading mono" aria-hidden="true">
-                  <span className="safelight-orb" />
-                </div>
-              )}
-            </div>
-          )}
+          {visibleSlides.map(({ slideFrame, slotOffset }) => (
+            <PrintSlideCard
+              key={slideFrame.id}
+              slideFrame={slideFrame}
+              slotOffset={slotOffset}
+              border={printBorders[slideFrame.id] ?? defaultBorder}
+              isDemoMode={isDemoMode}
+              vpSize={vpSize}
+              zoom={zoom}
+              isLayoutZoomed={isLayoutZoomed}
+              zoomedContentStyle={zoomedContentStyle}
+              sheetRef={sheetRef}
+              contentBoxRef={contentBoxRef}
+              imgRef={imgRef}
+              onActiveFullLoaded={handleActiveFullLoaded}
+            />
+          ))}
         </div>
       </div>
 

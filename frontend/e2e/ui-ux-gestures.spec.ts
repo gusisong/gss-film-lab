@@ -266,6 +266,9 @@ test.describe("UI/UX Gesture & Visual Language Regression Suite", () => {
     const photoFrame = lightbox.locator(".print-lb-photo-frame");
     await expect(lightbox).toBeVisible();
 
+    // Neighbor peek slide must be pre-mounted for zero-flash continuous carousel swipe
+    await expect(lightbox.locator(".print-lb-sheet-peek")).toHaveCount(1);
+
     const initialSheetBox = await sheet.boundingBox();
     const initialFrameBox = await photoFrame.boundingBox();
     expect(initialSheetBox).not.toBeNull();
@@ -274,9 +277,9 @@ test.describe("UI/UX Gesture & Visual Language Regression Suite", () => {
     expect(initialSheetBox!.height).toBeGreaterThanOrEqual(150);
     expect(initialFrameBox!.width).toBeGreaterThanOrEqual(180);
 
-    // Navigate to next print and immediately assert sheet doesn't collapse to a tiny box
+    // Navigate to next print via carousel slide and assert active sheet stays full-size
     await page.keyboard.press("ArrowRight");
-    await page.waitForTimeout(40);
+    await page.waitForTimeout(320);
     const nextSheetBox = await sheet.boundingBox();
     expect(nextSheetBox).not.toBeNull();
     expect(nextSheetBox!.width).toBeGreaterThanOrEqual(220);
