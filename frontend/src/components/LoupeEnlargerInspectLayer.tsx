@@ -330,7 +330,7 @@ export function LoupeEnlargerInspectLayer({
   const imgRef = useRef<HTMLImageElement | null>(null);
   const isClosingRef = useRef(false);
   const closeTimerRef = useRef<number | null>(null);
-  const repollTimerRef = useRef<number | null>(null);
+  const repollTimersRef = useRef<number[]>([]);
 
   const settledZoomRef = useRef(1);
   const baseSheetSizeRef = useRef<{ w: number; h: number } | null>(null);
@@ -411,9 +411,8 @@ export function LoupeEnlargerInspectLayer({
 
   useEffect(() => {
     return () => {
-      if (repollTimerRef.current !== null) {
-        window.clearTimeout(repollTimerRef.current);
-      }
+      repollTimersRef.current.forEach((id) => window.clearTimeout(id));
+      repollTimersRef.current = [];
     };
   }, []);
 
@@ -674,12 +673,16 @@ export function LoupeEnlargerInspectLayer({
     try {
       await onSetFrameImmichEdition(frame, activeEdition, nextEnabled);
       if (nextEnabled) {
-        if (repollTimerRef.current !== null) window.clearTimeout(repollTimerRef.current);
-        // Immich external library inotify watcher has a ~5s debounce; silently re-check once.
-        repollTimerRef.current = window.setTimeout(() => {
-          repollTimerRef.current = null;
-          void fetchImmichLink(targetFrameId, targetBorder);
-        }, 6000);
+        repollTimersRef.current.forEach((id) => window.clearTimeout(id));
+        repollTimersRef.current = [];
+        // Backend #2 triggers a debounced Immich library scan; re-poll at 1.5s and 4.5s.
+        [1500, 4500].forEach((delayMs) => {
+          const timerId = window.setTimeout(() => {
+            repollTimersRef.current = repollTimersRef.current.filter((id) => id !== timerId);
+            void fetchImmichLink(targetFrameId, targetBorder);
+          }, delayMs);
+          repollTimersRef.current.push(timerId);
+        });
       }
     } finally {
       setEditionBusy(false);

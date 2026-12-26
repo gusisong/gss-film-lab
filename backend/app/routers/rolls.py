@@ -58,10 +58,12 @@ from app.services.donor_shells import (
     sync_roll_donor_shell,
 )
 from app.services.immich_client import ImmichLinkResolver
+from app.services.immich_sync import ImmichSyncService
 from app.services.render_queue import RenderQueue
 from app.services.storage import (
     create_roll_dirs,
     delete_roll_directories,
+    expected_immich_filename,
     remove_immich_print_hardlink,
     sanitize_roll_slug,
 )
@@ -78,6 +80,10 @@ def _get_queue(request: Request) -> RenderQueue:
 
 def _get_job_manager(request: Request) -> BackgroundJobManager:
     return request.app.state.job_manager
+
+
+def _get_immich_sync(request: Request) -> ImmichSyncService | None:
+    return getattr(request.app.state, "immich_sync", None)
 
 
 def _load_roll_or_404(db: Session, roll_id: str) -> Roll:
@@ -148,18 +154,26 @@ def get_roll(roll_id: str, db: Session = Depends(get_db)) -> RollDetail:
 def update_roll(
     roll_id: str,
     payload: UpdateRollRequest,
+    request: Request,
     db: Session = Depends(get_db),
 ) -> RollDetail:
     """Rename a roll's display title without altering its disk slug or directories."""
     roll = _load_roll_or_404(db, roll_id)
-    roll.title = payload.title.strip()
+    old_title = roll.title
+    new_title = payload.title.strip()
+    roll.title = new_title
+    has_prints = any(bool(f.print_relpath) for f in roll.frames)
     db.commit()
+    immich_sync = _get_immich_sync(request)
+    if immich_sync is not None and old_title != new_title and has_prints:
+        immich_sync.schedule_roll_rename(roll.id, old_title, new_title)
     return serialize_roll_detail(_load_roll_or_404(db, roll_id))
 
 
 @router.delete("/{roll_id}", dependencies=[Depends(require_auth)])
 def delete_roll(
     roll_id: str,
+    request: Request,
     payload: DeleteRollRequest | None = Body(default=None),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -220,6 +234,21 @@ def delete_roll(
             )
 
     slug = roll.slug
+    removed_immich_names: list[str] = []
+    for f in roll.frames:
+        if not f.print_relpath:
+            continue
+        master_name = expected_immich_filename(f, "none")
+        if master_name:
+            removed_immich_names.append(master_name)
+        if f.immich_paper_enabled:
+            paper_name = expected_immich_filename(f, "paper")
+            if paper_name:
+                removed_immich_names.append(paper_name)
+        if f.immich_35mm_enabled:
+            b_name = expected_immich_filename(f, "35mm")
+            if b_name:
+                removed_immich_names.append(b_name)
     if frame_ids:
         db.execute(delete(RenderJob).where(RenderJob.frame_id.in_(frame_ids)))
     db.execute(
@@ -230,6 +259,9 @@ def delete_roll(
     db.delete(roll)
     db.commit()
     delete_roll_directories(settings, slug)
+    immich_sync = _get_immich_sync(request)
+    if immich_sync is not None and removed_immich_names:
+        immich_sync.schedule_roll_removal(slug, removed_immich_names)
     return {"roll_id": roll_id, "discarded": True, "deleted_frames": frame_count}
 
 

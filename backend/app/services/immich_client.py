@@ -40,6 +40,25 @@ class ImmichLinkResolver:
         for key in stale_keys:
             self._cache.pop(key, None)
 
+    def get_cached_asset_id(self, roll_slug: str, filename: str) -> str | None:
+        """Return a fresh cached Immich asset ID, popping expired entries."""
+        cache_key = f"{roll_slug}/{filename}"
+        cached = self._cache.get(cache_key)
+        if cached is None:
+            return None
+        asset_id, expires_at = cached
+        if time.monotonic() < expires_at:
+            return asset_id
+        self._cache.pop(cache_key, None)
+        return None
+
+    def put_cached_asset_id(self, roll_slug: str, filename: str, asset_id: str) -> None:
+        """Warm the shared deep-link cache immediately after background library sync."""
+        clean_id = asset_id.strip()
+        if not clean_id:
+            return
+        self._cache[f"{roll_slug}/{filename}"] = (clean_id, time.monotonic() + self._ttl_seconds)
+
     def album_url(self, settings: Settings) -> str | None:
         album_id = settings.immich_album_id.strip()
         if not album_id:
@@ -76,20 +95,15 @@ class ImmichLinkResolver:
                 edition=edition,
             )
 
-        cache_key = f"{roll_slug}/{filename}"
-        now = time.monotonic()
-        cached = self._cache.get(cache_key)
-        if cached is not None:
-            asset_id, expires_at = cached
-            if now < expires_at:
-                return ImmichLinkResponse(
-                    configured=True,
-                    status="indexed",
-                    album_url=album_url,
-                    asset_url=f"immich://asset?id={asset_id}",
-                    edition=edition,
-                )
-            self._cache.pop(cache_key, None)
+        cached_id = self.get_cached_asset_id(roll_slug, filename)
+        if cached_id is not None:
+            return ImmichLinkResponse(
+                configured=True,
+                status="indexed",
+                album_url=album_url,
+                asset_url=f"immich://asset?id={cached_id}",
+                edition=edition,
+            )
 
         mount_prefix = settings.immich_external_mount_prefix.strip().rstrip("/")
         original_path = f"{mount_prefix}/{roll_slug}/{filename}" if mount_prefix else f"{roll_slug}/{filename}"
@@ -127,7 +141,7 @@ class ImmichLinkResolver:
             if items and isinstance(items[0], dict):
                 asset_id = str(items[0].get("id") or "").strip()
                 if asset_id:
-                    self._cache[cache_key] = (asset_id, now + self._ttl_seconds)
+                    self.put_cached_asset_id(roll_slug, filename, asset_id)
                     return ImmichLinkResponse(
                         configured=True,
                         status="indexed",

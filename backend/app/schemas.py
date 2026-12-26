@@ -934,3 +934,23 @@ class BackgroundJobRecord(BaseModel):
     error_message: str | None = None
     created_at: str
     updated_at: str
+
+
+class ImmichStatusResponse(BaseModel):
+    configured: bool
+    reachable: bool
+    server_version: str | None = None
+    library_id: str | None = None
+    album_configured: bool = False
+    sync_ready: bool = False
+    granted_permissions: list[str] = Field(default_factory=list)
+    missing_permissions: list[str] = Field(default_factory=list)
+    error: str | None = None
+
+
+class ImmichBackfillResponse(BaseModel):
+    total_frames: int
+    synced_frames: int
+    stacked_frames: int
+    skipped_unindexed: int
+    errors: int
