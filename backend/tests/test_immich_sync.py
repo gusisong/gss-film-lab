@@ -543,3 +543,66 @@ def test_debounced_scan_coalesces_bursts_and_degrades_on_403_timeout(
     assert st["sync_ready"] is False
     sync_to.schedule_roll_removal("any", ["01A_foo.jpg"])
     sync_to.wait_idle_sync()
+
+
+def test_storage_xmp_sidecar_preservation_and_cleanup(test_settings: Settings) -> None:
+    from app.services.storage import (
+        remove_immich_edition_hardlink,
+        remove_immich_print_hardlink,
+        sync_immich_edition_hardlink,
+        sync_immich_master_hardlink,
+    )
+
+    slug = "2026-12-26_XmpTest"
+    prints_dir = test_settings.rolls_dir / slug / "prints"
+    prints_dir.mkdir(parents=True, exist_ok=True)
+    master_p400 = prints_dir / "L1009999_kodak_portra_400.jpg"
+    master_p400.write_bytes(b"p400")
+    paper_p400 = prints_dir / "L1009999_kodak_portra_400_paper.jpg"
+    paper_p400.write_bytes(b"paper")
+
+    frame = Frame(
+        roll_id="r1",
+        frame_index=1,
+        frame_number="01A",
+        original_filename="L1009999.DNG",
+        sha256="c" * 64,
+        file_size_bytes=100,
+        params_json="{}",
+        print_relpath=f"rolls/{slug}/prints/{master_p400.name}",
+    )
+    sync_immich_master_hardlink(test_settings, slug, frame)
+    sync_immich_edition_hardlink(test_settings, slug, frame, "paper", paper_p400)
+
+    dest_dir = test_settings.immich_prints_dir / slug
+    master_xmp = dest_dir / "01A_L1009999_kodak_portra_400.jpg.xmp"
+    paper_xmp = dest_dir / "01A_L1009999_kodak_portra_400_paper.jpg.xmp"
+    master_xmp.write_text("<xmp>story</xmp>", encoding="utf-8")
+    paper_xmp.write_text("<xmp>paper</xmp>", encoding="utf-8")
+
+    # Same-stock re-enlarge preserves matching .jpg.xmp sidecars
+    sync_immich_master_hardlink(test_settings, slug, frame)
+    sync_immich_edition_hardlink(test_settings, slug, frame, "paper", paper_p400)
+    assert master_xmp.exists()
+    assert paper_xmp.exists()
+
+    # Disabling PAPER removes both _paper.jpg and _paper.jpg.xmp, leaving master + master.xmp untouched
+    remove_immich_edition_hardlink(test_settings, slug, "01A", "paper")
+    assert not paper_xmp.exists()
+    assert not (dest_dir / "01A_L1009999_kodak_portra_400_paper.jpg").exists()
+    assert master_xmp.exists()
+
+    # Stock change re-enlarge cleans stale master .jpg and stale .jpg.xmp
+    master_gold = prints_dir / "L1009999_kodak_gold_200.jpg"
+    master_gold.write_bytes(b"gold")
+    frame.print_relpath = f"rolls/{slug}/prints/{master_gold.name}"
+    sync_immich_master_hardlink(test_settings, slug, frame)
+    assert not master_xmp.exists()
+    assert not (dest_dir / "01A_L1009999_kodak_portra_400.jpg").exists()
+    assert (dest_dir / "01A_L1009999_kodak_gold_200.jpg").exists()
+
+    # Full frame removal cleans master + its .xmp and prunes empty roll directory
+    new_xmp = dest_dir / "01A_L1009999_kodak_gold_200.jpg.xmp"
+    new_xmp.write_text("<xmp>gold</xmp>", encoding="utf-8")
+    remove_immich_print_hardlink(test_settings, slug, "01A")
+    assert not dest_dir.exists()
