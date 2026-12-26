@@ -31,11 +31,11 @@ class StockMeta:
 
 
 def _load_stock_catalog() -> dict[str, StockMeta]:
-    candidates = (
-        Path(__file__).resolve().parents[2] / "shared" / "stock_catalog.json",
-        Path(__file__).resolve().parents[3] / "shared" / "stock_catalog.json",
+    resolved = Path(__file__).resolve()
+    candidates = [
         Path("/app/shared/stock_catalog.json"),
-    )
+        *(parent / "shared" / "stock_catalog.json" for parent in resolved.parents),
+    ]
     catalog_path = next((p for p in candidates if p.is_file()), None)
     if catalog_path is None:
         raise FileNotFoundError(
