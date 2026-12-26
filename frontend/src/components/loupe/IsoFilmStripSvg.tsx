@@ -1,33 +1,18 @@
 import { CSSProperties } from "react";
-import { getFilmBaseColor, getRebateStyle, parseFrameNumberParts } from "../../config/rebateStyles";
 import { FrameRecord, getStockMeta } from "../../types/api";
 import { isImageDecoded, markImageDecoded } from "../../utils/imagePreload";
 import { ChinaRedSlash } from "../ChinaRedSlash";
 import { DevelopingOverlay } from "../DevelopingOverlay";
 import {
-  ISO_PERF_BOTTOM_Y_MM,
-  ISO_PERF_HEIGHT_MM,
-  ISO_PERF_PITCH_MM,
-  ISO_PERF_RADIUS_MM,
-  ISO_PERF_TOP_Y_MM,
-  ISO_PERF_WIDTH_MM,
-  ISO_SLOT_WIDTH_MM,
-  ISO_STRIP_HEIGHT_MM,
-  StripSlot,
-} from "./loupeStripGeometry";
-
-function SparseDxTicks() {
-  return (
-    <svg className="iso-dx-ticks" viewBox="0 0 28 6" aria-hidden="true">
-      <rect x="0" y="1" width="1.2" height="4" />
-      <rect x="3.5" y="1" width="2.2" height="4" />
-      <rect x="8.2" y="1" width="1.2" height="4" />
-      <rect x="12" y="1" width="1.2" height="4" />
-      <rect x="16.5" y="1" width="2.4" height="4" />
-      <rect x="22" y="1" width="1.2" height="4" />
-    </svg>
-  );
-}
+  REBATE_GEOMETRY,
+  getFilmRebateSpec,
+  rgbTupleToHex,
+} from "../film/filmRebateSpec";
+import {
+  PerforationPatternDefs,
+  RebateFrameMarkingsSvg,
+} from "../film/FilmRebateSvgParts";
+import { StripSlot } from "./loupeStripGeometry";
 
 interface IsoFilmStripSvgProps {
   stripSlots: StripSlot[];
@@ -46,8 +31,10 @@ interface IsoFilmStripSvgProps {
 }
 
 /**
- * Zero-<mask> ISO 1007 celluloid film strip renderer with backlit KS perforations,
- * contiguous film runs around CUT scissors gaps, and shared tabletop/magnifier layers.
+ * Zero-<mask> SSOT ISO 1007 / SMPTE 93 celluloid film strip renderer (ADR-047).
+ * Uses exact shared physical mm geometry, KS/BH D50 beveled perforations,
+ * brand-specific typography, dynamic DX/Keykode barcodes, halation glow,
+ * and restrained per-frame micro-dust — 100% unified with Z-4 24MP Inspect & backend export.
  */
 export function IsoFilmStripSvg({
   stripSlots,
@@ -66,17 +53,21 @@ export function IsoFilmStripSvg({
 }: IsoFilmStripSvgProps) {
   const isMag = variant === "mag";
   const rowFirstFrame = stripSlots.find((s) => s.frame !== null)?.frame ?? null;
+  const stockId = !isUnexposed && rowFirstFrame ? rowFirstFrame.params.stock : "unexposed_black";
   const meta = !isUnexposed && rowFirstFrame ? getStockMeta(rowFirstFrame.params.stock) : null;
   const isSlide = meta?.category === "positive";
-  const stripStyle = getRebateStyle(isUnexposed ? null : rowFirstFrame?.params.stock ?? null);
+  const stripSpec = getFilmRebateSpec(stockId);
+
   const slotCount = Math.max(1, stripSlots.length);
-  const stripWidthMm = slotCount * ISO_SLOT_WIDTH_MM;
-  const perfX = (ISO_PERF_PITCH_MM - ISO_PERF_WIDTH_MM) / 2;
-  const perfPatId = `iso-ks-pat-${variant}-${stripIdx}`;
+  const slotWidthMm = REBATE_GEOMETRY.slot_width_mm;
+  const stripHeightMm = REBATE_GEOMETRY.strip_height_mm;
+  const stripWidthMm = slotCount * slotWidthMm;
+
+  const perfPatId = `iso-perf-pat-${variant}-${stripIdx}`;
+  const perfGradId = `iso-perf-grad-${variant}-${stripIdx}`;
+  const glowFilterId = `iso-rebate-glow-${variant}-${stripIdx}`;
   const isNearbyStrip = Math.abs(stripIdx - activeStripIndex) <= 1;
-  const baseFill = isUnexposed ? "#161412" : getFilmBaseColor(meta);
-  const perfFill = isUnexposed ? "#2B2722" : isSlide ? "#B5B0A2" : "#8A8374";
-  const perfStroke = isUnexposed ? "rgba(255, 250, 238, 0.25)" : "rgba(255, 250, 238, 0.55)";
+  const baseFill = rgbTupleToHex(stripSpec.base_rgb);
 
   // Split non-CUT slots into contiguous celluloid runs so CUT slots render as real physical scissors gaps
   const filmSegments: Array<{ startIdx: number; endIdx: number }> = [];
@@ -102,57 +93,48 @@ export function IsoFilmStripSvg({
       style={
         {
           "--slot-count": slotCount,
-          "--rebate-color": stripStyle.color,
-          "--rebate-rgb": stripStyle.rgb,
+          "--rebate-color": rgbTupleToHex(stripSpec.text_rgb),
+          "--rebate-rgb": `${stripSpec.text_rgb[0]}, ${stripSpec.text_rgb[1]}, ${stripSpec.text_rgb[2]}`,
         } as CSSProperties
       }
     >
       <svg
         className="iso-strip-base-svg"
-        viewBox={`0 0 ${stripWidthMm} ${ISO_STRIP_HEIGHT_MM}`}
-        preserveAspectRatio="none"
+        viewBox={`0 0 ${stripWidthMm} ${stripHeightMm}`}
+        preserveAspectRatio="xMidYMid meet"
         aria-hidden="true"
       >
         <defs>
-          <pattern
-            id={perfPatId}
-            width={ISO_PERF_PITCH_MM}
-            height={ISO_STRIP_HEIGHT_MM}
-            patternUnits="userSpaceOnUse"
-          >
-            <rect
-              x={perfX}
-              y={ISO_PERF_TOP_Y_MM}
-              width={ISO_PERF_WIDTH_MM}
-              height={ISO_PERF_HEIGHT_MM}
-              rx={ISO_PERF_RADIUS_MM}
-              fill={perfFill}
-              stroke={perfStroke}
-              strokeWidth={0.15}
-            />
-            <rect
-              x={perfX}
-              y={ISO_PERF_BOTTOM_Y_MM}
-              width={ISO_PERF_WIDTH_MM}
-              height={ISO_PERF_HEIGHT_MM}
-              rx={ISO_PERF_RADIUS_MM}
-              fill={perfFill}
-              stroke={perfStroke}
-              strokeWidth={0.15}
-            />
-          </pattern>
+          <PerforationPatternDefs
+            patternId={perfPatId}
+            gradId={perfGradId}
+            perfType={stripSpec.perf_type}
+            spec={stripSpec}
+          />
+          {stripSpec.glow_alpha > 0.01 && (
+            <filter id={glowFilterId} x="-6%" y="-20%" width="112%" height="140%">
+              <feGaussianBlur in="SourceGraphic" stdDeviation="0.085" result="blur" />
+              <feComponentTransfer in="blur" result="dimBlur">
+                <feFuncA type="linear" slope={stripSpec.glow_alpha.toFixed(2)} />
+              </feComponentTransfer>
+              <feMerge>
+                <feMergeNode in="dimBlur" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+          )}
         </defs>
 
         {filmSegments.map((seg) => {
-          const segX = seg.startIdx * ISO_SLOT_WIDTH_MM;
-          const segW = (seg.endIdx - seg.startIdx + 1) * ISO_SLOT_WIDTH_MM;
+          const segX = seg.startIdx * slotWidthMm;
+          const segW = (seg.endIdx - seg.startIdx + 1) * slotWidthMm;
           return (
             <g key={`seg-${variant}-${stripIdx}-${seg.startIdx}`}>
               <rect
                 x={segX}
                 y={0}
                 width={segW}
-                height={ISO_STRIP_HEIGHT_MM}
+                height={stripHeightMm}
                 rx={0.28}
                 fill={baseFill}
               />
@@ -160,10 +142,37 @@ export function IsoFilmStripSvg({
                 x={segX}
                 y={0}
                 width={segW}
-                height={ISO_STRIP_HEIGHT_MM}
+                height={5.4}
+                fill={`url(#${perfPatId})`}
+              />
+              <rect
+                x={segX}
+                y={stripHeightMm - 5.4}
+                width={segW}
+                height={5.4}
                 fill={`url(#${perfPatId})`}
               />
             </g>
+          );
+        })}
+
+        {stripSlots.map((slot, offset) => {
+          const frame = slot.frame;
+          if (!frame) return null;
+          const hideSlotRebate =
+            isUnexposed || frame.status === "uploading" || frame.status === "latent_ready";
+          if (hideSlotRebate) return null;
+          const slotSpec = getFilmRebateSpec(frame.params.stock);
+          return (
+            <RebateFrameMarkingsSvg
+              key={`reb-${variant}-${frame.id}`}
+              spec={slotSpec}
+              frameNumber={frame.frame_number}
+              fallbackIndex={slot.slotNumber}
+              seed={frame.id}
+              xOffsetMm={offset * slotWidthMm}
+              glowFilterId={slotSpec.glow_alpha > 0.01 ? glowFilterId : undefined}
+            />
           );
         })}
       </svg>
@@ -172,10 +181,6 @@ export function IsoFilmStripSvg({
         {stripSlots.map((slot, offset) => {
           const frame = slot.frame;
           const isFocused = stripIdx === activeStripIndex && offset === activeOffset;
-          const slotRebate = getRebateStyle(
-            isUnexposed ? null : frame?.params.stock ?? rowFirstFrame?.params.stock ?? null
-          );
-          const numParts = parseFrameNumberParts(frame?.frame_number, slot.slotNumber);
 
           if (!frame) {
             return (
@@ -192,8 +197,6 @@ export function IsoFilmStripSvg({
             frame.status === "uploading" ||
             frame.status === "latent_ready" ||
             frame.status === "contact_queued";
-          const hideSlotRebate =
-            isUnexposed || frame.status === "uploading" || frame.status === "latent_ready";
           const baselineUrl =
             activeFrame?.id === frame.id && isComparingAB && canCompareAB
               ? activeBaselineUrl
@@ -216,9 +219,6 @@ export function IsoFilmStripSvg({
           const hiResReady = Boolean(baselineUrl) || isImageDecoded(hiResUrl);
           const isQueued = frame.status === "contact_queued" || frame.status === "print_queued";
           const isPortrait = frame.height > frame.width;
-          const keykodeFootage = `${slotRebate.keykodePrefix ?? "KJ 27"}  ${String(
-            1000 + numParts.numeric * 15
-          ).padStart(4, "0")}+00`;
 
           const markDecoded = (el: HTMLImageElement | null, url: string) => {
             if (!el || isImageDecoded(url)) return;
@@ -240,25 +240,7 @@ export function IsoFilmStripSvg({
               className={`iso-frame-bay ${isSlide ? "is-slide" : "is-negative"} ${
                 isFocused ? "is-focused" : ""
               }`}
-              style={
-                {
-                  "--rebate-color": slotRebate.color,
-                  "--rebate-rgb": slotRebate.rgb,
-                } as CSSProperties
-              }
             >
-              {!hideSlotRebate && (
-                <div className={`iso-rebate-top ${slotRebate.fontStyle}`} aria-hidden="true">
-                  <span className="iso-rebate-emulsion">{slotRebate.topLabel}</span>
-                  {slotRebate.family === "kodak_still" && (
-                    <span className="iso-rebate-sub">{numParts.main}</span>
-                  )}
-                  {slotRebate.showKeykode && (
-                    <span className="iso-rebate-sub">{keykodeFootage}</span>
-                  )}
-                </div>
-              )}
-
               <button
                 type="button"
                 tabIndex={isMag ? -1 : 0}
@@ -324,49 +306,6 @@ export function IsoFilmStripSvg({
                   />
                 )}
               </button>
-
-              {!hideSlotRebate && (
-                <div className={`iso-rebate-bottom ${slotRebate.fontStyle}`} aria-hidden="true">
-                  {slotRebate.family === "fuji" && (
-                    <>
-                      <span className="iso-rebate-frame">{numParts.plain}</span>
-                      {slotRebate.showHalfFrame && (
-                        <span className="iso-rebate-half">
-                          {slotRebate.arrowSymbol}
-                          {numParts.half}
-                        </span>
-                      )}
-                    </>
-                  )}
-
-                  {slotRebate.family === "kodak_still" && (
-                    <>
-                      <span className="iso-rebate-frame">
-                        {slotRebate.arrowSymbol}
-                        {numParts.main}
-                      </span>
-                      {slotRebate.showSparseDx && <SparseDxTicks />}
-                    </>
-                  )}
-
-                  {slotRebate.family === "kodak_cine" && (
-                    <>
-                      <span className="iso-rebate-frame">{numParts.main}</span>
-                      <span className="iso-cine-sync" />
-                    </>
-                  )}
-
-                  {(slotRebate.family === "bw" ||
-                    slotRebate.family === "cinestill" ||
-                    slotRebate.family === "harman" ||
-                    slotRebate.family === "unexposed") && (
-                    <span className="iso-rebate-frame">
-                      {slotRebate.arrowSymbol}
-                      {numParts.main}
-                    </span>
-                  )}
-                </div>
-              )}
             </div>
           );
         })}

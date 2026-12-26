@@ -12,31 +12,11 @@ COPY frontend/src /frontend/src
 RUN npm run build
 
 
-FROM rust:1-slim AS film35-builder
-
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    git \
-    ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
-
-RUN git init /tmp/negs \
-    && cd /tmp/negs \
-    && git remote add origin https://github.com/noahhaasis/negs.git \
-    && git fetch --depth 1 origin 91bf26d8420ce77f8a6cd957af82519fdc088b91 \
-    && git checkout FETCH_HEAD
-
-COPY backend/film35_cli /tmp/negs/crates/film35-cli
-RUN sed -i 's|"crates/spektrafilm-io",|"crates/spektrafilm-io",\n    "crates/film35-cli",|' /tmp/negs/Cargo.toml \
-    && cargo build --release --manifest-path /tmp/negs/Cargo.toml -p film35-cli --bin film35
-
-
 FROM python:3.12-slim AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    FRONTEND_DIST_DIR=/app/frontend_dist \
-    FILM35_CLI_PATH=/usr/local/bin/film35 \
-    FILM35_DATA_DIR=/opt/film35/data
+    FRONTEND_DIST_DIR=/app/frontend_dist
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libimage-exiftool-perl \
@@ -51,8 +31,6 @@ WORKDIR /app
 COPY backend/requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r /app/requirements.txt
 
-COPY --from=film35-builder /tmp/negs/target/release/film35 /usr/local/bin/film35
-COPY --from=film35-builder /tmp/negs/data/borders/35mm/material.png /opt/film35/data/borders/35mm/material.png
 COPY modal_worker/profiles/house_calibration.json /app/house_calibration.json
 COPY shared /app/shared
 COPY backend/alembic.ini /app/alembic.ini

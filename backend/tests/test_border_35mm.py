@@ -1,0 +1,247 @@
+"""Tests for ADR-047 v2 dual-layer SSOT parametric 35mm film rebate engine."""
+
+from __future__ import annotations
+
+import tempfile
+import time
+from pathlib import Path
+
+from PIL import Image
+
+from app.schemas import STOCK_CATALOG
+from app.services import border as border_service
+from app.services.border import ensure_35mm_border
+from app.services.border_35mm import (
+    build_cinema_slot_layout,
+    composite_35mm_strip,
+    format_keykode,
+    generate_dx_bits,
+    generate_micro_dust,
+    get_stock_rebate_spec,
+    load_rebate_specs,
+    parse_authentic_frame_number,
+    resolve_top_text,
+)
+
+
+def test_v2_dual_layer_schema_and_physical_invariants() -> None:
+    specs = load_rebate_specs()
+    assert specs["schema_version"] == "2.0.0"
+    assert "dot_matrix_5x7" not in specs
+    templates = specs["templates"]
+    stocks = specs["stocks"]
+    expected = set(STOCK_CATALOG.keys()) | {"unexposed_black"}
+    assert set(stocks.keys()) == expected
+
+    valid_tiers = {"tier1_user_anchor", "tier2_public_photo", "tier3_family_inferred"}
+    for sid, entry in stocks.items():
+        assert entry["template"] in templates, sid
+        assert entry["calibration_tier"] in valid_tiers, sid
+        assert entry["calibration_anchor"], sid
+
+    # Fuji E-6 slides: NO DX barcode, warm amber-orange text, 4-frame cycle
+    for e6 in ("fuji_provia_100f", "fuji_velvia_50", "fuji_velvia_100"):
+        spec = get_stock_rebate_spec(e6)
+        assert spec["barcode_type"] == "none"
+        assert spec["arrow_style"] == "fuji_pentagon"
+        assert spec["is_positive"] is True
+    provia = get_stock_rebate_spec("fuji_provia_100f")
+    assert provia["calibration_tier"] == "tier1_user_anchor"
+    assert provia["text_rgb"] == [232, 158, 66]
+    assert resolve_top_text(provia, 1) == "FUJI  RDPIII"
+    assert resolve_top_text(provia, 2) == "RDPIII-003"
+    assert resolve_top_text(provia, 3) == "FUJI  RDPIII"
+    assert resolve_top_text(provia, 6) == "RDPIII-003"
+
+    # Kodak UltraMax 400: alternating odd/even top text + comb DX + under-arrow
+    umax = get_stock_rebate_spec("kodak_ultramax_400")
+    assert umax["calibration_tier"] == "tier1_user_anchor"
+    assert umax["barcode_type"] == "kodak_dx"
+    assert umax["arrow_style"] == "kodak_under_arrow"
+    assert resolve_top_text(umax, 1) == "KODAK  GC 400"
+    assert resolve_top_text(umax, 2) == "GC 400  KODAK"
+
+    # CineStill: KS perfs, clean no DX barcode
+    for cs in ("cinestill_50d", "cinestill_400d", "cinestill_800t"):
+        spec = get_stock_rebate_spec(cs)
+        assert spec["perf_type"] == "ks"
+        assert spec["barcode_type"] == "none"
+        assert "CINESTILL" in spec["top_text"]
+
+    # Official Kodak © 2026 Keykode prefixes & BH perforations
+    expected_prefixes = {
+        "kodak_vision3_50d": "ER",
+        "kodak_vision3_250d": "EN",
+        "kodak_vision3_200t": "EQ",
+        "kodak_vision3_500t": "EJ",
+        "kodak_double_x_5222": "KE",
+    }
+    for cine, pref in expected_prefixes.items():
+        spec = get_stock_rebate_spec(cine)
+        assert spec["perf_type"] == "bh"
+        assert spec["top_text"] == ""
+        assert spec["barcode_type"] == "keykode"
+        assert spec["keykode_prefix"].startswith(pref)
+
+    # Aerocolor IV 2460: blank aerial rebate
+    aero = get_stock_rebate_spec("kodak_aerocolor_iv_2460")
+    assert aero["perf_type"] == "ks"
+    assert aero["top_text"] == ""
+    assert aero["frame_number_style"] == "none"
+    assert aero["barcode_type"] == "none"
+
+    # Ilford B&W: no top frame numbers, no arrows, comb DX barcode
+    for ilf in ("ilford_fp4_plus", "ilford_hp5_plus", "ilford_delta_3200"):
+        spec = get_stock_rebate_spec(ilf)
+        assert spec["show_top_frame_number"] is False
+        assert spec["arrow_style"] == "none"
+        assert spec["barcode_type"] == "ilford_dx"
+
+
+def test_frame_number_64perf_keykode_dx_and_dust_determinism() -> None:
+    assert parse_authentic_frame_number("01A") == ("1", "1A", 1)
+    assert parse_authentic_frame_number("12") == ("12", "12A", 12)
+    assert parse_authentic_frame_number("07B") == ("7", "7B", 7)
+
+    v500t = get_stock_rebate_spec("kodak_vision3_500t")
+    kk1, em1 = format_keykode(v500t, 1)
+    kk5, _ = format_keykode(v500t, 5)
+    kk9, _ = format_keykode(v500t, 9)
+    assert kk1.endswith("4749+00")
+    assert kk5.endswith("4749+32")
+    assert kk9.endswith("4750+00")
+    assert "EASTMAN  5219 456" in em1
+
+    # Verify 64-perf (8-frame) timeline slices
+    s0 = build_cinema_slot_layout(v500t, 1)
+    s1 = build_cinema_slot_layout(v500t, 2)
+    s3 = build_cinema_slot_layout(v500t, 4)
+    s4 = build_cinema_slot_layout(v500t, 5)
+    s8 = build_cinema_slot_layout(v500t, 9)
+    assert s0["slot_idx"] == 0 and s0["texts"][0]["text"].endswith("4749") and len(s0["dots"]) == 1 and len(s0["bars"]) > 10
+    assert s1["slot_idx"] == 1 and len(s1["bars"]) > 10 and s1["hyphens"] == [36.0]
+    assert s3["slot_idx"] == 3 and "EASTMAN  5219" in s3["texts"][0]["text"]
+    assert s4["slot_idx"] == 4 and "+32" in s4["texts"][0]["text"] and len(s4["dots"]) == 1 and len(s4["bars"]) > 10
+    assert s8["slot_idx"] == 0 and s8["foot_num"] == 4750
+
+    dx_p400_1 = generate_dx_bits("017534", 1, 0, 24)
+    dx_p400_2 = generate_dx_bits("017534", 2, 0, 24)
+    dx_gold_1 = generate_dx_bits("010364", 1, 0, 24)
+    assert dx_p400_1 != dx_p400_2
+    assert dx_p400_1 != dx_gold_1
+
+    geom = load_rebate_specs()["geometry"]
+    d1a = generate_micro_dust("frame-uuid-1", 0.16, geom)
+    d1b = generate_micro_dust("frame-uuid-1", 0.16, geom)
+    d2 = generate_micro_dust("frame-uuid-2", 0.16, geom)
+    assert d1a == d1b
+    assert d1a != d2
+    assert len(d1a[0]) > 0
+
+
+def test_composite_ks_bh_comb_dx_no_dx_and_portrait() -> None:
+    photo_land = Image.new("RGB", (900, 600), (70, 95, 120))
+
+    # Vision3 500T slot 0: blank top edge, optical amber Keykode + USS-128 bottom
+    v_img = composite_35mm_strip(
+        photo_land, stock_id="kodak_vision3_500t", frame_number="01A", frame_seed="v-01"
+    )
+    assert v_img.size == (950, 875)
+    top_band_v = v_img.crop((0, 0, v_img.width, round(v_img.height * (2.0 / 35.0))))
+    assert sum(1 for r, g, b in top_band_v.get_flattened_data() if r > 160 and g > 100 and b < 110) == 0
+    bot_band_v = v_img.crop((0, round(v_img.height * (32.95 / 35.0)), v_img.width, v_img.height))
+    assert sum(1 for r, g, b in bot_band_v.get_flattened_data() if r > 140 and g > 90) > 250
+
+    # Provia 100F: NO DX barcode on bottom left zone (x=1.4..10.5mm)
+    pr_img = composite_35mm_strip(
+        photo_land, stock_id="fuji_provia_100f", frame_number="10A", frame_seed="pr-10"
+    )
+    no_dx_zone_pr = pr_img.crop(
+        (
+            round(pr_img.width * (1.4 / 38.0)),
+            round(pr_img.height * (33.1 / 35.0)),
+            round(pr_img.width * (10.2 / 38.0)),
+            pr_img.height,
+        )
+    )
+    assert sum(1 for r, g, b in no_dx_zone_pr.get_flattened_data() if r > 140 and g > 80 and b < 100) == 0
+
+    # UltraMax 400: connected comb DX spine solid across bottom left (x=1.4..14.0mm)
+    um_img = composite_35mm_strip(
+        photo_land, stock_id="kodak_ultramax_400", frame_number="09A", frame_seed="um-09"
+    )
+    dx_spine_y = round(um_img.height * ((32.95 + 0.50) / 35.0))
+    dx_spine_hits = sum(
+        1
+        for x in range(round(um_img.width * (1.8 / 38.0)), round(um_img.width * (13.8 / 38.0)))
+        if um_img.getpixel((x, dx_spine_y))[0] > 150
+    )
+    spine_span = round(um_img.width * (13.8 / 38.0)) - round(um_img.width * (1.8 / 38.0))
+    assert dx_spine_hits > spine_span * 0.85
+
+    # CineStill 50D: NO DX barcode on bottom left
+    cs_img = composite_35mm_strip(
+        photo_land, stock_id="cinestill_50d", frame_number="04A", frame_seed="cs-04"
+    )
+    dx_zone_cs = cs_img.crop(
+        (
+            round(cs_img.width * (1.4 / 38.0)),
+            round(cs_img.height * (33.1 / 35.0)),
+            round(cs_img.width * (15.0 / 38.0)),
+            cs_img.height,
+        )
+    )
+    assert sum(1 for r, g, b in dx_zone_cs.get_flattened_data() if r > 140 and g > 80 and b < 110) == 0
+
+    # Ilford HP5 Plus: NO top frame number at right corner (x=31..35mm)
+    il_img = composite_35mm_strip(
+        photo_land, stock_id="ilford_hp5_plus", frame_number="08A", frame_seed="il-08"
+    )
+    il_top_right = il_img.crop(
+        (
+            round(il_img.width * (31.0 / 38.0)),
+            0,
+            round(il_img.width * (35.5 / 38.0)),
+            round(il_img.height * (2.0 / 35.0)),
+        )
+    )
+    assert sum(1 for r, g, b in il_top_right.get_flattened_data() if r > 160 and g > 160 and b > 160) == 0
+
+    # Aerocolor 2460: blank top & bottom text bands
+    a_img = composite_35mm_strip(
+        photo_land, stock_id="kodak_aerocolor_iv_2460", frame_number="05A", frame_seed="a-05"
+    )
+    top_band_a = a_img.crop((0, 0, a_img.width, round(a_img.height * (2.0 / 35.0))))
+    assert sum(1 for r, g, b in top_band_a.get_flattened_data() if r > 140 and g > 120 and b > 100) < 40
+
+    # Portrait rotation: upright red top stays on top
+    photo_port = Image.new("RGB", (600, 900), (30, 30, 30))
+    for y in range(450):
+        for x in range(600):
+            photo_port.putpixel((x, y), (220, 40, 40))
+    port_strip = composite_35mm_strip(
+        photo_port, stock_id="fuji_provia_100f", frame_number="02A", frame_seed="pr-02"
+    )
+    assert port_strip.height > port_strip.width
+    top_sample = port_strip.getpixel((port_strip.width // 2, int(port_strip.height * 0.25)))
+    bot_sample = port_strip.getpixel((port_strip.width // 2, int(port_strip.height * 0.75)))
+    assert top_sample[0] > 180 and top_sample[1] < 80
+    assert bot_sample[0] < 80
+
+
+def test_ensure_35mm_border_invalidates_on_newer_specs_mtime(monkeypatch) -> None:
+    photo_land = Image.new("RGB", (640, 426), (80, 90, 100))
+    with tempfile.TemporaryDirectory() as td:
+        master = Path(td) / "test_master.jpg"
+        photo_land.save(master, format="JPEG", quality=95)
+        out1, st1 = ensure_35mm_border(master, stock_id="ilford_hp5_plus", frame_number="09A")
+        out2, st2 = ensure_35mm_border(master, stock_id="ilford_hp5_plus", frame_number="09A")
+        assert st1 == "ssot-35mm-composited"
+        assert st2 == "ssot-35mm-cached"
+
+        # Simulate editing shared/film_rebate_specs.json after caching
+        future_mtime = time.time() + 120.0
+        monkeypatch.setattr(border_service, "get_rebate_specs_mtime", lambda: future_mtime)
+        out3, st3 = ensure_35mm_border(master, stock_id="ilford_hp5_plus", frame_number="09A")
+        assert st3 == "ssot-35mm-composited"
+        assert out3 == out1 == out2

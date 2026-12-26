@@ -18,11 +18,7 @@ def test_full_three_stage_darkroom_workflow(
     client: TestClient,
     test_settings: Settings,
     exif_calls: list[list[str]],
-    border_calls: list[list[str]],
 ) -> None:
-    # Enable fake film35 CLI path so background Semaphore(1) + nice -n 15 precomposite runs
-    test_settings.film35_cli_path = "/usr/local/bin/film35"
-
     roll = client.post(
         "/api/v1/rolls",
         json={"title": "Tokyo Night", "default_stock": "cinestill_800t"},
@@ -153,7 +149,6 @@ def test_full_three_stage_darkroom_workflow(
     assert "--ExifImageWidth" in exif_calls[0]
     assert "--ExifImageHeight" in exif_calls[0]
     assert "-Orientation#=1" in exif_calls[0]
-    assert len(border_calls) == 0
 
     recipe_files = list((test_settings.rolls_dir / detail["slug"] / "prints").glob("*.recipe.json"))
     assert len(recipe_files) == 1
@@ -161,7 +156,7 @@ def test_full_three_stage_darkroom_workflow(
     assert recipe_data["darkroom_params"]["stock"] == "kodak_vision3_500t"
     assert recipe_data["engine_commit"] == "mock-91bf26d842"
 
-    # Toggle 35mm specialty edition ON explicitly -> runs film35 under nice -n 15 + ExifTool
+    # Toggle 35mm specialty edition ON explicitly -> runs SSOT compositor + ExifTool
     ed_35 = client.put(
         f"/api/v1/frames/{f1['id']}/immich-editions",
         json={"edition": "35mm", "enabled": True},
@@ -169,20 +164,16 @@ def test_full_three_stage_darkroom_workflow(
     assert ed_35.status_code == 200
     assert ed_35.json()["immich_35mm_enabled"] is True
     assert ed_35.json()["border_35mm_status"] == "ready"
-    assert len(border_calls) == 1
-    assert border_calls[0][:3] == ["nice", "-n", "15"]
     assert "-ICC_Profile" in exif_calls[1]
 
     # Both border=35mm and border=none deliver pre-built files purely statically
-    calls_before_get = len(border_calls)
     p_35mm = client.get(f"/api/v1/frames/{f1['id']}/print?border=35mm&v={fr1['render_generation']}")
     p_none = client.get(f"/api/v1/frames/{f1['id']}/print?border=none&v={fr1['render_generation']}")
     assert p_35mm.status_code == 200
-    assert p_35mm.headers["x-border-applied"] == "film35-precomposited"
+    assert p_35mm.headers["x-border-applied"] == "ssot-35mm-precomposited"
     assert "immutable" in p_35mm.headers["cache-control"]
     assert p_none.status_code == 200
     assert p_none.headers["x-border-applied"] == "none"
-    assert len(border_calls) == calls_before_get  # zero on-demand film35 invocation
 
     # Re-proofing a printed frame marks print_dirty=True and bumps dirty_print_count
     client.post(
@@ -450,56 +441,48 @@ def test_paper_border_composition_cache_and_zip(client: TestClient) -> None:
             assert pim.size == (1120, 1640)
 
 
-def test_pillow_35mm_border_composition_landscape_portrait_and_concurrent_chunks(
+def test_ssot_35mm_border_composition_landscape_portrait_and_cache(
     client: TestClient,
 ) -> None:
     import tempfile
 
     from PIL import Image
 
-    from app.services.border import (
-        ensure_35mm_border,
-        expected_pillow_35mm_path,
-        resolve_border_35mm_assets_dir,
-    )
-
-    assets_dir = resolve_border_35mm_assets_dir()
-    assert assets_dir is not None and (assets_dir / "kodak_vision3_250d.webp").exists()
+    from app.services.border import ensure_35mm_border, expected_35mm_path
 
     with tempfile.TemporaryDirectory() as td:
         land = Path(td) / "landscape.jpg"
         Image.new("RGB", (1500, 1000), (80, 110, 140)).save(land, format="JPEG", quality=95)
         land_out, land_status = ensure_35mm_border(
-            land, stock_id="kodak_vision3_250d", border_assets_dir=assets_dir
+            land, stock_id="kodak_vision3_250d", frame_number="03A", frame_seed="seed-land"
         )
-        assert land_status == "pillow-35mm-composited"
-        assert land_out == expected_pillow_35mm_path(land, "kodak_vision3_250d")
+        assert land_status == "ssot-35mm-composited"
+        assert land_out == expected_35mm_path(land, "kodak_vision3_250d", "03A")
         with Image.open(land_out) as lim:
             assert lim.width > 1500 and lim.height > 1000
-            # Outer film strip corner is dark #14100d-ish film rebate
+            # Outer film strip corner is dark film rebate
             assert max(lim.getpixel((4, 4))) < 45
 
         land_out_cached, cached_status = ensure_35mm_border(
-            land, stock_id="kodak_vision3_250d", border_assets_dir=assets_dir
+            land, stock_id="kodak_vision3_250d", frame_number="03A", frame_seed="seed-land"
         )
         assert land_out_cached == land_out
-        assert cached_status == "pillow-35mm-cached"
+        assert cached_status == "ssot-35mm-cached"
 
         port = Path(td) / "portrait.jpg"
         Image.new("RGB", (1000, 1500), (90, 80, 70)).save(port, format="JPEG", quality=95)
         port_out, port_status = ensure_35mm_border(
-            port, stock_id="kodak_portra_400", border_assets_dir=assets_dir
+            port, stock_id="kodak_portra_400", frame_number="07A", frame_seed="seed-port"
         )
-        assert port_status == "pillow-35mm-composited"
+        assert port_status == "ssot-35mm-composited"
         with Image.open(port_out) as pim:
             assert pim.height > pim.width
 
     # Import via authoritative vault pipeline
-    roll = client.post("/api/v1/rolls", json={"title": "Pillow 35mm Fallback"}).json()
+    roll = client.post("/api/v1/rolls", json={"title": "SSOT 35mm Roll"}).json()
     dng_bytes = build_synthetic_m10_dng(captured_at="2026:12:06 10:00:00")
     upload_dng_via_api(client, roll["id"], "L1009999.DNG", dng_bytes)
 
-    # Verify HTTP ?border=35mm uses Pillow fallback cleanly when film35_cli_path is empty
     client.post(f"/api/v1/rolls/{roll['id']}/develop", json={"stock": "kodak_vision3_250d"})
     client.app.state.render_queue.wait_idle_sync()  # type: ignore[attr-defined]
     client.post(f"/api/v1/rolls/{roll['id']}/print")
@@ -507,7 +490,7 @@ def test_pillow_35mm_border_composition_landscape_portrait_and_concurrent_chunks
     fr = client.get(f"/api/v1/rolls/{roll['id']}").json()["frames"][0]
     p35 = client.get(f"/api/v1/frames/{fr['id']}/print?border=35mm&v={fr['render_generation']}")
     assert p35.status_code == 200
-    assert p35.headers["x-border-applied"] == "pillow-35mm-composited"
+    assert p35.headers["x-border-applied"] == "ssot-35mm-composited"
     assert "_35mm.jpg" in p35.headers["content-disposition"]
 
 
@@ -589,38 +572,15 @@ def test_roll_summary_progress_counts_exclude_requeued_frames(client: TestClient
     assert summary.print_ready_count == 1  # f1 excluded (contact_queued) & f3 excluded (print_queued)
 
 
-def test_film35_upstream_mapping_and_ondemand_upgrade() -> None:
+def test_ssot_35mm_border_routing_and_caching() -> None:
     import subprocess
     import tempfile
 
-    from app.schemas import STOCK_CATALOG
-    from app.services.border import (
-        STOCK_TO_UPSTREAM_FILM,
-        expected_35mm_path,
-        resolve_print_serving_path,
-        resolve_upstream_film_name,
-    )
-
-    assert set(STOCK_TO_UPSTREAM_FILM).issubset(set(STOCK_CATALOG))
-    assert resolve_upstream_film_name("cinestill_50d") == "kodak_vision3_50d"
-    assert resolve_upstream_film_name("fuji_pro_400h") == "fujifilm_pro_400h"
-    assert resolve_upstream_film_name("kodak_trix_400") == "kodak_trix400_d76_8min"
-    assert resolve_upstream_film_name("kodak_double_x_5222") == "kodak_doublex"
-    assert resolve_upstream_film_name("kodak_portra_400") == "kodak_portra_400"
-    assert resolve_upstream_film_name(None) == "generic"
+    from app.services.border import expected_35mm_path, resolve_print_serving_path
 
     with tempfile.TemporaryDirectory() as td:
         master = Path(td) / "L1000284_fuji_pro_400h.jpg"
         Image.new("RGB", (1500, 1000), (90, 100, 110)).save(master, format="JPEG", quality=95)
-        cli_calls: list[list[str]] = []
-
-        def fake_border_runner(cmd: list[str]) -> subprocess.CompletedProcess[str]:
-            cli_calls.append(cmd)
-            out_idx = cmd.index("-o") + 1
-            Image.new("RGB", (1584, 1458), (20, 16, 13)).save(
-                Path(cmd[out_idx]), format="JPEG", quality=95
-            )
-            return subprocess.CompletedProcess(cmd, 0, "", "")
 
         def fake_exif_runner(cmd: list[str]) -> subprocess.CompletedProcess[str]:
             return subprocess.CompletedProcess(cmd, 0, "", "")
@@ -631,15 +591,12 @@ def test_film35_upstream_mapping_and_ondemand_upgrade() -> None:
             "35mm",
             stock_id="fuji_pro_400h",
             frame_number="07A",
-            film35_cli_path="/usr/local/bin/film35",
-            border_runner=fake_border_runner,
+            frame_seed="f-07a",
             exif_runner=fake_exif_runner,
         )
-        assert status1 == "film35-ondemand"
-        assert out1 == expected_35mm_path(master, "07A")
-        assert len(cli_calls) == 1
-        assert cli_calls[0][cli_calls[0].index("--stock") + 1] == "fujifilm_pro_400h"
-        assert cli_calls[0][cli_calls[0].index("--frame") + 1] == "07A"
+        assert status1 == "ssot-35mm-composited"
+        assert out1 == expected_35mm_path(master, "fuji_pro_400h", "07A")
+        assert out1.exists()
 
         out2, status2 = resolve_print_serving_path(
             master,
@@ -647,13 +604,22 @@ def test_film35_upstream_mapping_and_ondemand_upgrade() -> None:
             "35mm",
             stock_id="fuji_pro_400h",
             frame_number="07A",
-            film35_cli_path="/usr/local/bin/film35",
-            border_runner=fake_border_runner,
+            frame_seed="f-07a",
             exif_runner=fake_exif_runner,
         )
-        assert status2 == "film35-cached"
+        assert status2 == "ssot-35mm-cached"
         assert out2 == out1
-        assert len(cli_calls) == 1
+
+        out3, status3 = resolve_print_serving_path(
+            master,
+            out1,
+            "35mm",
+            stock_id="fuji_pro_400h",
+            frame_number="07A",
+            exif_runner=fake_exif_runner,
+        )
+        assert status3 == "ssot-35mm-precomposited"
+        assert out3 == out1
 
 
 def test_frame_three_stock_test_strip_caches_and_records_ledger(

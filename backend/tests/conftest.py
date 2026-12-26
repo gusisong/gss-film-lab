@@ -204,7 +204,6 @@ def test_settings(tmp_path: Path) -> Settings:
         modal_warn_ratio=0.80,
         modal_halt_ratio=0.90,
         modal_billing_dashboard_url="https://modal.com/settings/usage",
-        film35_cli_path="",
         retry_backoff_seconds=(0.01, 0.02, 0.03),
     )
 
@@ -220,16 +219,10 @@ def exif_calls() -> list[list[str]]:
 
 
 @pytest.fixture()
-def border_calls() -> list[list[str]]:
-    return []
-
-
-@pytest.fixture()
 def client(
     test_settings: Settings,
     mock_provider: MockRenderProvider,
     exif_calls: list[list[str]],
-    border_calls: list[list[str]],
 ) -> Iterator[TestClient]:
     test_settings.db_dir.mkdir(parents=True, exist_ok=True)
     alembic_cfg = Config(str(BACKEND_DIR / "alembic.ini"))
@@ -249,20 +242,10 @@ def client(
         exif_calls.append(cmd)
         return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
-    def fake_border_runner(cmd: list[str]) -> subprocess.CompletedProcess[str]:
-        border_calls.append(cmd)
-        if "-o" in cmd:
-            out_path = Path(cmd[cmd.index("-o") + 1])
-            out_path.parent.mkdir(parents=True, exist_ok=True)
-            img = Image.new("RGB", (2480, 1680), color=(30, 26, 22))
-            img.save(out_path, format="JPEG", quality=92)
-        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
-
     app = create_app(
         settings=test_settings,
         provider=mock_provider,
         exif_runner=fake_exif_runner,
-        border_runner=fake_border_runner,
         init_schema=False,
     )
     with TestClient(app) as tc:

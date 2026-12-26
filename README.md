@@ -131,11 +131,11 @@ Powered by [`noahhaasis/negs`](https://github.com/noahhaasis/negs) (`91bf26d8`) 
 └───────────────────────────┘                          └───────────────────────────────┘  └────────────────────┘
 ```
 
-* **`shared/`**: Single-source-of-truth JSON catalogs (`stock_catalog.json`, `donor_shells_catalog.json`).
-* **`frontend/`**: React 19 + TypeScript + Vite 6 SPA, `tokens.css`, `EtchedIcons`, ISO 1007 SVG strip (`rebateStyles.ts`), `VITE_DEMO_MODE=true`, and 12 Playwright `390×844` E2E tests.
-* **`backend/`**: FastAPI + SQLAlchemy 2.0 + Alembic (`0010`) + SQLite WAL + `ExifTool` + `RenderQueue` + `ImmichSyncService`.
+* **`shared/`**: Single-source-of-truth JSON catalogs (`stock_catalog.json`, `donor_shells_catalog.json`, `film_rebate_specs.json` v2.0.0) and bundled SIL OFL rebate fonts (`fonts/rebate/`).
+* **`frontend/`**: React 19 + TypeScript + Vite 6 SPA, `tokens.css`, `EtchedIcons`, zero-`<mask>` KS/BH SSOT SVG strip (`components/film/` + `shared/film_rebate_specs.json`), `VITE_DEMO_MODE=true`, and 12 Playwright `390×844` E2E tests.
+* **`backend/`**: FastAPI + SQLAlchemy 2.0 + Alembic (`0010`) + SQLite WAL + `ExifTool` + `RenderQueue` + `ImmichSyncService` + pure-Pillow SSOT 35mm border compositor (`border_35mm.py`).
 * **`modal_worker/`**: Stateless Modal app (`WORKER 0.12.0`, `house_calibration.json v0.16.0`) compiling `noahhaasis/negs` with `requires_proxy_auth=True`.
-* **`scripts/`**: `validate_catalog_sync.py`, `normalize_canisters.py` (`ADR-040`), `generate_pwa_icons.py`, and `backup_db.sh` (`VACUUM INTO`).
+* **`scripts/`**: `validate_catalog_sync.py`, `normalize_canisters.py` (`ADR-040`), `render_rebate_qc.py` (`ADR-047`), `generate_pwa_icons.py`, and `backup_db.sh` (`VACUUM INTO`).
 
 ---
 
@@ -163,7 +163,7 @@ docker compose build
 
 * [`agent.md`](./agent.md) — Engineering handbook, directory table & 10 redlines
 * [`docs/PRD.md`](./docs/PRD.md) — Current living product spec, 29+1 stock table & REST v1 contract
-* [`docs/DECISIONS.md`](./docs/DECISIONS.md) — Immutable Architecture Decision Records (`ADR-001`–`ADR-045` with status index)
+* [`docs/DECISIONS.md`](./docs/DECISIONS.md) — Immutable Architecture Decision Records (`ADR-001`–`ADR-047` with status index)
 * [`docs/PWA_UX_AND_QA_GUIDE.md`](./docs/PWA_UX_AND_QA_GUIDE.md) — Optical UI design system, gesture matrix & QA gates
 * [`docs/REAL_DEVICE_TEST_MANUAL.md`](./docs/REAL_DEVICE_TEST_MANUAL.md) — Photographer-perspective iPhone / iPad verification manual
 * [`docs/FILM_STOCK_BASELINE_AUDIT.md`](./docs/FILM_STOCK_BASELINE_AUDIT.md) — Effective 29-stock calibration summary & Stage 2F–2S archive
@@ -179,5 +179,7 @@ docker compose build
 | **Stage 2H–2R** | `film35-cli`, `Test Strip`, `RAW LIBRARY` (`ADR-030`), iOS Web Push & async jobs (`ADR-033`), MTF/grain/E-6 (`ADR-034`/`035`), `AUTO METER` & 7-stop `BRK` (`ADR-036`/`037`), Tungsten WB & `red_rich` `800T` (`ADR-038`) | **Completed** |
 | **ADR-039 – 044** | Peel-to-Reveal blind-box shells (`28/40`), 38 `~13.5°` white-studio canisters, 3D tray + `Velvia 100` / `CineStill 50D` (`v0.16.0`), pure darkroom Z-4 1:1 inspect, Immich `v3.3.6` 15-scope sync & 120Hz WAAPI springs | **Completed (Live)** |
 | **ADR-045** | Top-level design alignment: `shared/` SSOT catalogs, 5-layer orthogonal docs, service dedup, P0 bug fixes (E-6 Immich tags, fallback index, AE test-strip) & retired upload/asset cleanup | **Completed** |
+| **ADR-046** | Stage 3A: 5 unified darkroom UI primitives & decomposition of 5 monolithic frontend files | **Completed** |
+| **ADR-047** | Dual-layer SSOT 35mm perforation & real-photo calibrated rebate engine (12 family templates, 4 lightbox anchors, comb ISO 1007 DX, 64-perf Keykode; retired `negs` WebPs & Rust `film35`) | **Completed** |
 | **Stage 2C** | Final iPhone / iPad real-device QA & Immich backfill → **`v1.0.0` Tag** | **QA Ready** |
-| **Stage 3** | Design system unification + Batch 3 frontend splits, multi-camera RAW calibration (`A7R3/A7M2/X100V`), remaining 2020+ stocks & cold archiving ([`docs/ROADMAP.md`](./docs/ROADMAP.md)) | Planned |
+| **Stage 3B–3C** | Multi-camera RAW calibration (`A7R3/A7M2/X100V`), remaining 2020+ stocks & cold archiving ([`docs/ROADMAP.md`](./docs/ROADMAP.md)) | Planned |

@@ -29,8 +29,9 @@ def main() -> int:
     palettes_path = ROOT / "scripts" / "specs" / "canister_palettes.json"
     canisters_dir = ROOT / "frontend" / "public" / "canisters"
     thumbs_dir = canisters_dir / "thumbs"
-    borders_dir = ROOT / "frontend" / "public" / "borders" / "35mm"
-    rebate_path = ROOT / "frontend" / "src" / "config" / "rebateStyles.ts"
+    borders_spec_path = ROOT / "shared" / "film_rebate_specs.json"
+    shared_fonts_dir = ROOT / "shared" / "fonts" / "rebate"
+    public_fonts_dir = ROOT / "frontend" / "public" / "fonts" / "rebate"
     demo_renderer_path = ROOT / "frontend" / "src" / "api" / "demoRenderer.ts"
 
     # 1. shared/stock_catalog.json
@@ -103,20 +104,93 @@ def main() -> int:
     else:
         _ok(f"frontend/public/canisters/: {len(expected_canisters)} full + thumb WebPs present")
 
-    # 7. 35mm border assets
-    missing_borders = sorted(sid for sid in stock_set if not (borders_dir / f"{sid}.webp").is_file())
-    if missing_borders:
-        _fail(errors, f"Missing 35mm border WebPs: {missing_borders}")
+    # 7. shared/film_rebate_specs.json (v2.0.0 dual-layer templates) & bundled rebate fonts (ADR-047 v2)
+    rebate_specs = json.loads(borders_spec_path.read_text(encoding="utf-8"))
+    if rebate_specs.get("schema_version") != "2.0.0":
+        _fail(errors, f"film_rebate_specs.json schema_version must be 2.0.0, got {rebate_specs.get('schema_version')!r}")
+    rebate_templates = rebate_specs.get("templates", {})
+    rebate_stocks = rebate_specs.get("stocks", {})
+    expected_rebate = stock_set | {"unexposed_black"}
+    if set(rebate_stocks.keys()) != expected_rebate:
+        _fail(
+            errors,
+            f"film_rebate_specs.json mismatch: missing={sorted(expected_rebate - set(rebate_stocks))}, extra={sorted(set(rebate_stocks) - expected_rebate)}",
+        )
     else:
-        _ok(f"frontend/public/borders/35mm/: {len(stock_set)} stock borders present")
+        valid_perfs = {"ks", "bh"}
+        valid_fonts = {"kodak_still", "fuji_wide", "ilford_grotesque", "cine_keykode", "cinestill_clean"}
+        valid_barcodes = {"kodak_dx", "fuji_dx", "ilford_dx", "keykode", "none"}
+        valid_tiers = {"tier1_user_anchor", "tier2_public_photo", "tier3_family_inferred"}
+        bad_entries = []
+        resolved_map: dict[str, dict] = {}
+        for sid, entry in rebate_stocks.items():
+            tpl_id = entry.get("template")
+            if tpl_id not in rebate_templates:
+                bad_entries.append(f"{sid}(unknown template {tpl_id!r})")
+                continue
+            if entry.get("calibration_tier") not in valid_tiers:
+                bad_entries.append(f"{sid}(bad tier {entry.get('calibration_tier')!r})")
+            merged = {**rebate_templates[tpl_id], **(entry.get("overrides") or {})}
+            resolved_map[sid] = merged
+            if (
+                merged.get("perf_type") not in valid_perfs
+                or merged.get("font_style") not in valid_fonts
+                or merged.get("barcode_type") not in valid_barcodes
+            ):
+                bad_entries.append(sid)
 
-    # 8. rebateStyles.ts & demoRenderer.ts coverage
-    rebate_txt = rebate_path.read_text(encoding="utf-8")
-    missing_rebate = sorted(sid for sid in stock_set if re.search(rf'\b{re.escape(sid)}\b', rebate_txt) is None)
-    if missing_rebate:
-        _fail(errors, f"rebateStyles.ts missing stocks: {missing_rebate}")
+        for e6_id in ("fuji_provia_100f", "fuji_velvia_50", "fuji_velvia_100"):
+            if resolved_map.get(e6_id, {}).get("barcode_type") != "none":
+                bad_entries.append(f"{e6_id}(fuji E-6 must have no DX barcode)")
+        if resolved_map.get("cinestill_50d", {}).get("perf_type") != "ks":
+            bad_entries.append("cinestill_50d(must be ks)")
+        if resolved_map.get("kodak_aerocolor_iv_2460", {}).get("barcode_type") != "none":
+            bad_entries.append("kodak_aerocolor_iv_2460(must be blank)")
+        expected_prefixes = {
+            "kodak_vision3_50d": "ER",
+            "kodak_vision3_250d": "EN",
+            "kodak_vision3_200t": "EQ",
+            "kodak_vision3_500t": "EJ",
+            "kodak_double_x_5222": "KE",
+        }
+        for cine_id, exp_pref in expected_prefixes.items():
+            item = resolved_map.get(cine_id, {})
+            if item.get("perf_type") != "bh":
+                bad_entries.append(f"{cine_id}(must be bh)")
+            if not str(item.get("keykode_prefix") or "").startswith(exp_pref):
+                bad_entries.append(f"{cine_id}(prefix must start with {exp_pref})")
+        for ilf_id in ("ilford_hp5_plus", "ilford_fp4_plus", "ilford_delta_3200"):
+            if resolved_map.get(ilf_id, {}).get("show_top_frame_number") is not False:
+                bad_entries.append(f"{ilf_id}(must omit top frame number)")
+        if bad_entries:
+            _fail(errors, f"film_rebate_specs.json invalid entries: {bad_entries}")
+        else:
+            _ok(
+                f"shared/film_rebate_specs.json v2.0.0: {len(rebate_templates)} templates, "
+                f"{len(rebate_stocks)} stocks validated (KS/BH/prefixes/DX/tiers)"
+            )
+
+    required_fonts = (
+        "Montserrat-Medium.otf",
+        "Montserrat-SemiBold.otf",
+        "LiberationSans-Regular.ttf",
+        "LiberationSans-Bold.ttf",
+        "SourceCodePro-Regular.otf",
+        "SourceCodePro-Medium.otf",
+        "SourceCodePro-Semibold.otf",
+    )
+    missing_fonts = [
+        f"{label}/{fname}"
+        for label, fdir in (("shared", shared_fonts_dir), ("frontend", public_fonts_dir))
+        for fname in required_fonts
+        if not (fdir / fname).is_file()
+    ]
+    if missing_fonts:
+        _fail(errors, f"Missing bundled rebate fonts: {missing_fonts}")
     else:
-        _ok(f"rebateStyles.ts: {len(stock_set)} stock definitions present")
+        _ok(f"rebate fonts: {len(required_fonts)} fonts synced in shared/ & frontend/public/")
+
+    # 8. demoRenderer.ts coverage
 
     demo_txt = demo_renderer_path.read_text(encoding="utf-8")
     missing_demo = sorted(sid for sid in stock_set if re.search(rf'\b{re.escape(sid)}\b', demo_txt) is None)

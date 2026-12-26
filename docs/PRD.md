@@ -17,7 +17,7 @@ SFTP / SMB (Travel SD) → ~/RawFiles/_Inbox/ → RAW LIBRARY (只读选片)
 ```
 
 ### 1.1 明确禁止项（Out-of-Scope）
-* **局部修图与通用滑块堆砌**：涂抹、修复画笔、液化、遮罩、AI 消除、RGB/HSL 曲线编辑器、锐化/清晰度/暗角/畸变矫正、自由裁剪、水印贴纸或花哨装饰边框（*注：解耦的 ISO 1007 真实 135 齿孔边条 `film35` 与 `PAPER` 光学相纸白边属于真实暗房载体，不在禁用之列*）。
+* **局部修图与通用滑块堆砌**：涂抹、修复画笔、液化、遮罩、AI 消除、RGB/HSL 曲线编辑器、锐化/清晰度/暗角/畸变矫正、自由裁剪、水印贴纸或花哨装饰边框（*注：解耦的 ISO 1007 / SMPTE 93 真实 135 齿孔边条（`ADR-047` SSOT 引擎）与 `PAPER` 光学相纸白边属于真实暗房载体，不在禁用之列*）。
 * **社交与多租户 / 公网暴露**：多用户注册、评论点赞、公开分享链接。
 * **滑块实时联动计费渲染**：拖动曝光拨轮绝不自动触发云端重算，必须显式点击 `PROOF` 或确认执行。
 * **Immich 越权边界**：严禁授予删除权（删库/删图）或开放公网分享；`RawFiles` 对 Immich 严守 `:ro`；**仅** `film_lab_prints` 挂载可写以持久化 Immich `SidecarWrite` 生成的 `.jpg.xmp`（`ADR-042`）。
@@ -40,7 +40,7 @@ SFTP / SMB (Travel SD) → ~/RawFiles/_Inbox/ → RAW LIBRARY (只读选片)
 
 ### 2.2 全量 29 + 1 款在编胶卷（SSOT：`shared/stock_catalog.json` & `house_calibration.json v0.16.0`）
 
-> 底层光谱模型、胶卷档案与齿孔引擎全部复用 **`noahhaasis/negs`**（`91bf26d8`），严禁手工伪造曲线（`ADR-014`）。所有新增/修改须首先编辑 `shared/stock_catalog.json` 并通过 `scripts/validate_catalog_sync.py`。
+> 底层光谱模型与胶卷档案全部复用 **`noahhaasis/negs`**（`91bf26d8`），严禁手工伪造曲线（`ADR-014`）；35mm 齿孔与边字层由双层 SSOT **`shared/film_rebate_specs.json`**（`ADR-047`）统一驱动。所有新增/修改须首先编辑 `shared/*.json` 并通过 `scripts/validate_catalog_sync.py`。
 
 #### `E-6 · SLIDE`（4 款 · 透射正片 `SCAN_FILM` D50 观片灯箱）
 | `stock_id` | 展示名称 | 上游 Profile | 默认 WB / 特殊说明 | 能力位 |
@@ -115,7 +115,7 @@ SFTP / SMB (Travel SD) → ~/RawFiles/_Inbox/ → RAW LIBRARY (只读选片)
    * `PRINTER'S NOTE`（`ADR-026/032`）：本地零 GPU 拼装最多 4 张 `1260×840` 3×3 彩色联系表，经 Gemini `hydrogen → helium → 3.8-flash → 3-flash-preview`（`medium` 档，`55s`）生成三卡牌组 + 自托管 `KingHwaOldSong` 折痕棉纸手记，支持单帧 3 卷光谱 `TEST STRIP` 异步对比。
 5. **PrintFile 35-6B 零文字光学态 → 4× ISO 1007 观片器 → 内嵌 Z-4 1:1 24MP 监看层**：
    * **Level 1（6×6 底片袋）**：废除 `24M`/`±` 文字角标，改用四角裁切准星、左下 `3.5px` 琥珀蜡点、右下几何形态微标与物理 `CUT` 剪片空槽。
-   * **统一 4× 光学观片器（`FilmStripModal`）**：连续 ISO 1007 SVG `<mask>` 齿孔轨、两行徕卡顶栏、镜筒 12 点钟光学宝石灯、双行黑铬控制台（`KnurledEvWheel`、`BRK`、`CULL`、`PROOF`、长按底片持久化 A/B 对比）。
+   * **统一 4× 光学观片器（`FilmStripModal`）**：零 `<mask>` 连续 ISO 1007 / SMPTE 93（KS/BH）SSOT SVG 齿孔轨、两行徕卡顶栏、镜筒 12 点钟光学宝石灯、双行黑铬控制台（`KnurledEvWheel`、`BRK`、`CULL`、`PROOF`、长按底片持久化 A/B 对比）。
    * **内嵌 Z-4 1:1 24MP 监看层（`LoupeEnlargerInspectLayer`）**：双击或双指张开直潜，3 槽连续轮播、`L0→L1→L2` 持久底图、`settledZoom` 重采样（禁用 `will-change: transform`）与 Clean Mode；集成 `FULL | PAPER | 35MM` 实时预览、独立同步锁存开关、单张按住放大 `HoldToEnlargeButton` 与零 `await` 同步 `<a href="immich://...">` 原生直跳。
 6. **分装卷开盲盒彩蛋（`Peel-to-Reveal`，`ADR-039`/`040`）**：6 款分装卷（`Vision3 50D/200T/250D/500T`、`Double-X 5222`、`Aerocolor IV 2460`）冲洗后可撕除贴纸露出回收原壳（`16%` `NON-DX MIX` 混装池，永久收藏于 `shell_collection_records`）。
 7. **Immich `v3.3.6` 展墙深度联动（`ADR-042`）**：默认仅自动为纯净全出血母版建立硬链接；`PAPER`/`35MM` 开关开启后本地低优先级合成独立 `_paper.jpg`/`_35mm.jpg` 硬链接；15 项最小权限后台异步队列完成 `1.5s` 防抖扫库、无裂图共享相册同步、多版本自动堆叠（Stack）、`FilmLab/*` 四维层级标签（冲突旧工艺标签自动互斥解绑）、非破坏性 `Film Lab ·` 受控注记与 `.jpg.xmp` 持久化生命周期。

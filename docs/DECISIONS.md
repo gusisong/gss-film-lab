@@ -4,7 +4,7 @@
 
 ---
 
-## ADR 状态总览索引（`ADR-001` – `ADR-046`）
+## ADR 状态总览索引（`ADR-001` – `ADR-047`）
 
 > 历史 ADR 正文保持不可变；后续版本对既有决策的覆写或演进，统一在此索引与对应 ADR 状态行标注 `Partially Superseded` / `Superseded by`。
 
@@ -22,16 +22,16 @@
 | ADR-010 | `<20GB` 磁盘熔断、僵尸恢复、GC 与日志轮转 | Partially Superseded (`ADR-045` 去空转上传 GC) |
 | ADR-011 | 去单一机型命名（`gss-film-lab` / `Film Lab`）与多器材 Schema | Active |
 | ADR-012 | 语义化 Git Tag 发布（黄金样张与 72h 冻结退役） | Active |
-| ADR-013 | 36 帧物理上限、安全灯潜影、PrintFile 35-6B 与 `film35` | Partially Superseded (`ADR-041` 退役联系表/预合成) |
-| ADR-014 | 优先复用 `noahhaasis/negs` 生态、严禁重复造轮子 | Active |
+| ADR-013 | 36 帧物理上限、安全灯潜影、PrintFile 35-6B 与 `film35` | Partially Superseded (`ADR-041/047`) |
+| ADR-014 | 优先复用 `noahhaasis/negs` 生态、严禁重复造轮子 | Partially Superseded (`ADR-047` 35mm 边条层) |
 | ADR-015 | 暗盒 AI 生图 + Python 像素归一化管线 | Partially Superseded (`ADR-040` `~13.5°` 白底抠图) |
 | ADR-016 | 卷/帧生命周期闭环、空盒 GC 与 Immich 硬链接 | Partially Superseded (`ADR-041/042`) |
 | ADR-017 | 一室一职顶层减法、蚀刻图标与底部抽屉规范 | Partially Superseded (`ADR-041/043`) |
 | ADR-018 | 手势仲裁矩阵、120Hz 3D 干燥箱与硼硅玻璃显影缸 | Partially Superseded (`ADR-041/044`) |
-| ADR-019 | Level 2 ISO 1007 连续 SVG 齿孔轨与 `DELETE ROLL` | Active |
+| ADR-019 | Level 2 ISO 1007 连续 SVG 齿孔轨与 `DELETE ROLL` | Partially Superseded (`ADR-047` 35mm 边条层) |
 | ADR-020 | Stage 2D-7 暗房光学融合、PrintFile 与 4× 观片器 | Partially Superseded (`ADR-036/040/041`) |
 | ADR-021 | 物理柜门锁、统一 120Hz 观片器、`CUT` 空槽与 `PAPER` 边框 | Partially Superseded (`ADR-041` 退役独立晾片室) |
-| ADR-022 | AI 阅卷盲测路由与 iPhone 实测 7 项修复 | Partially Superseded (`ADR-031/032/041`) |
+| ADR-022 | AI 阅卷盲测路由与 iPhone 实测 7 项修复 | Partially Superseded (`ADR-031/032/041/047`) |
 | ADR-023 | Stage 2F 27 卷横向标定、CNR 与 1:1 检视 | Partially Superseded (`ADR-034/035/037/038/041`) |
 | ADR-024 | Stage 2G M10 `prep.exposure_ev` 对齐与去灰雾 | Partially Superseded (`ADR-035/037`) |
 | ADR-025 | Immich 只读 External Library 与 `inotify` 自动入册 | Superseded by `ADR-042` |
@@ -56,6 +56,7 @@
 | ADR-044 | 120Hz WAAPI 速度继承弹簧、光学落焦与 24MP 3 槽连续轮播 | Active |
 | ADR-045 | 顶层设计对齐：`shared/` SSOT、5 层文档、Service 收口与残留清理 | Active |
 | ADR-046 | Stage 3A 前端 5 个暗房拟物 UI 原语统一与 5 大单文件拆解 | Active |
+| ADR-047 | SSOT 双层参数化 35mm 齿孔与边字引擎 v2（12 家族模板、4 卷灯箱实拍锚点，退役 `negs` WebP 与 Rust `film35`） | Active |
 
 ---
 
@@ -545,3 +546,35 @@
   2. **按 `ADR-003` 保持干燥箱克制**：`ChipStrip` 仅收口 `ServerVaultDrawer` 与 `FilmStockDrawer` 现有筛选条，不在 `RollsListPage` 新增顶部年份/机型筛选条。
   3. **分波次拆解 5 个超大单文件**（零改动 `backend/` 与 `modal_worker/`）：`demoApi.ts`（2,055 → 1,175 + `api/demo/*`）、`ServerVaultDrawer.tsx`（1,027 → 561 + `components/vault/*`）、`RollsListPage.tsx`（1,140 → 497 + `useDryCabinetParallax` + `components/cabinet/*`）、`RollWorkspacePage.tsx`（1,281 → 702 + `useRollBackgroundTasks` + `RollWorkspaceHeader` + `RollWorkspaceDrawers`）及 `FilmStripModal.tsx`（2,144 → 769 + `components/loupe/*`）；120Hz rAF 双层同步与远距条带虚拟化（`|sIdx - stripIndex| > 1` 零 `<img>`）100% 保留。
 * **影响**：前端重复 CSS 净减 400+ 行（打包 CSS `172.16 → 169.79 kB`），5 个核心大文件职责清晰且全部通过 `typecheck`、`build`、12/12 Playwright E2E 与 `402×874 @ 2×` 视觉回归检查。
+
+---
+
+### ADR-047：SSOT 参数化 35mm 齿孔与边字引擎（全面统一 Level 1 / Loupe / 24MP 预览 / 后端导出）
+* **日期**：2026-12-26
+* **状态**：Accepted（Active）
+* **背景**：此前项目存在 4 套互不联通的 35mm 边框实现（Level 1 极简 SVG、Level 2 Loupe 扁平 KS SVG + HTML 文本、Z-4 24MP 静态 `760×700` `negs` WebP 叠加、以及生产 Rust `film35` / 回退 Pillow 拉伸 8.3× 合成）。全面评审证实 `noahhaasis/negs` 的 35mm 静态边条系克隆自同一张 Konica VX 10 扫描图：全部品牌共用相同 Barlow Condensed 字体、相同 Konica DX 条码与相同灰尘划痕，写死 `12 / ▶12A` 帧号，且 `cinestill_50d` 错误映射到 `kodak_vision3_50d` 导致 BH 电影孔与 `5203` Keykode 穿帮。
+* **决策**：
+  1. **局部覆写 `ADR-013/014/019/022` 的 35mm 边条层（`negs` 核心光谱渲染引擎与官方胶卷档案 100% 不动）**：建立唯一数据源 `shared/film_rebate_specs.json` 并随仓库/镜像打包 3 款 SIL OFL 开源字体至 `shared/fonts/rebate/` 与 `frontend/public/fonts/rebate/`（`Montserrat-SemiBold.otf`、`LiberationSans-Bold.ttf`、`SourceCodePro-Semibold.otf`）。
+  2. **极致物理考据与双标准齿孔**：
+     * **KS-1870（静照卷 + 全系 CineStill）**：`1.98 × 2.80 mm` 圆角 `0.50 mm`、步距 `4.75 mm`；
+     * **BH-1866（SMPTE 93：Vision3 50D/250D/200T/500T + Eastman Double-X 5222）**：横向片带左右直边、上下外凸圆弧（`1.854 × 2.794 mm`），上沿留空（光学声轨位），仅下沿印 **5×7 LED 圆形点阵 Keykode**（每帧 `+08` 半英尺真实递增）+ 竖条光学条码 + 4-perf 同步圆点；
+     * 修复 `cinestill_50d` 为 KS 孔 + 无假条码 `CINESTILL 50D`；`kodak_aerocolor_iv_2460` 按真实航空大片分装保留空白无码片边；E-6 反转片采用 `#09090A` 高密度黑底与清透浅象牙/冷白字；黑白区分 Ilford 无箭头 grotesque、Kodak 带乳剂代号与 Fuji 宽体 `▷`；C-41 依据真实 6 位 DX 产品 ID 与动态帧号算法生成品牌专属双轨 DX 条码。
+  3. **三端视觉 1:1 统一与实拍扫描微尘光学质感**：前端新增 `frontend/src/components/film/` 同构 SVG 渲染核，同时驱动 Level 1 `PrintFileSleeveView`（KS/BH 微缩齿孔）、Level 2 `IsoFilmStripSvg`（自然连续长卷间距，零 `<mask>`）与 Z-4 `FilmFrameBorderOverlay`（5.5×–8× 无损锐利）；后端新增纯 Pillow 原生 24MP 合成器 `backend/app/services/border_35mm.py`（仅模糊窄边带保持高性能），叠加 D50 透光微倒角孔壁、片门微圆角、光学潜影高斯晕染与每帧确定性随机微尘。
+  4. **彻底退役冗余链路**：删除 `frontend/public/borders/35mm/`、`scripts/sync_negs_borders.py`、`backend/film35_cli/` 及 `backend/Dockerfile` 中的 Rust `film35-builder` 阶段，并在 `scripts/validate_catalog_sync.py` 强制校验 SSOT 与字体同步。
+* **影响**：彻底消除 Loupe 与 24MP 割裂及 `negs` Konica 模板失真，实现「Loupe 所看 = 24MP 所预览 = Immich 所导出」，且显著精简 Docker 镜像构建体积与耗时。
+
+### ADR-047 v2 实拍校准升级（2026-12-26）：双层家族模板与 4 卷灯箱实拍锚点
+
+* **背景**：ADR-047 v1 完成后，通过与公开实拍底片扫描图、Kodak © 2026 官方 Keykode 规范 PDF 以及用户提供的 4 卷灯箱实拍锚点（**Fujifilm Provia 100F**、**Kodak UltraMax 400**、**Kodak Vision3 5207 (2024)**、**Kodak Vision3 5219 (2022)**）逐项比对，确认 v1 存在 7 处关键仿真偏差（断开式 DX 码、富士 E-6 误带 DX 码且偏白、柯达 C-41 字宽压扁且缺下置细箭头、电影卷粗点阵与错误前缀、伊尔福顶边误印帧号、字体字重偏肥、齿孔阴影过重）。
+* **决策**：
+  1. **双层 SSOT Schema v2.0.0（`shared/film_rebate_specs.json`）**：顶层固化 12 套家族 `templates`（封装齿孔型、字族与三级字重/字高比例、DX 码形态、箭头几何、顶字周期/奇偶交替、64 孔电影节律），`stocks`（29 款 + `unexposed_black`）仅声明 `template` + `overrides` + `calibration_tier`（`tier1_user_anchor` / `tier2_public_photo` / `tier3_family_inferred`）+ `calibration_anchor`。
+  2. **真实物理规律落地**：
+     - 补齐 SIL OFL 轻/中字重（`LiberationSans-Regular.ttf`、`Montserrat-Medium.otf`、`SourceCodePro-Regular.otf` / `Medium.otf`）；
+     - 全面改为 ISO 1007 **顶部时钟横梁连体梳状 DX 码**（仅对真实带 DX 的家族启用；富士 E-6、CineStill、Phoenix、Aerocolor 保持无 DX 洁净底边）；
+     - 富士 E-6：暖琥珀橙 `#E89E42` on `#070708`、`FUJI  RDPIII` / `RDPIII-003`（ASCII + 矢量/像素上下横线实现无缺字风险的带杠罗马数字 `Ⅲ`）四帧周期交替、右对齐大号整帧号、底边 `₃₆ ▷ 10A` 细线空心长五边形箭头；
+     - 柯达 C-41：正常字宽 Regular 无衬线、奇偶帧交替顶字（`KODAK  GC 400` ↔ `GC 400  KODAK`）、半帧号正下方极细水平箭头；
+     - 柯达电影卷（Vision3 / 5222）：修正官方前缀（`ER/EN/EQ/EJ/KE`），废弃 `dot_matrix_5x7` 改用光学锐利 `SourceCodePro`，Loupe 与 24MP 单帧严格同源切片 **64 孔（8 格 = 304mm = 1 英尺）连续物理时间轴**（大号 Keykode + 零帧圆点 `•` + 跨槽 USS-128 条码 + `EASTMAN` 批次小字 + 半英尺 `+32` + 4 孔短横线 `—` + Match Check Symbols `▽ # * $ [ ↑`）；
+     - 伊尔福黑白：顶边不印帧号，保留 `SAFETY` 与方正数字 + 紧凑梳状 DX 码；
+     - 柔化齿孔倒角外阴影与微尘密度。
+  3. **可持续升级入口**：`backend/app/services/border.py` 自动比对 `max(master.mtime, film_rebate_specs.mtime)` 触发缓存刷新；新增 `scripts/render_rebate_qc.py` 支持任意新实拍图一键生成“实拍 vs 渲染”1:1 对比板；`scripts/validate_catalog_sync.py` 强化 v2 schema、模板引用、字体同步与关键物理不变量校验。
+* **约束**：仍严格保持 `modal_worker/` 核心光谱引擎纯净、前端零 `<mask>` / 零缩放态 `will-change`、后端纯 Pillow 零 NumPy 依赖。

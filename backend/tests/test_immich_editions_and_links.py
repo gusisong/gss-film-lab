@@ -15,9 +15,7 @@ from tests.conftest import build_synthetic_m10_dng, upload_dng_via_api
 def test_coexisting_immich_editions_lifecycle(
     client: TestClient,
     test_settings: Settings,
-    border_calls: list[list[str]],
 ) -> None:
-    test_settings.film35_cli_path = "/fake/film35"
     roll = client.post(
         "/api/v1/rolls",
         json={"title": "Editions Roll", "default_stock": "kodak_portra_400"},
@@ -39,7 +37,6 @@ def test_coexisting_immich_editions_lifecycle(
     # 24MP enlarge creates ONLY master hardlink and skips automatic 35mm precomposite
     assert client.post(f"/api/v1/frames/{f1['id']}/print").status_code == 200
     client.app.state.render_queue.wait_idle_sync()  # type: ignore[attr-defined]
-    assert len(border_calls) == 0
 
     slug = client.get(f"/api/v1/rolls/{roll['id']}").json()["slug"]
     immich_dir = test_settings.immich_prints_dir / slug
@@ -62,7 +59,6 @@ def test_coexisting_immich_editions_lifecycle(
     )
     assert r_35_on.status_code == 200
     assert r_35_on.json()["immich_35mm_enabled"] is True
-    assert len(border_calls) == 1
 
     names = sorted(p.name for p in immich_dir.iterdir() if p.is_file())
     assert names == [
@@ -104,7 +100,6 @@ def test_coexisting_immich_editions_lifecycle(
     client.post(f"/api/v1/frames/{f1['id']}/print")
     client.app.state.render_queue.wait_idle_sync()  # type: ignore[attr-defined]
     assert client.get(f"/api/v1/rolls/{roll['id']}").json()["dirty_print_count"] == 0
-    assert len(border_calls) == 2
 
     # RE-ROLL wipes all hardlinks and resets edition flags
     client.post(
