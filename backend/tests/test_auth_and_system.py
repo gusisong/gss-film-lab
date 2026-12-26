@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 from dataclasses import replace
 from pathlib import Path
 
@@ -62,21 +61,16 @@ def test_storage_status_and_507_low_disk_circuit_breaker(
         json={"title": "Disk Check Roll", "default_stock": "kodak_portra_160"},
     ).json()
 
-    # Simulate < threshold free disk -> HTTP 507 on upload init
+    # Simulate < threshold free disk -> HTTP 507 on vault import
     test_settings.disk_min_free_gb = body["free_gb"] + 50.0
     storage_low = client.get("/api/v1/system/storage").json()
     assert storage_low["low_disk_halted"] is True
 
-    init_resp = client.post(
-        "/api/v1/uploads/init",
-        json={
-            "roll_id": roll["id"],
-            "filename": "L1000001.DNG",
-            "total_size": 1024,
-            "sha256": hashlib.sha256(b"dummy").hexdigest(),
-        },
+    imp_resp = client.post(
+        "/api/v1/vault/import",
+        json={"roll_id": roll["id"], "root_id": "raw_library", "paths": ["Image/2026/2026-12-01/L1000001.DNG"]},
     )
-    assert init_resp.status_code == 507
+    assert imp_resp.status_code == 507
 
 
 def test_spa_static_serving_and_api_precedence(

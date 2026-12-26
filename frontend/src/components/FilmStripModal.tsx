@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getFilmBaseColor, getRebateStyle, parseFrameNumberParts } from "../config/rebateStyles";
+import { filmLabApi } from "../api/client";
 import {
   BackgroundJobRecord,
   DarkroomParams,
@@ -8,6 +9,8 @@ import {
   EvBracketApplyInput,
   EvBracketResponse,
   FrameRecord,
+  ImmichEditionKind,
+  ImmichLinkResponse,
   getStockMeta,
   isFrameAdjusted,
   normalizeDarkroomParams,
@@ -16,13 +19,17 @@ import { ChinaRedSlash } from "./ChinaRedSlash";
 import { KnurledEvWheel, paramsEqual } from "./DarkroomControls";
 import { DevelopingOverlay } from "./DevelopingOverlay";
 import { EvBracketModal } from "./EvBracketModal";
-import { WestGermanLoupe4xOverlay } from "./WestGermanLoupe4xOverlay";
+import { HoldToEnlargeButton } from "./HoldToEnlargeButton";
+import { LoupeEnlargerInspectLayer } from "./LoupeEnlargerInspectLayer";
+import { LoupeOpticalState, WestGermanLoupe4xOverlay } from "./WestGermanLoupe4xOverlay";
 import {
   IconBracket,
   IconCrayonSlash,
+  IconImmichJump,
   IconLightSource,
   IconMore,
   IconTrash,
+  IconZoomInspect,
 } from "./icons/EtchedIcons";
 import { formatExifSummary, formatFrameDateTimeShort } from "../utils/dateFormat";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
@@ -43,16 +50,24 @@ interface FilmStripModalProps {
   frames: FrameRecord[];
   strips: StripSlot[][];
   stripIndex: number;
+  isDemoMode?: boolean;
   isUnexposed?: boolean;
   rawPurged?: boolean;
   initialFrameId?: string | null;
   initialSlotNumber?: number | null;
+  initialInspect24m?: boolean;
   originRect?: DOMRect | null;
   getSlotRect?: (slotNumber: number) => DOMRect | null;
   onFocusChange?: (stripIdx: number, frameId: string | null, slotNumber: number) => void;
   onSelectStrip: (idx: number) => void;
   onToggleSelection: (frame: FrameRecord) => Promise<void>;
   onReproof: (frame: FrameRecord, params: DarkroomParams) => Promise<void>;
+  onPrintFrame?: (frame: FrameRecord) => Promise<void>;
+  onSetFrameImmichEdition?: (
+    frame: FrameRecord,
+    edition: ImmichEditionKind,
+    enabled: boolean
+  ) => Promise<void>;
   onStartEvBracketJob?: (
     frameId: string,
     opts?: { ev_stops?: number[]; diffusion?: DiffusionFilterId }
@@ -95,23 +110,16 @@ const ISO_PERF_TOP_Y_MM = 2.05;
 const ISO_PERF_BOTTOM_Y_MM = 30.15;
 const ISO_PERF_RADIUS_MM = 0.5;
 
-function frameStatusBadge(frame: FrameRecord): { text: string; tone: string } {
-  if (frame.status === "latent_ready") {
-    return { text: "LATENT", tone: "var(--accent-safelight-bright)" };
+function resolveOpticalState(frame: FrameRecord | null): LoupeOpticalState {
+  if (!frame) return "empty";
+  if (frame.status === "failed" || frame.status === "halted") return "failed";
+  if (frame.status === "uploading" || frame.status === "contact_queued" || frame.status === "print_queued") {
+    return "active";
   }
-  if (frame.status === "contact_queued" || frame.status === "print_queued") {
-    return { text: "DEV", tone: "var(--accent-safelight-bright)" };
-  }
-  if (frame.print_dirty || frame.status === "print_dirty") {
-    return { text: "RE-DEV", tone: "var(--accent-safelight-bright)" };
-  }
-  if (frame.status === "print_ready") {
-    return { text: "24M", tone: "var(--state-ready)" };
-  }
-  if (frame.status === "failed" || frame.status === "halted") {
-    return { text: "FAIL", tone: "var(--accent-china-red)" };
-  }
-  return { text: "PROOF", tone: "var(--text-secondary)" };
+  if (frame.status === "latent_ready") return "latent";
+  if (frame.print_dirty || frame.status === "print_dirty") return "dirty";
+  if (frame.status === "print_ready") return "printed";
+  return "proofed";
 }
 
 function formatSlotNumber(slotNumber: number): string {
@@ -143,16 +151,20 @@ export function FilmStripModal({
   frames,
   strips,
   stripIndex,
+  isDemoMode = false,
   isUnexposed = false,
   rawPurged = false,
   initialFrameId = null,
   initialSlotNumber = null,
+  initialInspect24m = false,
   originRect = null,
   getSlotRect,
   onFocusChange,
   onSelectStrip,
   onToggleSelection,
   onReproof,
+  onPrintFrame,
+  onSetFrameImmichEdition,
   onStartEvBracketJob,
   onGetLatestEvBracketJob,
   onGetBackgroundJob,
@@ -170,6 +182,9 @@ export function FilmStripModal({
   activeOffsetRef.current = activeOffset;
 
   const [showBracketModal, setShowBracketModal] = useState(false);
+  const [inspectOpen, setInspectOpen] = useState(initialInspect24m);
+  const [isSinglePrinting, setIsSinglePrinting] = useState(false);
+  const [immichLink, setImmichLink] = useState<ImmichLinkResponse | null>(null);
   const [showOverflow, setShowOverflow] = useState(false);
   const [showRemoveConfirm, setShowRemoveConfirm] = useState(false);
   const [isRemoving, setIsRemoving] = useState(false);
@@ -179,6 +194,7 @@ export function FilmStripModal({
   const [draft, setDraft] = useState<DarkroomParams>(() =>
     normalizeDarkroomParams(firstFrameInActive?.params ?? FALLBACK_DRAFT_PARAMS)
   );
+  const lastTapRef = useRef<{ t: number; x: number; y: number } | null>(null);
 
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const topbarRef = useRef<HTMLDivElement | null>(null);
@@ -233,17 +249,30 @@ export function FilmStripModal({
     pinchTriggered: boolean;
   } | null>(null);
 
-  // Build 6x6 slot occupancy, culled & adjusted maps for the top-right minimap
-  const { occupiedSlots, culledSlots, adjustedSlots } = useMemo(() => {
+  // Build 6x6 slot occupancy, culled, adjusted, printed & dirty maps for the top-right minimap
+  const { occupiedSlots, culledSlots, adjustedSlots, printedSlots, dirtySlots } = useMemo(() => {
     const occ = new Set<number>();
     const culled = new Set<number>();
     const adj = new Set<number>();
+    const printed = new Set<number>();
+    const dirty = new Set<number>();
     for (const f of frames) {
       occ.add(f.frame_index);
       if (!f.selected_for_print) culled.add(f.frame_index);
       if (isFrameAdjusted(f)) adj.add(f.frame_index);
+      if (f.print_dirty || f.status === "print_dirty") {
+        dirty.add(f.frame_index);
+      } else if (f.status === "print_ready") {
+        printed.add(f.frame_index);
+      }
     }
-    return { occupiedSlots: occ, culledSlots: culled, adjustedSlots: adj };
+    return {
+      occupiedSlots: occ,
+      culledSlots: culled,
+      adjustedSlots: adj,
+      printedSlots: printed,
+      dirtySlots: dirty,
+    };
   }, [frames]);
 
   const activePhysicalRow = useMemo(() => {
@@ -659,7 +688,7 @@ export function FilmStripModal({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (showBracketModal) return;
+      if (showBracketModal || inspectOpen) return;
       if (e.key === "Escape") {
         if (showRemoveConfirm) {
           if (!isRemoving) setShowRemoveConfirm(false);
@@ -686,6 +715,7 @@ export function FilmStripModal({
     activeOffset,
     activeStripSlots.length,
     handleAnimatedClose,
+    inspectOpen,
     isRemoving,
     onSelectStrip,
     showBracketModal,
@@ -699,7 +729,70 @@ export function FilmStripModal({
   const activeSlot =
     activeStripSlots[Math.min(activeOffset, Math.max(0, activeStripSlots.length - 1))] ?? null;
   const activeFrame = activeSlot?.frame ?? null;
-  const activeStatus = activeFrame ? frameStatusBadge(activeFrame) : null;
+  const activeOpticalState = resolveOpticalState(activeFrame);
+  const canInspectActiveFrame = Boolean(
+    activeFrame &&
+      !isUnexposed &&
+      activeFrame.status !== "uploading" &&
+      activeFrame.status !== "latent_ready"
+  );
+  const inspectFrames = useMemo(
+    () =>
+      frames.filter(
+        (f) => f.status !== "uploading" && f.status !== "latent_ready"
+      ),
+    [frames]
+  );
+  const inspectActiveIndex = useMemo(() => {
+    if (!activeFrame) return 0;
+    const idx = inspectFrames.findIndex((f) => f.id === activeFrame.id);
+    return idx >= 0 ? idx : 0;
+  }, [activeFrame, inspectFrames]);
+
+  const openInspectLayer = useCallback(() => {
+    if (!canInspectActiveFrame || inspectFrames.length === 0) return;
+    playMechanicalSound("detent");
+    setInspectOpen(true);
+  }, [canInspectActiveFrame, inspectFrames.length]);
+
+  const handleSelectInspectIndex = useCallback(
+    (nextIdx: number) => {
+      const target = inspectFrames[nextIdx];
+      if (!target) return;
+      for (let sIdx = 0; sIdx < strips.length; sIdx += 1) {
+        const slotOff = strips[sIdx].findIndex((s) => s.frame?.id === target.id);
+        if (slotOff >= 0) {
+          desiredColRef.current = (strips[sIdx][slotOff].slotNumber - 1) % 6;
+          if (sIdx !== stripIndex) {
+            onSelectStrip(sIdx);
+          }
+          snapToSlotOffset(sIdx, slotOff, false);
+          break;
+        }
+      }
+    },
+    [inspectFrames, onSelectStrip, snapToSlotOffset, stripIndex, strips]
+  );
+
+  // Pre-resolve synchronous immich:// link for the active frame in Loupe Row 2
+  useEffect(() => {
+    if (!activeFrame || !activeFrame.print_url) {
+      setImmichLink(null);
+      return;
+    }
+    let cancelled = false;
+    void filmLabApi
+      .getFrameImmichLink(activeFrame.id, "none")
+      .then((res) => {
+        if (!cancelled) setImmichLink(res);
+      })
+      .catch(() => {
+        if (!cancelled) setImmichLink(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeFrame?.id, activeFrame?.print_url, activeFrame?.status]);
 
   useEffect(() => {
     if (!showOverflow) return;
@@ -859,11 +952,13 @@ export function FilmStripModal({
     applyStripPosition,
     applyVerticalTrackDrag,
     canCompareAB,
+    canInspectActiveFrame,
     clearAbTimer,
     findOffsetForDesiredCol,
     getStripMetrics,
     handleAnimatedClose,
     onSelectStrip,
+    openInspectLayer,
     setComparingAB,
     snapToSlotOffset,
     stripIndex,
@@ -876,11 +971,13 @@ export function FilmStripModal({
     applyStripPosition,
     applyVerticalTrackDrag,
     canCompareAB,
+    canInspectActiveFrame,
     clearAbTimer,
     findOffsetForDesiredCol,
     getStripMetrics,
     handleAnimatedClose,
     onSelectStrip,
+    openInspectLayer,
     setComparingAB,
     snapToSlotOffset,
     stripIndex,
@@ -966,6 +1063,9 @@ export function FilmStripModal({
             state.pinchTriggered = true;
             playMechanicalSound("detent");
             deps.handleAnimatedClose();
+          } else if (ratio > 1.22 && deps.canInspectActiveFrame) {
+            state.pinchTriggered = true;
+            deps.openInspectLayer();
           }
         }
         return;
@@ -1085,6 +1185,21 @@ export function FilmStripModal({
       }
 
       if (state.mode !== "vertical") {
+        if (state.mode === "none" && !abTriggeredDuringPressRef.current) {
+          const prevTap = lastTapRef.current;
+          if (
+            prevTap &&
+            now - prevTap.t < 300 &&
+            Math.hypot(state.startX - prevTap.x, state.startY - prevTap.y) < 24
+          ) {
+            lastTapRef.current = null;
+            if (deps.canInspectActiveFrame) {
+              deps.openInspectLayer();
+            }
+          } else {
+            lastTapRef.current = { t: now, x: state.startX, y: state.startY };
+          }
+        }
         return;
       }
 
@@ -1593,12 +1708,16 @@ export function FilmStripModal({
                 const isOccupied = occupiedSlots.has(slotNum);
                 const isCulledSlot = culledSlots.has(slotNum);
                 const isAdjustedSlot = adjustedSlots.has(slotNum);
+                const isPrintedSlot = printedSlots.has(slotNum);
+                const isDirtySlot = dirtySlots.has(slotNum);
                 const isRowActive = rowIdx === activePhysicalRow;
                 return (
                   <span
                     key={slotNum}
                     className={`l2-minimap-cell ${isOccupied ? "is-occupied" : ""} ${
                       isCulledSlot ? "is-culled" : ""
+                    } ${isPrintedSlot ? "is-printed" : ""} ${
+                      isDirtySlot ? "is-dirty" : ""
                     } ${isAdjustedSlot ? "is-adjusted" : ""} ${
                       isRowActive ? "is-active-row" : ""
                     }`}
@@ -1640,6 +1759,11 @@ export function FilmStripModal({
         }}
         onContextMenu={(e) => e.preventDefault()}
         onWheel={handleViewportWheel}
+        onDoubleClick={() => {
+          if (canInspectActiveFrame) {
+            openInspectLayer();
+          }
+        }}
         onClick={(e) => {
           if (abTriggeredDuringPressRef.current) {
             abTriggeredDuringPressRef.current = false;
@@ -1703,12 +1827,15 @@ export function FilmStripModal({
         </div>
 
         {/* Fixed 4x West German Optical Loupe (Level 2 only) */}
-        <WestGermanLoupe4xOverlay overlayRef={loupeOverlayRef} />
+        <WestGermanLoupe4xOverlay
+          overlayRef={loupeOverlayRef}
+          opticalState={activeOpticalState}
+        />
       </div>
 
       {/* Embedded Anodized Black-Chrome Darkroom Control Deck (zero popup overlay) */}
       <div ref={dockRef} className="strip-external-dock">
-        {activeFrame && activeStatus ? (
+        {activeFrame ? (
           (() => {
             const showFullDeck = !isUnexposed && !rawPurged;
             const savedEv = activeFrame.params.exposure_ev;
@@ -1725,6 +1852,13 @@ export function FilmStripModal({
                   ? `+${draft.exposure_ev.toFixed(1)}`
                   : draft.exposure_ev.toFixed(1);
             const isCulled = !activeFrame.selected_for_print;
+            const isPrintReady =
+              activeFrame.status === "print_ready" && !activeFrame.print_dirty;
+            const isDirty = Boolean(
+              activeFrame.print_dirty || activeFrame.status === "print_dirty"
+            );
+            const isPrintQueued = activeFrame.status === "print_queued";
+            const immichUrl = immichLink?.asset_url || immichLink?.album_url || null;
 
             return (
               <>
@@ -1734,20 +1868,14 @@ export function FilmStripModal({
                       BEFORE · ORIG (0.0 EV)
                     </span>
                   ) : hasPendingChanges ? (
-                    <>
-                      <span className="l2-adj-badge is-draft" data-testid="loupe-ev-delta">
-                        {savedEvLabel} → {draftEvLabel} EV
-                      </span>
-                      <span>·</span>
-                      <span style={{ color: activeStatus.tone }}>{activeStatus.text}</span>
-                    </>
+                    <span className="l2-adj-badge is-draft" data-testid="loupe-ev-delta">
+                      {savedEvLabel} → {draftEvLabel} EV
+                    </span>
                   ) : Math.abs(savedEv) >= 0.05 ? (
                     <>
                       <span className="l2-adj-badge" data-testid="loupe-adj-badge">
                         {savedEvLabel} EV
                       </span>
-                      <span>·</span>
-                      <span style={{ color: activeStatus.tone }}>{activeStatus.text}</span>
                       {canCompareAB && (
                         <>
                           <span>·</span>
@@ -1756,11 +1884,7 @@ export function FilmStripModal({
                       )}
                     </>
                   ) : (
-                    <>
-                      <span className="l2-ev-zero">0.0 EV</span>
-                      <span>·</span>
-                      <span style={{ color: activeStatus.tone }}>{activeStatus.text}</span>
-                    </>
+                    <span className="l2-ev-zero">0.0 EV</span>
                   )}
                 </div>
 
@@ -1807,7 +1931,7 @@ export function FilmStripModal({
                       </button>
                     </div>
 
-                    {/* Row 2: Dual-plaque decision bar — 112px CULL/CULLED · flex PROOF */}
+                    {/* Row 2: Context-aware decision bar */}
                     <div className="l2-deck-actions">
                       <button
                         type="button"
@@ -1823,21 +1947,64 @@ export function FilmStripModal({
                         <span>{isCulled ? "CULLED" : "CULL"}</span>
                       </button>
 
-                      <button
-                        type="button"
-                        className="btn btn-primary l2-deck-proof-btn mono"
-                        disabled={!hasPendingChanges || rawPurged || isReproofing}
-                        onClick={() => void handleReproofClick()}
-                      >
-                        <IconLightSource size={16} />
-                        <span>
-                          {isReproofing
-                            ? "PROOF..."
-                            : hasPendingChanges
-                              ? `PROOF ${draftEvLabel}`
-                              : "PROOF"}
-                        </span>
-                      </button>
+                      {hasPendingChanges ? (
+                        <button
+                          type="button"
+                          className="btn btn-primary l2-deck-proof-btn mono"
+                          disabled={rawPurged || isReproofing}
+                          onClick={() => void handleReproofClick()}
+                        >
+                          <IconLightSource size={16} />
+                          <span>
+                            {isReproofing ? "PROOF..." : `PROOF ${draftEvLabel}`}
+                          </span>
+                        </button>
+                      ) : isPrintReady ? (
+                        <div className="l2-deck-inspect-group">
+                          <button
+                            type="button"
+                            className="btn btn-primary l2-deck-inspect-btn mono"
+                            data-testid="loupe-inspect-24m-btn"
+                            onClick={openInspectLayer}
+                          >
+                            <IconZoomInspect size={15} />
+                            <span>1:1 INSPECT</span>
+                          </button>
+                          {immichUrl && (
+                            <a
+                              href={immichUrl}
+                              className="btn l2-deck-immich-btn mono"
+                              data-testid="loupe-immich-link"
+                              aria-label={immichLink?.asset_url ? "Open asset in Immich" : "Open album in Immich"}
+                              onClick={() => playMechanicalSound("detent")}
+                            >
+                              <IconImmichJump size={15} />
+                            </a>
+                          )}
+                        </div>
+                      ) : !activeIsReDeveloping && !isPrintQueued && onPrintFrame ? (
+                        <HoldToEnlargeButton
+                          count={1}
+                          label={isSinglePrinting ? "QUEUEING..." : isDirty ? "RE-ENLARGE" : "ENLARGE 24M"}
+                          className="l2-deck-enlarge-btn"
+                          disabled={isSinglePrinting}
+                          onTrigger={() => {
+                            if (isSinglePrinting) return;
+                            setIsSinglePrinting(true);
+                            void onPrintFrame(activeFrame).finally(() => setIsSinglePrinting(false));
+                          }}
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn l2-deck-inspect-btn mono"
+                          disabled={!canInspectActiveFrame}
+                          onClick={openInspectLayer}
+                        >
+                          <IconZoomInspect size={15} />
+                          <span>1:1</span>
+                        </button>
+                      )}
                     </div>
                   </div>
                 ) : (
@@ -1855,6 +2022,30 @@ export function FilmStripModal({
                       <IconCrayonSlash size={16} />
                       <span>{isCulled ? "CULLED" : "CULL"}</span>
                     </button>
+                    {rawPurged && activeFrame.print_url && (
+                      <>
+                        <button
+                          type="button"
+                          className="btn btn-primary l2-deck-inspect-btn mono"
+                          data-testid="loupe-inspect-24m-btn"
+                          onClick={openInspectLayer}
+                        >
+                          <IconZoomInspect size={15} />
+                          <span>1:1 INSPECT</span>
+                        </button>
+                        {immichUrl && (
+                          <a
+                            href={immichUrl}
+                            className="btn l2-deck-immich-btn mono"
+                            data-testid="loupe-immich-link"
+                            aria-label={immichLink?.asset_url ? "Open asset in Immich" : "Open album in Immich"}
+                            onClick={() => playMechanicalSound("detent")}
+                          >
+                            <IconImmichJump size={15} />
+                          </a>
+                        )}
+                      </>
+                    )}
                   </div>
                 )}
               </>
@@ -1869,6 +2060,20 @@ export function FilmStripModal({
           </>
         ) : null}
       </div>
+
+      {/* Embedded Z-4 1:1 24MP Enlarger Inspection Layer */}
+      {inspectOpen && inspectFrames.length > 0 && (
+        <LoupeEnlargerInspectLayer
+          frames={inspectFrames}
+          activeIndex={inspectActiveIndex}
+          isDemoMode={isDemoMode}
+          rawPurged={rawPurged}
+          onSelectIndex={handleSelectInspectIndex}
+          onPrintFrame={onPrintFrame}
+          onSetFrameImmichEdition={onSetFrameImmichEdition}
+          onClose={() => setInspectOpen(false)}
+        />
+      )}
 
       {/* EV Exposure Bracket Comparator (6+1 stops, $0 instant apply) */}
       {showBracketModal &&

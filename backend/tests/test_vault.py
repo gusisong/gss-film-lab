@@ -17,7 +17,7 @@ from app.config import Settings
 from app.db import create_sqlite_engine
 from app.services.dng_validator import inspect_raw_file_fast
 from app.services.raw_library import sweep_inbox, sync_raw_library_index
-from tests.conftest import build_synthetic_m10_dng, upload_dng_via_api
+from tests.conftest import build_synthetic_m10_dng
 
 
 def _build_synthetic_jpeg(
@@ -274,15 +274,31 @@ def test_phone_upload_auto_archives_and_sha256_matches_timeline(
     dng_phone = build_synthetic_m10_dng(captured_at="2026:08:15 09:30:00", preview_size=(240, 160))
     dng_second = build_synthetic_m10_dng(captured_at="2026:08:14 18:00:00", preview_size=(240, 160))
 
-    # Emergency phone upload with renamed filename auto-archives into Image/2026/2026-08-15/
-    upload_dng_via_api(client, roll1["id"], "PHONE_EXPORT_01.DNG", dng_phone)
+    # First file arrives via SFTP _Inbox and is imported into roll1
+    inbox = lib_root / "_Inbox"
+    inbox.mkdir(parents=True, exist_ok=True)
+    first_sftp = inbox / "PHONE_EXPORT_01.DNG"
+    first_sftp.write_bytes(dng_phone)
+    _set_old_mtime(first_sftp)
+    with client.app.state.session_factory() as db:
+        sweep_inbox(db, test_settings)
+
     archived_path = lib_root / "Image" / "2026" / "2026-08-15" / "PHONE_EXPORT_01.DNG"
     assert archived_path.is_file()
     assert archived_path.read_bytes() == dng_phone
 
+    imp1 = client.post(
+        "/api/v1/vault/import",
+        json={
+            "roll_id": roll1["id"],
+            "root_id": "raw_library",
+            "paths": ["Image/2026/2026-08-15/PHONE_EXPORT_01.DNG"],
+        },
+    )
+    assert imp1.status_code == 200
+    assert imp1.json()["imported"] == 1
+
     # Later SFTP drops the exact same binary under original camera filename -> deduped cleanly
-    inbox = lib_root / "_Inbox"
-    inbox.mkdir(parents=True, exist_ok=True)
     dup_sftp = inbox / "L1009001.DNG"
     dup_sftp.write_bytes(dng_phone)
     _set_old_mtime(dup_sftp)

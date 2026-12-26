@@ -111,6 +111,7 @@
   flex-shrink: 0;
   position: relative;
   z-index: 28;
+  width: 100%;
   height: calc(46px + var(--safe-bottom));
   padding: 0 18px var(--safe-bottom);
   display: flex;
@@ -129,6 +130,57 @@
   box-shadow:
     inset 0 1px 0 rgba(234, 227, 210, 0.12),
     0 -10px 24px rgba(0, 0, 0, 0.78);
+  transition: background var(--duration-fast) var(--ease-mechanical);
+}
+
+.dry-cabinet-plinth.is-interactive {
+  cursor: pointer;
+  touch-action: pan-x;
+}
+
+.dry-cabinet-plinth.is-interactive:active {
+  background:
+    linear-gradient(
+      180deg,
+      #2c2721 0%,
+      #1d1915 24%,
+      #13110e 68%,
+      #0a0908 100%
+    );
+}
+
+.dry-cabinet-plinth-center {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.plinth-led-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--state-ready);
+  box-shadow: 0 0 6px rgba(57, 181, 106, 0.65);
+}
+
+.plinth-led-dot.active {
+  background: var(--state-active);
+  box-shadow: 0 0 7px rgba(229, 169, 60, 0.8);
+  animation: pulse-dot 1.3s ease-in-out infinite;
+}
+
+.plinth-led-dot.degraded {
+  background: var(--state-degraded);
+  box-shadow: 0 0 7px rgba(224, 122, 47, 0.78);
+  animation: alert-lamp-breathe 2.4s ease-in-out infinite;
+}
+
+.plinth-led-dot.halted {
+  background: var(--state-halted);
+  box-shadow: 0 0 8px rgba(224, 60, 49, 0.88);
+  animation: alert-lamp-breathe 1.6s ease-in-out infinite;
 }
 
 .dry-cabinet-plinth-grille {
@@ -802,6 +854,66 @@
 
 .canister-telemetry-strip.is-printing .canister-telemetry-fill {
   background: linear-gradient(90deg, #b6b0a3 0%, #f5f1e8 100%);
+}
+
+/* Zero-text physical shelf bevel inlay (6-state optical encoding) */
+.canister-shelf-inlay {
+  position: absolute;
+  left: 50%;
+  bottom: -2px;
+  transform: translateX(-50%);
+  width: 68%;
+  height: 3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.canister-shelf-inlay .inlay-latent-pip {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: rgba(217, 138, 43, 0.72);
+  box-shadow: 0 0 6px rgba(217, 138, 43, 0.55);
+}
+
+.canister-shelf-inlay.is-partial,
+.canister-shelf-inlay.is-completed,
+.canister-shelf-inlay.is-purged {
+  justify-content: flex-start;
+  background: rgba(234, 227, 210, 0.08);
+  border-radius: 999px;
+}
+
+.canister-shelf-inlay .inlay-fill-bar {
+  display: block;
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(194, 184, 166, 0.78) 0%, rgba(244, 239, 228, 0.96) 100%);
+  box-shadow: 0 0 5px rgba(234, 227, 210, 0.35);
+}
+
+.canister-shelf-inlay.is-completed .inlay-fill-bar {
+  background: linear-gradient(90deg, #b8b0a0 0%, #f5f0e6 50%, #c2a679 100%);
+  box-shadow: 0 0 6px rgba(234, 227, 210, 0.45);
+}
+
+.canister-shelf-inlay.is-purged .inlay-fill-bar {
+  height: 1.5px;
+  background: rgba(164, 140, 102, 0.58);
+  box-shadow: none;
+}
+
+.canister-shelf-inlay .inlay-dirty-tip {
+  flex-shrink: 0;
+  width: 3.5px;
+  height: 3.5px;
+  border-radius: 50%;
+  background: var(--accent-safelight-bright);
+  box-shadow: 0 0 5px rgba(217, 138, 43, 0.85);
 }
 
 .canister-caption {

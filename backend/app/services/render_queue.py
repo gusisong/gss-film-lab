@@ -14,18 +14,18 @@ from uuid import uuid4
 
 from fastapi import HTTPException, status
 from sqlalchemy import select, update
-from sqlalchemy.orm import Session, selectinload, sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import Settings
 from app.models import BackgroundJob, Frame, RenderBatch, RenderJob, Roll, UploadSession
 from app.schemas import STOCK_CATALOG, DarkroomParams, is_frame_params_adjusted
 from app.services.border import (
     BorderRunner,
-    expected_35mm_path,
-    precomposite_35mm_border,
+    ensure_paper_border,
+    resolve_border_35mm_assets_dir,
+    resolve_print_serving_path,
     unlink_cached_borders,
 )
-from app.services.contact_sheet import ensure_roll_contact_sheet
 from app.services.dng_validator import generate_thumb_jpeg
 from app.services.exif import ExifRunner, copy_exif_with_film_note, write_recipe_json
 from app.services.ledger import (
@@ -48,8 +48,8 @@ from app.services.render_provider import (
     RenderTransientError,
 )
 from app.services.storage import (
-    sync_immich_contact_sheet_hardlink,
-    sync_immich_print_hardlink,
+    sync_immich_edition_hardlink,
+    sync_immich_master_hardlink,
 )
 
 logger = logging.getLogger(__name__)
@@ -396,6 +396,7 @@ class RenderQueue:
                     frame_number=batch.frame_number or "",
                     stock_id=batch.stock_id,
                     succeeded=ok,
+                    frame_id=batch.frame_id,
                 )
                 keys = {"frame_print"} | ({"system_alert"} if not ok else set())
             else:
@@ -564,7 +565,6 @@ class RenderQueue:
             thumb_s = round(time.perf_counter() - t_thumb0, 3)
 
         print_master_dest: Path | None = None
-        target_roll_id: str | None = None
         schedule_border = False
         t_post0 = time.perf_counter()
 
@@ -639,6 +639,11 @@ class RenderQueue:
                 old_print = (
                     self.settings.data_root / frame.print_relpath if frame.print_relpath else None
                 )
+                old_print_paper = (
+                    self.settings.data_root / frame.print_paper_relpath
+                    if frame.print_paper_relpath
+                    else None
+                )
                 old_print_35mm = (
                     self.settings.data_root / frame.print_35mm_relpath
                     if frame.print_35mm_relpath
@@ -652,6 +657,8 @@ class RenderQueue:
                     if old_print is not None:
                         unlink_cached_borders(old_print)
                     unlink_cached_borders(out_path)
+                    if old_print_paper is not None and old_print_paper.exists():
+                        old_print_paper.unlink(missing_ok=True)
                     if old_print_35mm is not None and old_print_35mm.exists():
                         old_print_35mm.unlink(missing_ok=True)
                     out_path.write_bytes(result.jpeg_bytes)
@@ -680,17 +687,19 @@ class RenderQueue:
 
                 await asyncio.to_thread(_write_print_files)
                 frame.print_relpath = str(out_path.relative_to(self.settings.data_root))
+                frame.print_paper_relpath = None
                 frame.print_35mm_relpath = None
-                frame.border_35mm_status = "pending"
+                frame.border_35mm_status = "none"
                 frame.recipe_relpath = str(recipe_path.relative_to(self.settings.data_root))
                 frame.print_dirty = False
                 frame.status = "print_ready"
                 await asyncio.to_thread(
-                    sync_immich_print_hardlink, self.settings, roll_slug, frame
+                    sync_immich_master_hardlink, self.settings, roll_slug, frame
                 )
+                refresh_paper = bool(frame.immich_paper_enabled)
+                refresh_35mm = bool(frame.immich_35mm_enabled)
                 print_master_dest = out_path
-                target_roll_id = frame.roll_id
-                schedule_border = True
+                schedule_border = refresh_paper or refresh_35mm
 
             frame.last_compute_seconds = result.compute_seconds
             frame.last_error = None
@@ -733,7 +742,7 @@ class RenderQueue:
 
         if schedule_border and print_master_dest is not None:
             self._track_coro(
-                self._run_border_precomposite(
+                self._refresh_enabled_immich_editions(
                     frame_id=frame_id,
                     generation=generation,
                     master_path=print_master_dest,
@@ -741,10 +750,8 @@ class RenderQueue:
                     stock_id=params.stock,
                 )
             )
-            if target_roll_id is not None:
-                self._track_coro(self._sync_roll_contact_sheet_to_immich(target_roll_id))
 
-    async def _run_border_precomposite(
+    async def _refresh_enabled_immich_editions(
         self,
         *,
         frame_id: str,
@@ -760,64 +767,68 @@ class RenderQueue:
                 frame = db.get(Frame, frame_id)
                 if frame is None or frame.render_generation != generation:
                     return
-            out_35mm = expected_35mm_path(master_path, frame_number)
-            status_val = await asyncio.to_thread(
-                precomposite_35mm_border,
-                master_path,
-                out_35mm,
-                frame_number=frame_number,
-                stock_id=stock_id,
-                film35_cli_path=self.settings.film35_cli_path,
-                border_runner=self.border_runner,
-                exif_runner=self.exif_runner,
-            )
+                roll = db.get(Roll, frame.roll_id)
+                if roll is None:
+                    return
+                roll_slug = roll.slug
+                want_paper = bool(frame.immich_paper_enabled)
+                want_35mm = bool(frame.immich_35mm_enabled)
+
+            paper_result: tuple[Path, str] | None = None
+            border_result: tuple[Path, str] | None = None
+            if want_paper:
+                paper_result = await asyncio.to_thread(
+                    ensure_paper_border,
+                    master_path,
+                    exif_runner=self.exif_runner,
+                )
+            if want_35mm:
+                border_assets_dir = resolve_border_35mm_assets_dir(self.settings.frontend_dist_dir)
+                border_result = await asyncio.to_thread(
+                    resolve_print_serving_path,
+                    master_path,
+                    None,
+                    "35mm",
+                    stock_id=stock_id,
+                    frame_number=frame_number,
+                    film35_cli_path=self.settings.film35_cli_path,
+                    border_assets_dir=border_assets_dir,
+                    border_runner=self.border_runner,
+                    exif_runner=self.exif_runner,
+                )
+
             with self.session_factory() as db:
                 frame = db.get(Frame, frame_id)
                 if frame is None or frame.render_generation != generation:
-                    if status_val == "ready" and out_35mm.exists():
-                        out_35mm.unlink(missing_ok=True)
                     return
-                if status_val == "ready" and out_35mm.exists():
-                    frame.print_35mm_relpath = str(out_35mm.relative_to(self.settings.data_root))
-                    frame.border_35mm_status = "ready"
-                    if self.settings.immich_export_border == "35mm":
-                        roll = db.get(Roll, frame.roll_id)
-                        if roll is not None:
-                            await asyncio.to_thread(
-                                sync_immich_print_hardlink, self.settings, roll.slug, frame
-                            )
-                else:
-                    frame.print_35mm_relpath = None
-                    frame.border_35mm_status = "fallback"
+                if paper_result is not None:
+                    p_path, p_status = paper_result
+                    if p_status != "fallback-master" and p_path != master_path and p_path.exists():
+                        frame.print_paper_relpath = str(p_path.relative_to(self.settings.data_root))
+                        await asyncio.to_thread(
+                            sync_immich_edition_hardlink,
+                            self.settings,
+                            roll_slug,
+                            frame,
+                            "paper",
+                            p_path,
+                        )
+                if border_result is not None:
+                    b_path, b_status = border_result
+                    if b_status != "fallback-master" and b_path != master_path and b_path.exists():
+                        frame.print_35mm_relpath = str(b_path.relative_to(self.settings.data_root))
+                        frame.border_35mm_status = "ready"
+                        await asyncio.to_thread(
+                            sync_immich_edition_hardlink,
+                            self.settings,
+                            roll_slug,
+                            frame,
+                            "35mm",
+                            b_path,
+                        )
+                    else:
+                        frame.border_35mm_status = "fallback"
                 db.commit()
-
-    async def _sync_roll_contact_sheet_to_immich(self, roll_id: str) -> None:
-        if self._border_semaphore is None:
-            self._border_semaphore = asyncio.Semaphore(1)
-        try:
-            async with self._border_semaphore:
-                with self.session_factory() as db:
-                    roll = db.scalar(
-                        select(Roll).options(selectinload(Roll.frames)).where(Roll.id == roll_id)
-                    )
-                    if roll is None or not roll.frames:
-                        return
-                    # Ensure expired attributes won't fail outside session
-                    sheet_path, _ = await asyncio.to_thread(
-                        ensure_roll_contact_sheet,
-                        roll,
-                        self.settings.data_root,
-                        marks=True,
-                        exif_runner=self.exif_runner,
-                    )
-                    await asyncio.to_thread(
-                        sync_immich_contact_sheet_hardlink,
-                        self.settings,
-                        roll.slug,
-                        sheet_path,
-                    )
-        except Exception as exc:
-            logger.warning("Failed syncing Immich contact sheet cover for roll=%s: %s", roll_id, exc)
 
     def _mark_failed(
         self, db: Session, job_id: str, frame_id: str, generation: int, reason: str

@@ -35,7 +35,9 @@ async function openFirstDevelopedRoll(page: Page) {
 }
 
 test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
-  test("Dry Cabinet, Shadowbox & Archive Yearbook (EMULSIONS / OPTICS)", async ({ page }) => {
+  test("Dry Cabinet Z-axis spatial transition, scoped Status LED & Shadowbox Yearbook", async ({
+    page,
+  }) => {
     const errors = attachErrorGuards(page);
     await openDryCabinet(page);
 
@@ -44,9 +46,19 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
     );
     expect(overflowShelf).toBe(true);
 
-    // Switch to Collector Shadowbox
-    await page.getByRole("button", { name: "Switch to Collector Shadowbox" }).click();
-    await expect(page.getByRole("region", { name: "Collector Shadowbox" })).toBeVisible();
+    // Status LED is visible in Dry Cabinet and dehumidifier plinth is interactive
+    await expect(page.locator('[data-testid="topbar-status-lamp"]')).toBeVisible();
+    await expect(page.locator('[data-testid="dry-cabinet-plinth"]')).toBeVisible();
+
+    // Switch to Collector Shadowbox via TopBar spatial depth micro-track
+    const depthTrack = page.locator('[data-testid="topbar-depth-track"]');
+    await expect(depthTrack).toBeVisible();
+    await depthTrack.click();
+
+    const spatialStage = page.locator(".home-spatial-stage");
+    await expect(spatialStage).toHaveClass(/is-view-shadowbox/);
+    // Status LED is completely stripped from Shadowbox
+    await expect(page.locator('[data-testid="topbar-status-lamp"]')).toHaveCount(0);
 
     // Open Archive Yearbook drawer via bottom plaque
     await page.getByRole("button", { name: /Archive Plaque/i }).click();
@@ -67,20 +79,31 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
     );
     expect(overflowOptics).toBe(true);
 
-    // Close drawer via backdrop edge
+    // Close drawer via backdrop edge and return to Dry Cabinet
     await page.mouse.click(10, 10);
     await expect(yearbook).toBeHidden();
+    await depthTrack.click();
+    await expect(spatialStage).toHaveClass(/is-view-shelf/);
+    await expect(page.locator('[data-testid="topbar-status-lamp"]')).toBeVisible();
     errors.assertZeroErrors();
   });
 
-  test("PrintFile 35-6B Workspace, Roll Rename & Level 2 Optical Loupe", async ({ page }) => {
+  test("Single-surface PrintFile 35-6B, zero retired controls, zero text badges & Optical Loupe", async ({
+    page,
+  }) => {
     const errors = attachErrorGuards(page);
     await openFirstDevelopedRoll(page);
+
+    // Retired features MUST NOT exist anywhere in the workspace
+    await expect(page.getByRole("tab", { name: "24M Print Box" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Export Contact Sheet" })).toHaveCount(0);
+    await expect(page.locator('input[type="file"]')).toHaveCount(0);
+    await expect(page.locator(".punch-24m")).toHaveCount(0);
+    await expect(page.locator(".punch-adj")).toHaveCount(0);
 
     const renameBtn = page.getByRole("button", { name: "Rename Roll" });
     await expect(renameBtn).toBeVisible();
     await expect(page.getByRole("button", { name: "ADD DNG" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Export Contact Sheet" })).toBeVisible();
 
     // Rename roll via index card modal
     await renameBtn.click();
@@ -107,11 +130,13 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
     await page.keyboard.press("Escape");
     await expect(stockDrawer).toBeHidden();
 
-    // Verify bottom-left +/- adjustment badge on pre-adjusted demo frames (02A has -0.3 EV, 06A has +0.7 EV)
-    await expect(page.locator('[data-testid="sleeve-adj-02A"]')).toBeVisible();
+    // Verify zero-text bottom-left amber wax dot on pre-adjusted demo frames (02A, 06A)
+    const adjDot02 = page.locator('[data-testid="sleeve-adj-02A"]');
+    await expect(adjDot02).toBeVisible();
+    expect((await adjDot02.innerText()).trim()).toBe("");
     await expect(page.locator('[data-testid="sleeve-adj-06A"]')).toBeVisible();
 
-    // Open Level 2 Loupe from 06A (adjusted +0.7 EV) and verify embedded deck, no WB/BPM/A-B/Reset, no popup drawer
+    // Open Level 2 Loupe from 06A (adjusted +0.7 EV)
     await page.locator('[data-testid="sleeve-frame-06A"]').click();
     const stripModal = page.locator(".strip-modal-backdrop");
     await expect(stripModal).toBeVisible();
@@ -124,6 +149,12 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
     );
     expect(appVhValue).not.toBe("");
 
+    // 12-o'clock optical jewel state attribute is present on the loupe
+    await expect(stripModal.locator(".l2-loupe-4x-layer")).toHaveAttribute(
+      "data-optical-state",
+      /^(empty|latent|active|proofed|printed|dirty|failed)$/
+    );
+
     // 2-line Leica top header (short stock name · frame · YY/MM/DD HH:MM / EXIF), no STRIP or C-41
     const topbarText = (await stripModal.locator(".l2-top-engraving").innerText()).replace(/\s+/g, " ");
     expect(topbarText).toContain("PORTRA 160");
@@ -133,19 +164,16 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
     expect(topbarText).not.toContain("STRIP 1/");
     expect(topbarText).not.toContain("C-41");
 
-    // Embedded 2-row deck visible directly; old drawer, WB, BPM, standalone A/B, and Reset removed
+    // Embedded 2-row deck visible directly; status text removed from EV line
     const deck = stripModal.locator(".l2-embedded-deck");
     await expect(deck).toBeVisible();
-    await expect(stripModal.locator(".l2-darkroom-drawer")).toHaveCount(0);
-    await expect(stripModal.locator('[data-testid="color-temp-control"]')).toHaveCount(0);
-    await expect(stripModal.locator(".l2-deck-bpm-label")).toHaveCount(0);
-    await expect(stripModal.locator('[data-testid="loupe-ab-hold-btn"]')).toHaveCount(0);
-    await expect(stripModal.locator(".l2-deck-reset-btn")).toHaveCount(0);
     await expect(stripModal.locator(".strip-crayon-btn")).toHaveCount(1);
     await expect(stripModal.locator(".strip-crayon-btn")).toContainText("CULL");
     const crayonBox = await stripModal.locator(".strip-crayon-btn").boundingBox();
     expect(crayonBox?.width ?? 0).toBeGreaterThanOrEqual(100);
     await expect(stripModal.locator('[data-testid="loupe-adj-badge"]')).toContainText("+0.7 EV");
+    const statusLineText = await stripModal.locator(".strip-external-exif").innerText();
+    expect(statusLineText).not.toMatch(/\b(24M|RE-DEV|LATENT|PROOF)\b/);
 
     // Verify unobstructed loupe fits cleanly above embedded deck and is optically centered vertically
     const loupeLayout = await stripModal.evaluate((modal) => {
@@ -243,19 +271,31 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
     errors.assertZeroErrors();
   });
 
-  test("24MP Drying Room & Portal PrintLightboxModal Geometry", async ({ page }) => {
+  test("Optical Loupe 1:1 24MP Inspect Layer: editions, sync latch & immich:// handoff", async ({
+    page,
+  }) => {
     const errors = attachErrorGuards(page);
     await openFirstDevelopedRoll(page);
 
-    await page.getByRole("tab", { name: "24M Print Box" }).click();
-    const firstCard = page.locator(".drying-print-card").first();
-    await expect(firstCard).toBeVisible();
+    // Open frame 01A (print_ready in Demo mode) in 4× Loupe
+    await page.locator('[data-testid="sleeve-frame-01A"]').click();
+    const stripModal = page.locator(".strip-modal-backdrop");
+    await expect(stripModal).toBeVisible();
 
-    await firstCard.click();
-    const lightbox = page.locator(".print-lb-backdrop");
-    await expect(lightbox).toBeVisible();
+    // Row 2 offers 1:1 INSPECT + synchronous immich:// anchor
+    const inspectBtn = stripModal.locator('[data-testid="loupe-inspect-24m-btn"]');
+    await expect(inspectBtn).toBeVisible();
+    const loupeImmichLink = stripModal.locator('[data-testid="loupe-immich-link"]');
+    await expect(loupeImmichLink).toBeVisible();
+    const loupeHref = await loupeImmichLink.getAttribute("href");
+    expect(loupeHref).toMatch(/^immich:\/\//);
 
-    const metrics = await lightbox.evaluate((el) => {
+    // Enter embedded Z-4 1:1 24MP Enlarger Inspection Layer
+    await inspectBtn.click();
+    const inspectLayer = page.locator('[data-testid="loupe-enlarger-inspect"]');
+    await expect(inspectLayer).toBeVisible();
+
+    const metrics = await inspectLayer.evaluate((el) => {
       const rect = el.getBoundingClientRect();
       return {
         isBodyDirectChild: el.parentElement === document.body,
@@ -269,10 +309,36 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
     expect(metrics.width).toBeGreaterThanOrEqual(389);
     expect(metrics.height).toBeGreaterThanOrEqual(840);
 
-    const backBtn = page.getByRole("button", { name: "Back to Drying Line" });
-    await expect(backBtn).toBeVisible();
-    await backBtn.click();
-    await expect(lightbox).toBeHidden();
+    // Switch preview to PAPER, toggle edition sync latch ON, verify pilot lights up
+    await inspectLayer.getByRole("button", { name: "PAPER" }).click();
+    const paperLatch = inspectLayer.locator('[data-testid="edition-sync-latch-paper"]');
+    await expect(paperLatch).toBeVisible();
+    await paperLatch.click();
+    await expect(paperLatch).toHaveAttribute("aria-pressed", "true");
+    await expect(inspectLayer.locator('[data-testid="edition-pilot-paper"]')).toHaveClass(/is-on/);
+
+    // Switch preview to 35MM, toggle edition sync latch ON independently
+    await inspectLayer.getByRole("button", { name: "35MM" }).click();
+    const film35Latch = inspectLayer.locator('[data-testid="edition-sync-latch-35mm"]');
+    await expect(film35Latch).toBeVisible();
+    await film35Latch.click();
+    await expect(film35Latch).toHaveAttribute("aria-pressed", "true");
+    await expect(inspectLayer.locator('[data-testid="edition-pilot-paper"]')).toHaveClass(/is-on/);
+    await expect(inspectLayer.locator('[data-testid="edition-pilot-35mm"]')).toHaveClass(/is-on/);
+
+    // Synchronous immich:// link is present inside inspect layer
+    const inspectImmichLink = inspectLayer.locator('[data-testid="inspect-immich-link"]');
+    await expect(inspectImmichLink).toBeVisible();
+    expect(await inspectImmichLink.getAttribute("href")).toMatch(/^immich:\/\//);
+
+    // Exit inspect layer back to 4× Loupe, then close back to sleeve with zero-text edition markers
+    await inspectLayer.getByRole("button", { name: "Back to 4× Loupe" }).click();
+    await expect(inspectLayer).toBeHidden();
+    await expect(stripModal).toBeVisible();
+
+    await page.getByRole("button", { name: "Close Strip View" }).click();
+    await expect(stripModal).toBeHidden();
+    await expect(page.locator('[data-testid="sleeve-editions-01A"]')).toBeVisible();
     errors.assertZeroErrors();
   });
 
@@ -287,7 +353,6 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
     const activeCard = noteDialog.locator(".printer-deck-card.is-active");
     await expect(activeCard).toBeVisible({ timeout: 10000 });
 
-    // Wait briefly for initial synchronous centering & layout settle
     const cardGeometry = await noteDialog.evaluate((dialog) => {
       const body = dialog.querySelector<HTMLElement>(".printer-note-body");
       const card = dialog.querySelector<HTMLElement>(".printer-deck-card.is-active");
@@ -321,7 +386,6 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
     expect(Math.abs(cardGeometry.stripW - cardGeometry.devW)).toBeLessThanOrEqual(2);
     expect(Math.abs(cardGeometry.stripH - cardGeometry.devH)).toBeLessThanOrEqual(2);
 
-    // Unfold Darkroom Print Log and fold back with etched icon button
     const openLogBtn = noteDialog.getByRole("button", { name: "Open Darkroom Print Log" });
     await expect(openLogBtn).toBeVisible();
     await openLogBtn.click();
@@ -331,7 +395,6 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
     await foldBtn.click();
     await expect(activeCard).toBeVisible();
 
-    // Open 3-Stock Test Strip comparator
     await noteDialog.locator(".printer-note-strip-btn").click();
     const testStripDialog = page.getByRole("dialog", { name: "3-Stock Darkroom Test Strip" });
     await expect(testStripDialog).toBeVisible();
@@ -340,33 +403,10 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
     errors.assertZeroErrors();
   });
 
-  test("PrintFile 35-6B Contact Sheet Export & Immich Cover Sync Toast", async ({ page }) => {
-    const errors = attachErrorGuards(page);
-    await openFirstDevelopedRoll(page);
-
-    await page.getByRole("button", { name: "Export Contact Sheet" }).click();
-    const sheetDialog = page.getByRole("dialog", { name: "PrintFile 35-6B Contact Sheet Export" });
-    await expect(sheetDialog).toBeVisible();
-    await expect(sheetDialog.locator(".contact-sheet-preview-img")).toBeVisible({ timeout: 10000 });
-
-    await sheetDialog.getByRole("tab", { name: "CLEAN" }).click();
-    await expect(sheetDialog.locator(".contact-sheet-preview-img")).toBeVisible({ timeout: 10000 });
-
-    const immichBtn = sheetDialog.getByRole("button", { name: "IMMICH" });
-    await expect(immichBtn).toBeEnabled();
-    await immichBtn.click();
-    await expect(sheetDialog.getByText("SYNCED COVER TO IMMICH")).toBeVisible({ timeout: 10000 });
-
-    await sheetDialog.getByRole("button", { name: "Close Contact Sheet Export" }).click();
-    await expect(sheetDialog).toBeHidden();
-    errors.assertZeroErrors();
-  });
-
   test("Single-tap Back to Dry Cabinet stays exited during active dev polling", async ({ page }) => {
     const errors = attachErrorGuards(page);
     await openFirstDevelopedRoll(page);
 
-    // Open Printer's Note and trigger RE-ROLL (starts in-flight contact polling in Demo mode)
     await page.getByRole("button", { name: /PRINTER'S NOTE/i }).click();
     const noteDialog = page.getByRole("dialog", { name: "Printer's Note" });
     await expect(noteDialog).toBeVisible();
@@ -377,7 +417,6 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
     await devBtn.click();
     await expect(noteDialog).toBeHidden({ timeout: 10000 });
 
-    // Single tap on top-left Back must exit cleanly and NOT bounce back after polling ticks
     await page.getByRole("button", { name: "Back to Dry Cabinet" }).click();
     await expect(page.locator(".canister-card").first()).toBeVisible();
     await page.waitForTimeout(2200);
@@ -386,11 +425,13 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
     errors.assertZeroErrors();
   });
 
-  test("Modal Status Drawer iOS Push Preferences Persist Across Reload", async ({ page }) => {
+  test("Modal Status Drawer iOS Push Preferences Persist Across Reload (accessible via Plinth)", async ({
+    page,
+  }) => {
     const errors = attachErrorGuards(page);
     await openDryCabinet(page);
 
-    await page.getByRole("button", { name: /Modal Channel/i }).click();
+    await page.locator('[data-testid="dry-cabinet-plinth"]').click();
     const statusDialog = page.getByRole("dialog", { name: "Modal Channel and Ledger" });
     await expect(statusDialog).toBeVisible();
     await expect(statusDialog.getByText("iOS 后台推送通知")).toBeVisible();
@@ -405,9 +446,8 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
     );
     expect(overflowStatus).toBe(true);
 
-    // Reload PWA and verify persisted preference remains off
     await openDryCabinet(page);
-    await page.getByRole("button", { name: /Modal Channel/i }).click();
+    await page.locator('[data-testid="topbar-status-lamp"]').click();
     const statusDialogAfter = page.getByRole("dialog", { name: "Modal Channel and Ledger" });
     await expect(
       statusDialogAfter.getByRole("switch", { name: "SINGLE 24M" })
@@ -415,13 +455,12 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
     errors.assertZeroErrors();
   });
 
-  test("Push deep link resumes from SW cache handoff and dismisses blocking overlays", async ({
+  test("Push deep link inspect=24m opens Loupe 1:1 inspect layer and dismisses blocking overlays", async ({
     page,
   }) => {
     const errors = attachErrorGuards(page);
     await openDryCabinet(page);
 
-    // 1. Simulate iOS wakeup where postMessage was dropped: only Cache Storage holds intent.
     await page.evaluate(async () => {
       const cache = await caches.open("filmlab-nav-v1");
       await cache.put(
@@ -443,7 +482,6 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
     });
     expect(remainingAfterConsume).toBe(false);
 
-    // Close status drawer and open Kyoto roll with a blocking Printer's Note overlay.
     await page.keyboard.press("Escape");
     await expect(statusDialog).toBeHidden();
 
@@ -455,15 +493,14 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
     const noteDialog = page.getByRole("dialog", { name: "Printer's Note" });
     await expect(noteDialog).toBeVisible();
 
-    // 2. Deep link to Print Box must dismiss Printer's Note and switch to prints tab.
     await page.evaluate(async () => {
       const cache = await caches.open("filmlab-nav-v1");
       await cache.put(
         "/__pending_nav__",
         new Response(
           JSON.stringify({
-            id: "nav-prints-2",
-            url: "/?roll=roll-kyoto-01&tab=prints",
+            id: "nav-inspect-2",
+            url: "/?roll=roll-kyoto-01&inspect=24m",
             ts: Date.now(),
           }),
           { headers: { "Content-Type": "application/json" } }
@@ -473,19 +510,18 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
     });
 
     await expect(noteDialog).toBeHidden({ timeout: 5000 });
-    await expect(page.getByRole("tab", { name: "24M Print Box" })).toHaveAttribute(
-      "aria-selected",
-      "true"
-    );
+    await expect(page.locator('[data-testid="loupe-enlarger-inspect"]')).toBeVisible({
+      timeout: 5000,
+    });
 
-    // 3. Replaying same navId must be deduplicated cleanly (stay on Print Box).
+    // Replaying same navId must be deduplicated cleanly
     await page.evaluate(async () => {
       const cache = await caches.open("filmlab-nav-v1");
       await cache.put(
         "/__pending_nav__",
         new Response(
           JSON.stringify({
-            id: "nav-prints-2",
+            id: "nav-inspect-2",
             url: "/?roll=roll-kyoto-01&drawer=note",
             ts: Date.now(),
           }),
@@ -496,24 +532,19 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
     });
     await page.waitForTimeout(300);
     await expect(noteDialog).toBeHidden();
-    await expect(page.getByRole("tab", { name: "24M Print Box" })).toHaveAttribute(
-      "aria-selected",
-      "true"
-    );
+    await expect(page.locator('[data-testid="loupe-enlarger-inspect"]')).toBeVisible();
 
     errors.assertZeroErrors();
   });
 
-  test("Darkroom pilot lamps light up for unread completions and clear on view", async ({
+  test("Darkroom pilot lamps light up for unread completions and clear on roll view", async ({
     page,
   }) => {
     const errors = attachErrorGuards(page);
     await openDryCabinet(page);
 
-    // First load must seed baseline with zero false-positive green lamps.
     await expect(page.locator('[data-testid="canister-lamp-roll-kyoto-01"]')).toHaveCount(0);
 
-    // Simulate a newly finished 24MP print completed while the user was away.
     await page.evaluate(() => {
       const raw = window.localStorage.getItem("filmlab:seen_tasks_v1");
       const parsed = raw ? JSON.parse(raw) : {};
@@ -532,21 +563,13 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
     await expect(canisterLamp).toBeVisible();
     await expect(canisterLamp).toHaveClass(/is-ready/);
 
-    // Enter Kyoto roll -> 24M Print Box tab carries jade-green ready lamp.
+    // Entering Kyoto roll clears both contact & print unseen pilot lamps on unified PrintFile workspace
     await page.locator(".canister-card", { hasText: /KYOTO/i }).first().click();
     await expect(page.locator('[data-testid="sleeve-frame-01A"]')).toBeVisible();
-    const printTabLamp = page.locator('[data-testid="print-tab-lamp"]');
-    await expect(printTabLamp).toBeVisible();
-    await expect(printTabLamp).toHaveClass(/is-ready/);
-
-    // Viewing 24M Print Box clears the lamp both inside the roll and back in Dry Cabinet.
-    await page.getByRole("tab", { name: "24M Print Box" }).click();
-    await expect(printTabLamp).toHaveCount(0);
     await page.getByRole("button", { name: "Back to Dry Cabinet" }).click();
     await expect(page.locator(".canister-card").first()).toBeVisible();
     await expect(page.locator('[data-testid="canister-lamp-roll-kyoto-01"]')).toHaveCount(0);
 
-    // Status drawer timer bell preview button works cleanly with zero errors.
     await page.getByRole("button", { name: /Modal Channel/i }).click();
     const statusDialog = page.getByRole("dialog", { name: "Modal Channel and Ledger" });
     await expect(statusDialog).toBeVisible();

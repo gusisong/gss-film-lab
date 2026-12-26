@@ -1,5 +1,7 @@
+import { useRef } from "react";
 import { ModalStatusResponse, StorageStatusResponse } from "../types/api";
-import { IconCabinetShelf, IconShadowboxGrid, IconShellDisplayToggle } from "./icons/EtchedIcons";
+import { playMechanicalSound } from "../utils/mechanicalAudio";
+import { IconShellDisplayToggle } from "./icons/EtchedIcons";
 
 export type HomeViewMode = "shelf" | "shadowbox";
 export type ShadowboxDisplayMode = "shells" | "labels";
@@ -27,6 +29,9 @@ export function TopBar({
   onToggleShadowboxDisplayMode,
   onOpenStatusDrawer,
 }: TopBarProps) {
+  const depthTrackTouchXRef = useRef<number | null>(null);
+  const suppressTrackClickRef = useRef(false);
+
   const health = modalStatus?.health_state ?? "ready";
   const hasAlert =
     health === "halted" ||
@@ -52,9 +57,14 @@ export function TopBar({
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
+  const triggerToggle = () => {
+    playMechanicalSound("detent");
+    onToggleHomeView();
+  };
+
   return (
     <header className="topbar">
-      <div className="topbar-inner">
+      <div className="topbar-inner topbar-inner-spatial">
         <button
           type="button"
           className="brand-link"
@@ -88,6 +98,49 @@ export function TopBar({
           {isDemoMode && <span className="demo-pill">DEMO</span>}
         </button>
 
+        {/* Centered Spatial Depth Micro-Track: tap or horizontal swipe shifts Z-axis view */}
+        <button
+          type="button"
+          className={`topbar-depth-track ${homeView === "shadowbox" ? "is-shadowbox" : "is-shelf"}`}
+          data-testid="topbar-depth-track"
+          onTouchStart={(e) => {
+            if (e.touches.length === 1) {
+              depthTrackTouchXRef.current = e.touches[0].clientX;
+              suppressTrackClickRef.current = false;
+            }
+          }}
+          onTouchEnd={(e) => {
+            const startX = depthTrackTouchXRef.current;
+            depthTrackTouchXRef.current = null;
+            if (startX === null || e.changedTouches.length !== 1) return;
+            const dx = e.changedTouches[0].clientX - startX;
+            if (Math.abs(dx) >= 18) {
+              suppressTrackClickRef.current = true;
+              if (dx > 0 && homeView === "shelf") triggerToggle();
+              else if (dx < 0 && homeView === "shadowbox") triggerToggle();
+            }
+          }}
+          onClick={() => {
+            if (suppressTrackClickRef.current) {
+              suppressTrackClickRef.current = false;
+              return;
+            }
+            triggerToggle();
+          }}
+          aria-label={
+            homeView === "shelf"
+              ? "Switch to Collector Shadowbox"
+              : "Switch to Dry Cabinet"
+          }
+          title={homeView === "shelf" ? "SHADOWBOX" : "DRY CABINET"}
+        >
+          <span className="depth-track-rail" aria-hidden="true">
+            <span className="depth-track-tick is-shelf" />
+            <span className="depth-track-tick is-shadowbox" />
+            <span className="depth-track-indicator" />
+          </span>
+        </button>
+
         <div className="topbar-tools">
           {homeView === "shadowbox" && hasPeeledShells && onToggleShadowboxDisplayMode && (
             <button
@@ -113,33 +166,18 @@ export function TopBar({
             </button>
           )}
 
-          <button
-            type="button"
-            className="topbar-icon-btn"
-            onClick={onToggleHomeView}
-            aria-label={
-              homeView === "shelf"
-                ? "Switch to Collector Shadowbox"
-                : "Switch to Dry Cabinet"
-            }
-            title={homeView === "shelf" ? "SHADOWBOX" : "DRY CABINET"}
-          >
-            {homeView === "shelf" ? (
-              <IconShadowboxGrid size={18} />
-            ) : (
-              <IconCabinetShelf size={18} />
-            )}
-          </button>
-
-          <button
-            type="button"
-            className="topbar-lamp-btn"
-            onClick={onOpenStatusDrawer}
-            aria-label="Modal Channel & Ledger"
-            title={hasAlert ? "ALERT" : "STATUS"}
-          >
-            <span className={`lamp-dot ${ledTone}`} aria-hidden="true" />
-          </button>
+          {homeView === "shelf" && (
+            <button
+              type="button"
+              className="topbar-lamp-btn"
+              data-testid="topbar-status-lamp"
+              onClick={onOpenStatusDrawer}
+              aria-label="Modal Channel & Ledger"
+              title={hasAlert ? "ALERT" : "STATUS"}
+            >
+              <span className={`lamp-dot ${ledTone}`} aria-hidden="true" />
+            </button>
+          )}
         </div>
       </div>
     </header>

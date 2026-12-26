@@ -718,6 +718,8 @@ export interface FrameRecord {
   is_adjusted?: boolean;
   print_url: string | null;
   print_dirty: boolean;
+  immich_paper_enabled?: boolean;
+  immich_35mm_enabled?: boolean;
   last_compute_seconds: number | null;
   last_error: string | null;
   developing_message?: string;
@@ -796,6 +798,7 @@ export interface RollSummary {
   contact_ready_count: number;
   printing_count: number;
   print_ready_count: number;
+  dirty_print_count?: number;
   preview_urls: string[];
   donor_shell?: RollDonorShellSummary | null;
 }
@@ -961,33 +964,14 @@ export interface ArchiveStatsResponse {
   lenses?: ArchiveLensStat[];
 }
 
-export interface ContactSheetImmichSyncResponse {
-  synced: boolean;
-  filename: string;
-  marks: boolean;
-}
+export type ImmichEditionKind = "paper" | "35mm";
 
-export interface UploadInitResponse {
-  status: "created" | "resumed" | "duplicate";
-  session_id: string | null;
-  frame_id: string | NoneOrStr;
-  target_roll_id: string;
-  target_roll_title: string;
-  frame_number: string | null;
-  chunk_size: number;
-  total_chunks: number;
-  uploaded_chunks: number[];
-}
-
-type NoneOrStr = string | null;
-
-export interface UploadProgress {
-  fileIndex: number;
-  totalFiles: number;
-  filename: string;
-  chunkIndex: number;
-  totalChunks: number;
-  statusLabel: string;
+export interface ImmichLinkResponse {
+  configured: boolean;
+  status: "indexed" | "pending" | "unconfigured";
+  album_url: string | null;
+  asset_url: string | null;
+  edition: BorderMode;
 }
 
 export interface ModalStatusResponse {

@@ -346,12 +346,10 @@ export function PrintFileSleeveView({
                             {isCulled && <ChinaRedSlash />}
                             {isAdjusted && !isReDeveloping && (
                               <span
-                                className="punch-adj mono"
+                                className="sleeve-adj-dot"
                                 data-testid={`sleeve-adj-${frame.frame_number}`}
                                 aria-label="Adjusted"
-                              >
-                                ±
-                              </span>
+                              />
                             )}
                             {(isPrintReady || isDirty) && (
                               <>
@@ -359,9 +357,24 @@ export function PrintFileSleeveView({
                                 <span className="crop-reticle tr" aria-hidden="true" />
                                 <span className="crop-reticle bl" aria-hidden="true" />
                                 <span className="crop-reticle br" aria-hidden="true" />
-                                <span className="punch-24m mono" aria-hidden="true">
-                                  24M
-                                </span>
+                                {(frame.immich_paper_enabled || frame.immich_35mm_enabled) && (
+                                  <span
+                                    className="sleeve-edition-marks"
+                                    data-testid={`sleeve-editions-${frame.frame_number}`}
+                                    aria-hidden="true"
+                                  >
+                                    {frame.immich_paper_enabled && (
+                                      <span className="sleeve-edition-paper" />
+                                    )}
+                                    {frame.immich_35mm_enabled && (
+                                      <span className="sleeve-edition-35mm">
+                                        <span />
+                                        <span />
+                                        <span />
+                                      </span>
+                                    )}
+                                  </span>
+                                )}
                               </>
                             )}
                           </div>

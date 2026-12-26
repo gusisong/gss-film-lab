@@ -171,6 +171,7 @@ export interface ParsedDeepLink {
   tab?: "contact" | "prints";
   drawer?: "note" | "test-strip" | "status";
   frameId?: string;
+  inspect24m?: boolean;
 }
 
 export function parseDeepLinkUrl(rawUrl: string): ParsedDeepLink | null {
@@ -185,8 +186,9 @@ export function parseDeepLinkUrl(rawUrl: string): ParsedDeepLink | null {
         ? rawDrawer
         : undefined;
     const frameId = parsed.searchParams.get("frame") || undefined;
+    const inspect24m = parsed.searchParams.get("inspect") === "24m";
     if (!rollId && !drawer) return null;
-    return { nonce: Date.now() + Math.random(), rollId, tab, drawer, frameId };
+    return { nonce: Date.now() + Math.random(), rollId, tab, drawer, frameId, inspect24m };
   } catch {
     return null;
   }

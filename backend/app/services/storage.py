@@ -1,4 +1,4 @@
-"""Disk threshold enforcement, roll directory management, orphan/empty-roll GC, Immich hardlinks, and ZIP streaming."""
+"""Disk threshold enforcement, roll directory management, orphan/empty-roll GC, and Immich coexisting hardlinks."""
 
 from __future__ import annotations
 
@@ -7,11 +7,9 @@ import logging
 import os
 import re
 import shutil
-import tempfile
-import zipfile
-from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Literal
 from uuid import uuid4
 
 from fastapi import HTTPException, status
@@ -20,7 +18,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.config import Settings
 from app.models import Frame, Roll, UploadSession
-from app.schemas import StorageStatusResponse
+from app.schemas import BorderMode, StorageStatusResponse
 
 logger = logging.getLogger(__name__)
 
@@ -93,72 +91,112 @@ def ensure_min_free_disk(settings: Settings) -> StorageStatusResponse:
     return info
 
 
-def sync_immich_print_hardlink(
+def expected_immich_filename(frame: Frame, edition: BorderMode = "none") -> str | None:
+    """Single source of truth for Immich hardlink filename across storage & deep-link resolver."""
+    if not frame.print_relpath:
+        return None
+    master_path = Path(frame.print_relpath)
+    prefix = f"{frame.frame_number}_"
+    if edition == "paper":
+        return f"{prefix}{master_path.stem}_paper{master_path.suffix}"
+    if edition == "35mm":
+        return f"{prefix}{master_path.stem}_35mm{master_path.suffix}"
+    return f"{prefix}{master_path.name}"
+
+
+def _is_edition_filename(name: str, edition: Literal["paper", "35mm"]) -> bool:
+    stem = Path(name).stem
+    return stem.endswith(f"_{edition}")
+
+
+def sync_immich_master_hardlink(
     settings: Settings,
     roll_slug: str,
     frame: Frame,
 ) -> Path | None:
-    """Maintain zero-space POSIX hardlink in immich-prints/<roll_slug>/ per IMMICH_EXPORT_BORDER."""
-    source_rel: str | None = None
-    if settings.immich_export_border == "35mm" and frame.print_35mm_relpath:
-        candidate = settings.data_root / frame.print_35mm_relpath
-        if candidate.exists():
-            source_rel = frame.print_35mm_relpath
-    if source_rel is None:
-        if not frame.print_relpath:
-            return None
-        candidate = settings.data_root / frame.print_relpath
-        if not candidate.exists():
-            return None
-        source_rel = frame.print_relpath
+    """Maintain zero-space POSIX hardlink for the full-bleed 24MP master without disturbing specialty editions."""
+    if not frame.print_relpath:
+        return None
+    source_path = settings.data_root / frame.print_relpath
+    if not source_path.exists():
+        return None
 
-    source_path = settings.data_root / source_rel
     dest_dir = settings.immich_prints_dir / roll_slug
     dest_dir.mkdir(parents=True, exist_ok=True)
 
     prefix = f"{frame.frame_number}_"
     for existing in dest_dir.iterdir():
-        if existing.is_file() and existing.name.startswith(prefix):
-            with contextlib.suppress(FileNotFoundError):
-                existing.unlink()
+        if not existing.is_file() or not existing.name.startswith(prefix):
+            continue
+        if _is_edition_filename(existing.name, "paper") or _is_edition_filename(
+            existing.name, "35mm"
+        ):
+            continue
+        with contextlib.suppress(FileNotFoundError):
+            existing.unlink()
 
-    dest_path = dest_dir / f"{prefix}{source_path.name}"
+    filename = expected_immich_filename(frame, "none")
+    if filename is None:
+        return None
+    dest_path = dest_dir / filename
     os.link(source_path, dest_path)
     return dest_path
 
 
-IMMICH_CONTACT_SHEET_FILENAME = "00_contact_sheet.jpg"
-
-
-def sync_immich_contact_sheet_hardlink(
+def sync_immich_print_hardlink(
     settings: Settings,
     roll_slug: str,
-    sheet_path: Path,
+    frame: Frame,
 ) -> Path | None:
-    """Hardlink PrintFile 35-6B contact sheet into immich-prints/<roll_slug>/00_contact_sheet.jpg."""
-    if not sheet_path.is_file():
-        return None
+    """Backwards-compatible alias for syncing the full-bleed 24MP master hardlink."""
+    return sync_immich_master_hardlink(settings, roll_slug, frame)
+
+
+def sync_immich_edition_hardlink(
+    settings: Settings,
+    roll_slug: str,
+    frame: Frame,
+    edition: Literal["paper", "35mm"],
+    source_path: Path,
+) -> Path:
+    """Maintain a coexisting zero-space POSIX hardlink for a specialty edition (`_paper` / `_35mm`)."""
+    if not source_path.is_file():
+        raise FileNotFoundError(f"Edition source file missing: {source_path}")
+
     dest_dir = settings.immich_prints_dir / roll_slug
     dest_dir.mkdir(parents=True, exist_ok=True)
+
+    prefix = f"{frame.frame_number}_"
     for existing in dest_dir.iterdir():
-        if existing.is_file() and existing.name.startswith("00_contact_sheet"):
+        if existing.is_file() and existing.name.startswith(prefix) and _is_edition_filename(
+            existing.name, edition
+        ):
             with contextlib.suppress(FileNotFoundError):
                 existing.unlink()
-    dest_path = dest_dir / IMMICH_CONTACT_SHEET_FILENAME
-    os.link(sheet_path, dest_path)
+
+    filename = expected_immich_filename(frame, edition)
+    if filename is None:
+        raise ValueError("Frame has no print master filename.")
+    dest_path = dest_dir / filename
+    os.link(source_path, dest_path)
     return dest_path
 
 
-def remove_immich_contact_sheet_hardlink(
+def remove_immich_edition_hardlink(
     settings: Settings,
     roll_slug: str,
+    frame_number: str,
+    edition: Literal["paper", "35mm"],
 ) -> None:
-    """Remove 00_contact_sheet.jpg from immich-prints/<roll_slug>/ and prune directory if empty."""
+    """Remove a single specialty edition hardlink (`_paper` / `_35mm`) without touching the master."""
     dest_dir = settings.immich_prints_dir / roll_slug
     if not dest_dir.exists():
         return
+    prefix = f"{frame_number}_"
     for existing in dest_dir.iterdir():
-        if existing.is_file() and existing.name.startswith("00_contact_sheet"):
+        if existing.is_file() and existing.name.startswith(prefix) and _is_edition_filename(
+            existing.name, edition
+        ):
             with contextlib.suppress(FileNotFoundError):
                 existing.unlink()
     with contextlib.suppress(OSError):
@@ -171,7 +209,7 @@ def remove_immich_print_hardlink(
     roll_slug: str,
     frame_number: str,
 ) -> None:
-    """Remove frame hardlinks from immich-prints/<roll_slug>/ and prune cover-only or empty dir."""
+    """Remove all frame hardlinks (master + paper + 35mm) from immich-prints/<roll_slug>/ and prune if empty."""
     dest_dir = settings.immich_prints_dir / roll_slug
     if not dest_dir.exists():
         return
@@ -180,11 +218,6 @@ def remove_immich_print_hardlink(
         if existing.is_file() and existing.name.startswith(prefix):
             with contextlib.suppress(FileNotFoundError):
                 existing.unlink()
-    remaining = [p for p in dest_dir.iterdir() if p.is_file()]
-    if remaining and all(p.name.startswith("00_contact_sheet") for p in remaining):
-        for p in remaining:
-            with contextlib.suppress(FileNotFoundError):
-                p.unlink()
     with contextlib.suppress(OSError):
         if not any(dest_dir.iterdir()):
             dest_dir.rmdir()
@@ -313,23 +346,6 @@ def cleanup_vault_cache(settings: Settings) -> int:
                     removed += 1
 
     return removed
-
-
-def iter_zip_entries_file(entries: list[tuple[str, bytes | Path]]) -> Iterator[bytes]:
-    """Stream a ZIP archive via SpooledTemporaryFile to bound memory on 24MP rolls."""
-    with tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024) as tmp:
-        with zipfile.ZipFile(tmp, mode="w", compression=zipfile.ZIP_STORED) as zf:
-            for arcname, source in entries:
-                if isinstance(source, Path):
-                    zf.write(source, arcname=arcname)
-                else:
-                    zf.writestr(arcname, source)
-        tmp.seek(0)
-        while True:
-            chunk = tmp.read(65536)
-            if not chunk:
-                break
-            yield chunk
 
 
 def safe_unlink(path: Path | None) -> None:

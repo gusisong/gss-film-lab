@@ -26,6 +26,8 @@ from app.schemas import (
     EvBracketApplyRequest,
     EvBracketRequest,
     FrameRecord,
+    ImmichEditionUpdateRequest,
+    ImmichLinkResponse,
     LensFilterParams,
     SelectionPatchRequest,
     TestStripRequest,
@@ -35,15 +37,23 @@ from app.schemas import (
 from app.serializers import serialize_frame
 from app.services.background_jobs import BackgroundJobManager, test_strip_variant_key
 from app.services.border import (
+    ensure_paper_border,
     resolve_border_35mm_assets_dir,
     resolve_print_serving_path,
     unlink_cached_borders,
 )
 from app.services.dng_validator import generate_thumb_jpeg
+from app.services.immich_client import ImmichLinkResolver
 from app.services.ledger import estimate_job_cost_usd, record_ledger_entry, set_queue_halted
 from app.services.render_provider import RenderAuthError
 from app.services.render_queue import RenderQueue, ensure_frame_baseline_before_mutation
-from app.services.storage import remove_immich_print_hardlink, safe_unlink
+from app.services.storage import (
+    expected_immich_filename,
+    remove_immich_edition_hardlink,
+    remove_immich_print_hardlink,
+    safe_unlink,
+    sync_immich_edition_hardlink,
+)
 
 _VARIANT_KEY_RE = re.compile(r"^[a-z0-9_.-]{1,120}$")
 
@@ -60,6 +70,14 @@ def _get_queue(request: Request) -> RenderQueue:
 
 def _get_job_manager(request: Request) -> BackgroundJobManager:
     return request.app.state.job_manager
+
+
+def _get_immich_resolver(request: Request) -> ImmichLinkResolver:
+    resolver: ImmichLinkResolver | None = getattr(request.app.state, "immich_resolver", None)
+    if resolver is None:
+        resolver = ImmichLinkResolver()
+        request.app.state.immich_resolver = resolver
+    return resolver
 
 
 def _get_frame_or_404(db: Session, frame_id: str) -> Frame:
@@ -99,6 +117,7 @@ def update_selection(
 @router.delete("/{frame_id}")
 def remove_frame(
     frame_id: str,
+    request: Request,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, object]:
@@ -108,6 +127,11 @@ def remove_frame(
     roll_id = frame.roll_id
     frame_number = frame.frame_number
     roll_slug = roll.slug if roll is not None else None
+    immich_names = [
+        name
+        for ed in ("none", "paper", "35mm")
+        if (name := expected_immich_filename(frame, ed)) is not None  # type: ignore[arg-type]
+    ]
 
     relpaths = [
         rel
@@ -119,6 +143,7 @@ def remove_frame(
             frame.contact_thumb_relpath,
             frame.baseline_contact_relpath,
             frame.print_relpath,
+            frame.print_paper_relpath,
             frame.print_35mm_relpath,
             frame.recipe_relpath,
         )
@@ -138,6 +163,9 @@ def remove_frame(
         unlink_cached_borders(print_master_abs)
     if roll_slug:
         remove_immich_print_hardlink(settings, roll_slug, frame_number)
+        resolver = _get_immich_resolver(request)
+        for name in immich_names:
+            resolver.invalidate(roll_slug, name)
         shutil.rmtree(settings.rolls_dir / roll_slug / "test_strips" / frame_id, ignore_errors=True)
         shutil.rmtree(settings.rolls_dir / roll_slug / "brackets" / frame_id, ignore_errors=True)
 
@@ -721,3 +749,149 @@ async def apply_frame_ev_bracket(
     db.commit()
     db.refresh(frame)
     return serialize_frame(frame)
+
+
+@router.put("/{frame_id}/immich-editions", response_model=FrameRecord)
+async def update_frame_immich_edition(
+    frame_id: str,
+    payload: ImmichEditionUpdateRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> FrameRecord:
+    """Toggle a coexisting PAPER or 35MM specialty edition hardlink in immich-prints/ on demand."""
+    frame = _get_frame_or_404(db, frame_id)
+    roll = db.get(Roll, frame.roll_id)
+    if roll is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Roll not found.")
+    if not frame.print_relpath:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="24MP master print is not ready for this frame.",
+        )
+    master_path = settings.data_root / frame.print_relpath
+    if not master_path.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="24MP master print file is missing on disk.",
+        )
+
+    queue = _get_queue(request)
+    resolver = _get_immich_resolver(request)
+    sem = queue._border_semaphore or asyncio.Semaphore(1)
+    edition = payload.edition
+    immich_filename = expected_immich_filename(frame, edition)
+
+    async with sem:
+        if payload.enabled:
+            if edition == "paper":
+                paper_path, status_tag = await asyncio.to_thread(
+                    ensure_paper_border,
+                    master_path,
+                    exif_runner=queue.exif_runner,
+                )
+                if status_tag == "fallback-master" or paper_path == master_path:
+                    raise HTTPException(
+                        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                        detail="Failed compositing PAPER border.",
+                    )
+                await asyncio.to_thread(
+                    sync_immich_edition_hardlink,
+                    settings,
+                    roll.slug,
+                    frame,
+                    "paper",
+                    paper_path,
+                )
+                frame.print_paper_relpath = str(paper_path.relative_to(settings.data_root))
+                frame.immich_paper_enabled = True
+            else:
+                stock_id: str | None = None
+                if frame.params_json:
+                    try:
+                        stock_id = str(json.loads(frame.params_json).get("stock") or "") or None
+                    except Exception:
+                        stock_id = None
+                existing_35mm = (
+                    settings.data_root / frame.print_35mm_relpath
+                    if frame.print_35mm_relpath
+                    else None
+                )
+                border_assets_dir = resolve_border_35mm_assets_dir(settings.frontend_dist_dir)
+                bordered_path, status_tag = await asyncio.to_thread(
+                    resolve_print_serving_path,
+                    master_path,
+                    existing_35mm,
+                    "35mm",
+                    stock_id=stock_id,
+                    frame_number=frame.frame_number,
+                    film35_cli_path=settings.film35_cli_path,
+                    border_assets_dir=border_assets_dir,
+                    border_runner=queue.border_runner,
+                    exif_runner=queue.exif_runner,
+                )
+                if status_tag == "fallback-master" or bordered_path == master_path:
+                    raise HTTPException(
+                        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                        detail="Failed compositing 35MM border.",
+                    )
+                await asyncio.to_thread(
+                    sync_immich_edition_hardlink,
+                    settings,
+                    roll.slug,
+                    frame,
+                    "35mm",
+                    bordered_path,
+                )
+                frame.print_35mm_relpath = str(bordered_path.relative_to(settings.data_root))
+                frame.border_35mm_status = "ready"
+                frame.immich_35mm_enabled = True
+        else:
+            await asyncio.to_thread(
+                remove_immich_edition_hardlink,
+                settings,
+                roll.slug,
+                frame.frame_number,
+                edition,
+            )
+            if edition == "paper":
+                frame.immich_paper_enabled = False
+            else:
+                frame.immich_35mm_enabled = False
+
+    if immich_filename:
+        resolver.invalidate(roll.slug, immich_filename)
+    db.commit()
+    db.refresh(frame)
+    return serialize_frame(frame)
+
+
+@router.get("/{frame_id}/immich-link", response_model=ImmichLinkResponse)
+async def get_frame_immich_link(
+    frame_id: str,
+    request: Request,
+    edition: BorderMode = Query(default="none"),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> ImmichLinkResponse:
+    """Resolve an `immich://asset?id=...` deep link (or `immich://album?id=...` fallback)."""
+    frame = _get_frame_or_404(db, frame_id)
+    roll = db.get(Roll, frame.roll_id)
+    if roll is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Roll not found.")
+
+    resolver = _get_immich_resolver(request)
+    is_synced = (
+        bool(frame.print_relpath)
+        if edition == "none"
+        else bool(frame.print_relpath and frame.immich_paper_enabled)
+        if edition == "paper"
+        else bool(frame.print_relpath and frame.immich_35mm_enabled)
+    )
+    filename = expected_immich_filename(frame, edition) if is_synced else None
+    return await resolver.resolve(
+        settings,
+        roll_slug=roll.slug,
+        filename=filename,
+        edition=edition,
+    )

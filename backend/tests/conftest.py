@@ -127,35 +127,52 @@ def upload_dng_via_api(
     chunk_size: int | None = None,
     send_sha256: bool = False,
 ) -> dict:
-    payload: dict[str, object] = {
-        "roll_id": roll_id,
-        "filename": filename,
-        "total_size": len(dng_bytes),
-    }
-    if send_sha256:
-        payload["sha256"] = hashlib.sha256(dng_bytes).hexdigest()
-    init_resp = client.post("/api/v1/uploads/init", json=payload)
-    assert init_resp.status_code == 200, init_resp.text
-    init_data = init_resp.json()
-    if init_data["status"] == "duplicate":
-        return init_data
+    """Ingest a synthetic DNG through the authoritative raw_library + /api/v1/vault/import pipeline."""
+    del chunk_size, send_sha256
+    settings: Settings = client.app.state.settings  # type: ignore[attr-defined]
+    relpath = f"Image/2026/2026-12-01/{filename}"
+    dest = settings.effective_raw_library_dir / relpath
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(dng_bytes)
 
-    eff_chunk = chunk_size or init_data["chunk_size"]
-    sess_id = init_data["session_id"]
-    for idx in range(init_data["total_chunks"]):
-        if idx in init_data["uploaded_chunks"]:
-            continue
-        chunk = dng_bytes[idx * eff_chunk : (idx + 1) * eff_chunk]
-        put_resp = client.put(
-            f"/api/v1/uploads/{sess_id}/chunks/{idx}",
-            content=chunk,
-            headers={"Content-Type": "application/octet-stream"},
+    resp = client.post(
+        "/api/v1/vault/import",
+        json={"roll_id": roll_id, "root_id": "raw_library", "paths": [relpath]},
+    )
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    item = data["items"][0]
+    if item["status"] == "rejected":
+        raise AssertionError(f"Vault import rejected {filename}: {item.get('reason')}")
+    if item["status"] == "duplicate":
+        target_id = item.get("target_roll_id") or roll_id
+        roll_data = client.get(f"/api/v1/rolls/{target_id}").json()
+        digest = hashlib.sha256(dng_bytes).hexdigest()
+        existing = next(
+            (
+                f
+                for f in roll_data["frames"]
+                if f["original_filename"] == filename
+                or f["frame_number"] == item.get("frame_number")
+            ),
+            None,
         )
-        assert put_resp.status_code == 200, put_resp.text
+        if existing is not None:
+            return existing
+        return {
+            "status": "duplicate",
+            "frame_id": item.get("frame_id"),
+            "roll_id": target_id,
+            "frame_number": item.get("frame_number"),
+            "sha256": digest,
+        }
 
-    comp_resp = client.post(f"/api/v1/uploads/{sess_id}/complete")
-    assert comp_resp.status_code == 200, comp_resp.text
-    return comp_resp.json()
+    target_id = item["target_roll_id"]
+    roll_data = client.get(f"/api/v1/rolls/{target_id}").json()
+    frame = next(
+        f for f in roll_data["frames"] if f["frame_number"] == item["frame_number"]
+    )
+    return frame
 
 
 @pytest.fixture()

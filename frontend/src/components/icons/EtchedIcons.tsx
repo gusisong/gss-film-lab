@@ -64,37 +64,6 @@ export function IconMore({ size = 18, className, ...rest }: EtchedIconProps) {
   );
 }
 
-/** Tier 1: Collector Shadowbox 3x3 grid */
-export function IconShadowboxGrid({ size = 18, className, ...rest }: EtchedIconProps) {
-  return (
-    <svg {...baseProps(size, className, rest)}>
-      <rect x="2" y="2" width="3.5" height="3.5" />
-      <rect x="7.25" y="2" width="3.5" height="3.5" />
-      <rect x="12.5" y="2" width="3.5" height="3.5" />
-      <rect x="2" y="7.25" width="3.5" height="3.5" />
-      <rect x="7.25" y="7.25" width="3.5" height="3.5" />
-      <rect x="12.5" y="7.25" width="3.5" height="3.5" />
-      <rect x="2" y="12.5" width="3.5" height="3.5" />
-      <rect x="7.25" y="12.5" width="3.5" height="3.5" />
-      <rect x="12.5" y="12.5" width="3.5" height="3.5" />
-    </svg>
-  );
-}
-
-/** Tier 1: Dry Cabinet 2-tier shelf */
-export function IconCabinetShelf({ size = 18, className, ...rest }: EtchedIconProps) {
-  return (
-    <svg {...baseProps(size, className, rest)}>
-      <line x1="2" y1="7" x2="16" y2="7" />
-      <line x1="2" y1="15" x2="16" y2="15" />
-      <rect x="3.5" y="2.5" width="3" height="4.5" />
-      <rect x="8.5" y="2.5" width="3" height="4.5" />
-      <rect x="6" y="10.5" width="3" height="4.5" />
-      <rect x="11.5" y="10.5" width="3" height="4.5" />
-    </svg>
-  );
-}
-
 /** Tier 1: 6x6 PrintFile negative sleeve */
 export function IconSleeve6x6({ size = 18, className, ...rest }: EtchedIconProps) {
   return (
@@ -108,12 +77,45 @@ export function IconSleeve6x6({ size = 18, className, ...rest }: EtchedIconProps
   );
 }
 
-/** Tier 1: 24M mounted print box frame */
-export function IconPrintFrame24M({ size = 18, className, ...rest }: EtchedIconProps) {
+/** Tier 1: Optical cotton paper mat border (PAPER edition) */
+export function IconBorderPaper({ size = 16, className, ...rest }: EtchedIconProps) {
   return (
     <svg {...baseProps(size, className, rest)}>
-      <rect x="2" y="3" width="14" height="12" />
-      <rect x="4.75" y="5.75" width="8.5" height="6.5" />
+      <rect x="2.25" y="2.25" width="13.5" height="13.5" />
+      <rect x="5" y="4.75" width="8" height="7" />
+    </svg>
+  );
+}
+
+/** Tier 1: ISO 1007 35mm sprocket border (35MM edition) */
+export function IconBorder35mm({ size = 16, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <rect x="1.75" y="3.25" width="14.5" height="11.5" />
+      <line x1="1.75" y1="5.75" x2="16.25" y2="5.75" strokeDasharray="1.6 1.5" />
+      <line x1="1.75" y1="12.25" x2="16.25" y2="12.25" strokeDasharray="1.6 1.5" />
+    </svg>
+  );
+}
+
+/** Tier 1: Outward aperture handoff icon (Open in Immich) */
+export function IconImmichJump({ size = 15, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <path d="M10.25 3.25H14.75V7.75" />
+      <line x1="14.5" y1="3.5" x2="7.75" y2="10.25" />
+      <path d="M13 10.5V14.75H3.25V5H7.5" />
+    </svg>
+  );
+}
+
+/** Tier 1: 1:1 optical grain-focuser crosshair (Inspect 24MP) */
+export function IconZoomInspect({ size = 16, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <rect x="2.75" y="2.75" width="12.5" height="12.5" />
+      <line x1="9" y1="5.75" x2="9" y2="12.25" />
+      <line x1="5.75" y1="9" x2="12.25" y2="9" />
     </svg>
   );
 }
@@ -136,17 +138,6 @@ export function IconCrayonSlash({ size = 18, className, ...rest }: EtchedIconPro
     <svg {...baseProps(size, className, rest)}>
       <line x1="3" y1="15" x2="15" y2="3" />
       <polygon points="10.5 3.5 14.5 7.5 7.25 14.75 3.25 14.75 3.25 10.75" />
-    </svg>
-  );
-}
-
-/** Tier 1: Export tray with downward arrow (Save to Photos) */
-export function IconExportTray({ size = 18, className, ...rest }: EtchedIconProps) {
-  return (
-    <svg {...baseProps(size, className, rest)}>
-      <line x1="9" y1="2.75" x2="9" y2="11" />
-      <polyline points="5.5 7.75 9 11.25 12.5 7.75" />
-      <polyline points="3 11.5 3 15 15 15 15 11.5" />
     </svg>
   );
 }
@@ -378,18 +369,6 @@ export function IconTestStrip({ size = 16, className, ...rest }: EtchedIconProps
   );
 }
 
-/** Tier 2: PrintFile 35-6B contact sheet export */
-export function IconContactSheet({ size = 15, className, ...rest }: EtchedIconProps) {
-  return (
-    <svg {...baseProps(size, className, rest)}>
-      <rect x="3" y="2.25" width="12" height="13.5" />
-      <line x1="5.25" y1="5.25" x2="12.75" y2="5.25" />
-      <line x1="5.25" y1="8.75" x2="12.75" y2="8.75" />
-      <line x1="5.25" y1="12.25" x2="12.75" y2="12.25" />
-    </svg>
-  );
-}
-
 /** Tier 2: Fold tri-fold stationery Print Log back into card deck */
 export function IconFoldLetter({ size = 15, className, ...rest }: EtchedIconProps) {
   return (
@@ -468,18 +447,6 @@ export function IconTimeline({ size = 16, className, ...rest }: EtchedIconProps)
       <line x1="2.5" y1="11.5" x2="8" y2="11.5" />
       <rect x="2.5" y="13.5" width="3.5" height="2" />
       <rect x="7.25" y="13.5" width="3.5" height="2" />
-    </svg>
-  );
-}
-
-/** Tier 1: Discreet tactile mobile/SD-card direct upload hardware emblem */
-export function IconDeviceUpload({ size = 16, className, ...rest }: EtchedIconProps) {
-  return (
-    <svg {...baseProps(size, className, rest)}>
-      <rect x="4.5" y="2.25" width="9" height="13.5" />
-      <line x1="7.75" y1="13.25" x2="10.25" y2="13.25" />
-      <polyline points="6.75 7.5 9 5.25 11.25 7.5" />
-      <line x1="9" y1="5.25" x2="9" y2="10.25" />
     </svg>
   );
 }

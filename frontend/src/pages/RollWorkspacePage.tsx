@@ -1,16 +1,13 @@
-import { ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePinchHierarchy } from "../hooks/usePinchHierarchy";
-import { useWorkspaceSwipeGestures, WorkspaceTab } from "../hooks/useWorkspaceSwipeGestures";
+import { useWorkspaceSwipeGestures } from "../hooks/useWorkspaceSwipeGestures";
 import {
   IconBack,
-  IconContactSheet,
   IconMore,
   IconPeelCorner,
   IconPencil,
   IconPlus,
-  IconPrintFrame24M,
   IconShieldAlert,
-  IconSleeve6x6,
   IconTrash,
 } from "../components/icons/EtchedIcons";
 import { DevelopRollOptions, filmLabApi } from "../api/client";
@@ -18,29 +15,25 @@ import {
   AiRollRecommendation,
   BackgroundJobKind,
   BackgroundJobRecord,
-  BorderMode,
   DarkroomParams,
   EvBracketApplyInput,
   ExposureRating,
   FrameRecord,
+  ImmichEditionKind,
   ProcessMode,
   RollDetail,
   StockId,
-  UploadProgress,
   VaultImportResponse,
   getStockMeta,
 } from "../types/api";
 import { ParsedDeepLink } from "../utils/pushNotifications";
 import { RollTaskIndicators } from "../utils/taskIndicators";
-import { ContactSheetExportModal } from "../components/ContactSheetExportModal";
 import { DarkroomToast } from "../components/DarkroomToast";
 import { FilmStockDrawer } from "../components/FilmStockDrawer";
 import { FilmStripModal, StripSlot } from "../components/FilmStripModal";
 import { PrinterNoteDrawer } from "../components/PrinterNoteDrawer";
-import { PrintLightboxModal } from "../components/PrintLightboxModal";
 import { ServerVaultDrawer } from "../components/ServerVaultDrawer";
 import { TestStripModal } from "../components/TestStripModal";
-import { DryingRoomPanel } from "../components/workspace/DryingRoomPanel";
 import { PrintFileSleeveView } from "../components/workspace/PrintFileSleeveView";
 import { RollDangerModals } from "../components/workspace/RollDangerModals";
 import { getDonorShellVisual } from "../config/donorShells";
@@ -48,16 +41,13 @@ import { formatRollDateFull } from "../utils/dateFormat";
 import { blurActiveElement } from "../utils/dom";
 import { preloadImage, shouldConservativePreload } from "../utils/imagePreload";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
-import {
-  BATCH_EXPORT_CHUNK_SIZE,
-  BATCH_FETCH_CONCURRENCY,
-  MAX_CACHED_PRINT_FILES,
-  buildBatchExportSignature,
-  chunkArray,
-  getPrintFileCacheKey,
-  getProcessTelemetry,
-  tryShareFilesSyncStart,
-} from "../utils/printExport";
+
+function getProcessTelemetry(processLabel: string): string {
+  const upper = processLabel.toUpperCase();
+  if (upper.includes("E-6")) return "E-6 · 38.0°C";
+  if (upper.includes("BW") || upper.includes("B&W")) return "B&W · 20.0°C";
+  return `${upper} · 38.0°C`;
+}
 
 interface RollWorkspacePageProps {
   roll: RollDetail;
@@ -82,12 +72,14 @@ interface RollWorkspacePageProps {
     opts?: { exposure_rating?: ExposureRating; process_mode?: ProcessMode; auto_exposure?: boolean }
   ) => Promise<void>;
   onPrintRoll: () => Promise<void>;
+  onPrintFrame: (frame: FrameRecord) => Promise<void>;
+  onSetFrameImmichEdition: (
+    frame: FrameRecord,
+    edition: ImmichEditionKind,
+    enabled: boolean
+  ) => Promise<void>;
   onDeleteRollRaw: () => Promise<void>;
   onOpenPeelRoll?: () => void;
-  onUploadFiles: (
-    files: File[],
-    onProgress: (p: UploadProgress) => void
-  ) => Promise<{ uploaded: number; skippedDuplicates: number }>;
   onVaultImported: (result: VaultImportResponse) => Promise<void>;
 }
 
@@ -110,18 +102,16 @@ export function RollWorkspacePage({
   onApplyEvBracket,
   onApplyRollStock,
   onPrintRoll,
+  onPrintFrame,
+  onSetFrameImmichEdition,
   onDeleteRollRaw,
   onOpenPeelRoll,
-  onUploadFiles,
   onVaultImported,
 }: RollWorkspacePageProps) {
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>("contact");
-  const [tabTransition, setTabTransition] = useState<"initial" | "from-left" | "from-right">(
-    "initial"
-  );
   const [stripIndex, setStripIndex] = useState<number | null>(null);
   const [stripFocusFrameId, setStripFocusFrameId] = useState<string | null>(null);
   const [stripFocusSlotNumber, setStripFocusSlotNumber] = useState<number | null>(null);
+  const [stripInitialInspect24m, setStripInitialInspect24m] = useState(false);
   const [stripOriginRect, setStripOriginRect] = useState<DOMRect | null>(null);
   const [showOverflow, setShowOverflow] = useState(false);
   const [stockDrawerMode, setStockDrawerMode] = useState<"dev" | "reroll" | null>(null);
@@ -132,7 +122,6 @@ export function RollWorkspacePage({
   } | null>(null);
   const [showPrinterNote, setShowPrinterNote] = useState(false);
   const [showTestStrip, setShowTestStrip] = useState(false);
-  const [showContactSheet, setShowContactSheet] = useState(false);
   const [showServerVault, setShowServerVault] = useState(false);
   const [aiRecommendation, setAiRecommendation] = useState<AiRollRecommendation | null>(
     roll.ai_recommendation ?? null
@@ -152,23 +141,9 @@ export function RollWorkspacePage({
   const [deleteConfirmInput, setDeleteConfirmInput] = useState("");
   const [deleteRollError, setDeleteRollError] = useState<string | null>(null);
   const [deleteSubmitting, setDeleteSubmitting] = useState(false);
-  const [printBorders, setPrintBorders] = useState<Record<string, BorderMode>>({});
-  const [defaultPrintBorder, setDefaultPrintBorder] = useState<BorderMode>("paper");
-  const [printLightboxIndex, setPrintLightboxIndex] = useState<number | null>(null);
 
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ kind: "warn" | "info"; text: string } | null>(null);
-  const [singleSaveReadyKey, setSingleSaveReadyKey] = useState<string | null>(null);
-  const [lightboxNotice, setLightboxNotice] = useState<{
-    kind: "warn" | "info";
-    text: string;
-  } | null>(null);
-  const [batchReady, setBatchReady] = useState<{
-    signature: string;
-    chunks: File[][];
-    nextIndex: number;
-    totalFiles: number;
-  } | null>(null);
   const [emergingIds, setEmergingIds] = useState<Record<string, boolean>>({});
   const prevStatusRef = useRef<Record<string, string>>({});
   const lastStripPosRef = useRef<{
@@ -180,38 +155,20 @@ export function RollWorkspacePage({
     frameId: null,
     slotNumber: null,
   });
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const workspaceRef = useRef<HTMLElement | null>(null);
-  const sliderRef = useRef<HTMLSpanElement | null>(null);
   const lightboxPlateRef = useRef<HTMLDivElement | null>(null);
-  const printBoxPanelRef = useRef<HTMLDivElement | null>(null);
   const overflowWrapRef = useRef<HTMLDivElement | null>(null);
-  const printFileCacheRef = useRef<Map<string, File>>(new Map());
-  const printFileInflightRef = useRef<Map<string, Promise<File | null>>>(new Map());
 
   const anyOverlayOpen =
     stripIndex !== null ||
-    printLightboxIndex !== null ||
     stockDrawerMode !== null ||
     showPrinterNote ||
     showTestStrip ||
-    showContactSheet ||
     showServerVault ||
     showRenameModal ||
     showPurgeConfirm ||
     showDiscardConfirm ||
     showDeleteRollModal;
-
-  const activeTabRef = useRef<WorkspaceTab>(activeTab);
-  activeTabRef.current = activeTab;
-
-  const switchWorkspaceTab = useCallback((nextTab: WorkspaceTab) => {
-    setActiveTab((prev) => {
-      if (prev === nextTab) return prev;
-      setTabTransition(nextTab === "prints" ? "from-right" : "from-left");
-      return nextTab;
-    });
-  }, []);
 
   useEffect(() => {
     if (!showOverflow) return;
@@ -235,7 +192,6 @@ export function RollWorkspacePage({
   }, [showOverflow]);
 
   useEffect(() => {
-    if (activeTab !== "contact") return;
     const prevHtmlOverflow = document.documentElement.style.overflow;
     const prevBodyOverflow = document.body.style.overflow;
     const prevBodyOverscroll = document.body.style.overscrollBehaviorY;
@@ -247,7 +203,7 @@ export function RollWorkspacePage({
       document.body.style.overflow = prevBodyOverflow;
       document.body.style.overscrollBehaviorY = prevBodyOverscroll;
     };
-  }, [activeTab]);
+  }, []);
 
   const overlayOpenRef = useRef(anyOverlayOpen);
   overlayOpenRef.current = anyOverlayOpen;
@@ -264,7 +220,7 @@ export function RollWorkspacePage({
   usePinchHierarchy({
     targetRef: lightboxPlateRef,
     feedbackRef: lightboxPlateRef,
-    enabled: activeTab === "contact" && !anyOverlayOpen,
+    enabled: !anyOverlayOpen,
     onPinchIn: () => onBackRef.current(),
     onPinchOut: () => {
       if (populatedStrips.length === 0) return;
@@ -276,19 +232,15 @@ export function RollWorkspacePage({
       setStripOriginRect(targetSlot !== null ? getSleeveSlotRect(targetSlot) : null);
       setStripFocusFrameId(lastStripPosRef.current.frameId);
       setStripFocusSlotNumber(targetSlot);
+      setStripInitialInspect24m(false);
       setStripIndex(targetStrip);
     },
   });
 
   useWorkspaceSwipeGestures({
     workspaceRef,
-    sliderRef,
-    lightboxPlateRef,
-    printBoxPanelRef,
-    activeTabRef,
     overlayOpenRef,
     onBackRef,
-    setActiveTab: switchWorkspaceTab,
   });
 
   useEffect(() => {
@@ -301,7 +253,7 @@ export function RollWorkspacePage({
 
   // Speculative P2 preload of first 3 contact frames on Wi-Fi / fast connections while idle on PrintFile.
   useEffect(() => {
-    if (activeTab !== "contact" || anyOverlayOpen || shouldConservativePreload()) return;
+    if (anyOverlayOpen || shouldConservativePreload()) return;
     let cancelled = false;
     const urls = roll.frames
       .filter((f) => f.status === "contact_ready" || f.status === "print_ready" || f.status === "print_dirty")
@@ -323,22 +275,18 @@ export function RollWorkspacePage({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [activeTab, anyOverlayOpen, roll.frames, roll.id]);
+  }, [anyOverlayOpen, roll.frames, roll.id]);
 
   useEffect(() => {
     setAiRecommendation(roll.ai_recommendation ?? null);
     setAiError(null);
   }, [roll.ai_recommendation, roll.id]);
 
-  // Clear pilot lamps as user views corresponding tabs/drawers.
+  // Clear both contact & print pilot lamps when viewing the unified PrintFile workspace.
   useEffect(() => {
-    if (activeTab === "contact") {
-      onMarkContactSeen?.(roll.id, roll.contact_ready_count);
-    } else if (activeTab === "prints") {
-      onMarkPrintsSeen?.(roll.id, roll.print_ready_count);
-    }
+    onMarkContactSeen?.(roll.id, roll.contact_ready_count);
+    onMarkPrintsSeen?.(roll.id, roll.print_ready_count);
   }, [
-    activeTab,
     onMarkContactSeen,
     onMarkPrintsSeen,
     roll.contact_ready_count,
@@ -358,30 +306,89 @@ export function RollWorkspacePage({
     }
   }, [onMarkJobKindSeen, roll.id, showTestStrip]);
 
-  // Apply push notification deep link (dismiss overlays, switch tab, open requested drawer).
+  // Build physical 6x6 sleeve slots preserving frozen frame_index positions (1..36)
+  const { sleeveRows, populatedStrips, stripIndexMap, maxFrameIndex } = useMemo(() => {
+    const byIndex = new Map<number, FrameRecord>();
+    let maxIdx = 0;
+    for (const f of roll.frames) {
+      byIndex.set(f.frame_index, f);
+      if (f.frame_index > maxIdx) maxIdx = f.frame_index;
+    }
+
+    const rows: StripSlot[][] = [];
+    const popStrips: StripSlot[][] = [];
+    const idxMap: Record<number, number> = {};
+
+    for (let row = 0; row < 6; row += 1) {
+      const cells: StripSlot[] = [];
+      let hasFrames = false;
+      for (let col = 0; col < 6; col += 1) {
+        const slotNumber = row * 6 + col + 1;
+        const frame = byIndex.get(slotNumber) ?? null;
+        if (frame) hasFrames = true;
+        cells.push({
+          slotNumber,
+          frame,
+          isCutout: !frame && slotNumber < maxIdx,
+        });
+      }
+      rows.push(cells);
+      if (hasFrames) {
+        idxMap[row] = popStrips.length;
+        popStrips.push(cells.filter((c) => c.frame !== null || c.isCutout));
+      }
+    }
+
+    return {
+      sleeveRows: rows,
+      populatedStrips: popStrips,
+      stripIndexMap: idxMap,
+      maxFrameIndex: maxIdx,
+    };
+  }, [roll.frames]);
+
+  // Apply push notification deep link (dismiss overlays, jump into Loupe 1:1 inspect or requested drawer).
   useEffect(() => {
     if (!deepLinkIntent || deepLinkIntent.rollId !== roll.id) return;
-    setStripIndex(null);
-    setPrintLightboxIndex(null);
     setStockDrawerMode(null);
-    setShowContactSheet(false);
     setShowServerVault(false);
     setShowRenameModal(false);
     setShowPurgeConfirm(false);
     setShowDiscardConfirm(false);
     setShowDeleteRollModal(false);
-    if (deepLinkIntent.tab) {
-      switchWorkspaceTab(deepLinkIntent.tab);
-    }
     setShowPrinterNote(deepLinkIntent.drawer === "note");
     if (deepLinkIntent.drawer === "test-strip") {
+      setStripIndex(null);
+      setStripInitialInspect24m(false);
       setTestStripDeepLinkFrameId(deepLinkIntent.frameId ?? null);
       setShowTestStrip(true);
+    } else if (deepLinkIntent.inspect24m || deepLinkIntent.tab === "prints") {
+      setShowTestStrip(false);
+      const targetFrame =
+        (deepLinkIntent.frameId
+          ? roll.frames.find((f) => f.id === deepLinkIntent.frameId)
+          : null) ??
+        roll.frames.find((f) => Boolean(f.print_url)) ??
+        roll.frames[0] ??
+        null;
+      if (targetFrame) {
+        const stripIdx = populatedStrips.findIndex((s) =>
+          s.some((slot) => slot.frame?.id === targetFrame.id)
+        );
+        if (stripIdx >= 0) {
+          setStripFocusFrameId(targetFrame.id);
+          setStripFocusSlotNumber(targetFrame.frame_index);
+          setStripInitialInspect24m(true);
+          setStripIndex(stripIdx);
+        }
+      }
     } else {
+      setStripIndex(null);
+      setStripInitialInspect24m(false);
       setShowTestStrip(false);
     }
     onConsumeDeepLink?.();
-  }, [deepLinkIntent, onConsumeDeepLink, roll.id]);
+  }, [deepLinkIntent, onConsumeDeepLink, populatedStrips, roll.frames, roll.id]);
 
   // Discover any active async jobs for this roll on mount or when returning from screen lock.
   useEffect(() => {
@@ -598,55 +605,10 @@ export function RollWorkspacePage({
   const selectedPendingPrintCount = roll.frames.filter(
     (f) => f.selected_for_print && (f.status !== "print_ready" || f.print_dirty)
   ).length;
-  const printFrames = useMemo(
-    () => roll.frames.filter((f) => Boolean(f.print_url)),
-    [roll.frames]
-  );
 
   const hasQueuedFrames = roll.frames.some(
     (f) => f.status === "contact_queued" || f.status === "print_queued" || f.status === "uploading"
   );
-
-  // Build physical 6x6 sleeve slots preserving frozen frame_index positions (1..36)
-  const { sleeveRows, populatedStrips, stripIndexMap, maxFrameIndex } = useMemo(() => {
-    const byIndex = new Map<number, FrameRecord>();
-    let maxIdx = 0;
-    for (const f of roll.frames) {
-      byIndex.set(f.frame_index, f);
-      if (f.frame_index > maxIdx) maxIdx = f.frame_index;
-    }
-
-    const rows: StripSlot[][] = [];
-    const popStrips: StripSlot[][] = [];
-    const idxMap: Record<number, number> = {};
-
-    for (let row = 0; row < 6; row += 1) {
-      const cells: StripSlot[] = [];
-      let hasFrames = false;
-      for (let col = 0; col < 6; col += 1) {
-        const slotNumber = row * 6 + col + 1;
-        const frame = byIndex.get(slotNumber) ?? null;
-        if (frame) hasFrames = true;
-        cells.push({
-          slotNumber,
-          frame,
-          isCutout: !frame && slotNumber < maxIdx,
-        });
-      }
-      rows.push(cells);
-      if (hasFrames) {
-        idxMap[row] = popStrips.length;
-        popStrips.push(cells.filter((c) => c.frame !== null || c.isCutout));
-      }
-    }
-
-    return {
-      sleeveRows: rows,
-      populatedStrips: popStrips,
-      stripIndexMap: idxMap,
-      maxFrameIndex: maxIdx,
-    };
-  }, [roll.frames]);
 
   const nextLoadSlot =
     !roll.raw_purged && !roll.is_full && roll.frames.length > 0 && maxFrameIndex < 36
@@ -681,36 +643,6 @@ export function RollWorkspacePage({
     return `${defaultMeta.shortName} · ${defaultMeta.processLabel} · ${ratingLabel} · ${pushLabel}`;
   }, [defaultMeta, roll.exposure_rating, roll.process_mode]);
   const processTelemetry = getProcessTelemetry(defaultMeta.processLabel);
-
-  const batchSignature = useMemo(
-    () => buildBatchExportSignature(printFrames, printBorders, defaultPrintBorder),
-    [printFrames, printBorders, defaultPrintBorder]
-  );
-
-  useEffect(() => {
-    setBatchReady((prev) => (prev && prev.signature !== batchSignature ? null : prev));
-  }, [batchSignature]);
-
-  const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files ? Array.from(e.target.files) : [];
-    e.target.value = "";
-    if (files.length === 0) return;
-
-    setNotice(null);
-    setBusyLabel(`UPLOAD 0/${files.length}`);
-    try {
-      await onUploadFiles(files, (p) => {
-        setBusyLabel(p.statusLabel);
-      });
-    } catch (err) {
-      setNotice({
-        kind: "warn",
-        text: err instanceof Error ? err.message : String(err),
-      });
-    } finally {
-      setBusyLabel(null);
-    }
-  };
 
   const handleRequestAiRecommendation = useCallback(
     async (forceRefresh: boolean) => {
@@ -837,213 +769,6 @@ export function RollWorkspacePage({
     }
   };
 
-  const storeCachedPrintFile = useCallback((key: string, file: File) => {
-    const cache = printFileCacheRef.current;
-    if (cache.has(key)) cache.delete(key);
-    cache.set(key, file);
-    while (cache.size > MAX_CACHED_PRINT_FILES) {
-      const oldest = cache.keys().next().value;
-      if (!oldest) break;
-      cache.delete(oldest);
-    }
-  }, []);
-
-  const fetchPrintFile = useCallback(
-    async (frame: FrameRecord, border: BorderMode, useLruCache = true): Promise<File | null> => {
-      const key = getPrintFileCacheKey(frame, border);
-      if (useLruCache) {
-        const cached = printFileCacheRef.current.get(key);
-        if (cached) return cached;
-      }
-      const existing = printFileInflightRef.current.get(key);
-      if (existing) return existing;
-
-      const targetUrl =
-        !isDemoMode && frame.print_url
-          ? `${frame.print_url}${frame.print_url.includes("?") ? "&" : "?"}border=${border}`
-          : frame.print_url ?? frame.contact_url ?? "";
-      if (!targetUrl) return null;
-
-      const req = (async () => {
-        const resp = await fetch(targetUrl, { credentials: "include" });
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-        const blob = await resp.blob();
-        const stem = frame.original_filename.replace(/\.dng$/i, "");
-        const suffix = border === "35mm" ? "_35mm" : border === "paper" ? "_paper" : "";
-        const file = new File([blob], `${stem}_${frame.params.stock}${suffix}.jpg`, {
-          type: "image/jpeg",
-        });
-        if (useLruCache) storeCachedPrintFile(key, file);
-        return file;
-      })();
-
-      printFileInflightRef.current.set(key, req);
-      try {
-        return await req;
-      } finally {
-        printFileInflightRef.current.delete(key);
-      }
-    },
-    [isDemoMode, storeCachedPrintFile]
-  );
-
-  const handlePrefetchPrint = useCallback(
-    (frame: FrameRecord, border: BorderMode) => {
-      const key = getPrintFileCacheKey(frame, border);
-      if (printFileCacheRef.current.has(key)) return;
-      void fetchPrintFile(frame, border, true).catch(() => undefined);
-    },
-    [fetchPrintFile]
-  );
-
-  const handleSaveSinglePrint = async (
-    frame: FrameRecord,
-    border: BorderMode = defaultPrintBorder
-  ) => {
-    const cacheKey = getPrintFileCacheKey(frame, border);
-    const readyKey = `${frame.id}:${border}`;
-    const cached = printFileCacheRef.current.get(cacheKey);
-    if (cached) {
-      const sharePromise = tryShareFilesSyncStart([cached], cached.name);
-      const outcome = await sharePromise;
-      setSingleSaveReadyKey(null);
-      if (outcome.status === "shared" || outcome.status === "fallback_download") {
-        setLightboxNotice({ kind: "info", text: `SAVED ${frame.frame_number}` });
-      } else if (outcome.status === "failed") {
-        setLightboxNotice({ kind: "warn", text: outcome.message });
-      }
-      return;
-    }
-
-    setBusyLabel("PREP");
-    setLightboxNotice(null);
-    try {
-      const file = await fetchPrintFile(frame, border, true);
-      if (!file) return;
-      const outcome = await tryShareFilesSyncStart([file], file.name);
-      if (outcome.status === "needs_gesture") {
-        setSingleSaveReadyKey(readyKey);
-        setLightboxNotice({ kind: "info", text: "READY · TAP SHARE TO SAVE" });
-      } else if (outcome.status === "shared" || outcome.status === "fallback_download") {
-        setSingleSaveReadyKey(null);
-        setLightboxNotice({ kind: "info", text: `SAVED ${frame.frame_number}` });
-      } else if (outcome.status === "failed") {
-        setLightboxNotice({ kind: "warn", text: outcome.message });
-      }
-    } catch (err) {
-      setLightboxNotice({ kind: "warn", text: err instanceof Error ? err.message : String(err) });
-    } finally {
-      setBusyLabel(null);
-    }
-  };
-
-  const handleSaveAllPrints = async () => {
-    if (printFrames.length === 0) return;
-
-    if (batchReady && batchReady.signature === batchSignature) {
-      const currentChunk = batchReady.chunks[batchReady.nextIndex];
-      if (currentChunk && currentChunk.length > 0) {
-        const chunkPromise = tryShareFilesSyncStart(currentChunk, roll.title);
-        const outcome = await chunkPromise;
-        if (outcome.status === "shared" || outcome.status === "fallback_download") {
-          const nextIdx = batchReady.nextIndex + 1;
-          if (nextIdx < batchReady.chunks.length) {
-            setBatchReady({ ...batchReady, nextIndex: nextIdx });
-            const nextCount = batchReady.chunks[nextIdx].length;
-            setNotice({
-              kind: "info",
-              text: `SAVED PART ${nextIdx}/${batchReady.chunks.length} · TAP SAVE FOR NEXT ${nextCount}`,
-            });
-          } else {
-            const total = batchReady.totalFiles;
-            setBatchReady(null);
-            setNotice({ kind: "info", text: `SAVED ${total} PRINTS` });
-          }
-        } else if (outcome.status === "failed") {
-          if (currentChunk.length > BATCH_EXPORT_CHUNK_SIZE) {
-            const flat = batchReady.chunks.slice(batchReady.nextIndex).flat();
-            const splitChunks = chunkArray(flat, BATCH_EXPORT_CHUNK_SIZE);
-            setBatchReady({
-              ...batchReady,
-              chunks: splitChunks,
-              nextIndex: 0,
-            });
-            setNotice({
-              kind: "info",
-              text: `SPLIT INTO ${splitChunks.length} BATCHES · TAP SAVE ${splitChunks[0].length}`,
-            });
-          } else {
-            setNotice({ kind: "warn", text: outcome.message });
-          }
-        }
-        return;
-      }
-    }
-
-    const total = printFrames.length;
-    setBusyLabel(`PREP 0/${total}`);
-    setNotice(null);
-    try {
-      const results: Array<File | null> = new Array(total).fill(null);
-      let cursor = 0;
-      let done = 0;
-      const workerCount = Math.min(BATCH_FETCH_CONCURRENCY, total);
-      await Promise.all(
-        Array.from({ length: workerCount }, async () => {
-          while (cursor < total) {
-            const idx = cursor;
-            cursor += 1;
-            const f = printFrames[idx];
-            const border = printBorders[f.id] ?? defaultPrintBorder;
-            results[idx] = await fetchPrintFile(f, border, false);
-            done += 1;
-            setBusyLabel(`PREP ${done}/${total}`);
-          }
-        })
-      );
-
-      const files = results.filter((f): f is File => f !== null);
-      if (files.length === 0) return;
-
-      const outcome = await tryShareFilesSyncStart(files, roll.title);
-      if (outcome.status === "needs_gesture") {
-        setBatchReady({
-          signature: batchSignature,
-          chunks: [files],
-          nextIndex: 0,
-          totalFiles: files.length,
-        });
-        setNotice({
-          kind: "info",
-          text: `${files.length} PRINTS READY · TAP SAVE ${files.length} TO PHOTOS`,
-        });
-      } else if (outcome.status === "shared" || outcome.status === "fallback_download") {
-        setBatchReady(null);
-        setNotice({ kind: "info", text: `SAVED ${files.length} PRINTS` });
-      } else if (outcome.status === "failed") {
-        if (files.length > BATCH_EXPORT_CHUNK_SIZE) {
-          const splitChunks = chunkArray(files, BATCH_EXPORT_CHUNK_SIZE);
-          setBatchReady({
-            signature: batchSignature,
-            chunks: splitChunks,
-            nextIndex: 0,
-            totalFiles: files.length,
-          });
-          setNotice({
-            kind: "info",
-            text: `SPLIT INTO ${splitChunks.length} BATCHES · TAP SAVE ${splitChunks[0].length}`,
-          });
-        } else {
-          setNotice({ kind: "warn", text: outcome.message });
-        }
-      }
-    } catch (err) {
-      setNotice({ kind: "warn", text: err instanceof Error ? err.message : String(err) });
-    } finally {
-      setBusyLabel(null);
-    }
-  };
-
   const handleConfirmPurgeRaw = async () => {
     setShowPurgeConfirm(false);
     setBusyLabel("PURGE RAW");
@@ -1106,14 +831,9 @@ export function RollWorkspacePage({
     setStripOriginRect(originRect);
     setStripFocusFrameId(frameId);
     setStripFocusSlotNumber(resolvedSlot);
+    setStripInitialInspect24m(false);
     setStripIndex(populatedIdx);
   };
-
-  const handleFetchContactSheetFile = useCallback(
-    (rId: string, rSlug: string, marks: boolean) =>
-      filmLabApi.fetchContactSheetFile(rId, rSlug, marks),
-    []
-  );
 
   const handleOpenRenameModal = () => {
     setRenameValue(roll.title);
@@ -1142,17 +862,8 @@ export function RollWorkspacePage({
   return (
     <section
       ref={workspaceRef}
-      className={`roll-workspace workspace-enter ${activeTab === "contact" ? "is-contact-locked" : ""}`}
+      className="roll-workspace workspace-enter is-contact-locked"
     >
-      <input
-        ref={fileInputRef}
-        type="file"
-        multiple
-        accept=".dng,.DNG"
-        style={{ display: "none" }}
-        onChange={(e) => void handleFileChange(e)}
-      />
-
       {/* Sticky 48px TopBar + 60px Docked Canister Bar */}
       <div className="ws-sticky-header">
         <header className="ws-topbar">
@@ -1168,68 +879,18 @@ export function RollWorkspacePage({
               </button>
             </div>
 
-            <div className="ws-mode-switch" role="tablist" aria-label="Workspace View">
-              <span
-                ref={sliderRef}
-                className="ws-mode-slider"
-                style={{
-                  transform:
-                    activeTab === "prints"
-                      ? "translate3d(100%, 0, 0)"
-                      : "translate3d(0%, 0, 0)",
-                }}
-                aria-hidden="true"
-              />
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === "contact"}
-                aria-label="6×6 Contact Sheet"
-                className={`ws-mode-btn ${activeTab === "contact" ? "is-active" : ""}`}
-                onClick={() => switchWorkspaceTab("contact")}
-                title="6×6 CONTACT SHEET"
-              >
-                <IconSleeve6x6 size={18} />
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === "prints"}
-                aria-label="24M Print Box"
-                className={`ws-mode-btn ${activeTab === "prints" ? "is-active" : ""}`}
-                onClick={() => switchWorkspaceTab("prints")}
-                title="24M PRINT BOX"
-              >
-                <IconPrintFrame24M size={18} />
-                {indicators?.print &&
-                  (indicators.print !== "ready" || activeTab !== "prints") && (
-                    <span
-                      className={`ws-tab-pilot-lamp pilot-lamp is-${indicators.print}`}
-                      data-testid="print-tab-lamp"
-                      aria-hidden="true"
-                    />
-                  )}
-              </button>
+            <div className="ws-topbar-center mono" aria-hidden="true">
+              {roll.print_ready_count > 0 && (
+                <span className="ws-topbar-print-pip">
+                  <span className="ws-topbar-pip-dot" />
+                  <span>
+                    {roll.print_ready_count}/{roll.total_frames}
+                  </span>
+                </span>
+              )}
             </div>
 
             <div className="ws-topbar-right">
-              {activeTab === "contact" && roll.total_frames > 0 && (
-                <button
-                  type="button"
-                  className="topbar-icon-btn"
-                  aria-label="Export Contact Sheet"
-                  title="CONTACT SHEET"
-                  onClick={() => {
-                    setShowOverflow(false);
-                    blurActiveElement();
-                    playMechanicalSound("detent");
-                    setShowContactSheet(true);
-                  }}
-                >
-                  <IconContactSheet size={17} />
-                </button>
-              )}
-
               <div ref={overflowWrapRef} className="overflow-menu-wrap">
                 <button
                   type="button"
@@ -1418,97 +1079,35 @@ export function RollWorkspacePage({
         </div>
       )}
 
-      {activeTab === "contact" ? (
-        <PrintFileSleeveView
-          roll={roll}
-          rollDateStr={rollDateStr}
-          stockCategory={defaultMeta.category}
-          isUnexposed={isUnexposed}
-          hasAiRecommendation={aiRecommendation !== null}
-          printerNoteLamp={indicators?.aiNote ?? indicators?.testStrip ?? null}
-          busyLabel={busyLabel}
-          selectedPendingPrintCount={selectedPendingPrintCount}
-          sleeveRows={sleeveRows}
-          stripIndexMap={stripIndexMap}
-          nextLoadSlot={nextLoadSlot}
-          emergingIds={emergingIds}
-          lightboxPlateRef={lightboxPlateRef}
-          transitionClass={
-            tabTransition === "initial"
-              ? "is-entering-desk"
-              : tabTransition === "from-left"
-                ? "ws-tab-enter-left"
-                : "ws-tab-enter-right"
-          }
-          onOpenFileInput={() => {
-            blurActiveElement();
-            playMechanicalSound("detent");
-            setShowServerVault(true);
-          }}
-          onOpenStripAt={openStripAt}
-          onOpenPrinterNote={() => setShowPrinterNote(true)}
-          onOpenDevStockDrawer={() => {
-            setStockDrawerPrefill(null);
-            setStockDrawerMode("dev");
-          }}
-          onDevPlusN={() => void handleDevPlusN()}
-          onPrintRoll={() => void handlePrintRoll()}
-        />
-      ) : (
-        <DryingRoomPanel
-          printFrames={printFrames}
-          defaultPrintBorder={defaultPrintBorder}
-          busyLabel={busyLabel}
-          batchSaveReady={Boolean(batchReady && batchReady.signature === batchSignature)}
-          batchSaveChunkLen={batchReady?.chunks[batchReady.nextIndex]?.length}
-          printBoxPanelRef={printBoxPanelRef}
-          transitionClass={
-            tabTransition === "from-right" ? "ws-tab-enter-right" : undefined
-          }
-          onChangeDefaultBorder={(mode) => {
-            setDefaultPrintBorder(mode);
-            setPrintBorders({});
-          }}
-          onSaveAllPrints={() => void handleSaveAllPrints()}
-          onOpenPrintLightbox={(printIdx) => {
-            setSingleSaveReadyKey(null);
-            setLightboxNotice(null);
-            setPrintLightboxIndex(printIdx);
-          }}
-        />
-      )}
-
-      {/* 24MP Full-Resolution Pinch-Zoom Print Lightbox */}
-      {printLightboxIndex !== null && printFrames[printLightboxIndex] && (
-        <PrintLightboxModal
-          frames={printFrames}
-          activeIndex={printLightboxIndex}
-          printBorders={printBorders}
-          defaultBorder={defaultPrintBorder}
-          isDemoMode={isDemoMode}
-          busyLabel={busyLabel}
-          saveReadyKey={singleSaveReadyKey}
-          saveNotice={lightboxNotice}
-          onPrefetchPrint={handlePrefetchPrint}
-          onDismissSaveNotice={() => setLightboxNotice(null)}
-          onSelectIndex={(idx) => {
-            setSingleSaveReadyKey(null);
-            setLightboxNotice(null);
-            setPrintLightboxIndex(idx);
-          }}
-          onChangeBorder={(frameId, mode) => {
-            setSingleSaveReadyKey(null);
-            setLightboxNotice(null);
-            setPrintBorders((prev) => ({ ...prev, [frameId]: mode }));
-          }}
-          onSavePrint={handleSaveSinglePrint}
-          onClose={() => {
-            setSingleSaveReadyKey(null);
-            setLightboxNotice(null);
-            setPrintLightboxIndex(null);
-          }}
-        />
-      )}
+      <PrintFileSleeveView
+        roll={roll}
+        rollDateStr={rollDateStr}
+        stockCategory={defaultMeta.category}
+        isUnexposed={isUnexposed}
+        hasAiRecommendation={aiRecommendation !== null}
+        printerNoteLamp={indicators?.aiNote ?? indicators?.testStrip ?? null}
+        busyLabel={busyLabel}
+        selectedPendingPrintCount={selectedPendingPrintCount}
+        sleeveRows={sleeveRows}
+        stripIndexMap={stripIndexMap}
+        nextLoadSlot={nextLoadSlot}
+        emergingIds={emergingIds}
+        lightboxPlateRef={lightboxPlateRef}
+        transitionClass="is-entering-desk"
+        onOpenFileInput={() => {
+          blurActiveElement();
+          playMechanicalSound("detent");
+          setShowServerVault(true);
+        }}
+        onOpenStripAt={openStripAt}
+        onOpenPrinterNote={() => setShowPrinterNote(true)}
+        onOpenDevStockDrawer={() => {
+          setStockDrawerPrefill(null);
+          setStockDrawerMode("dev");
+        }}
+        onDevPlusN={() => void handleDevPlusN()}
+        onPrintRoll={() => void handlePrintRoll()}
+      />
 
       {/* AI Darkroom Printer's Note Drawer */}
       <PrinterNoteDrawer
@@ -1558,19 +1157,6 @@ export function RollWorkspacePage({
         }}
       />
 
-      {/* PrintFile 35-6B Archival Contact Sheet Export */}
-      <ContactSheetExportModal
-        open={showContactSheet}
-        rollId={roll.id}
-        rollSlug={roll.slug}
-        rollTitle={roll.title}
-        fetchSheetFile={handleFetchContactSheetFile}
-        onSyncImmich={async (id, marks) => {
-          await filmLabApi.syncContactSheetToImmich(id, marks);
-        }}
-        onClose={() => setShowContactSheet(false)}
-      />
-
       {/* 3-Part Fixed Film Stock Drawer (DEV / RE-ROLL) */}
       <FilmStockDrawer
         open={stockDrawerMode !== null}
@@ -1593,20 +1179,25 @@ export function RollWorkspacePage({
           frames={roll.frames}
           strips={populatedStrips}
           stripIndex={stripIndex}
+          isDemoMode={isDemoMode}
           isUnexposed={isUnexposed}
           rawPurged={roll.raw_purged}
           initialFrameId={stripFocusFrameId}
           initialSlotNumber={stripFocusSlotNumber}
+          initialInspect24m={stripInitialInspect24m}
           onFocusChange={(sIdx, frameId, slotNumber) => {
             lastStripPosRef.current = { stripIdx: sIdx, frameId, slotNumber };
           }}
           onSelectStrip={(nextIdx) => {
             setStripFocusFrameId(null);
             setStripFocusSlotNumber(null);
+            setStripInitialInspect24m(false);
             setStripIndex(nextIdx);
           }}
           onToggleSelection={onToggleSelection}
           onReproof={onReproofFrame}
+          onPrintFrame={onPrintFrame}
+          onSetFrameImmichEdition={onSetFrameImmichEdition}
           onStartEvBracketJob={(frameId, opts) => filmLabApi.startEvBracketJob(frameId, opts)}
           onGetLatestEvBracketJob={(frameId) => filmLabApi.getLatestEvBracketJob(frameId)}
           onGetBackgroundJob={(jobId, signal) => filmLabApi.getBackgroundJob(jobId, signal)}
@@ -1616,6 +1207,7 @@ export function RollWorkspacePage({
             if (roll.frames.length <= 1) {
               setStripIndex(null);
               setStripOriginRect(null);
+              setStripInitialInspect24m(false);
             }
           }}
           originRect={stripOriginRect}
@@ -1623,6 +1215,7 @@ export function RollWorkspacePage({
           onClose={() => {
             setStripIndex(null);
             setStripOriginRect(null);
+            setStripInitialInspect24m(false);
           }}
         />
       )}
@@ -1659,7 +1252,6 @@ export function RollWorkspacePage({
         rollTitle={roll.title}
         remainingSlots={Math.max(0, roll.max_frames - maxFrameIndex)}
         activeImportJob={activeImportJob}
-        onTriggerDeviceUpload={() => fileInputRef.current?.click()}
         onStartImportJob={(job) => {
           setActiveImportJob(job);
           setActiveImportJobId(job.id);

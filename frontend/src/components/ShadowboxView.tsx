@@ -21,6 +21,7 @@ import { IconChevronUp } from "./icons/EtchedIcons";
 
 interface ShadowboxViewProps {
   rolls: RollSummary[];
+  isActive?: boolean;
   archiveStats: ArchiveStatsResponse | null;
   shellStats?: ShellCollectionStatsResponse | null;
   displayMode?: ShadowboxDisplayMode;
@@ -63,6 +64,7 @@ const BREAKDOWN_TAB_OPTIONS = [
 
 export function ShadowboxView({
   rolls,
+  isActive = true,
   archiveStats,
   shellStats = null,
   displayMode = "shells",
@@ -84,6 +86,7 @@ export function ShadowboxView({
   const breakdownSheetRef = useRef<HTMLDivElement | null>(null);
   const breakdownListRef = useRef<HTMLDivElement | null>(null);
   const plaqueTouchYRef = useRef<number | null>(null);
+  const topBezelTouchRef = useRef<{ x: number; y: number } | null>(null);
   const suppressNextClickRef = useRef(false);
 
   const { dismissAnimated: dismissBreakdownAnimated } = useBottomDrawerDrag({
@@ -97,9 +100,56 @@ export function ShadowboxView({
   usePinchHierarchy({
     targetRef: rootRef,
     feedbackRef: rootRef,
-    enabled: !showBreakdown && Boolean(onSwitchToCabinet),
+    enabled: isActive && !showBreakdown && Boolean(onSwitchToCabinet),
     onPinchOut: onSwitchToCabinet,
   });
+
+  // Top-bezel pull-down steps forward into Dry Cabinet without conflicting with grid Zero-Scroll Scrubbing
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root || !isActive || showBreakdown || !onSwitchToCabinet) return;
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) {
+        topBezelTouchRef.current = null;
+        return;
+      }
+      const rect = root.getBoundingClientRect();
+      const t = e.touches[0];
+      if (t.clientY - rect.top <= 72) {
+        topBezelTouchRef.current = { x: t.clientX, y: t.clientY };
+      } else {
+        topBezelTouchRef.current = null;
+      }
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      const start = topBezelTouchRef.current;
+      topBezelTouchRef.current = null;
+      if (!start || e.changedTouches.length !== 1) return;
+      const t = e.changedTouches[0];
+      const dx = t.clientX - start.x;
+      const dy = t.clientY - start.y;
+      if (dy > 40 && Math.abs(dy) > Math.abs(dx) * 1.2) {
+        suppressNextClickRef.current = true;
+        playMechanicalSound("detent");
+        onSwitchToCabinet();
+      }
+    };
+
+    const onTouchCancel = () => {
+      topBezelTouchRef.current = null;
+    };
+
+    root.addEventListener("touchstart", onTouchStart, { passive: true });
+    root.addEventListener("touchend", onTouchEnd, { passive: true });
+    root.addEventListener("touchcancel", onTouchCancel, { passive: true });
+    return () => {
+      root.removeEventListener("touchstart", onTouchStart);
+      root.removeEventListener("touchend", onTouchEnd);
+      root.removeEventListener("touchcancel", onTouchCancel);
+    };
+  }, [isActive, onSwitchToCabinet, showBreakdown]);
 
   useEffect(() => {
     if (!showBreakdown) return;
@@ -352,7 +402,7 @@ export function ShadowboxView({
   const frameCountLabel = `${stats.total_frame_count.toLocaleString()} ${stats.total_frame_count === 1 ? "FRAME" : "FRAMES"}`;
 
   return (
-    <section ref={rootRef} className="shadowbox-root shadowbox-enter" aria-label="Collector Shadowbox">
+    <section ref={rootRef} className="shadowbox-root" aria-label="Collector Shadowbox">
       <div className="shadowbox-frame-outer">
         <div
           ref={gridRef}

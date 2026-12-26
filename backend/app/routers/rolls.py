@@ -1,17 +1,14 @@
-"""Roll management, batch develop/print, raw ZIP archival, and raw cleanup."""
+"""Roll management, batch develop/print, donor shells, AI Printer's Note, and raw cleanup."""
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
 import json
-import re
 import shutil
 from datetime import datetime
-from pathlib import Path
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response, status
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, selectinload
 
@@ -24,7 +21,6 @@ from app.schemas import (
     AiRollRecommendation,
     ApplyStockRequest,
     BackgroundJobRecord,
-    ContactSheetImmichSyncResponse,
     CreateRollRequest,
     DarkroomParams,
     DeleteRawRequest,
@@ -54,7 +50,6 @@ from app.services.ai_advisor import (
 )
 from app.services.background_jobs import BackgroundJobManager
 from app.services.border import unlink_cached_borders
-from app.services.contact_sheet import ensure_roll_contact_sheet
 from app.services.donor_shells import (
     DONOR_SHELL_CATALOG,
     RESPOOLED_STOCK_IDS,
@@ -62,24 +57,19 @@ from app.services.donor_shells import (
     peel_roll_donor_shell,
     sync_roll_donor_shell,
 )
+from app.services.immich_client import ImmichLinkResolver
 from app.services.render_queue import RenderQueue
 from app.services.storage import (
-    IMMICH_CONTACT_SHEET_FILENAME,
     create_roll_dirs,
     delete_roll_directories,
-    iter_zip_entries_file,
-    remove_immich_contact_sheet_hardlink,
     remove_immich_print_hardlink,
     sanitize_roll_slug,
-    sync_immich_contact_sheet_hardlink,
 )
 
 router = APIRouter(
     prefix="/api/v1/rolls",
     tags=["rolls"],
 )
-
-_SAFE_ARCNAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
 
 
 def _get_queue(request: Request) -> RenderQueue:
@@ -368,6 +358,7 @@ def apply_stock_to_roll(
     for frame in targets:
         for rel in (
             frame.print_relpath,
+            frame.print_paper_relpath,
             frame.print_35mm_relpath,
             frame.recipe_relpath,
             frame.baseline_contact_relpath,
@@ -382,11 +373,16 @@ def apply_stock_to_roll(
         frame.baseline_contact_relpath = None
         frame.baseline_generation = 0
         frame.print_relpath = None
+        frame.print_paper_relpath = None
         frame.print_35mm_relpath = None
+        frame.immich_paper_enabled = False
+        frame.immich_35mm_enabled = False
         frame.recipe_relpath = None
         frame.border_35mm_status = "none"
         frame.print_dirty = False
-    remove_immich_contact_sheet_hardlink(settings, roll.slug)
+    resolver: ImmichLinkResolver | None = getattr(request.app.state, "immich_resolver", None)
+    if resolver is not None:
+        resolver.invalidate(roll.slug)
     db.commit()
 
     batch_size = max(1, len(targets))
@@ -553,124 +549,6 @@ def print_roll(
 
     db.expire_all()
     return serialize_roll_detail(_load_roll_or_404(db, roll_id))
-
-
-@router.get("/{roll_id}/raw.zip", dependencies=[Depends(require_auth)])
-def download_raw_zip(
-    roll_id: str,
-    db: Session = Depends(get_db),
-    settings: Settings = Depends(get_settings),
-) -> StreamingResponse:
-    """Stream a ZIP archive of original raw DNGs for archival backup."""
-    roll = _load_roll_or_404(db, roll_id)
-    entries: list[tuple[str, bytes | Path]] = []
-    for frame in sorted(roll.frames, key=lambda x: x.frame_index):
-        if not frame.raw_relpath:
-            continue
-        raw_path = settings.data_root / frame.raw_relpath
-        if raw_path.exists():
-            entries.append((raw_path.name, raw_path))
-
-    if not entries:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="No raw DNG files present in this roll.",
-        )
-
-    safe_slug = _SAFE_ARCNAME_RE.sub("-", roll.slug)
-    return StreamingResponse(
-        iter_zip_entries_file(entries),
-        media_type="application/zip",
-        headers={"Content-Disposition": f'attachment; filename="{safe_slug}_raw.zip"'},
-    )
-
-
-@router.get("/{roll_id}/contact-sheet", dependencies=[Depends(require_auth)])
-async def get_roll_contact_sheet(
-    roll_id: str,
-    request: Request,
-    marks: bool = Query(default=True),
-    db: Session = Depends(get_db),
-    settings: Settings = Depends(get_settings),
-) -> Response:
-    """Render or serve cached 3200x4000 PrintFile 35-6B contact sheet JPEG (zero GPU cost)."""
-    roll = _load_roll_or_404(db, roll_id)
-    if not roll.frames:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Upload at least one frame before exporting a contact sheet.",
-        )
-
-    queue = _get_queue(request)
-    sem = queue._border_semaphore or asyncio.Semaphore(1)
-    async with sem:
-        sheet_path, cached = await asyncio.to_thread(
-            ensure_roll_contact_sheet,
-            roll,
-            settings.data_root,
-            marks=marks,
-            exif_runner=queue.exif_runner,
-        )
-    jpg_bytes = await asyncio.to_thread(sheet_path.read_bytes)
-    safe_slug = _SAFE_ARCNAME_RE.sub("-", roll.slug)
-    suffix = "marked" if marks else "clean"
-    return Response(
-        content=jpg_bytes,
-        media_type="image/jpeg",
-        headers={
-            "Cache-Control": "private, no-cache",
-            "Content-Disposition": f'inline; filename="{safe_slug}_contact_sheet_{suffix}.jpg"',
-            "X-Contact-Sheet-Cached": "1" if cached else "0",
-        },
-    )
-
-
-@router.post(
-    "/{roll_id}/contact-sheet/immich",
-    response_model=ContactSheetImmichSyncResponse,
-    dependencies=[Depends(require_auth)],
-)
-async def sync_roll_contact_sheet_to_immich(
-    roll_id: str,
-    request: Request,
-    marks: bool = Query(default=True),
-    db: Session = Depends(get_db),
-    settings: Settings = Depends(get_settings),
-) -> ContactSheetImmichSyncResponse:
-    """Sync PrintFile 35-6B contact sheet JPEG as zero-space POSIX hardlink into immich-prints/."""
-    roll = _load_roll_or_404(db, roll_id)
-    if not roll.frames:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Upload at least one frame before syncing a contact sheet cover.",
-        )
-
-    queue = _get_queue(request)
-    sem = queue._border_semaphore or asyncio.Semaphore(1)
-    async with sem:
-        sheet_path, _ = await asyncio.to_thread(
-            ensure_roll_contact_sheet,
-            roll,
-            settings.data_root,
-            marks=marks,
-            exif_runner=queue.exif_runner,
-        )
-        linked = await asyncio.to_thread(
-            sync_immich_contact_sheet_hardlink,
-            settings,
-            roll.slug,
-            sheet_path,
-        )
-    if linked is None:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed writing contact sheet hardlink.",
-        )
-    return ContactSheetImmichSyncResponse(
-        synced=True,
-        filename=IMMICH_CONTACT_SHEET_FILENAME,
-        marks=marks,
-    )
 
 
 @router.post(

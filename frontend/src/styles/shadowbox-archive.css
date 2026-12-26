@@ -37,10 +37,6 @@
   padding: 16px 16px calc(24px + var(--safe-bottom));
 }
 
-.shadowbox-enter {
-  animation: cabinetReveal 220ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
-}
-
 /* ==========================================================================
  * Collector's Shadowbox (Single-Page Zero-Scroll) & Etched Archive Plaque
  * ========================================================================== */
