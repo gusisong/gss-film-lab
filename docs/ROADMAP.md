@@ -5,31 +5,29 @@
 
 ---
 
-## Stage 3A — 设计系统统一与前端大组件模块化拆解（Batch 3）
+## Stage 3A — 设计系统统一与前端大组件模块化拆解（Batch 3 · 已完成）
 
-> 触发背景：真机反馈 `RAW LIBRARY`（`ServerVaultDrawer.tsx` + `server-vault.css`）的阳极氧化黑铬拟物按钮、凹陷分段开关与毛玻璃吸顶日期条视觉凝聚力最强；同时前端经历了多轮快速迭代，若干核心页面已膨胀为 1,000–2,100+ 行的多职责单文件。建议在独立前端迭代中**一次性合并推进**，避免重复重构同一批页面。
+> **完成状态（`ADR-046`，分支 `refactor/stage-3a-ui-primitives`）**：已在零后端 / 零 Worker 改动前提下完成全部 5 个暗房拟物 UI 原语统一与 5 个 1,000–2,144 行超大单文件拆解，并通过全量 `typecheck`、`build`、12/12 Playwright E2E 与 `402×874 @ 2×` 视觉核验。`ChipStrip` 已统一服务于 `ServerVaultDrawer` 与 `FilmStockDrawer`；干燥箱（`RollsListPage`）按 `ADR-003` 保持纯净陈列，未新增顶部筛选条。
 
-### 1. 可复用 UI 原语提取（`frontend/src/components/ui/`）
+### 1. 已提取 UI 原语（`frontend/src/components/ui/` + `styles/ui-primitives.css`）
 
-| 原语组件 | 提炼来源（`RAW LIBRARY`） | 目标复用页面 |
+| 原语组件 | 提炼来源（`RAW LIBRARY`） | 已接入页面 |
 | :--- | :--- | :--- |
-| `TactileIconButton` | `.vault-device-hardware-btn`（`#2d2925 → #1a1815`、香槟细边、`1px` 顶部高光、`1.5px` 键程） | `FilmStockDrawer`、`PrinterNoteDrawer`、`LoupeControlDeck`、`RollsListPage` |
-| `SegmentedSwitch` | 凹陷 `#12110F` 底槽 + 平滑滑块拨片（`ALL \| NEW`, `TIMELINE \| FOLDERS`） | `FilmStockDrawer`、`ShadowboxView` Yearbook |
-| `ChipStrip` | 无滚动条横向药丸筛选条（`.vault-camera-strip`, `.vault-day-pills`） | `RollsListPage`（年份/机型快筛） |
-| `DrawerHeader` | 统一底部抽屉顶栏（`16px` 宽松字距 + 顶部拉条 + 遮罩关闭） | `ModalStatusDrawer`、`PrinterNoteDrawer`、`FilmStockDrawer` |
-| `StickySectionHeader` | 毛玻璃吸顶标题栏（`backdrop-filter: blur(10px)` + 折叠箭头 + 计数） | `RollsListPage`、`ServerVaultDrawer` |
+| `TactileIconButton` | `.vault-device-hardware-btn` / `.hw-icon-btn` | `ServerVaultDrawer`、`PrinterNoteDrawer`（保留通用导出） |
+| `SegmentedSwitch` | 凹陷 `#12110F` 底槽 + GPU `translate3d` 滑块拨片 | `ServerVaultDrawer`、`FilmStockDrawer`、`DarkroomControls`、`LoupeEnlargerInspectLayer`、`ShadowboxView` Yearbook |
+| `ChipStrip` | 无滚动条横向药丸/矩形筛选条（`data-no-drawer-drag`） | `ServerVaultDrawer`（相机/日期）、`FilmStockDrawer`（品牌） |
+| `DrawerHeader` | 统一 `20px` 拉条 + `.drawer-head-bar`（零 `h1`） | `ModalStatusDrawer`、`FilmStockDrawer`、`PrinterNoteDrawer`、`ServerVaultDrawer`、`ShadowboxView` Yearbook、`TimelineJumpDrawer` |
+| `StickySectionHeader` | 毛玻璃吸顶标题栏（`frosted` / `cabinet` 双变体） | `VaultTimelineView`、`RollsListPage` |
 
-### 2. 前端超大单文件拆解蓝图（Batch 3）
+### 2. 已完成前端超大单文件拆解
 
-| 目标文件 | 现行数 | 建议拆解模块 |
+| 目标文件 | 拆解前 → 拆解后 | 新增模块 |
 | :--- | :-: | :--- |
-| `frontend/src/components/FilmStripModal.tsx` | 2,144 | `LoupeMinimap.tsx`（6×6 缩图）、`IsoFilmStripSvg.tsx`（ISO 1007 齿孔与边字）、`LoupeControlDeck.tsx`（双行控制台 & 滚轮）、`useLoupeStripPhysics.ts`（120Hz rAF 双层同步）、`FilmStripModal.tsx`（容器编排） |
-| `frontend/src/api/demoApi.ts` | ~2,055 | `demoFixtures.ts`（种子卷/帧）、`demoVault.ts`（模拟 RAW Library）、`demoImmich.ts`（模拟链接与 sync）、`demoApi.ts`（主门面） |
-| `frontend/src/pages/RollWorkspacePage.tsx` | 1,281 | 抽离轮询/任务协调 Hook 与抽屉状态机，减少 30 个 `useState` 平铺 |
-| `frontend/src/pages/RollsListPage.tsx` | 1,140 | 抽离 `useDryCabinetParallax.ts`、`RollCreateModal.tsx` 与 `CabinetQuickBar.tsx` |
-| `frontend/src/components/ServerVaultDrawer.tsx` | 1,027 | 抽离 `VaultFocusLightbox.tsx`（1200px 检焦灯箱）与 `VaultTimelineView.tsx` |
-
-*推进纪律*：纯前端视觉与结构重构，零改动后端与 `modal_worker/`；每迁完一个抽屉/页面，必须通过 iPhone `390×844` / `402×874` 真机与全套 Playwright E2E 回归。
+| `frontend/src/components/FilmStripModal.tsx` | 2,144 → 769 | `loupe/loupeStripGeometry.ts`、`IsoFilmStripSvg.tsx`、`LoupeMinimap.tsx`、`LoupeControlDeck.tsx`、`useLoupeStripPhysics.ts` |
+| `frontend/src/api/demoApi.ts` | 2,055 → 1,175 | `demo/demoTypes.ts`、`demoFixtures.ts`、`demoVault.ts`、`demoImmich.ts`、`demoJobs.ts` |
+| `frontend/src/pages/RollWorkspacePage.tsx` | 1,281 → 702 | `hooks/useRollBackgroundTasks.ts`、`workspace/RollWorkspaceHeader.tsx`、`workspace/RollWorkspaceDrawers.tsx` |
+| `frontend/src/pages/RollsListPage.tsx` | 1,140 → 497 | `hooks/useDryCabinetParallax.ts`、`cabinet/RollCreateModal.tsx`、`CanisterQuickActions.tsx`、`TimelineJumpDrawer.tsx` |
+| `frontend/src/components/ServerVaultDrawer.tsx` | 1,027 → 561 | `vault/vaultFormatters.ts`、`VaultFileTile.tsx`、`VaultTimelineView.tsx`、`VaultFolderView.tsx`、`VaultFocusLightbox.tsx` |
 
 ---
 
