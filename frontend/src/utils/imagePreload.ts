@@ -1,7 +1,7 @@
 /**
  * Shared decoded image cache and network-aware priority preloader.
  * Prevents progressive scanline ("venetian blind") reveals and duplicate flashes
- * across Loupe, PrintFile sleeve, Drying Room, and 24MP PrintLightboxModal.
+ * across Loupe, PrintFile sleeve, and the embedded Z-4 1:1 24MP inspect layer.
  */
 
 const decodedImageUrls = new Set<string>();

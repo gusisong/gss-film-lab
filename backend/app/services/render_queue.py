@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import contextlib
 import json
 import logging
 import os
 import shutil
 import time
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import uuid4
@@ -18,7 +20,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import Settings
-from app.models import BackgroundJob, Frame, RenderBatch, RenderJob, Roll, UploadSession
+from app.models import BackgroundJob, Frame, RenderBatch, RenderJob, Roll
 from app.schemas import STOCK_CATALOG, DarkroomParams, is_frame_params_adjusted
 from app.services.border import (
     BorderRunner,
@@ -95,13 +97,8 @@ def ensure_frame_baseline_before_mutation(frame: Frame, data_root: Path) -> None
 
 
 def reset_zombie_tasks_on_startup(db: Session) -> dict[str, int]:
-    """Recover interrupted uploading/queued/border tasks cleanly on server restart (ADR-010)."""
+    """Recover interrupted queued/border/background tasks cleanly on server restart (ADR-010)."""
     aborted_uploads = 0
-    for sess in db.scalars(
-        select(UploadSession).where(UploadSession.status == "uploading")
-    ).all():
-        sess.status = "aborted"
-        aborted_uploads += 1
 
     reset_frames = 0
     for frame in db.scalars(
@@ -183,6 +180,24 @@ class RenderQueue:
     @property
     def active_containers(self) -> int:
         return self._active_count
+
+    @contextlib.asynccontextmanager
+    async def render_slot(self) -> AsyncIterator[None]:
+        """Acquire one controlled Modal render concurrency slot (replaces private _semaphore access)."""
+        if self._semaphore is None:
+            self.bind_loop(asyncio.get_running_loop())
+        assert self._semaphore is not None
+        async with self._semaphore:
+            yield
+
+    @contextlib.asynccontextmanager
+    async def border_slot(self) -> AsyncIterator[None]:
+        """Acquire the single local low-priority border compositing slot."""
+        if self._border_semaphore is None:
+            self.bind_loop(asyncio.get_running_loop())
+        assert self._border_semaphore is not None
+        async with self._border_semaphore:
+            yield
 
     def ensure_dispatch_allowed(self, db: Session) -> None:
         blocked, reason = is_dispatch_blocked(db, self.settings)

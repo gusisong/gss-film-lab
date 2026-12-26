@@ -68,7 +68,7 @@ interface RollWorkspacePageProps {
   onApplyEvBracket: (frame: FrameRecord, payload: EvBracketApplyInput) => Promise<void>;
   onApplyRollStock: (
     stock: StockId,
-    scope: "all" | "unprinted",
+    scope: "all",
     opts?: { exposure_rating?: ExposureRating; process_mode?: ProcessMode; auto_exposure?: boolean }
   ) => Promise<void>;
   onPrintRoll: () => Promise<void>;

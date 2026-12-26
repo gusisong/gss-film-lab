@@ -66,27 +66,6 @@ interface LabStatusPageProps {
   onSimulateBudget?: (ratio: 0.82 | 0.92) => Promise<void>;
 }
 
-const ICON_DRAFTS = [
-  {
-    id: "A",
-    title: "方案 A · 旁轴框线（默认）",
-    file: "/icon-rangefinder.svg",
-    note: "哑光黑铝底 · 3:2 横向 35mm 亮线取景框 · 琥珀黄斑",
-  },
-  {
-    id: "B",
-    title: "方案 B · 正俯视暗盒",
-    file: "/icon-canister.svg",
-    note: "正俯视同心枪灰圆盖 · 黑色轴心 · 琥珀片头折角",
-  },
-  {
-    id: "C",
-    title: "方案 C · 10× 观片放大镜",
-    file: "/icon-loupe.svg",
-    note: "磨砂金属镜环 · D50 微光 · 35mm 齿孔底片",
-  },
-];
-
 export function LabStatusPage({
   modalStatus,
   storageStatus,
@@ -100,7 +79,6 @@ export function LabStatusPage({
   const [calibrateInput, setCalibrateInput] = useState(
     modalStatus.calibrated_used_usd.toFixed(2)
   );
-  const [selectedIcon, setSelectedIcon] = useState("A");
   const [mechSoundOn, setMechSoundOn] = useState<boolean>(() => isMechanicalSoundEnabled());
   const [pushLoading, setPushLoading] = useState(true);
   const [pushBusy, setPushBusy] = useState(false);
@@ -685,36 +663,6 @@ export function LabStatusPage({
           })}
         </div>
       </div>
-
-      {/* PWA Desktop Icon Reference (Dev-only) */}
-      {import.meta.env.DEV && (
-        <div className="panel" style={{ marginTop: "var(--space-5)" }}>
-          <div style={{ marginBottom: "var(--space-3)" }}>
-            <h2 style={{ margin: 0, fontSize: "15px" }}>桌面图标方案预览（Film Lab）</h2>
-          </div>
-
-          <div className="icon-preview-grid">
-            {ICON_DRAFTS.map((draft) => (
-              <button
-                key={draft.id}
-                type="button"
-                className="icon-draft-card"
-                onClick={() => setSelectedIcon(draft.id)}
-                style={{
-                  borderColor:
-                    selectedIcon === draft.id ? "var(--accent-safelight)" : "var(--border-subtle)",
-                }}
-              >
-                <img src={draft.file} alt={draft.title} className="icon-squircle" />
-                <span style={{ fontSize: "13px", color: "var(--accent-safelight-bright)" }}>
-                  {draft.title}
-                </span>
-                <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>{draft.note}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
     </section>
   );
 }

@@ -1,4 +1,4 @@
-"""Generate iOS/iPadOS and Web App Manifest PNG icons from the 3 SVG icon candidates."""
+"""Generate iOS/iPadOS and Web App Manifest PNG icons from the production canister SVG."""
 
 from __future__ import annotations
 
@@ -13,9 +13,7 @@ PUBLIC_DIR = ROOT / "frontend" / "public"
 OUT_DIR = PUBLIC_DIR / "icons"
 
 ICON_VARIANTS: dict[str, str] = {
-    "rangefinder": "icon-rangefinder.svg",
     "canister": "icon-canister.svg",
-    "loupe": "icon-loupe.svg",
 }
 
 IOS_BG_RGB = (13, 13, 15)  # #0D0D0F darkroom matte charcoal

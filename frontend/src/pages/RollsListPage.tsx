@@ -36,7 +36,7 @@ interface RollsListPageProps {
   onApplyRollStockById?: (
     rollId: string,
     stock: StockId,
-    scope: "all" | "unprinted",
+    scope: "all",
     opts?: { exposure_rating?: ExposureRating; process_mode?: ProcessMode; auto_exposure?: boolean }
   ) => Promise<void>;
 }

@@ -7,7 +7,6 @@ import concurrent.futures
 import contextlib
 import json
 import logging
-import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -53,25 +52,10 @@ from app.services.push import (
 from app.services.render_provider import RenderAuthError
 from app.services.render_queue import RenderQueue
 from app.services.storage import ensure_min_free_disk
+from app.services.test_strip import test_strip_variant_key as test_strip_variant_key
+from app.services.vault_import import natural_sort_key as _natural_sort_key
 
 logger = logging.getLogger("app.background_jobs")
-
-_NATURAL_TOKEN_RE = re.compile(r"(\d+)")
-
-
-def _natural_sort_key(text: str) -> list[int | str]:
-    return [int(tok) if tok.isdigit() else tok.lower() for tok in _NATURAL_TOKEN_RE.split(text)]
-
-
-def test_strip_variant_key(params: DarkroomParams) -> str:
-    norm = params.normalized()
-    ev_tenths = round(norm.exposure_ev * 10)
-    ev_slug = f"ev{'p' if ev_tenths >= 0 else 'm'}{abs(ev_tenths)}"
-    ae_slug = "ae2" if norm.auto_exposure else "ae0"
-    return (
-        f"{norm.stock}__{norm.exposure_rating}__{norm.process_mode}"
-        f"__{ev_slug}__{norm.lens_filter.diffusion}__{norm.lens_filter.color_temp}__{ae_slug}"
-    )
 
 
 def serialize_background_job(job: BackgroundJob) -> BackgroundJobRecord:
@@ -390,27 +374,16 @@ class BackgroundJobManager:
             )
         self.render_queue.ensure_dispatch_allowed(db)
 
-        base_params = DarkroomParams.model_validate(json.loads(frame.params_json))
-        strip_dir = self.settings.rolls_dir / roll.slug / "test_strips" / frame.id
+        from app.services.test_strip import plan_test_strip
 
-        seen_keys: set[str] = set()
-        plan: list[tuple[str, DarkroomParams, str, Path, bool]] = []
-        for item in items:
-            norm = base_params.model_copy(
-                update={
-                    "stock": item.stock,
-                    "exposure_rating": item.exposure_rating,
-                    "process_mode": item.process_mode,
-                    "auto_exposure": bool(roll.auto_exposure),
-                }
-            ).normalized()
-            vkey = test_strip_variant_key(norm)
-            if vkey in seen_keys:
-                continue
-            seen_keys.add(vkey)
-            out_path = strip_dir / f"{vkey}.jpg"
-            is_cached = out_path.is_file() and out_path.stat().st_size > 0
-            plan.append((item.tier, norm, vkey, out_path, is_cached))
+        base_params = DarkroomParams.model_validate(json.loads(frame.params_json))
+        plan = plan_test_strip(
+            settings=self.settings,
+            roll=roll,
+            frame=frame,
+            base_params=base_params,
+            items=list(items),
+        )
 
         missing = [entry for entry in plan if not entry[4]]
         if not missing:
@@ -502,113 +475,40 @@ class BackgroundJobManager:
                 job.status = "running"
                 db.commit()
 
-            sem = self.render_queue._semaphore or asyncio.Semaphore(
-                max(1, self.settings.modal_max_concurrency)
+            from app.services.test_strip import (
+                persist_test_strip_results,
+                render_missing_strip_variants,
             )
-            done_count = 0
-            rendered_results: dict[str, tuple[str, object]] = {}
 
-            async def _render_variant(
-                norm_params: DarkroomParams, vkey: str
-            ) -> tuple[str, str, object]:
-                nonlocal done_count
-                render_job_id = f"strip-{uuid4().hex[:10]}"
-                async with sem:
-                    res = await self.render_queue.provider.render(
-                        job_id=render_job_id,
-                        dng_path=raw_path,
-                        params=norm_params,
-                        output_mode="contact",
-                        dng_sha256=frame_sha256,
-                    )
-                done_count += 1
+            def _on_progress(done_count: int) -> None:
                 with self.session_factory() as db:
                     jrow = db.get(BackgroundJob, job_id)
                     if jrow is not None:
                         jrow.progress_done = done_count
                         db.commit()
-                return vkey, render_job_id, res
 
-            outcomes = await asyncio.gather(
-                *[_render_variant(entry[1], entry[2]) for entry in missing]
+            rendered_results = await render_missing_strip_variants(
+                render_queue=self.render_queue,
+                raw_path=raw_path,
+                frame_sha256=frame_sha256,
+                missing=missing,
+                on_variant_done=_on_progress,
             )
-            for vkey, render_job_id, res in outcomes:
-                rendered_results[vkey] = (render_job_id, res)
-
-            batch_size = max(1, len(missing))
-            variants: list[TestStripVariantResult] = []
-            out_w, out_h = 1200, 800
 
             with self.session_factory() as db:
-                for tier, norm, vkey, out_path, is_cached in plan:
-                    compute_s = 0.0
-                    if not is_cached:
-                        render_job_id, res_obj = rendered_results[vkey]
-
-                        def _write_strip_file(
-                            dest: Path = out_path,
-                            data: bytes = res_obj.jpeg_bytes,  # type: ignore[attr-defined]
-                        ) -> None:
-                            dest.parent.mkdir(parents=True, exist_ok=True)
-                            tmp = dest.with_name(f".tmp_{dest.name}")
-                            tmp.write_bytes(data)
-                            tmp.replace(dest)
-
-                        await asyncio.to_thread(_write_strip_file)
-                        out_w = int(getattr(res_obj, "width", 1200)) or 1200
-                        out_h = int(getattr(res_obj, "height", 800)) or 800
-                        raw_compute_s = float(getattr(res_obj, "compute_seconds", 0.0))
-                        compute_s = round(raw_compute_s, 3)
-                        hw = str(getattr(res_obj, "hardware_profile", "gpu_t4_cuda"))
-                        cold_s = float(getattr(res_obj, "cold_start_seconds", 0.0))
-                        est_cost = estimate_job_cost_usd(
-                            hw,
-                            compute_seconds=raw_compute_s,
-                            cold_start_seconds=cold_s,
-                            scaledown_seconds=float(self.settings.modal_scaledown_window_seconds),
-                            batch_size=batch_size,
-                        )
-                        record_ledger_entry(
-                            db,
-                            job_id=render_job_id,
-                            frame_id=frame_id,
-                            output_mode="contact",
-                            hardware_profile=hw,
-                            compute_seconds=raw_compute_s,
-                            cold_start_seconds=cold_s,
-                            estimated_cost_usd=est_cost,
-                        )
-                    else:
-                        def _read_dims(path: Path = out_path) -> tuple[int, int]:
-                            with Image.open(path) as im:
-                                return im.size
-
-                        with contextlib.suppress(Exception):
-                            out_w, out_h = await asyncio.to_thread(_read_dims)
-
-                    variants.append(
-                        TestStripVariantResult(
-                            tier=tier,
-                            stock=norm.stock,
-                            exposure_rating=norm.exposure_rating,
-                            process_mode=norm.process_mode,
-                            variant_key=vkey,
-                            image_url=f"/api/v1/frames/{frame_id}/test-strip/{vkey}",
-                            cached=is_cached,
-                            compute_seconds=compute_s,
-                        )
-                    )
-
+                output = await persist_test_strip_results(
+                    db=db,
+                    settings=self.settings,
+                    frame_id=frame_id,
+                    frame_number=frame_number,
+                    plan=plan,
+                    rendered_results=rendered_results,
+                    missing_count=len(missing),
+                )
                 if self.push_service is not None:
                     self.push_service.maybe_notify_budget_alerts(db)
 
-                resp = TestStripResponse(
-                    frame_id=frame_id,
-                    frame_number=frame_number,
-                    width=out_w,
-                    height=out_h,
-                    variants=variants,
-                )
+                resp = output.response
                 job = db.get(BackgroundJob, job_id)
                 if job is not None:
                     job.status = "succeeded"
@@ -625,8 +525,8 @@ class BackgroundJobManager:
                         roll_title=roll_title,
                         frame_id=frame_id,
                         frame_number=frame_number,
-                        variant_count=len(variants),
-                        stock_ids=[v.stock for v in variants],
+                        variant_count=len(resp.variants),
+                        stock_ids=[v.stock for v in resp.variants],
                     ),
                 )
         except RenderAuthError as exc:

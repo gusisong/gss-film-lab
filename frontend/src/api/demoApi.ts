@@ -226,7 +226,7 @@ export class DemoFilmLabApi implements FilmLabApi {
         params,
         status,
         render_generation: 2,
-        border_35mm_status: status === "print_ready" || status === "print_dirty" ? "ready" : "none",
+        border_35mm_status: "none",
         latent_url: assets.latentUrl,
         latent_thumb_url: assets.latentThumbUrl,
         contact_url: assets.contactUrl,
@@ -272,7 +272,7 @@ export class DemoFilmLabApi implements FilmLabApi {
         params,
         status: idx < 3 ? "print_ready" : "contact_ready",
         render_generation: 1,
-        border_35mm_status: idx < 3 ? "ready" : "none",
+        border_35mm_status: "none",
         latent_url: assets.latentUrl,
         latent_thumb_url: assets.latentThumbUrl,
         contact_url: assets.contactUrl,
@@ -422,7 +422,7 @@ export class DemoFilmLabApi implements FilmLabApi {
           params,
           status: isPrint ? "print_ready" : "contact_ready",
           render_generation: 1,
-          border_35mm_status: isPrint ? "ready" : "none",
+          border_35mm_status: "none",
           latent_url: assets.latentUrl,
           latent_thumb_url: assets.latentThumbUrl,
           contact_url: assets.contactUrl,
@@ -874,7 +874,7 @@ export class DemoFilmLabApi implements FilmLabApi {
   async applyRollStock(
     rollId: string,
     stock: StockId,
-    scope: "all" | "unprinted",
+    _scope: "all",
     opts?: Omit<DevelopRollOptions, "stock">
   ): Promise<RollDetail> {
     this.assertNotHalted();
@@ -901,7 +901,6 @@ export class DemoFilmLabApi implements FilmLabApi {
     await wait(500);
 
     for (const f of roll.frames) {
-      if (scope === "unprinted" && f.status === "print_ready") continue;
       f.params = normalizeDarkroomParams({
         stock,
         exposure_rating: nextRating,
@@ -1100,89 +1099,6 @@ export class DemoFilmLabApi implements FilmLabApi {
       asset_url: null,
       edition,
     };
-  }
-
-  async simulateUploadDng(
-    rollId: string,
-    rejectAsJpg = false,
-    overrideFilename?: string
-  ): Promise<RollDetail> {
-    await wait(240);
-    if (rejectAsJpg) {
-      throw new Error(
-        "HTTP 422 Unprocessable Entity: 缺少 DNGVersion (0xC612) 标签且尺寸为 5952×3968 机内 JPG，已坚决拦截。"
-      );
-    }
-    let roll = this.rolls.find((r) => r.id === rollId);
-    if (!roll) throw new Error("Roll not found");
-    if (roll.raw_purged) throw new Error("HTTP 409 Conflict: 原片已清理，不可继续导入 DNG。");
-
-    if (roll.frames.length >= 36) {
-      const overflowTitle = `${roll.title.replace(/\s+#\d+$/, "")} #2`;
-      let overflow = this.rolls.find((r) => r.title === overflowTitle);
-      if (!overflow) {
-        overflow = {
-          id: `${roll.id}-2`,
-          slug: `${roll.slug}-2`,
-          title: overflowTitle,
-          default_stock: roll.default_stock,
-          stock_locked: roll.stock_locked,
-          exposure_rating: roll.exposure_rating,
-          process_mode: roll.process_mode,
-          auto_exposure: roll.auto_exposure,
-          auto_created: true,
-          raw_purged: false,
-          created_at: new Date().toISOString(),
-          frames: [],
-        };
-        this.rolls.unshift(overflow);
-      }
-      roll = overflow;
-    }
-
-    const maxIdx = roll.frames.reduce((m, f) => Math.max(m, f.frame_index), 0);
-    const nextIdx = maxIdx + 1;
-    const frameNumber = `${String(nextIdx).padStart(2, "0")}A`;
-    const scene = SCENES[nextIdx % SCENES.length];
-    const params: DarkroomParams = normalizeDarkroomParams({
-      stock: roll.default_stock,
-      exposure_rating: "box",
-      process_mode: "normal",
-      lens_filter: { diffusion: "none", color_temp: "none" },
-      exposure_ev: 0.0,
-    });
-    const assets = renderFrameAssets(scene, params, 5976, 3992, true);
-    roll.frames.push({
-      id: `fr-up-${Date.now().toString(36)}-${nextIdx}`,
-      roll_id: roll.id,
-      frame_index: nextIdx,
-      frame_number: frameNumber,
-      original_filename: overrideFilename ?? `L100${1030 + nextIdx}.DNG`,
-      camera_model: "Leica M10",
-      lens_model: "Summicron-M 35mm f/2 ASPH.",
-      lens_code_6bit: "11879",
-      shutter_speed: "1/500s",
-      aperture: "f/2",
-      iso: 200,
-      captured_at: new Date().toISOString().slice(0, 19).replace("T", " "),
-      width: 5976,
-      height: 3992,
-      selected_for_print: true,
-      params,
-      status: "latent_ready",
-      render_generation: 1,
-      border_35mm_status: "none",
-      latent_url: assets.latentUrl,
-      latent_thumb_url: assets.latentThumbUrl,
-      contact_url: null,
-      contact_thumb_url: null,
-      print_url: null,
-      print_dirty: false,
-      last_compute_seconds: null,
-      last_error: null,
-      scene,
-    });
-    return this.toDetail(roll);
   }
 
   async getArchiveStats(): Promise<ArchiveStatsResponse> {

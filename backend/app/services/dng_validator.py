@@ -96,51 +96,75 @@ class RawFileInspection:
 def _read_tag_value(
     data: bytes, endian: str, tag_type: int, count: int, value_offset_bytes: bytes
 ) -> Any:
-    unit_size = _TYPE_SIZES.get(tag_type, 1)
-    total_bytes = unit_size * count
-    if total_bytes <= 4:
-        raw = value_offset_bytes[:total_bytes]
-    else:
-        offset = struct.unpack(f"{endian}I", value_offset_bytes)[0]
-        if offset + total_bytes > len(data):
-            return None
-        raw = data[offset : offset + total_bytes]
-
-    if tag_type == 2:  # ASCII
-        return raw.split(b"\x00", 1)[0].decode("utf-8", errors="replace").strip()
-    if tag_type == 1:  # BYTE
-        return list(raw)
-    if tag_type == 3:  # SHORT
-        fmt = f"{endian}{count}H"
-        vals = struct.unpack(fmt, raw)
-        return vals[0] if count == 1 else list(vals)
-    if tag_type == 4:  # LONG
-        fmt = f"{endian}{count}I"
-        vals = struct.unpack(fmt, raw)
-        return vals[0] if count == 1 else list(vals)
-    if tag_type == 5 and len(raw) >= 8:  # RATIONAL
-        num, den = struct.unpack(f"{endian}2I", raw[:8])
-        return (num, den)
-    return raw
+    return _read_tag_value_fp(
+        io.BytesIO(data), len(data), endian, tag_type, count, value_offset_bytes
+    )
 
 
 def _parse_ifd(data: bytes, endian: str, offset: int) -> tuple[dict[int, Any], int]:
-    if offset <= 0 or offset + 2 > len(data):
-        return {}, 0
-    num_entries = struct.unpack(f"{endian}H", data[offset : offset + 2])[0]
-    tags: dict[int, Any] = {}
-    pos = offset + 2
+    return _parse_ifd_fp(io.BytesIO(data), len(data), endian, offset, restrict_tags=False)
+
+
+_TAG_AS_SHOT_NEUTRAL = 0xC628
+_TAG_AS_SHOT_WHITE_XY = 0xC629
+
+
+def estimate_as_shot_kelvin_from_file(dng_path: Path) -> float | None:
+    """Estimate scene As-Shot Kelvin from TIFF IFD0 header tags (<= 64 KiB, zero RAW decode)."""
+    try:
+        with dng_path.open("rb") as fh:
+            head = fh.read(65536)
+    except OSError:
+        return None
+    if len(head) < 16:
+        return None
+    magic = head[:4]
+    if magic == b"II\x2a\x00":
+        endian = "<"
+    elif magic == b"MM\x00\x2a":
+        endian = ">"
+    else:
+        return None
+
+    ifd0_off = struct.unpack(f"{endian}I", head[4:8])[0]
+    if ifd0_off <= 0 or ifd0_off + 2 > len(head):
+        return None
+    num_entries = struct.unpack(f"{endian}H", head[ifd0_off : ifd0_off + 2])[0]
+    pos = ifd0_off + 2
     for _ in range(num_entries):
-        if pos + 12 > len(data):
+        if pos + 12 > len(head):
             break
-        entry = data[pos : pos + 12]
-        tag_id, tag_type, count = struct.unpack(f"{endian}HHI", entry[:8])
-        tags[tag_id] = _read_tag_value(data, endian, tag_type, count, entry[8:12])
+        tag_id, tag_type, count, val_off = struct.unpack(
+            f"{endian}HHII", head[pos : pos + 12]
+        )
         pos += 12
-    next_ifd = 0
-    if pos + 4 <= len(data):
-        next_ifd = struct.unpack(f"{endian}I", data[pos : pos + 4])[0]
-    return tags, next_ifd
+        if (
+            tag_id == _TAG_AS_SHOT_NEUTRAL
+            and tag_type == 5
+            and count == 3
+            and val_off + 24 <= len(head)
+        ):
+            vals = struct.unpack(f"{endian}6I", head[val_off : val_off + 24])
+            r_n = vals[0] / vals[1] if vals[1] else 0.0
+            b_n = vals[4] / vals[5] if vals[5] else 0.0
+            if r_n > 0.0 and b_n > 0.0:
+                rb_ratio = b_n / r_n
+                est = 5500.0 * (rb_ratio**0.85)
+                return round(max(2200.0, min(12000.0, est)), 0)
+        elif (
+            tag_id == _TAG_AS_SHOT_WHITE_XY
+            and tag_type == 5
+            and count == 2
+            and val_off + 16 <= len(head)
+        ):
+            vals = struct.unpack(f"{endian}4I", head[val_off : val_off + 16])
+            x = vals[0] / vals[1] if vals[1] else 0.0
+            y = vals[2] / vals[3] if vals[3] else 0.0
+            if 0.15 < x < 0.65 and 0.15 < y < 0.65:
+                n = (x - 0.3320) / (0.1858 - y)
+                cct = 449.0 * (n**3) + 3525.0 * (n**2) + 6823.3 * n + 5520.33
+                return round(max(2200.0, min(12000.0, cct)), 0)
+    return None
 
 
 def _format_shutter(val: Any) -> str:
@@ -262,7 +286,12 @@ _FAST_PARSE_TAGS: frozenset[int] = frozenset(
 
 
 def _parse_ifd_fp(
-    fp: BinaryIO, file_size: int, endian: str, offset: int
+    fp: BinaryIO,
+    file_size: int,
+    endian: str,
+    offset: int,
+    *,
+    restrict_tags: bool = True,
 ) -> tuple[dict[int, Any], int]:
     if offset <= 0 or offset + 2 > file_size:
         return {}, 0
@@ -283,7 +312,7 @@ def _parse_ifd_fp(
     for i in range(num_entries):
         entry = entries_bytes[i * 12 : (i + 1) * 12]
         tag_id, tag_type, count = struct.unpack(f"{endian}HHI", entry[:8])
-        if tag_id not in _FAST_PARSE_TAGS:
+        if restrict_tags and tag_id not in _FAST_PARSE_TAGS:
             continue
         tags[tag_id] = _read_tag_value_fp(fp, file_size, endian, tag_type, count, entry[8:12])
     return tags, next_ifd

@@ -592,7 +592,7 @@ export function App() {
   const handleApplyRollStockById = async (
     rollId: string,
     stock: StockId,
-    scope: "all" | "unprinted",
+    scope: "all",
     opts?: { exposure_rating?: ExposureRating; process_mode?: ProcessMode; auto_exposure?: boolean }
   ) => {
     const epoch = navigationEpochRef.current;
@@ -668,7 +668,7 @@ export function App() {
 
   const handleApplyRollStock = async (
     stock: StockId,
-    scope: "all" | "unprinted",
+    scope: "all",
     opts?: { exposure_rating?: ExposureRating; process_mode?: ProcessMode; auto_exposure?: boolean }
   ) => {
     if (!activeRoll) return;
