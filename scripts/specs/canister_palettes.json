@@ -798,6 +798,266 @@
       "palette_status": "verified",
       "ref_photo_path": null,
       "notes": "Blank satin matte-black 35mm canister without printed label or protruding film leader (ADR-040)"
+    },
+    {
+      "stock_id": "fuji_provia_400x",
+      "brand_text": "FUJIFILM",
+      "model_text": "PROVIA 400X",
+      "process_group": "E-6",
+      "process_label": "E-6",
+      "emulsion_code": "RXP",
+      "layout_style": "vertical_split_band",
+      "primary_color": {
+        "name": "deep pine green",
+        "hex": "#297448"
+      },
+      "secondary_color": {
+        "name": "deep prussian indigo",
+        "hex": "#23346E"
+      },
+      "accent_color": {
+        "name": "cool silver cream",
+        "hex": "#D8D6CE"
+      },
+      "text_color": "#EDE6D6",
+      "has_leader": false,
+      "palette_status": "verified",
+      "ref_photo_path": null,
+      "notes": "Stage 3C promoted from donor shell; discontinued 2013 high-speed E-6 slide"
+    },
+    {
+      "stock_id": "fuji_velvia_100f",
+      "brand_text": "FUJIFILM",
+      "model_text": "VELVIA 100F",
+      "process_group": "E-6",
+      "process_label": "E-6",
+      "emulsion_code": "RVP 100F",
+      "layout_style": "framed_center_band",
+      "primary_color": {
+        "name": "deep pine green",
+        "hex": "#0E7C41"
+      },
+      "secondary_color": {
+        "name": "rich magenta plum",
+        "hex": "#8E2A58"
+      },
+      "accent_color": {
+        "name": "archival cream stripe",
+        "hex": "#E8E1CF"
+      },
+      "text_color": "#EDE6D6",
+      "has_leader": false,
+      "palette_status": "verified",
+      "ref_photo_path": null,
+      "notes": "Stage 3C addition; faithful neutral-balance Velvia E-6 slide"
+    },
+    {
+      "stock_id": "fuji_astia_100f",
+      "brand_text": "FUJIFILM",
+      "model_text": "ASTIA 100F",
+      "process_group": "E-6",
+      "process_label": "E-6",
+      "emulsion_code": "RAP 100F",
+      "layout_style": "vertical_split_band",
+      "primary_color": {
+        "name": "muted pine green",
+        "hex": "#2D7850"
+      },
+      "secondary_color": {
+        "name": "dusty mauve plum",
+        "hex": "#6E4A68"
+      },
+      "accent_color": {
+        "name": "archival cream stripe",
+        "hex": "#E8E1CF"
+      },
+      "text_color": "#EDE6D6",
+      "has_leader": false,
+      "palette_status": "verified",
+      "ref_photo_path": null,
+      "notes": "Stage 3C promoted from donor shell; soft portrait E-6 slide"
+    },
+    {
+      "stock_id": "kodak_kodachrome_64",
+      "brand_text": "KODAK",
+      "model_text": "KODACHROME 64",
+      "process_group": "E-6",
+      "process_label": "K-14",
+      "emulsion_code": "KR 64",
+      "layout_style": "three_band_horizontal",
+      "primary_color": {
+        "name": "vintage deep crimson",
+        "hex": "#9E2626"
+      },
+      "secondary_color": {
+        "name": "warm kodachrome gold",
+        "hex": "#D89A24"
+      },
+      "accent_color": {
+        "name": "archival cream white",
+        "hex": "#ECE4D2"
+      },
+      "text_color": "#1A1B1E",
+      "has_leader": false,
+      "palette_status": "verified",
+      "ref_photo_path": null,
+      "notes": "Stage 3C promoted from donor shell; iconic K-14 slide grouped in E-6 drawer"
+    },
+    {
+      "stock_id": "kodak_portra_400nc",
+      "brand_text": "KODAK",
+      "model_text": "PORTRA 400NC",
+      "process_group": "C-41",
+      "process_label": "C-41",
+      "emulsion_code": "400NC",
+      "layout_style": "vertical_split_band",
+      "primary_color": {
+        "name": "muted amber sand",
+        "hex": "#C99346"
+      },
+      "secondary_color": {
+        "name": "archival cream white",
+        "hex": "#EDE6D6"
+      },
+      "accent_color": {
+        "name": "deep charcoal black",
+        "hex": "#1D1E21"
+      },
+      "text_color": "#1A1B1E",
+      "has_leader": false,
+      "palette_status": "verified",
+      "ref_photo_path": null,
+      "notes": "Stage 3C addition; Natural Color predecessor to modern Portra 400"
+    },
+    {
+      "stock_id": "kodak_portra_400vc",
+      "brand_text": "KODAK",
+      "model_text": "PORTRA 400VC",
+      "process_group": "C-41",
+      "process_label": "C-41",
+      "emulsion_code": "400VC",
+      "layout_style": "vertical_split_band",
+      "primary_color": {
+        "name": "vivid terracotta orange",
+        "hex": "#CF6E2E"
+      },
+      "secondary_color": {
+        "name": "warm golden amber",
+        "hex": "#E2A634"
+      },
+      "accent_color": {
+        "name": "deep charcoal black",
+        "hex": "#1D1E21"
+      },
+      "text_color": "#1A1B1E",
+      "has_leader": false,
+      "palette_status": "verified",
+      "ref_photo_path": null,
+      "notes": "Stage 3C addition; Vivid Color predecessor to modern Portra 400"
+    },
+    {
+      "stock_id": "kodak_kodacolor_100",
+      "brand_text": "KODAK",
+      "model_text": "KODACOLOR 100",
+      "process_group": "C-41",
+      "process_label": "C-41",
+      "emulsion_code": null,
+      "layout_style": "three_band_horizontal",
+      "primary_color": {
+        "name": "warm kodak amber",
+        "hex": "#E8A824"
+      },
+      "secondary_color": {
+        "name": "matte charcoal black",
+        "hex": "#1B1B1D"
+      },
+      "accent_color": {
+        "name": "classic crimson red",
+        "hex": "#C92A2A"
+      },
+      "text_color": "#EDE6D6",
+      "has_leader": false,
+      "palette_status": "verified",
+      "ref_photo_path": null,
+      "notes": "Stage 3C addition; 2025 Eastman Kodak consumer daylight ISO 100"
+    },
+    {
+      "stock_id": "fuji_pro_160ns",
+      "brand_text": "FUJIFILM",
+      "model_text": "PRO 160NS",
+      "process_group": "C-41",
+      "process_label": "C-41",
+      "emulsion_code": null,
+      "layout_style": "framed_center_band",
+      "primary_color": {
+        "name": "vintage burgundy plum",
+        "hex": "#6B4A6E"
+      },
+      "secondary_color": {
+        "name": "archival off-white",
+        "hex": "#ECE9E2"
+      },
+      "accent_color": {
+        "name": "classic fuji green",
+        "hex": "#247C4B"
+      },
+      "text_color": "#1A1B1E",
+      "has_leader": false,
+      "palette_status": "verified",
+      "ref_photo_path": null,
+      "notes": "Stage 3C addition; ultra-fine portrait C-41 discontinued 2021"
+    },
+    {
+      "stock_id": "fuji_reala_ace",
+      "brand_text": "FUJIFILM",
+      "model_text": "REALA ACE 100",
+      "process_group": "C-41",
+      "process_label": "C-41",
+      "emulsion_code": "CS",
+      "layout_style": "solid_with_accent_stripe",
+      "primary_color": {
+        "name": "teal emerald green",
+        "hex": "#2E8B6E"
+      },
+      "secondary_color": {
+        "name": "archival ivory white",
+        "hex": "#ECE7DA"
+      },
+      "accent_color": {
+        "name": "warm amber gold",
+        "hex": "#D49B2A"
+      },
+      "text_color": "#EDE6D6",
+      "has_leader": false,
+      "palette_status": "verified",
+      "ref_photo_path": null,
+      "notes": "Stage 3C addition; fourth-color-layer classic from JP datasheet 013Ai158A"
+    },
+    {
+      "stock_id": "fuji_superia_1600",
+      "brand_text": "FUJIFILM",
+      "model_text": "SUPERIA 1600",
+      "process_group": "C-41",
+      "process_label": "C-41",
+      "emulsion_code": "CU",
+      "layout_style": "vertical_split_band",
+      "primary_color": {
+        "name": "deep emerald green",
+        "hex": "#246E54"
+      },
+      "secondary_color": {
+        "name": "deep charcoal slate",
+        "hex": "#22252A"
+      },
+      "accent_color": {
+        "name": "vintage crimson stripe",
+        "hex": "#B43634"
+      },
+      "text_color": "#EDE6D6",
+      "has_leader": false,
+      "palette_status": "verified",
+      "ref_photo_path": null,
+      "notes": "Stage 3C addition; iconic ISO 1600 low-light C-41 discontinued 2017"
     }
   ]
 }

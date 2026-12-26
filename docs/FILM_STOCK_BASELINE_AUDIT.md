@@ -1,20 +1,20 @@
-# GSS Film Lab — 在编胶卷物理基线审计与标定归档（现行 **29 款** · `v0.16.0`）
+# GSS Film Lab — 在编胶卷物理基线审计与标定归档（现行 **39 款** · `v0.17.0`）
 
-> **现行生效基线（SSOT）**：**`house_calibration.json = 0.16.0-velvia100-cinestill50d`** · **`WORKER_VERSION = 0.12.0`** · **`shared/stock_catalog.json`（29 + 1 款）**。
-> **阅读提示**：以下 **§0 现行速查**反映当前生产真实参数；**§1–§14** 为从 Stage 2F 27 款起始审计到 Stage 2R 的完整不可变标定历史记录。
+> **现行生效基线（SSOT）**：**`house_calibration.json = 0.17.0-stage3c-39stocks`** · **`WORKER_VERSION = 0.13.0`** · **`shared/stock_catalog.json`（39 + 1 款）**。
+> **阅读提示**：以下 **§0 现行速查**反映当前生产真实参数；**§1–§16** 为从 Stage 2F 27 款起始审计到 Stage 3C 的完整不可变标定历史记录。
 > **上游锁定版本**：`noahhaasis/negs` commit `91bf26d8420ce77f8a6cd957af82519fdc088b91`（快照见 [`references/negs_91bf26d8_baseline_snapshot.json`](./references/negs_91bf26d8_baseline_snapshot.json)）。
 
 ---
 
-## 0. 现行 29 款生效参数速查（`v0.16.0`）
+## 0. 现行 39 款生效参数速查（`v0.17.0`）
 
-* **入口曝光与 `EI` 规则（`ADR-037` / `ADR-038`）**：
-  * `AUTO METER = ON`（新卷默认）：全 29 卷统一 `ae_prep_exposure_ev = +0.45 EV`，跳过分卷 offset；
-  * `AUTO METER = OFF`（历史旧卷）：负片 `+0.85 EV`（富士 C-41 `+1.00 EV`，`500T/200T` `+1.10 EV`），E-6 `+0.95 EV`；
+* **入口曝光与 `EI` 规则（`ADR-037` / `ADR-038` / `ADR-048`）**：
+  * `AUTO METER = ON`（新卷默认）：全 39 卷统一 `ae_prep_exposure_ev = +0.45 EV`，跳过分卷 offset；
+  * `AUTO METER = OFF`（历史旧卷）：负片 `+0.85 EV`（富士 C-41 6 卷 `+1.00 EV`，`500T/200T` `+1.10 EV`），E-6 / K-14 `+0.95 EV`；
   * 全局 `exposure_rating_print_lift_ev = 0.0`（纯暗部趾部/肩部高光柔压）。
-* **白平衡分治（`ADR-038`）**：仅 `cinestill_800t`、`kodak_vision3_500t`、`kodak_vision3_200t` 默认 `2850K tungsten`，其余 26 卷维持 `as_shot`。
-* **相纸配对**：E-6（4 卷）`SCAN_FILM`；富士 C-41（3 卷）`fujifilm_crystal_archive_typeii`；`Vision3 50D / 250D` `kodak_2383`；其余 C-41、`CineStill 50D/400D/800T`、`Vision3 200T/500T` 统一 `kodak_portra_endura`（三款 T 卷开启 `black_correction=true`）；B&W（7 卷）`ilford_mgrc_deluxe_grade2`。
-* **颗粒、散射与光晕**：全局 `scatter_amount = 0.30`、`grain.blur = 0.89`、`mult_usm_amount = 1.5`、`scanner.unsharp_mask = [0.7, 0.45]`；背反射光晕白名单：`cinestill_50d / 400d / 800t`、`harman_phoenix_200`、`kodak_aerocolor_iv_2460`（`800T` 采用 `red_rich` 纯红光晕）；`print` `CNR = 65.0` 仅对非对称电影卷开启，其余 22 卷 `0.0`（`contact` 全系 `0.0`）。
+* **白平衡分治（`ADR-038`）**：仅 `cinestill_800t`、`kodak_vision3_500t`、`kodak_vision3_200t` 默认 `2850K tungsten`，其余 36 卷维持 `as_shot`。
+* **相纸配对**：E-6 / K-14（8 卷）`SCAN_FILM`；富士 C-41（6 卷）`fujifilm_crystal_archive_typeii`；`Vision3 50D / 250D` `kodak_2383`；其余 C-41、`CineStill 50D/400D/800T`、`Vision3 200T/500T` 统一 `kodak_portra_endura`（三款 T 卷开启 `black_correction=true`）；B&W（7 卷）`ilford_mgrc_deluxe_grade2`。
+* **颗粒、散射与光晕**：全局 `scatter_amount = 0.30`、`grain.blur = 0.89`、`mult_usm_amount = 1.5`、`scanner.unsharp_mask = [0.7, 0.45]`；背反射光晕白名单：`cinestill_50d / 400d / 800t`、`harman_phoenix_200`、`kodak_aerocolor_iv_2460`（`800T` 采用 `red_rich` 纯红光晕）；`print` `CNR = 65.0` 仅对 7 款非对称电影卷开启，其余 32 卷 `0.0`（`contact` 全系 `0.0`）。
 
 ---
 
@@ -310,3 +310,25 @@
 * **`fuji_velvia_100`（E-6 · 第 4 款反转片）**：上游 `fujifilm_velvia_100`，遵循 `SCAN_FILM` D50 灯箱与 `+0.95 EV`（AE=OFF）/ `+0.45 EV`（AE=ON）统一基线；同步作为第 20 枚现役复用原壳激活。
 * **`cinestill_50d`（CINE / C-41 · 第 7 款电影/去碳层卷）**：上游 `kodak_vision3_50d`，配对 `kodak_portra_endura`、`as_shot` 日光 WB，并加入背反射红光晕白名单（无 Remjet 碳层）。
 * **锁定配置版本**：`house_calibration.json` **`0.16.0-velvia100-cinestill50d`** · `WORKER_VERSION = 0.12.0`（SSOT 注册于 `shared/stock_catalog.json`）。
+
+---
+
+## 16. Stage 3C 新增 10 款高可信胶卷（`29 → 39` 款，`ADR-048`，2026-12-26）
+
+* **筛选标准**：扩展至 `2010+` 停产历史热门经典卷及传奇 `Kodachrome 64`，仅收录 `noahhaasis/negs`（`91bf26d8`）中官方手册/原生实测高可信 Profile（剔除 `approximate: true` 的 `fujifilm_superia_200` 与 `lomography_color_100`）。
+* **新增 10 款参数总表（严格继承 `v0.16.0` 基线）**：
+
+| `stock_id` | 工艺 | 冲印相纸 / 模式 | `AE=OFF` offset | `negs` 官方 RMS | 光晕 / `CNR` |
+| :--- | :-: | :--- | :-: | :---: | :-: |
+| `kodak_kodacolor_100` | C-41 | `kodak_portra_endura` | `0.00 EV` | `[5.0, 5.0, 5.0]` | `0.0` / `0.0` |
+| `kodak_portra_400nc` | C-41 | `kodak_portra_endura` | `0.00 EV` | `[4.5, 4.5, 4.5]` | `0.0` / `0.0` |
+| `kodak_portra_400vc` | C-41 | `kodak_portra_endura` | `0.00 EV` | `[4.5, 4.5, 4.5]` | `0.0` / `0.0` |
+| `fuji_reala_ace` | C-41 | `fujifilm_crystal_archive_typeii` | `+0.15 EV` | `[4.0, 4.0, 4.0]` | `0.0` / `0.0` |
+| `fuji_pro_160ns` | C-41 | `fujifilm_crystal_archive_typeii` | `+0.15 EV` | `[3.0, 3.0, 3.0]` | `0.0` / `0.0` |
+| `fuji_superia_1600` | C-41 | `fujifilm_crystal_archive_typeii` | `+0.15 EV` | `[7.0, 7.0, 7.0]` | `0.0` / `0.0` |
+| `fuji_astia_100f` | E-6 | `SCAN_FILM` | `0.00 EV` | `[7.0, 7.0, 7.0]` | `0.0` / `0.0` |
+| `fuji_provia_400x` | E-6 | `SCAN_FILM` | `0.00 EV` | `[11.0, 11.0, 11.0]` | `0.0` / `0.0` |
+| `fuji_velvia_100f` | E-6 | `SCAN_FILM` | `0.00 EV` | `[8.0, 8.0, 8.0]` | `0.0` / `0.0` |
+| `kodak_kodachrome_64` | K-14 | `SCAN_FILM` | `0.00 EV` | `[10.0, 10.0, 10.0]` | `0.0` / `0.0` |
+
+* **锁定配置版本**：`house_calibration.json` **`0.17.0-stage3c-39stocks`** · `WORKER_VERSION = 0.13.0`（SSOT 注册于 `shared/stock_catalog.json` 与 `shared/film_rebate_specs.json` v2.0.0）。

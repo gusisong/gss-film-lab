@@ -37,23 +37,22 @@ def test_catalog_and_dynamic_bonus_discovery(tmp_path: Path, test_settings: Sett
     assert "cinestill_50d" not in RESPOOLED_STOCK_IDS
     assert "cinestill_400d" not in RESPOOLED_STOCK_IDS
     assert "cinestill_800t" not in RESPOOLED_STOCK_IDS
-    assert len(DONOR_SHELL_CATALOG) == 40
+    assert len(DONOR_SHELL_CATALOG) == 50
 
     active = discover_available_shell_ids(test_settings)
     base_active_count = sum(1 for s in DONOR_SHELL_CATALOG.values() if not s.is_bonus_asset)
-    assert base_active_count == 20
-    # 8 bonus donor shells are shipped on disk under frontend/public/canisters/shells/
-    assert len(active) == 28
+    assert base_active_count == 30
+    # 19 bonus donor shells are shipped on disk under frontend/public/canisters/shells/
+    assert len(active) == 49
 
-    # Place one still-pending normalized bonus shell file under frontend_dist_dir/canisters/shells/
+    # Place the 1 still-pending normalized bonus shell file under frontend_dist_dir/canisters/shells/
     shells_dir = tmp_path / "dist" / "canisters" / "shells"
     shells_dir.mkdir(parents=True)
     (shells_dir / "konica_centuria_200.webp").write_bytes(b"RIFFfake")
     test_settings.frontend_dist_dir = tmp_path / "dist"
     updated = discover_available_shell_ids(test_settings)
     assert "konica_centuria_200" in updated
-    assert "kodak_proimage_100" not in updated
-    assert len(updated) == 29
+    assert len(updated) == 50
 
 
 def test_draw_distribution_iso_and_mix() -> None:
@@ -157,8 +156,8 @@ def test_respooled_peel_lifecycle_and_anti_farming(client: TestClient) -> None:
     stats = client.get("/api/v1/stats/shells")
     assert stats.status_code == 200
     sdata = stats.json()
-    assert sdata["total_available_shells"] == 28
-    assert sdata["pending_bonus_shells"] == 12
+    assert sdata["total_available_shells"] == 49
+    assert sdata["pending_bonus_shells"] == 1
     assert sdata["unlocked_shell_count"] == 1
     assert sdata["total_peeled_count"] == 1
     unlocked = [e for e in sdata["shells"] if e["unlocked"]]

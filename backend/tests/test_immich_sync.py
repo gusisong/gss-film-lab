@@ -623,6 +623,7 @@ def test_build_frame_tags_process_groups_and_e6_fix() -> None:
     assert "FilmLab/Process/C-41" in build_frame_tags("Cine", "cinestill_50d", "none")
     assert "FilmLab/Process/C-41" in build_frame_tags("Neg", "kodak_portra_400", "none")
     assert "FilmLab/Process/B&W" in build_frame_tags("Mono", "kodak_trix_400", "none")
+    assert "FilmLab/Process/K-14" in build_frame_tags("Slide", "kodak_kodachrome_64", "none")
 
 
 def test_plan_test_strip_preserves_auto_exposure(test_settings) -> None:

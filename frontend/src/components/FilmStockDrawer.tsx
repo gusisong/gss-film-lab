@@ -706,10 +706,12 @@ export function FilmStockDrawer({
               onChange={setProcessMode}
             />
 
-            {/* Brushed Metal E-6 LOCK Plate */}
+            {/* Brushed Metal E-6 / K-14 LOCK Plate */}
             <div className={`e6-lock-plate ${isE6Locked ? "is-engaged" : ""}`} aria-hidden={!isE6Locked}>
               <IconLock size={15} />
-              <span className="mono">E-6 LOCK</span>
+              <span className="mono">
+                {meta.processLabel === "K-14" ? "K-14 LOCK" : "E-6 LOCK"}
+              </span>
             </div>
           </div>
 

@@ -9,7 +9,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-ProcessGroup = Literal["E-6", "C-41", "ECN-2", "B&W"]
+ProcessGroup = Literal["E-6", "K-14", "C-41", "ECN-2", "B&W"]
 
 
 @dataclass(frozen=True)
@@ -68,18 +68,28 @@ STOCK_CATALOG: dict[str, StockMeta] = _load_stock_catalog()
 
 StockId = Literal[
     "fuji_provia_100f",
-    "kodak_ektachrome_e100",
+    "fuji_provia_400x",
     "fuji_velvia_50",
     "fuji_velvia_100",
+    "fuji_velvia_100f",
+    "fuji_astia_100f",
+    "kodak_ektachrome_e100",
+    "kodak_kodachrome_64",
     "kodak_portra_160",
     "kodak_portra_400",
+    "kodak_portra_400nc",
+    "kodak_portra_400vc",
     "kodak_portra_800",
     "kodak_ektar_100",
+    "kodak_kodacolor_100",
     "kodak_gold_200",
     "kodak_ultramax_400",
     "kodak_aerocolor_iv_2460",
+    "fuji_pro_160ns",
     "fuji_pro_400h",
+    "fuji_reala_ace",
     "fuji_superia_xtra_400",
+    "fuji_superia_1600",
     "fuji_c200",
     "harman_phoenix_200",
     "cinestill_50d",

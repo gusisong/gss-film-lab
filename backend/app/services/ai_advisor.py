@@ -316,6 +316,8 @@ def _process_label(stock_id: str) -> str:
     meta = STOCK_CATALOG[stock_id]
     if meta.process_group == "E-6":
         return "E-6 Slide"
+    if meta.process_group == "K-14":
+        return "K-14 Slide"
     if meta.process_group == "B&W":
         return "B&W Silver Negative"
     if meta.is_cinema:
@@ -351,8 +353,8 @@ def build_calibration_prompt_summary(calibration_path: Path | None = None) -> st
             "   - Leica M10 RAW alignment & glare-free paper calibration: manual AE=OFF uses prep.exposure_ev (+0.85 EV neg, +0.95 EV E-6; Fuji C-41 +0.15 EV & Vision3 500T/200T +0.25 EV); "
             f"AUTO METER AE=ON uses unified +0.45 EV across all {len(STOCK_CATALOG)} stocks (zero per-stock prep offsets); negative viewing glare disabled, scanner white_correction enabled.\n"
             "   - Print papers & E-6 scanning: Kodak/CineStill/Harman C-41 & Vision3 500T/200T print on Kodak Portra Endura (`kodak_portra_endura`); "
-            "Fujifilm C-41 negatives (fuji_pro_400h, fuji_superia_xtra_400, fuji_c200) print on Fujifilm Crystal Archive Type II (`fujifilm_crystal_archive_typeii`); "
-            "Vision3 50D/250D print on Kodak 2383 (`kodak_2383`); all 7 B&W stocks print on Ilford Multigrade RC Deluxe Grade 2 (`ilford_mgrc_deluxe_grade2`); E-6 slides use SCAN_FILM.\n"
+            "Fujifilm C-41 negatives (fuji_pro_160ns, fuji_pro_400h, fuji_reala_ace, fuji_superia_xtra_400, fuji_superia_1600, fuji_c200) print on Fujifilm Crystal Archive Type II (`fujifilm_crystal_archive_typeii`); "
+            "Vision3 50D/250D print on Kodak 2383 (`kodak_2383`); all 7 B&W stocks print on Ilford Multigrade RC Deluxe Grade 2 (`ilford_mgrc_deluxe_grade2`); E-6/K-14 slides use SCAN_FILM.\n"
             f"   - Emulsion scatter is active on all {len(STOCK_CATALOG)} stocks; back-reflection red halation is enabled exclusively on un-remjet / weak-AHU stocks "
             "(cinestill_50d, cinestill_400d, cinestill_800t, harman_phoenix_200, kodak_aerocolor_iv_2460).\n"
             "   - Overexposure rating & print lift: over_2_3 / over_1 keep +0.00 EV print lift (pure shadow toe lift & highlight shoulder compression, unchanged exposure level).\n"

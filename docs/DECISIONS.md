@@ -4,7 +4,7 @@
 
 ---
 
-## ADR 状态总览索引（`ADR-001` – `ADR-047`）
+## ADR 状态总览索引（`ADR-001` – `ADR-048`）
 
 > 历史 ADR 正文保持不可变；后续版本对既有决策的覆写或演进，统一在此索引与对应 ADR 状态行标注 `Partially Superseded` / `Superseded by`。
 
@@ -57,6 +57,7 @@
 | ADR-045 | 顶层设计对齐：`shared/` SSOT、5 层文档、Service 收口与残留清理 | Active |
 | ADR-046 | Stage 3A 前端 5 个暗房拟物 UI 原语统一与 5 大单文件拆解 | Active |
 | ADR-047 | SSOT 双层参数化 35mm 齿孔与边字引擎 v2（12 家族模板、4 卷灯箱实拍锚点，退役 `negs` WebP 与 Rust `film35`） | Active |
+| ADR-048 | Stage 3C 胶卷扩容（29 → 39 款高可信手册卷，含 `K-14`）与盲盒原壳扩至 `49 / 50` | Active |
 
 ---
 
@@ -578,3 +579,24 @@
      - 柔化齿孔倒角外阴影与微尘密度。
   3. **可持续升级入口**：`backend/app/services/border.py` 自动比对 `max(master.mtime, film_rebate_specs.mtime)` 触发缓存刷新；新增 `scripts/render_rebate_qc.py` 支持任意新实拍图一键生成“实拍 vs 渲染”1:1 对比板；`scripts/validate_catalog_sync.py` 强化 v2 schema、模板引用、字体同步与关键物理不变量校验。
 * **约束**：仍严格保持 `modal_worker/` 核心光谱引擎纯净、前端零 `<mask>` / 零缩放态 `will-change`、后端纯 Pillow 零 NumPy 依赖。
+
+---
+
+### ADR-048：Stage 3C — 胶卷扩容（29 → 39 款）与盲盒原壳扩至 `49 / 50`
+* **日期**：2026-12-26
+* **状态**：Accepted（Active）
+* **背景**：在 `ADR-045/046/047` 落地后，用户提供新版白棚拍全量暗盒原图（59 张），并确认将「可渲染胶卷」筛选口径由 2020+ 在产扩展至 **2010+ 停产的历史热门经典卷**（排除冷门/个性化特殊卷与上游 `approximate: true` 近似模型）。
+* **决策**：
+  1. **可用胶卷扩充至 39 款（`+10` 款高可信官方手册/原生实测卷）**：
+     - Kodak C-41（`+3`）：`kodak_kodacolor_100`、`kodak_portra_400nc`、`kodak_portra_400vc`；
+     - Fujifilm C-41（`+3`）：`fuji_reala_ace`（日本官方手册 `013Ai158A`）、`fuji_pro_160ns`、`fuji_superia_1600`；
+     - Fujifilm E-6（`+3`）：`fuji_astia_100f`、`fuji_provia_400x`（由原盲盒壳转正）、`fuji_velvia_100f`；
+     - Kodak K-14（`+1`）：`kodak_kodachrome_64`（原生实测，由原盲盒壳转正，归入 `E-6` 抽屉并独立标识 `K-14` 工艺徽章与 `K-14 LOCK` 金属锁板，走 `SCAN_FILM` D50 灯箱与 `FilmLab/Process/K-14` 标签）。
+     - 排除 `fuji_superia_200`（`approx=True`）、`lomo_color_100/400/800`（近似/无上游 Profile）、`lomo_metropolis`、`lomo_turquoise`、`fuji_eterna_*` 与 `fuji_sensia_*`；`kodak_verita_200d` 待日后提供原图后再入库。
+  2. **物理标定基线（`house_calibration.json = 0.17.0-stage3c-39stocks` · `WORKER_VERSION = 0.13.0`）**：
+     - 3 款新增富士 C-41 统一配对 `fujifilm_crystal_archive_typeii` + `AE=OFF` 下 `+0.15 EV` 防沉补偿（`AE=ON` 维持全库统一 `+0.45 EV`）；
+     - 3 款新增柯达 C-41 配对 `kodak_portra_endura`；
+     - 全 10 款沿用 `negs` `grain.toml` 官方手册 RMS（`3.0–11.0`）、全局 `scatter_amount = 0.30` / `halation_amount = 0.0`、`print CNR = 0.0` 与日光 `as_shot` WB。
+  3. **35mm 边字 SSOT 同步（`shared/film_rebate_specs.json` v2.0.0）**：全部 10 款按家族模板接入（3 款富士 E-6 严格无 DX 条码；`Kodachrome 64` 复用 `kodak_e6_slide`；6 款 C-41 接入对应品牌梳状 DX 码），标注 `tier3_family_inferred`。
+  4. **盲盒回收原壳池扩至 `50` 枚（`49 / 50` 已上线）**：将 `fuji_astia_100f`、`fuji_provia_400x`、`kodak_kodachrome_64` 转为现役复用（`is_bonus_asset: false`），并把其余 7 款新正卷并入现役复用池（共 `30` 枚复用壳）；新增 `lomo_color_100/400/800` 为盲盒限定壳（共 `20` 枚限定壳，现上线 `19 / 20`，仅剩 `konica_centuria_200` 休眠）。
+* **影响**：全库物理光谱胶卷达 `39` 款、盲盒回收原壳图鉴达 `49 / 50`，完整通过 SSOT 校验、Backend/Worker 测试与前端 E2E。

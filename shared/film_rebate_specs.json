@@ -26,16 +26,36 @@
       "top_y_mm": 2.053,
       "bottom_y_mm": 30.153
     },
-    "hole_d50_neg_rgb": [232, 227, 215],
-    "hole_d50_slide_rgb": [240, 237, 228],
-    "hole_d50_unexposed_rgb": [58, 53, 47]
+    "hole_d50_neg_rgb": [
+      232,
+      227,
+      215
+    ],
+    "hole_d50_slide_rgb": [
+      240,
+      237,
+      228
+    ],
+    "hole_d50_unexposed_rgb": [
+      58,
+      53,
+      47
+    ]
   },
   "templates": {
     "fuji_e6": {
       "perf_type": "ks",
       "is_positive": true,
-      "base_rgb": [7, 7, 8],
-      "text_rgb": [232, 158, 66],
+      "base_rgb": [
+        7,
+        7,
+        8
+      ],
+      "text_rgb": [
+        232,
+        158,
+        66
+      ],
       "glow_alpha": 0.2,
       "font_style": "fuji_wide",
       "top_weight": 500,
@@ -66,8 +86,16 @@
     "fuji_c41_still": {
       "perf_type": "ks",
       "is_positive": false,
-      "base_rgb": [17, 13, 10],
-      "text_rgb": [194, 214, 154],
+      "base_rgb": [
+        17,
+        13,
+        10
+      ],
+      "text_rgb": [
+        194,
+        214,
+        154
+      ],
       "glow_alpha": 0.26,
       "font_style": "fuji_wide",
       "top_weight": 500,
@@ -98,8 +126,16 @@
     "fuji_bw_still": {
       "perf_type": "ks",
       "is_positive": false,
-      "base_rgb": [15, 15, 16],
-      "text_rgb": [212, 214, 218],
+      "base_rgb": [
+        15,
+        15,
+        16
+      ],
+      "text_rgb": [
+        212,
+        214,
+        218
+      ],
       "glow_alpha": 0.22,
       "font_style": "fuji_wide",
       "top_weight": 500,
@@ -130,8 +166,16 @@
     "kodak_c41_still": {
       "perf_type": "ks",
       "is_positive": false,
-      "base_rgb": [16, 12, 9],
-      "text_rgb": [226, 174, 86],
+      "base_rgb": [
+        16,
+        12,
+        9
+      ],
+      "text_rgb": [
+        226,
+        174,
+        86
+      ],
       "glow_alpha": 0.24,
       "font_style": "kodak_still",
       "top_weight": 400,
@@ -162,8 +206,16 @@
     "kodak_e6_slide": {
       "perf_type": "ks",
       "is_positive": true,
-      "base_rgb": [8, 8, 9],
-      "text_rgb": [224, 188, 128],
+      "base_rgb": [
+        8,
+        8,
+        9
+      ],
+      "text_rgb": [
+        224,
+        188,
+        128
+      ],
       "glow_alpha": 0.2,
       "font_style": "kodak_still",
       "top_weight": 400,
@@ -194,8 +246,16 @@
     "kodak_bw_still": {
       "perf_type": "ks",
       "is_positive": false,
-      "base_rgb": [15, 15, 16],
-      "text_rgb": [216, 214, 206],
+      "base_rgb": [
+        15,
+        15,
+        16
+      ],
+      "text_rgb": [
+        216,
+        214,
+        206
+      ],
       "glow_alpha": 0.22,
       "font_style": "kodak_still",
       "top_weight": 400,
@@ -226,8 +286,16 @@
     "kodak_cinema_keykode": {
       "perf_type": "bh",
       "is_positive": false,
-      "base_rgb": [14, 12, 10],
-      "text_rgb": [226, 178, 84],
+      "base_rgb": [
+        14,
+        12,
+        10
+      ],
+      "text_rgb": [
+        226,
+        178,
+        84
+      ],
       "glow_alpha": 0.28,
       "font_style": "cine_keykode",
       "top_weight": 400,
@@ -258,8 +326,16 @@
     "ilford_bw_still": {
       "perf_type": "ks",
       "is_positive": false,
-      "base_rgb": [15, 15, 16],
-      "text_rgb": [218, 220, 224],
+      "base_rgb": [
+        15,
+        15,
+        16
+      ],
+      "text_rgb": [
+        218,
+        220,
+        224
+      ],
       "glow_alpha": 0.2,
       "font_style": "ilford_grotesque",
       "top_weight": 400,
@@ -290,8 +366,16 @@
     "cinestill_c41": {
       "perf_type": "ks",
       "is_positive": false,
-      "base_rgb": [15, 12, 10],
-      "text_rgb": [226, 170, 92],
+      "base_rgb": [
+        15,
+        12,
+        10
+      ],
+      "text_rgb": [
+        226,
+        170,
+        92
+      ],
       "glow_alpha": 0.26,
       "font_style": "cinestill_clean",
       "top_weight": 400,
@@ -322,8 +406,16 @@
     "harman_c41": {
       "perf_type": "ks",
       "is_positive": false,
-      "base_rgb": [18, 13, 12],
-      "text_rgb": [226, 152, 98],
+      "base_rgb": [
+        18,
+        13,
+        12
+      ],
+      "text_rgb": [
+        226,
+        152,
+        98
+      ],
       "glow_alpha": 0.24,
       "font_style": "ilford_grotesque",
       "top_weight": 400,
@@ -354,8 +446,16 @@
     "kodak_aerial_blank": {
       "perf_type": "ks",
       "is_positive": false,
-      "base_rgb": [21, 18, 19],
-      "text_rgb": [196, 182, 170],
+      "base_rgb": [
+        21,
+        18,
+        19
+      ],
+      "text_rgb": [
+        196,
+        182,
+        170
+      ],
       "glow_alpha": 0.0,
       "font_style": "kodak_still",
       "top_weight": 400,
@@ -386,8 +486,16 @@
     "unexposed": {
       "perf_type": "ks",
       "is_positive": false,
-      "base_rgb": [22, 20, 18],
-      "text_rgb": [110, 106, 99],
+      "base_rgb": [
+        22,
+        20,
+        18
+      ],
+      "text_rgb": [
+        110,
+        106,
+        99
+      ],
       "glow_alpha": 0.0,
       "font_style": "kodak_still",
       "top_weight": 400,
@@ -618,8 +726,16 @@
       "calibration_tier": "tier2_public_photo",
       "calibration_anchor": "kodak_2026_keykode_pdf",
       "overrides": {
-        "base_rgb": [14, 15, 16],
-        "text_rgb": [214, 216, 220],
+        "base_rgb": [
+          14,
+          15,
+          16
+        ],
+        "text_rgb": [
+          214,
+          216,
+          220
+        ],
         "glow_alpha": 0.24,
         "keykode_prefix": "KE  05  1492",
         "keykode_emulsion": "EASTMAN  5222 108  01204 28 177 2023",
@@ -699,6 +815,103 @@
       "calibration_tier": "tier2_public_photo",
       "calibration_anchor": "internal_darkroom_unexposed_slot",
       "overrides": {}
+    },
+    "fuji_provia_400x": {
+      "template": "fuji_e6",
+      "calibration_tier": "tier3_family_inferred",
+      "calibration_anchor": "derived_from_fuji_e6_provia100f",
+      "overrides": {
+        "top_text": "FUJI  RXP",
+        "top_alt_text": "RXP-001"
+      }
+    },
+    "fuji_velvia_100f": {
+      "template": "fuji_e6",
+      "calibration_tier": "tier3_family_inferred",
+      "calibration_anchor": "derived_from_fuji_e6_provia100f",
+      "overrides": {
+        "top_text": "FUJI  RVP100F",
+        "top_alt_text": "RVP100F-001"
+      }
+    },
+    "fuji_astia_100f": {
+      "template": "fuji_e6",
+      "calibration_tier": "tier3_family_inferred",
+      "calibration_anchor": "derived_from_fuji_e6_provia100f",
+      "overrides": {
+        "top_text": "FUJI  RAP100F",
+        "top_alt_text": "RAP100F-001"
+      }
+    },
+    "fuji_reala_ace": {
+      "template": "fuji_c41_still",
+      "calibration_tier": "tier3_family_inferred",
+      "calibration_anchor": "derived_from_fuji_c41_iso1007",
+      "overrides": {
+        "top_text": "FUJI  REALA ACE",
+        "top_alt_text": "CS-001",
+        "dx_code": "005124"
+      }
+    },
+    "fuji_pro_160ns": {
+      "template": "fuji_c41_still",
+      "calibration_tier": "tier3_family_inferred",
+      "calibration_anchor": "derived_from_fuji_c41_iso1007",
+      "overrides": {
+        "top_text": "FUJI  PRO 160NS",
+        "top_alt_text": "PRO 160NS-001",
+        "dx_code": "005424"
+      }
+    },
+    "fuji_superia_1600": {
+      "template": "fuji_c41_still",
+      "calibration_tier": "tier3_family_inferred",
+      "calibration_anchor": "derived_from_fuji_c41_iso1007",
+      "overrides": {
+        "top_text": "FUJI  S-1600",
+        "top_alt_text": "CU-001",
+        "dx_code": "005394"
+      }
+    },
+    "kodak_kodacolor_100": {
+      "template": "kodak_c41_still",
+      "calibration_tier": "tier3_family_inferred",
+      "calibration_anchor": "derived_from_kodak_c41_ultramax400",
+      "overrides": {
+        "top_text": "KODAK  KODACOLOR 100",
+        "top_alt_text": "KODACOLOR 100  KODAK",
+        "dx_code": "010264"
+      }
+    },
+    "kodak_portra_400nc": {
+      "template": "kodak_c41_still",
+      "calibration_tier": "tier3_family_inferred",
+      "calibration_anchor": "derived_from_kodak_c41_ultramax400",
+      "overrides": {
+        "top_text": "KODAK  PORTRA 400NC",
+        "top_alt_text": "PORTRA 400NC  KODAK",
+        "dx_code": "017334"
+      }
+    },
+    "kodak_portra_400vc": {
+      "template": "kodak_c41_still",
+      "calibration_tier": "tier3_family_inferred",
+      "calibration_anchor": "derived_from_kodak_c41_ultramax400",
+      "overrides": {
+        "top_text": "KODAK  PORTRA 400VC",
+        "top_alt_text": "PORTRA 400VC  KODAK",
+        "dx_code": "017434"
+      }
+    },
+    "kodak_kodachrome_64": {
+      "template": "kodak_e6_slide",
+      "calibration_tier": "tier3_family_inferred",
+      "calibration_anchor": "derived_from_kodak_e6_slide_e100",
+      "overrides": {
+        "top_text": "KODAK  KR 64",
+        "top_alt_text": "KR 64  KODAK",
+        "dx_code": "010164"
+      }
     }
   }
 }

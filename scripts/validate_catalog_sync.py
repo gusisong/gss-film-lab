@@ -139,7 +139,14 @@ def main() -> int:
             ):
                 bad_entries.append(sid)
 
-        for e6_id in ("fuji_provia_100f", "fuji_velvia_50", "fuji_velvia_100"):
+        for e6_id in (
+            "fuji_provia_100f",
+            "fuji_provia_400x",
+            "fuji_velvia_50",
+            "fuji_velvia_100",
+            "fuji_velvia_100f",
+            "fuji_astia_100f",
+        ):
             if resolved_map.get(e6_id, {}).get("barcode_type") != "none":
                 bad_entries.append(f"{e6_id}(fuji E-6 must have no DX barcode)")
         if resolved_map.get("cinestill_50d", {}).get("perf_type") != "ks":
