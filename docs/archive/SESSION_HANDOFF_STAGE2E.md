@@ -1,3 +1,8 @@
+> **[ARCHIVED / 历史归档 · 只读]** 本文件为 2026-12-13 Stage 2E 阶段交接记录，文中 DeepSeek 路由、分片直传、Git 不提交规则及 `film-tabs/` 等描述均已被后续版本覆写。
+> 当前生效规格与操作手册请查阅 [`../../agent.md`](../../agent.md)、[`../PRD.md`](../PRD.md) 与 [`../DECISIONS.md`](../DECISIONS.md)。
+
+---
+
 # GSS Film Lab — Stage 2E 完成总结与新对话交接文档
 
 **更新日期**：2026-12-13  
