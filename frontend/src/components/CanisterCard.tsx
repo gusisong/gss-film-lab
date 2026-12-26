@@ -8,6 +8,7 @@ import {
 import { formatRollMonthDay } from "../utils/dateFormat";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
 import { RollTaskIndicators } from "../utils/taskIndicators";
+import { OfflineModeBadge } from "./offline/OfflineModeBadge";
 
 interface CanisterCardProps {
   roll: RollSummary;
@@ -16,6 +17,8 @@ interface CanisterCardProps {
   onLongPress?: (roll: RollSummary, anchorEl: HTMLElement) => void;
   isQuickMenuOpen?: boolean;
   edgeSide?: "left" | "right" | "both" | null;
+  isPackedLocal?: boolean;
+  isPacking?: boolean;
 }
 
 export function isRollUndeveloped(roll: RollSummary): boolean {
@@ -63,6 +66,8 @@ export function CanisterCard({
   onLongPress,
   isQuickMenuOpen = false,
   edgeSide = null,
+  isPackedLocal = false,
+  isPacking = false,
 }: CanisterCardProps) {
   const unexposed = isRollUndeveloped(roll);
   const stockMeta = getStockMeta(roll.default_stock);
@@ -214,6 +219,14 @@ export function CanisterCard({
           <span
             className={`canister-optical-spill is-${activity?.mode ?? "developing"}`}
             aria-hidden="true"
+          />
+        )}
+        {roll.total_frames > 0 && (
+          <OfflineModeBadge
+            compact
+            className="canister-offline-corner"
+            mode={isPacking ? "packing" : isPackedLocal ? "local" : "cloud"}
+            testId={`canister-mode-${roll.id}`}
           />
         )}
         {indicators?.canisterLamp &&

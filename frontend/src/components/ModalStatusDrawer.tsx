@@ -1,9 +1,10 @@
-import { useEffect, useRef } from "react";
+import { ComponentProps, useEffect, useRef } from "react";
 import { ExternalLink } from "lucide-react";
 import { useBottomDrawerDrag } from "../hooks/useBottomDrawerDrag";
 import { LabStatusPage } from "../pages/LabStatusPage";
 import { ModalStatusResponse, StorageStatusResponse } from "../types/api";
 import { blurActiveElement } from "../utils/dom";
+import { OfflineLabHydrator } from "./offline/OfflineLabHydrator";
 import { DrawerHeader } from "./ui";
 
 interface ModalStatusDrawerProps {
@@ -16,6 +17,7 @@ interface ModalStatusDrawerProps {
   onCalibrate: (officialUsedUsd: number) => Promise<void>;
   onUnlock: () => Promise<void>;
   onSimulateBudget?: (ratio: 0.82 | 0.92) => Promise<void>;
+  offlineHydratorProps?: ComponentProps<typeof OfflineLabHydrator>;
 }
 
 export function ModalStatusDrawer({
@@ -28,6 +30,7 @@ export function ModalStatusDrawer({
   onCalibrate,
   onUnlock,
   onSimulateBudget,
+  offlineHydratorProps,
 }: ModalStatusDrawerProps) {
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const sheetRef = useRef<HTMLElement | null>(null);
@@ -90,6 +93,7 @@ export function ModalStatusDrawer({
               onCalibrate={onCalibrate}
               onUnlock={onUnlock}
               onSimulateBudget={onSimulateBudget}
+              offlineHydratorProps={offlineHydratorProps}
             />
           ) : (
             <div className="panel mono" style={{ color: "var(--text-secondary)" }}>

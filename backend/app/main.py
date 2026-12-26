@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse
 from app import __version__
 from app.config import Settings
 from app.db import Base, create_session_factory, create_sqlite_engine
-from app.routers import auth, frames, jobs, push, rolls, system, vault
+from app.routers import auth, frames, jobs, offline_sync, push, rolls, system, vault
 from app.services.background_jobs import BackgroundJobManager
 from app.services.donor_shells import backfill_respooled_donor_shells, discover_available_shell_ids
 from app.services.exif import ExifRunner
@@ -199,6 +199,7 @@ def create_app(
     app.include_router(rolls.router)
     app.include_router(vault.router)
     app.include_router(frames.router)
+    app.include_router(offline_sync.router)
     app.include_router(jobs.router)
     app.include_router(push.router)
     app.include_router(system.router)
@@ -228,7 +229,7 @@ def _mount_spa_if_available(app: FastAPI, frontend_dist_dir: Path | None) -> Non
             if not candidate.is_relative_to(dist_root):
                 raise HTTPException(status_code=404, detail="Not Found")
             if candidate.is_file():
-                if normalized.startswith("assets/"):
+                if normalized.startswith(("assets/", "canisters/", "fonts/", "icons/", "engine/")):
                     cache_control = "public, max-age=31536000, immutable"
                 elif normalized in {"index.html", "manifest.webmanifest", "sw.js"}:
                     cache_control = "no-cache"

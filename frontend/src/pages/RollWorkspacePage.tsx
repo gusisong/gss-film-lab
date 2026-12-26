@@ -67,6 +67,13 @@ interface RollWorkspacePageProps {
   onDeleteRollRaw: () => Promise<void>;
   onOpenPeelRoll?: () => void;
   onVaultImported: (result: VaultImportResponse) => Promise<void>;
+  isPackedLocal?: boolean;
+  isPacking?: boolean;
+  isOnline?: boolean;
+  pendingSyncCount?: number;
+  onPackRoll?: () => void;
+  onUnpackRoll?: () => void;
+  onOpenSyncDock?: () => void;
 }
 
 export function RollWorkspacePage({
@@ -93,6 +100,13 @@ export function RollWorkspacePage({
   onDeleteRollRaw,
   onOpenPeelRoll,
   onVaultImported,
+  isPackedLocal = false,
+  isPacking = false,
+  isOnline = true,
+  pendingSyncCount = 0,
+  onPackRoll,
+  onUnpackRoll,
+  onOpenSyncDock,
 }: RollWorkspacePageProps) {
   const [stripIndex, setStripIndex] = useState<number | null>(null);
   const [stripFocusFrameId, setStripFocusFrameId] = useState<string | null>(null);
@@ -586,6 +600,13 @@ export function RollWorkspacePage({
         }}
         onOpenStockDrawer={() => setStockDrawerMode(isUnexposed ? "dev" : "reroll")}
         onOpenPeelRoll={onOpenPeelRoll}
+        isPackedLocal={isPackedLocal}
+        isPacking={isPacking}
+        isOnline={isOnline}
+        pendingSyncCount={pendingSyncCount}
+        onPackRoll={onPackRoll}
+        onUnpackRoll={onUnpackRoll}
+        onOpenSyncDock={onOpenSyncDock}
       />
 
       <PrintFileSleeveView

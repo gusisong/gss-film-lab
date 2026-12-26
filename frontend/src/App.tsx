@@ -3,8 +3,34 @@ import { CreateRollInput, DevelopRollOptions, filmLabApi } from "./api/client";
 import { CanisterPeelModal, CanisterPeelModalState } from "./components/CanisterPeelModal";
 import { DryCabinetDoorOverlay } from "./components/DryCabinetDoorOverlay";
 import { ModalStatusDrawer } from "./components/ModalStatusDrawer";
+import { OfflineBadgeMode } from "./components/offline/OfflineModeBadge";
+import { OfflineSyncDock } from "./components/offline/OfflineSyncDock";
 import { ShadowboxView } from "./components/ShadowboxView";
 import { HomeViewMode, ShadowboxDisplayMode, TopBar } from "./components/TopBar";
+import {
+  BasePackMeta,
+  OfflinePreferences,
+  OutboxRecord,
+  PackedRollRecord,
+  clearOutbox,
+  getSnapshot,
+  listOutboxItems,
+  listPackedRolls,
+  loadBasePackMeta,
+  loadOfflinePreferences,
+  putSnapshot,
+  saveOfflinePreferences,
+  upsertOutboxItem,
+} from "./offline/offlineDb";
+import {
+  PackProgress,
+  canAutoPreload,
+  clearOfflineMediaCaches,
+  executeBatchSync,
+  hydrateBasePack,
+  packRollOffline,
+  unpackRollOffline,
+} from "./offline/offlineManager";
 import { RollWorkspacePage } from "./pages/RollWorkspacePage";
 import { RollsListPage } from "./pages/RollsListPage";
 import { blurActiveElement } from "./utils/dom";
@@ -82,6 +108,20 @@ export function App() {
   const [seenTasks, setSeenTasks] = useState<SeenTasksMap>(() => loadSeenTasks());
   const [loading, setLoading] = useState(true);
   const [deepLinkIntent, setDeepLinkIntent] = useState<ParsedDeepLink | null>(null);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator === "undefined" ? true : navigator.onLine
+  );
+  const [offlinePrefs, setOfflinePrefs] = useState<OfflinePreferences>(() =>
+    loadOfflinePreferences()
+  );
+  const [basePackMeta, setBasePackMeta] = useState<BasePackMeta>(() => loadBasePackMeta());
+  const [packedRolls, setPackedRolls] = useState<PackedRollRecord[]>([]);
+  const [packingProgress, setPackingProgress] = useState<PackProgress | null>(null);
+  const [packingRollId, setPackingRollId] = useState<string | null>(null);
+  const [outboxItems, setOutboxItems] = useState<OutboxRecord[]>([]);
+  const [syncDockOpen, setSyncDockOpen] = useState(false);
+  const autoHydrateRanRef = useRef(false);
+  const autoPackAttemptedRef = useRef<Set<string>>(new Set());
   const pendingDeepLinkRef = useRef<ParsedDeepLink | null>(null);
   const handledNavIdsRef = useRef<Set<string>>(new Set());
   const observedRef = useRef<{
@@ -228,8 +268,25 @@ export function App() {
         setStorageStatus(sStatus);
         if (jobsData !== null) setBackgroundJobs(jobsData);
         applyTaskSnapshots(rollsData, jobsData, mStatus);
+        void putSnapshot("rolls_list", rollsData);
+        void putSnapshot("archive_stats", statsData);
+        void putSnapshot("modal_status", mStatus);
+        void putSnapshot("storage_status", sStatus);
       } catch (err) {
         if (isAbortError(err)) return;
+        const [cachedRolls, cachedStats, cachedModal, cachedStorage] = await Promise.all([
+          getSnapshot<RollSummary[]>("rolls_list"),
+          getSnapshot<ArchiveStatsResponse>("archive_stats"),
+          getSnapshot<ModalStatusResponse>("modal_status"),
+          getSnapshot<StorageStatusResponse>("storage_status"),
+        ]);
+        if (cachedRolls) {
+          setRolls(cachedRolls);
+          if (cachedStats) setArchiveStats(cachedStats);
+          if (cachedModal) setModalStatus(cachedModal);
+          if (cachedStorage) setStorageStatus(cachedStorage);
+          return;
+        }
         throw err;
       }
     },
@@ -255,17 +312,170 @@ export function App() {
         setModalStatus(mStatus);
         if (jobsData !== null) setBackgroundJobs(jobsData);
         applyTaskSnapshots(rollsData, jobsData, mStatus);
+        void putSnapshot(`roll:${rollId}`, detail);
+        void putSnapshot("rolls_list", rollsData);
+        void putSnapshot("archive_stats", statsData);
+        void putSnapshot("modal_status", mStatus);
         // Only commit activeRoll if user has NOT navigated away or switched rolls while in flight.
         if (navigationEpochRef.current === epoch && activeRollIdRef.current === rollId) {
           setActiveRoll(detail);
         }
       } catch (err) {
         if (isAbortError(err)) return;
+        const cachedDetail = await getSnapshot<RollDetail>(`roll:${rollId}`);
+        if (cachedDetail) {
+          if (navigationEpochRef.current === epoch && activeRollIdRef.current === rollId) {
+            setActiveRoll(cachedDetail);
+          }
+          return;
+        }
         throw err;
       }
     },
     [applyTaskSnapshots]
   );
+
+  useEffect(() => {
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, []);
+
+  const refreshOfflineState = useCallback(async () => {
+    const [packed, outbox] = await Promise.all([listPackedRolls(), listOutboxItems()]);
+    setPackedRolls(packed);
+    setOutboxItems(outbox);
+    setBasePackMeta(loadBasePackMeta());
+  }, []);
+
+  useEffect(() => {
+    void refreshOfflineState();
+  }, [refreshOfflineState]);
+
+  const handleUpdateOfflinePrefs = useCallback((patch: Partial<OfflinePreferences>) => {
+    setOfflinePrefs((prev) => {
+      const next = { ...prev, ...patch };
+      saveOfflinePreferences(next);
+      return next;
+    });
+  }, []);
+
+  const handleHydrateBasePack = useCallback(async () => {
+    try {
+      await hydrateBasePack(filmLabApi.isDemoMode, (p) => setPackingProgress(p));
+      setBasePackMeta(loadBasePackMeta());
+    } finally {
+      setPackingProgress(null);
+    }
+  }, []);
+
+  const handlePackRoll = useCallback(async (rollId: string) => {
+    setPackingRollId(rollId);
+    try {
+      await packRollOffline(rollId, filmLabApi, (p) => setPackingProgress(p));
+      const packed = await listPackedRolls();
+      setPackedRolls(packed);
+    } finally {
+      setPackingRollId(null);
+      setPackingProgress(null);
+    }
+  }, []);
+
+  const handleUnpackRoll = useCallback(async (rollId: string) => {
+    setPackingRollId(rollId);
+    try {
+      await unpackRollOffline(rollId);
+      const packed = await listPackedRolls();
+      setPackedRolls(packed);
+    } finally {
+      setPackingRollId(null);
+    }
+  }, []);
+
+  const handlePackAllRolls = useCallback(async () => {
+    const packedIds = new Set(packedRolls.map((r) => r.rollId));
+    const candidates = rolls.filter((r) => r.total_frames > 0 && !packedIds.has(r.id));
+    for (const r of candidates) {
+      setPackingRollId(r.id);
+      try {
+        await packRollOffline(r.id, filmLabApi, (p) => setPackingProgress(p));
+      } catch {
+        // Skip failed roll and continue packing remaining rolls
+      }
+    }
+    setPackingRollId(null);
+    setPackingProgress(null);
+    const updated = await listPackedRolls();
+    setPackedRolls(updated);
+  }, [packedRolls, rolls]);
+
+  const handleClearMediaCache = useCallback(async () => {
+    await clearOfflineMediaCaches();
+    autoPackAttemptedRef.current.clear();
+    setPackedRolls([]);
+  }, []);
+
+  const handleBatchSync = useCallback(
+    async (include24mp: boolean) => {
+      await executeBatchSync(filmLabApi, { include24mp });
+      await refreshOfflineState();
+      if (activeRollIdRef.current) {
+        await refreshActiveRoll(activeRollIdRef.current);
+      } else {
+        await refreshGlobals();
+      }
+    },
+    [refreshActiveRoll, refreshGlobals, refreshOfflineState]
+  );
+
+  const handleClearOutbox = useCallback(async () => {
+    await clearOutbox();
+    setOutboxItems([]);
+  }, []);
+
+  useEffect(() => {
+    if (!authenticated || loading || !canAutoPreload(isOnline)) return;
+    if (offlinePrefs.autoPreloadBasePack && !basePackMeta.ready && !autoHydrateRanRef.current) {
+      autoHydrateRanRef.current = true;
+      void handleHydrateBasePack();
+    }
+  }, [
+    authenticated,
+    basePackMeta.ready,
+    handleHydrateBasePack,
+    isOnline,
+    loading,
+    offlinePrefs.autoPreloadBasePack,
+  ]);
+
+  useEffect(() => {
+    if (!authenticated || loading || !canAutoPreload(isOnline)) return;
+    if (!offlinePrefs.autoPreloadRollPacks || packingRollId) return;
+    const packedIds = new Set(packedRolls.map((r) => r.rollId));
+    const nextRoll = rolls.find(
+      (r) =>
+        r.total_frames > 0 &&
+        !packedIds.has(r.id) &&
+        !autoPackAttemptedRef.current.has(r.id)
+    );
+    if (!nextRoll) return;
+    autoPackAttemptedRef.current.add(nextRoll.id);
+    void handlePackRoll(nextRoll.id);
+  }, [
+    authenticated,
+    handlePackRoll,
+    isOnline,
+    loading,
+    offlinePrefs.autoPreloadRollPacks,
+    packedRolls,
+    packingRollId,
+    rolls,
+  ]);
 
   useEffect(() => {
     void (async () => {
@@ -276,7 +486,21 @@ export function App() {
           await refreshGlobals();
         }
       } catch {
-        setAuthenticated(false);
+        const cachedRolls = await getSnapshot<RollSummary[]>("rolls_list");
+        if (cachedRolls && cachedRolls.length > 0) {
+          setAuthenticated(true);
+          setRolls(cachedRolls);
+          const [cachedStats, cachedModal, cachedStorage] = await Promise.all([
+            getSnapshot<ArchiveStatsResponse>("archive_stats"),
+            getSnapshot<ModalStatusResponse>("modal_status"),
+            getSnapshot<StorageStatusResponse>("storage_status"),
+          ]);
+          if (cachedStats) setArchiveStats(cachedStats);
+          if (cachedModal) setModalStatus(cachedModal);
+          if (cachedStorage) setStorageStatus(cachedStorage);
+        } else {
+          setAuthenticated(false);
+        }
       } finally {
         setLoading(false);
       }
@@ -409,9 +633,21 @@ export function App() {
     pollAbortRef.current?.abort();
     pollAbortRef.current = null;
     activeRollIdRef.current = rollId;
-    const detail = await filmLabApi.getRoll(rollId);
-    if (navigationEpochRef.current === epoch && activeRollIdRef.current === rollId) {
-      setActiveRoll(detail);
+    try {
+      const detail = await filmLabApi.getRoll(rollId);
+      void putSnapshot(`roll:${rollId}`, detail);
+      if (navigationEpochRef.current === epoch && activeRollIdRef.current === rollId) {
+        setActiveRoll(detail);
+      }
+    } catch (err) {
+      const cachedDetail = await getSnapshot<RollDetail>(`roll:${rollId}`);
+      if (cachedDetail) {
+        if (navigationEpochRef.current === epoch && activeRollIdRef.current === rollId) {
+          setActiveRoll(cachedDetail);
+        }
+        return;
+      }
+      throw err;
     }
   }, []);
 
@@ -531,6 +767,7 @@ export function App() {
   };
 
   const handleCreateRoll = async (input: CreateRollInput) => {
+    if (!isOnline) throw new Error("OFFLINE · CONNECT TO CREATE ROLL");
     await filmLabApi.createRoll(input);
     await refreshGlobals();
     setHomeView("shelf");
@@ -540,6 +777,27 @@ export function App() {
     if (!activeRoll) return;
     const targetId = activeRoll.id;
     const epoch = navigationEpochRef.current;
+    if (!isOnline) {
+      const updated: RollDetail = { ...activeRoll, title };
+      if (navigationEpochRef.current === epoch && activeRollIdRef.current === targetId) {
+        setActiveRoll(updated);
+      }
+      const nextRolls = rolls.map((r) => (r.id === targetId ? { ...r, title } : r));
+      setRolls(nextRolls);
+      await Promise.all([
+        putSnapshot(`roll:${targetId}`, updated),
+        putSnapshot("rolls_list", nextRolls),
+        upsertOutboxItem({
+          id: `rename:${targetId}`,
+          kind: "rename",
+          rollId: targetId,
+          payload: { title },
+          updatedAt: Date.now(),
+        }),
+      ]);
+      setOutboxItems(await listOutboxItems());
+      return;
+    }
     const updated = await filmLabApi.renameRoll(targetId, title);
     if (navigationEpochRef.current === epoch && activeRollIdRef.current === targetId) {
       setActiveRoll(updated);
@@ -549,6 +807,30 @@ export function App() {
 
   const handleRenameRollById = async (rollId: string, title: string) => {
     const epoch = navigationEpochRef.current;
+    if (!isOnline) {
+      const nextRolls = rolls.map((r) => (r.id === rollId ? { ...r, title } : r));
+      setRolls(nextRolls);
+      await Promise.all([
+        putSnapshot("rolls_list", nextRolls),
+        upsertOutboxItem({
+          id: `rename:${rollId}`,
+          kind: "rename",
+          rollId,
+          payload: { title },
+          updatedAt: Date.now(),
+        }),
+      ]);
+      if (navigationEpochRef.current === epoch && activeRollIdRef.current === rollId) {
+        setActiveRoll((prev) => {
+          if (!prev || prev.id !== rollId) return prev;
+          const updated = { ...prev, title };
+          void putSnapshot(`roll:${rollId}`, updated);
+          return updated;
+        });
+      }
+      setOutboxItems(await listOutboxItems());
+      return;
+    }
     const updated = await filmLabApi.renameRoll(rollId, title);
     if (navigationEpochRef.current === epoch && activeRollIdRef.current === rollId) {
       setActiveRoll(updated);
@@ -558,6 +840,7 @@ export function App() {
 
   const handleDeleteRoll = async (confirmTitle?: string) => {
     if (!activeRoll) return;
+    if (!isOnline) throw new Error("OFFLINE · CONNECT TO DELETE ROLL");
     const targetId = activeRoll.id;
     await filmLabApi.deleteRoll(targetId, confirmTitle);
     navigationEpochRef.current += 1;
@@ -569,6 +852,7 @@ export function App() {
   };
 
   const handleDeleteRollById = async (rollId: string) => {
+    if (!isOnline) throw new Error("OFFLINE · CONNECT TO DELETE ROLL");
     await filmLabApi.deleteRoll(rollId);
     if (activeRollIdRef.current === rollId) {
       navigationEpochRef.current += 1;
@@ -581,6 +865,7 @@ export function App() {
   };
 
   const handleDevelopRollById = async (rollId: string, opts: DevelopRollOptions) => {
+    if (!isOnline) throw new Error("OFFLINE · CONNECT TO DEVELOP ROLL");
     const epoch = navigationEpochRef.current;
     const updated = await filmLabApi.developRoll(rollId, opts);
     if (navigationEpochRef.current === epoch && activeRollIdRef.current === rollId) {
@@ -595,6 +880,7 @@ export function App() {
     scope: "all",
     opts?: { exposure_rating?: ExposureRating; process_mode?: ProcessMode; auto_exposure?: boolean }
   ) => {
+    if (!isOnline) throw new Error("OFFLINE · CONNECT TO RE-ROLL");
     const epoch = navigationEpochRef.current;
     const updated = await filmLabApi.applyRollStock(rollId, stock, scope, opts);
     if (navigationEpochRef.current === epoch && activeRollIdRef.current === rollId) {
@@ -606,6 +892,34 @@ export function App() {
   const handleToggleSelection = async (frame: FrameRecord) => {
     const targetId = activeRoll?.id ?? null;
     const epoch = navigationEpochRef.current;
+    if (!isOnline && targetId) {
+      const nextSelected = !frame.selected_for_print;
+      const updatedFrame: FrameRecord = { ...frame, selected_for_print: nextSelected };
+      let nextRoll: RollDetail | null = null;
+      if (navigationEpochRef.current === epoch && activeRollIdRef.current === targetId) {
+        setActiveRoll((prev) => {
+          if (!prev || prev.id !== targetId) return prev;
+          const frames = prev.frames.map((f) => (f.id === updatedFrame.id ? updatedFrame : f));
+          nextRoll = {
+            ...prev,
+            frames,
+            selected_count: frames.filter((f) => f.selected_for_print).length,
+          };
+          return nextRoll;
+        });
+      }
+      if (nextRoll) void putSnapshot(`roll:${targetId}`, nextRoll);
+      await upsertOutboxItem({
+        id: `selection:${frame.id}`,
+        kind: "selection",
+        rollId: targetId,
+        frameId: frame.id,
+        payload: { selected_for_print: nextSelected },
+        updatedAt: Date.now(),
+      });
+      setOutboxItems(await listOutboxItems());
+      return;
+    }
     const updated = await filmLabApi.toggleSelection(frame.id, !frame.selected_for_print);
     if (navigationEpochRef.current === epoch && activeRollIdRef.current === targetId) {
       setActiveRoll((prev) => {
@@ -623,12 +937,14 @@ export function App() {
 
   const handleDeleteFrame = async (frame: FrameRecord) => {
     if (!activeRoll) return;
+    if (!isOnline) throw new Error("OFFLINE · CONNECT TO DELETE FRAME");
     await filmLabApi.deleteFrame(frame.id);
     await refreshActiveRoll(activeRoll.id);
   };
 
   const handleDevelopRoll = async (opts: DevelopRollOptions) => {
     if (!activeRoll) return;
+    if (!isOnline) throw new Error("OFFLINE · CONNECT TO DEVELOP ROLL");
     const targetId = activeRoll.id;
     const epoch = navigationEpochRef.current;
     const updated = await filmLabApi.developRoll(targetId, opts);
@@ -639,6 +955,7 @@ export function App() {
   };
 
   const handleReproofFrame = async (frame: FrameRecord, params: DarkroomParams) => {
+    if (!isOnline) throw new Error("OFFLINE · LOCAL WASM PROOFING COMING IN M2");
     const targetId = activeRoll?.id ?? null;
     const epoch = navigationEpochRef.current;
     const updated = await filmLabApi.reproofFrame(frame.id, params);
@@ -653,6 +970,7 @@ export function App() {
   };
 
   const handleApplyEvBracket = async (frame: FrameRecord, payload: EvBracketApplyInput) => {
+    if (!isOnline) throw new Error("OFFLINE · CONNECT TO APPLY EV BRACKET");
     const targetId = activeRoll?.id ?? null;
     const epoch = navigationEpochRef.current;
     const updated = await filmLabApi.applyEvBracket(frame.id, payload);
@@ -672,6 +990,7 @@ export function App() {
     opts?: { exposure_rating?: ExposureRating; process_mode?: ProcessMode; auto_exposure?: boolean }
   ) => {
     if (!activeRoll) return;
+    if (!isOnline) throw new Error("OFFLINE · CONNECT TO RE-ROLL");
     const targetId = activeRoll.id;
     const epoch = navigationEpochRef.current;
     const updated = await filmLabApi.applyRollStock(targetId, stock, scope, opts);
@@ -683,6 +1002,7 @@ export function App() {
 
   const handlePrintRoll = async () => {
     if (!activeRoll) return;
+    if (!isOnline) throw new Error("OFFLINE · CONNECT TO ENLARGE 24M");
     const targetId = activeRoll.id;
     const epoch = navigationEpochRef.current;
     const updated = await filmLabApi.printRoll(targetId);
@@ -693,6 +1013,7 @@ export function App() {
   };
 
   const handlePrintFrame = async (frame: FrameRecord) => {
+    if (!isOnline) throw new Error("OFFLINE · CONNECT TO ENLARGE 24M");
     const targetId = activeRoll?.id ?? null;
     const epoch = navigationEpochRef.current;
     const updated = await filmLabApi.printFrame(frame.id);
@@ -748,6 +1069,52 @@ export function App() {
     [rolls]
   );
 
+  const packedRollIds = useMemo(
+    () => new Set(packedRolls.map((r) => r.rollId)),
+    [packedRolls]
+  );
+  const pendingSyncCount = outboxItems.length;
+  const globalOfflineBadgeMode: OfflineBadgeMode = !isOnline
+    ? "offline"
+    : packingRollId || packingProgress
+      ? "packing"
+      : basePackMeta.ready
+        ? "local"
+        : "cloud";
+
+  const offlineHydratorProps = useMemo(
+    () => ({
+      isOnline,
+      rolls,
+      offlinePrefs,
+      basePackMeta,
+      packedRolls,
+      packingProgress,
+      packingRollId,
+      onUpdatePrefs: handleUpdateOfflinePrefs,
+      onHydrateBasePack: handleHydrateBasePack,
+      onPackRoll: handlePackRoll,
+      onUnpackRoll: handleUnpackRoll,
+      onPackAllRolls: handlePackAllRolls,
+      onClearMediaCache: handleClearMediaCache,
+    }),
+    [
+      basePackMeta,
+      handleClearMediaCache,
+      handleHydrateBasePack,
+      handlePackAllRolls,
+      handlePackRoll,
+      handleUnpackRoll,
+      handleUpdateOfflinePrefs,
+      isOnline,
+      offlinePrefs,
+      packedRolls,
+      packingProgress,
+      packingRollId,
+      rolls,
+    ]
+  );
+
   const showClosedCabinet = !doorOpen && !activeRoll;
 
   return (
@@ -765,6 +1132,8 @@ export function App() {
           isDemoMode={filmLabApi.isDemoMode}
           modalStatus={modalStatus}
           storageStatus={storageStatus}
+          offlineBadgeMode={globalOfflineBadgeMode}
+          pendingSyncCount={pendingSyncCount}
           onToggleHomeView={() =>
             setHomeView((prev) => (prev === "shelf" ? "shadowbox" : "shelf"))
           }
@@ -773,6 +1142,14 @@ export function App() {
             setShadowboxDisplayMode((prev) => (prev === "shells" ? "labels" : "shells"));
           }}
           onOpenStatusDrawer={() => {
+            blurActiveElement();
+            setStatusDrawerOpen(true);
+          }}
+          onOpenSyncDock={() => {
+            blurActiveElement();
+            setSyncDockOpen(true);
+          }}
+          onOpenOfflineSettings={() => {
             blurActiveElement();
             setStatusDrawerOpen(true);
           }}
@@ -846,6 +1223,16 @@ export function App() {
             onDeleteRollRaw={handleDeleteRollRaw}
             onOpenPeelRoll={() => setPeelModalState({ mode: "roll", roll: activeRoll })}
             onVaultImported={handleVaultImported}
+            isPackedLocal={packedRollIds.has(activeRoll.id)}
+            isPacking={packingRollId === activeRoll.id}
+            isOnline={isOnline}
+            pendingSyncCount={pendingSyncCount}
+            onPackRoll={() => void handlePackRoll(activeRoll.id)}
+            onUnpackRoll={() => void handleUnpackRoll(activeRoll.id)}
+            onOpenSyncDock={() => {
+              blurActiveElement();
+              setSyncDockOpen(true);
+            }}
           />
         ) : (
           <div className={`home-spatial-stage ${homeView === "shadowbox" ? "is-view-shadowbox" : "is-view-shelf"}`}>
@@ -871,6 +1258,10 @@ export function App() {
                 onDevelopRollById={handleDevelopRollById}
                 onOpenPeelRoll={(target) => setPeelModalState({ mode: "roll", roll: target })}
                 onApplyRollStockById={handleApplyRollStockById}
+                packedRollIds={packedRollIds}
+                packingRollId={packingRollId}
+                onPackRoll={handlePackRoll}
+                onUnpackRoll={handleUnpackRoll}
               />
             </div>
 
@@ -948,6 +1339,16 @@ export function App() {
           const s = await filmLabApi.simulateBudgetThreshold(ratio);
           setModalStatus(s);
         }}
+        offlineHydratorProps={offlineHydratorProps}
+      />
+
+      <OfflineSyncDock
+        open={syncDockOpen}
+        isOnline={isOnline}
+        outboxItems={outboxItems}
+        onClose={() => setSyncDockOpen(false)}
+        onSync={handleBatchSync}
+        onClearOutbox={handleClearOutbox}
       />
     </div>
   );

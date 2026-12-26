@@ -1,0 +1,254 @@
+"""Tests for ADR-049 offline manifest, batch sync, FileResponse serving, and static cache headers."""
+
+from __future__ import annotations
+
+import base64
+import contextlib
+import io
+import json
+from collections.abc import Iterator
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+from PIL import Image
+from sqlalchemy.orm import sessionmaker
+
+from app.auth import hash_pin
+from app.config import Settings
+from app.main import create_app
+from app.models import Frame, Roll
+from app.schemas import DarkroomParams
+from app.services.render_provider import MockRenderProvider
+from app.services.storage import create_roll_dirs
+
+
+def _make_jpeg_bytes(color: tuple[int, int, int] = (120, 140, 160), size: tuple[int, int] = (120, 80)) -> bytes:
+    img = Image.new("RGB", size, color=color)
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", quality=85)
+    return buf.getvalue()
+
+
+@contextlib.contextmanager
+def _seed_roll_with_frame(tmp_path: Path, *, with_print: bool = False) -> Iterator[tuple[Settings, TestClient, str, str]]:
+    dist_dir = tmp_path / "dist"
+    (dist_dir / "assets").mkdir(parents=True)
+    (dist_dir / "canisters").mkdir(parents=True)
+    (dist_dir / "fonts").mkdir(parents=True)
+    (dist_dir / "engine").mkdir(parents=True)
+    (dist_dir / "index.html").write_text("<html><body>ok</body></html>", encoding="utf-8")
+    (dist_dir / "sw.js").write_text("// sw", encoding="utf-8")
+    (dist_dir / "assets" / "app.js").write_text("console.log(1);", encoding="utf-8")
+    (dist_dir / "canisters" / "test.webp").write_bytes(b"RIFF")
+    (dist_dir / "fonts" / "test.woff2").write_bytes(b"wOF2")
+    (dist_dir / "engine" / "test.wasm").write_bytes(b"\x00asm")
+
+    data_root = tmp_path / "data"
+    raw_root = tmp_path / "raw_library"
+    settings = Settings(
+        app_env="test",
+        app_port=8090,
+        data_root=data_root,
+        raw_library_dir=raw_root,
+        frontend_dist_dir=dist_dir,
+        disk_min_free_gb=0.01,
+        upload_chunk_size_bytes=4096,
+        max_dng_bytes=60 * 1024 * 1024,
+        upload_session_ttl_hours=24,
+        lab_pin_hash=hash_pin("1234"),
+        session_secret="test-secret-offline-sync-0123456789abcdef",
+        session_ttl_days=90,
+        cookie_secure=False,
+        render_provider="mock",
+        modal_endpoint_url="",
+        modal_health_url="",
+        modal_proxy_key="",
+        modal_proxy_secret="",
+        modal_staging_volume="gss-film-lab-staging",
+        modal_max_concurrency=4,
+        modal_timeout_seconds=120,
+        modal_scaledown_window_seconds=20,
+        modal_monthly_budget_usd=30.0,
+        modal_warn_ratio=0.80,
+        modal_halt_ratio=0.90,
+        modal_billing_dashboard_url="https://modal.com/settings/usage",
+        retry_backoff_seconds=(0.01, 0.02, 0.03),
+    )
+    app = create_app(settings=settings, provider=MockRenderProvider(), init_schema=True)
+    with TestClient(app) as client:
+        login_resp = client.post("/api/v1/auth/login", json={"pin": "1234"})
+        assert login_resp.status_code == 200
+
+        slug = "offline-test-roll"
+        roll_dir = create_roll_dirs(settings, slug)
+        raw_file = roll_dir / "raw" / "L1000001.DNG"
+        raw_file.write_bytes(b"II\x2a\x00dummy-dng")
+        latent_file = roll_dir / "latent" / "L1000001.jpg"
+        latent_file.write_bytes(_make_jpeg_bytes((40, 40, 40)))
+        contact_file = roll_dir / "contact" / "L1000001.jpg"
+        contact_file.write_bytes(_make_jpeg_bytes((110, 120, 130)))
+        contact_thumb = roll_dir / "contact" / "L1000001_thumb.jpg"
+        contact_thumb.write_bytes(_make_jpeg_bytes((110, 120, 130), (32, 21)))
+        print_file = roll_dir / "prints" / "L1000001_kodak_portra_400.jpg"
+        if with_print:
+            print_file.write_bytes(_make_jpeg_bytes((180, 170, 160), (240, 160)))
+
+        sf: sessionmaker = app.state.session_factory
+        with sf() as db:
+            roll = Roll(
+                slug=slug,
+                title="KYOTO OFFLINE",
+                default_stock="kodak_portra_400",
+                stock_locked=True,
+                exposure_rating="box",
+                process_mode="normal",
+                auto_exposure=True,
+            )
+            db.add(roll)
+            db.flush()
+            frame = Frame(
+                roll_id=roll.id,
+                frame_index=1,
+                frame_number="01A",
+                original_filename="L1000001.DNG",
+                sha256="a" * 64,
+                file_size_bytes=raw_file.stat().st_size,
+                selected_for_print=True,
+                params_json=DarkroomParams(stock="kodak_portra_400").normalized().model_dump_json(),
+                status="print_ready" if with_print else "contact_ready",
+                render_generation=2,
+                raw_relpath=str(raw_file.relative_to(data_root)),
+                latent_relpath=str(latent_file.relative_to(data_root)),
+                contact_relpath=str(contact_file.relative_to(data_root)),
+                contact_thumb_relpath=str(contact_thumb.relative_to(data_root)),
+                print_relpath=str(print_file.relative_to(data_root)) if with_print else None,
+            )
+            db.add(frame)
+            db.commit()
+            roll_id, frame_id = roll.id, frame.id
+        yield settings, client, roll_id, frame_id
+
+
+def test_static_immutable_headers_and_sw_no_cache(tmp_path: Path) -> None:
+    with _seed_roll_with_frame(tmp_path) as (_, client, _, _):
+        for path in ("/assets/app.js", "/canisters/test.webp", "/fonts/test.woff2", "/engine/test.wasm"):
+            resp = client.get(path)
+            assert resp.status_code == 200
+            assert resp.headers.get("cache-control") == "public, max-age=31536000, immutable"
+
+        for path in ("/sw.js", "/index.html"):
+            resp = client.get(path)
+            assert resp.status_code == 200
+            assert resp.headers.get("cache-control") == "no-cache"
+
+
+def test_file_response_headers_for_frames(tmp_path: Path) -> None:
+    with _seed_roll_with_frame(tmp_path, with_print=True) as (_, client, _, frame_id):
+        r_lat = client.get(f"/api/v1/frames/{frame_id}/latent?v=2")
+        assert r_lat.status_code == 200
+        assert r_lat.headers["content-type"] == "image/jpeg"
+        assert r_lat.headers["cache-control"] == "private, max-age=31536000, immutable"
+
+        r_con = client.get(f"/api/v1/frames/{frame_id}/contact?v=2")
+        assert r_con.status_code == 200
+        assert r_con.headers["content-type"] == "image/jpeg"
+        assert r_con.headers["cache-control"] == "private, max-age=31536000, immutable"
+
+        r_prt = client.get(f"/api/v1/frames/{frame_id}/print?border=none&v=2")
+        assert r_prt.status_code == 200
+        assert r_prt.headers["x-border-applied"] == "none"
+        assert r_prt.headers["cache-control"] == "private, max-age=31536000, immutable"
+
+        # Queued state must still return no-store to prevent dirty cache reads
+        sf = client.app.state.session_factory  # type: ignore[attr-defined]
+        with sf() as db:
+            fr = db.get(Frame, frame_id)
+            fr.status = "contact_queued"
+            db.commit()
+        r_q = client.get(f"/api/v1/frames/{frame_id}/contact?v=2")
+        assert r_q.status_code == 200
+        assert r_q.headers["cache-control"] == "private, no-store"
+
+
+def test_offline_manifest_and_batch_sync_writeback(tmp_path: Path) -> None:
+    with _seed_roll_with_frame(tmp_path, with_print=True) as (settings, client, roll_id, frame_id):
+        m_resp = client.get(f"/api/v1/rolls/{roll_id}/offline-manifest")
+        assert m_resp.status_code == 200
+        manifest = m_resp.json()
+        assert manifest["roll_id"] == roll_id
+        assert manifest["total_frames"] == 1
+        assert manifest["estimated_total_bytes"] > 0
+        assert manifest["frames"][0]["contact_url"].endswith("v=2")
+
+        assert client.get("/api/v1/rolls/nonexistent/offline-manifest").status_code == 404
+
+        # Invalid JPEG payload is rejected cleanly without breaking other batch items
+        bad_sync = client.post(
+            "/api/v1/sync/batch",
+            json={
+                "roll_renames": [{"roll_id": roll_id, "title": "KYOTO SYNCED"}],
+                "frame_selections": [{"frame_id": frame_id, "selected_for_print": False}],
+                "frame_proofs": [
+                    {
+                        "frame_id": frame_id,
+                        "params": {"stock": "kodak_portra_400", "exposure_ev": 0.7},
+                        "contact_jpeg_base64": base64.b64encode(b"not-a-jpeg").decode("ascii"),
+                    }
+                ],
+            },
+        )
+        assert bad_sync.status_code == 200
+        body = bad_sync.json()
+        assert body["applied_renames"] == 1
+        assert body["applied_selections"] == 1
+        assert body["applied_proofs"] == 0
+        assert len(body["errors"]) == 1
+
+        # Valid local 1200px JPEG write-back preserves baseline, bumps generation & marks print_dirty
+        new_jpeg = _make_jpeg_bytes((200, 150, 100), (600, 400))
+        ok_sync = client.post(
+            "/api/v1/sync/batch",
+            json={
+                "frame_proofs": [
+                    {
+                        "frame_id": frame_id,
+                        "params": {"stock": "kodak_portra_400", "exposure_ev": 0.7},
+                        "contact_jpeg_base64": base64.b64encode(new_jpeg).decode("ascii"),
+                        "engine_commit": "91bf26d8420ce77f8a6cd957af82519fdc088b91",
+                        "calibration_version": "0.17.0-stage3c-39stocks",
+                    }
+                ],
+            },
+        )
+        assert ok_sync.status_code == 200
+        ok_body = ok_sync.json()
+        assert ok_body["applied_proofs"] == 1
+        assert ok_body["errors"] == []
+
+        sf = client.app.state.session_factory  # type: ignore[attr-defined]
+        with sf() as db:
+            roll = db.get(Roll, roll_id)
+            fr = db.get(Frame, frame_id)
+            assert roll.title == "KYOTO SYNCED"
+            assert fr.selected_for_print is False
+            assert fr.status == "print_dirty"
+            assert fr.print_dirty is True
+            assert fr.render_generation == 3
+            assert fr.baseline_contact_relpath is not None
+            assert (settings.data_root / fr.baseline_contact_relpath).is_file()
+            assert (settings.data_root / fr.contact_relpath).read_bytes() == new_jpeg
+            assert (settings.data_root / fr.contact_thumb_relpath).is_file()
+            assert json.loads(fr.params_json)["exposure_ev"] == 0.7
+
+
+def test_batch_sync_explicit_24mp_dispatch(tmp_path: Path) -> None:
+    with _seed_roll_with_frame(tmp_path, with_print=False) as (_, client, roll_id, frame_id):
+        resp = client.post(
+            "/api/v1/sync/batch",
+            json={"queue_24mp_frame_ids": [frame_id]},
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert len(body["queued_24mp_jobs"]) == 1
+        assert roll_id in body["updated_roll_ids"]
+        assert body["errors"] == []

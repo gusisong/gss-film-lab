@@ -527,3 +527,47 @@ export function IconReplayPeel({ size = 16, className, ...rest }: EtchedIconProp
     </svg>
   );
 }
+
+/** Tier 1: Hollow cloud outline emblem (online/CLOUD-only availability) */
+export function IconCloud({ size = 14, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <path d="M4.75 13.25H13.5a2.75 2.75 0 0 0 .32-5.48A4.25 4.25 0 0 0 5.65 6.9a3.25 3.25 0 0 0-.9 6.35Z" />
+    </svg>
+  );
+}
+
+/** Tier 1: Crisp cartridge/drive storage emblem (LOCAL offline-ready availability) */
+export function IconLocalStorage({ size = 14, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <rect x="2.75" y="3.5" width="12.5" height="11" rx="1.25" />
+      <line x1="2.75" y1="10.25" x2="15.25" y2="10.25" />
+      <rect x="5" y="11.75" width="2" height="1.2" fill="currentColor" stroke="none" />
+      <line x1="9" y1="12.35" x2="13" y2="12.35" />
+    </svg>
+  );
+}
+
+/** Tier 1: Bidirectional sync arrows emblem (outbox batch sync) */
+export function IconSync({ size = 14, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <polyline points="12.25 3.75 14.75 6.25 12.25 8.75" />
+      <line x1="3.25" y1="6.25" x2="14.75" y2="6.25" />
+      <polyline points="5.75 14.25 3.25 11.75 5.75 9.25" />
+      <line x1="14.75" y1="11.75" x2="3.25" y2="11.75" />
+    </svg>
+  );
+}
+
+/** Tier 1: Downward pack tray emblem (cache roll locally for offline use) */
+export function IconPackDownload({ size = 14, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <line x1="9" y1="2.75" x2="9" y2="11" />
+      <polyline points="5.75 8 9 11.25 12.25 8" />
+      <path d="M3.25 11.75v2.25a1 1 0 0 0 1 1h9.5a1 1 0 0 0 1-1v-2.25" />
+    </svg>
+  );
+}

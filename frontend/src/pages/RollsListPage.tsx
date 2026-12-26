@@ -43,6 +43,10 @@ interface RollsListPageProps {
     scope: "all",
     opts?: { exposure_rating?: ExposureRating; process_mode?: ProcessMode; auto_exposure?: boolean }
   ) => Promise<void>;
+  packedRollIds?: Set<string>;
+  packingRollId?: string | null;
+  onPackRoll?: (rollId: string) => Promise<void>;
+  onUnpackRoll?: (rollId: string) => Promise<void>;
 }
 
 function formatYearMonthDisplay(ym: string): string {
@@ -66,6 +70,10 @@ export function RollsListPage({
   onDevelopRollById,
   onOpenPeelRoll,
   onApplyRollStockById,
+  packedRollIds,
+  packingRollId = null,
+  onPackRoll,
+  onUnpackRoll,
 }: RollsListPageProps) {
   const [showCreate, setShowCreate] = useState(false);
   const [showJumpOverlay, setShowJumpOverlay] = useState(false);
@@ -375,6 +383,8 @@ export function RollsListPage({
                                     onLongPress={handleCardLongPress}
                                     isQuickMenuOpen={quickMenu?.roll.id === roll.id}
                                     edgeSide={edgeSide}
+                                    isPackedLocal={Boolean(packedRollIds?.has(roll.id))}
+                                    isPacking={packingRollId === roll.id}
                                   />
                                 );
                               })}
@@ -476,6 +486,10 @@ export function RollsListPage({
         onSubmitStock={handleQuickStockSubmit}
         onCloseStock={() => setQuickStockModal(null)}
         onOpenPeelRoll={onOpenPeelRoll}
+        packedRollIds={packedRollIds}
+        packingRollId={packingRollId}
+        onPackRoll={onPackRoll}
+        onUnpackRoll={onUnpackRoll}
       />
 
       <RollCreateModal

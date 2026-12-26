@@ -11,6 +11,7 @@ from typing import Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.auth import get_settings, require_auth
@@ -254,14 +255,13 @@ async def get_latent_jpeg(
         path = settings.data_root / frame.latent_relpath
     if not path.exists():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Latent file missing.")
-    data = await asyncio.to_thread(path.read_bytes)
     cache_control = (
         "private, no-store"
         if frame.status in ("uploading", "contact_queued")
         else _cache_control_for_version(v)
     )
-    return Response(
-        content=data,
+    return FileResponse(
+        path,
         media_type="image/jpeg",
         headers={"Cache-Control": cache_control},
     )
@@ -288,14 +288,13 @@ async def get_contact_jpeg(
         path = settings.data_root / frame.contact_relpath
     if not path.exists():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Contact file missing.")
-    data = await asyncio.to_thread(path.read_bytes)
     cache_control = (
         "private, no-store"
         if frame.status in ("uploading", "contact_queued")
         else _cache_control_for_version(v)
     )
-    return Response(
-        content=data,
+    return FileResponse(
+        path,
         media_type="image/jpeg",
         headers={"Cache-Control": cache_control},
     )
@@ -321,9 +320,8 @@ async def get_contact_baseline_jpeg(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Baseline contact file missing.",
         )
-    data = await asyncio.to_thread(path.read_bytes)
-    return Response(
-        content=data,
+    return FileResponse(
+        path,
         media_type="image/jpeg",
         headers={"Cache-Control": _cache_control_for_version(v)},
     )
@@ -362,7 +360,6 @@ async def get_print_jpeg(
         frame_number=frame.frame_number,
         frame_seed=frame.id,
     )
-    jpg_bytes = await asyncio.to_thread(serving_path.read_bytes)
     if border == "paper" and serving_path != master_path:
         suffix = "_paper"
     elif border == "35mm" and serving_path != master_path:
@@ -375,8 +372,8 @@ async def get_print_jpeg(
         if frame.status in ("uploading", "print_queued")
         else _cache_control_for_version(v)
     )
-    return Response(
-        content=jpg_bytes,
+    return FileResponse(
+        serving_path,
         media_type="image/jpeg",
         headers={
             "Cache-Control": cache_control,
@@ -489,9 +486,8 @@ async def get_frame_test_strip_image(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Test strip variant not found.",
         )
-    data = await asyncio.to_thread(target.read_bytes)
-    return Response(
-        content=data,
+    return FileResponse(
+        target,
         media_type="image/jpeg",
         headers={"Cache-Control": "private, max-age=86400"},
     )
@@ -571,9 +567,8 @@ async def get_frame_ev_bracket_image(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="EV bracket variant not found.",
         )
-    data = await asyncio.to_thread(target.read_bytes)
-    return Response(
-        content=data,
+    return FileResponse(
+        target,
         media_type="image/jpeg",
         headers={"Cache-Control": "private, max-age=86400"},
     )
