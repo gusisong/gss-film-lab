@@ -18,7 +18,6 @@ from app.config import Settings
 from app.db import Base, create_session_factory, create_sqlite_engine
 from app.routers import auth, frames, jobs, push, rolls, system, vault
 from app.services.background_jobs import BackgroundJobManager
-from app.services.border import BorderRunner
 from app.services.donor_shells import backfill_respooled_donor_shells, discover_available_shell_ids
 from app.services.exif import ExifRunner
 from app.services.immich_client import ImmichLinkResolver
@@ -98,7 +97,6 @@ def create_app(
     settings: Settings | None = None,
     provider: RenderProvider | None = None,
     exif_runner: ExifRunner | None = None,
-    border_runner: BorderRunner | None = None,
     push_sender: PushSender | None = None,
     init_schema: bool = False,
 ) -> FastAPI:
@@ -133,7 +131,6 @@ def create_app(
             session_factory=session_factory,
             provider=active_provider,
             exif_runner=exif_runner,
-            border_runner=border_runner,
             push_service=push_service,
             immich_sync=immich_sync,
         )

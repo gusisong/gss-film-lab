@@ -36,7 +36,6 @@ from app.serializers import serialize_frame
 from app.services.background_jobs import test_strip_variant_key
 from app.services.border import (
     ensure_paper_border,
-    resolve_border_35mm_assets_dir,
     resolve_print_serving_path,
     unlink_cached_borders,
 )
@@ -354,11 +353,6 @@ async def get_print_jpeg(
             stock_id = str(json.loads(frame.params_json).get("stock") or "") or None
         except Exception:
             stock_id = None
-    border_assets_dir = (
-        resolve_border_35mm_assets_dir(settings.frontend_dist_dir)
-        if border == "35mm"
-        else None
-    )
     serving_path, border_status = await asyncio.to_thread(
         resolve_print_serving_path,
         master_path,
@@ -366,8 +360,7 @@ async def get_print_jpeg(
         border,
         stock_id=stock_id,
         frame_number=frame.frame_number,
-        film35_cli_path=settings.film35_cli_path,
-        border_assets_dir=border_assets_dir,
+        frame_seed=frame.id,
     )
     jpg_bytes = await asyncio.to_thread(serving_path.read_bytes)
     if border == "paper" and serving_path != master_path:
@@ -736,7 +729,6 @@ async def update_frame_immich_edition(
                     if frame.print_35mm_relpath
                     else None
                 )
-                border_assets_dir = resolve_border_35mm_assets_dir(settings.frontend_dist_dir)
                 bordered_path, status_tag = await asyncio.to_thread(
                     resolve_print_serving_path,
                     master_path,
@@ -744,9 +736,7 @@ async def update_frame_immich_edition(
                     "35mm",
                     stock_id=stock_id,
                     frame_number=frame.frame_number,
-                    film35_cli_path=settings.film35_cli_path,
-                    border_assets_dir=border_assets_dir,
-                    border_runner=queue.border_runner,
+                    frame_seed=frame.id,
                     exif_runner=queue.exif_runner,
                 )
                 if status_tag == "fallback-master" or bordered_path == master_path:

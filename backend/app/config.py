@@ -62,7 +62,6 @@ class Settings:
     modal_warn_ratio: float
     modal_halt_ratio: float
     modal_billing_dashboard_url: str
-    film35_cli_path: str
     frontend_dist_dir: Path | None = None
     immich_export_border: str = "none"
     immich_album_id: str = ""
@@ -199,10 +198,6 @@ class Settings:
             modal_billing_dashboard_url=os.environ.get(
                 "MODAL_BILLING_DASHBOARD_URL", "https://modal.com/settings/usage"
             ).strip(),
-            film35_cli_path=(
-                os.environ.get("FILM35_CLI_PATH", "").strip()
-                or ("/usr/local/bin/film35" if Path("/usr/local/bin/film35").is_file() else "")
-            ),
             frontend_dist_dir=(
                 Path(raw_dist).resolve()
                 if (raw_dist := os.environ.get("FRONTEND_DIST_DIR", "").strip())

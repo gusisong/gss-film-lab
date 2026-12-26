@@ -7,9 +7,9 @@ import {
   FrameRecord,
   ImmichEditionKind,
   ImmichLinkResponse,
-  getBorder35mmImage,
   getStockMeta,
 } from "../types/api";
+import { FilmFrameBorderOverlay } from "./film/FilmFrameBorderOverlay";
 import { formatExifSummary } from "../utils/dateFormat";
 import { isImageDecoded, markImageDecoded, preloadImage } from "../utils/imagePreload";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
@@ -126,15 +126,10 @@ function InspectSlideCard({
     midUrl && isImageDecoded(midUrl) ? midUrl : null
   );
   const [l2ReadyUrl, setL2ReadyUrl] = useState<string | null>(null);
-  const [border35mmFallback, setBorder35mmFallback] = useState(false);
 
   const isL1Loaded = Boolean(midUrl) && (l1ReadyUrl === midUrl || isImageDecoded(midUrl));
   const isL2Loaded = Boolean(fullResUrl) && l2ReadyUrl === fullResUrl;
   const hasPlaceholder = Boolean(thumbUrl || midUrl);
-
-  useEffect(() => {
-    setBorder35mmFallback(false);
-  }, [slideFrame.id, border]);
 
   useEffect(() => {
     if (!isActive) {
@@ -176,9 +171,6 @@ function InspectSlideCard({
           width: `${fittedSize.w}px`,
           height: `${fittedSize.h}px`,
         };
-  const border35mmSrc = border35mmFallback
-    ? "/borders/35mm/generic.webp"
-    : getBorder35mmImage(slideFrame.params.stock);
 
   const slideClass = isActive ? "inspect-sheet" : "inspect-sheet-peek";
   const frameClass = isActive ? "inspect-photo-frame" : "inspect-photo-frame-peek";
@@ -264,15 +256,11 @@ function InspectSlideCard({
             style={isActive ? zoomedContentStyle : undefined}
           >
             <div className={`${frameClass} is-35mm-gate`}>{layers}</div>
-            <img
-              src={border35mmSrc}
-              alt=""
-              aria-hidden="true"
-              className={`inspect-35mm-overlay ${isPortrait ? "is-portrait" : ""}`}
-              draggable={false}
-              onError={() => {
-                if (!border35mmFallback) setBorder35mmFallback(true);
-              }}
+            <FilmFrameBorderOverlay
+              stockId={slideFrame.params.stock}
+              frameNumber={slideFrame.frame_number}
+              frameSeed={slideFrame.id}
+              isPortrait={isPortrait}
             />
           </div>
         ) : (

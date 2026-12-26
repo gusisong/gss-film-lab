@@ -299,9 +299,7 @@ def test_helpers_tags_and_managed_description() -> None:
 def test_print_sync_stack_lifecycle_tags_and_description_guard(
     client: TestClient,
     test_settings: Settings,
-    border_calls: list[list[str]],
 ) -> None:
-    test_settings.film35_cli_path = "/fake/film35"
     fake = FakeImmichServer()
     sync = _configure_immich(client, test_settings, fake)
 
@@ -359,7 +357,6 @@ def test_print_sync_stack_lifecycle_tags_and_description_guard(
         json={"edition": "35mm", "enabled": True},
     )
     assert r_b.status_code == 200
-    assert len(border_calls) == 1
     sync.wait_idle_sync()
 
     assert film35_id in fake.album_assets

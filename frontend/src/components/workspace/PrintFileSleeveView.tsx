@@ -2,6 +2,7 @@ import { RefObject } from "react";
 import { ChinaRedSlash } from "../ChinaRedSlash";
 import { StripSlot } from "../FilmStripModal";
 import { HoldToEnlargeButton } from "../HoldToEnlargeButton";
+import { buildBhPerfPath, getFilmRebateSpec } from "../film/filmRebateSpec";
 import { IconDevTank, IconPlus, IconPrinterNote } from "../icons/EtchedIcons";
 import { RollDetail, StockMeta, isFrameAdjusted } from "../../types/api";
 import { blurActiveElement } from "../../utils/dom";
@@ -66,6 +67,7 @@ export function PrintFileSleeveView({
     (roll.total_frames > 0 && (!roll.raw_purged || hasAiRecommendation)) ||
     (!roll.raw_purged &&
       (roll.latent_count > 0 || (!isUnexposed && selectedPendingPrintCount > 0)));
+  const rollPerfType = isUnexposed ? "ks" : getFilmRebateSpec(roll.default_stock).perf_type;
 
   return (
     <>
@@ -168,14 +170,21 @@ export function PrintFileSleeveView({
                           height="4.2"
                           patternUnits="userSpaceOnUse"
                         >
-                          <rect
-                            x="1.385"
-                            y="0.7"
-                            width="1.98"
-                            height="2.8"
-                            rx="0.50"
-                            className="mini-perf-hole"
-                          />
+                          {rollPerfType === "bh" ? (
+                            <path
+                              d={buildBhPerfPath(1.448, 0.703, 1.854, 2.794, 0.28)}
+                              className="mini-perf-hole"
+                            />
+                          ) : (
+                            <rect
+                              x="1.385"
+                              y="0.7"
+                              width="1.98"
+                              height="2.8"
+                              rx="0.50"
+                              className="mini-perf-hole"
+                            />
+                          )}
                         </pattern>
                       </defs>
                       {rowCells.map((cell, slotIdx) =>

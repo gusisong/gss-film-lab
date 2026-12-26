@@ -35,6 +35,78 @@
   src: url("/fonts/LG1050.woff2") format("woff2");
 }
 
+@font-face {
+  font-family: "RebateFuji";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/rebate/Montserrat-Medium.otf") format("opentype");
+}
+
+@font-face {
+  font-family: "RebateFuji";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/rebate/Montserrat-SemiBold.otf") format("opentype");
+}
+
+@font-face {
+  font-family: "RebateIlford";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/rebate/LiberationSans-Regular.ttf") format("truetype");
+}
+
+@font-face {
+  font-family: "RebateIlford";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/rebate/LiberationSans-Bold.ttf") format("truetype");
+}
+
+@font-face {
+  font-family: "RebateKodak";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/rebate/LiberationSans-Regular.ttf") format("truetype");
+}
+
+@font-face {
+  font-family: "RebateKodak";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/rebate/LiberationSans-Bold.ttf") format("truetype");
+}
+
+@font-face {
+  font-family: "RebateMono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/rebate/SourceCodePro-Regular.otf") format("opentype");
+}
+
+@font-face {
+  font-family: "RebateMono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/rebate/SourceCodePro-Medium.otf") format("opentype");
+}
+
+@font-face {
+  font-family: "RebateMono";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/rebate/SourceCodePro-Semibold.otf") format("opentype");
+}
+
 :root {
   /* 1960s West German Catalog Surfaces (Warm Vulcanite Charcoal) */
   --bg-base: #12110f;

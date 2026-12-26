@@ -27,18 +27,18 @@
 
 | 层级 | 技术栈 | 核心职责 |
 | :--- | :--- | :--- |
-| **`shared/`** | JSON Schema SSOT | **单一事实来源**：`stock_catalog.json`（29 款胶卷、`upstream_name`、`process_group`、`drawer_group`、`is_tungsten`、`is_respooled`、能力位）与 `donor_shells_catalog.json`（40 枚原壳元数据）。由 `modal_worker`、`backend`、`frontend` 统一加载，严禁再在多处手抄目录。 |
+| **`shared/`** | JSON Schema SSOT | **单一事实来源**：`stock_catalog.json`（29 款胶卷、`upstream_name`、`process_group`、`drawer_group`、`is_tungsten`、`is_respooled`、能力位）、`donor_shells_catalog.json`（40 枚原壳元数据）、`film_rebate_specs.json`（v2.0.0 双层 12 家族模板 + 29+1 胶卷实拍校准边字）及 `fonts/rebate/`（7 枚 SIL OFL 边字字体）。由 `modal_worker`、`backend`、`frontend` 统一加载，严禁再在多处手抄目录。 |
 | **`modal_worker/`** | Modal App + Python + `LibRaw`/`rawpy` + `noahhaasis/negs` (`91bf26d8`) | 无状态云端 T4 GPU / 8 vCPU 渲染 Worker（`WORKER_VERSION 0.12.0`），29 款官方 Profile + `house_calibration.json` `0.16.0`，`requires_proxy_auth=True`，通过 `add_local_file` 打包 `shared/stock_catalog.json`。 |
 | **`backend/`** | Python 3.12+ / FastAPI（`--workers 1`）+ SQLAlchemy + Alembic (`0010`) + SQLite WAL + `httpx` + `pywebpush` + `exiftool` | 纯暗房控制面（**已退役**设备直传 `/uploads/*`、`raw.zip`、`prints.zip`、用户侧联系表导出；保留历史 `upload_sessions` 表以遵循 `ADR-009`）。通过 `app/deps.py` 共享依赖、`RenderQueue` 公开并发槽（`render_slot()` / `border_slot()`）、`test_strip.py` 共享规划与执行（强制透传 `auto_exposure`）、`RAW LIBRARY` `_Inbox` 归档与 SHA-256 1:1 去重、`ai_advisor.py`（Gemini `hydrogen → helium → 3.8-flash → 3-flash-preview`、`medium`、`55s`）、`BackgroundJobManager`、`PushService`（VAPID ES256），以及 Immich `v3.3.6` 15 项最小权限联动（`ImmichLinkResolver` + `ImmichSyncService` + `.jpg.xmp` 生命周期）。生产容器经 `FRONTEND_DIST_DIR=/app/frontend_dist` 托管 SPA，`/sw.js` 显式 `Cache-Control: no-cache`。 |
 | **`frontend/`** | React 19 + TypeScript + Vite 6 + Playwright (`390×844` E2E) | 独立暗房 PWA（`Push-Only /sw.js`，零 `fetch` 拦截）。含 `DryCabinetDoorOverlay`（4 位 PIN 自动解锁）、干燥箱 ↔ 收藏盒连续 Z 轴空间舞台（`.home-spatial-stage`，状态灯独属干燥箱）、3D 暗盒标本托盘选卷台（`FilmStockDrawer` + `AUTO METER` + 滚花拨轮）、Peel-to-Reveal 开盲盒撕标台、PrintFile 35-6B 零文字光学态 + `PRINTER'S NOTE` 棉纸手记、统一 4× ISO 1007 观片器（两行顶栏 + 12 点钟光学宝石灯 + `EV` / `BRK` / `CULL` / `PROOF`）→ **双击/捏开下潜 Z-4 1:1 24MP 监看层**（3 槽轮播、`L0→L1→L2` 持久底图、`settledZoom` 重采样、`FULL\|PAPER\|35MM` 独立开关与同步 `immich://` 直跳）。`tokens.css` 预置 `LeicaSans`/`LG1050` 本地插槽并默认 `D-DIN`（仅后台状态页、卷主题名、`CanisterPeelModal` 与 `PRINTER'S NOTE` 京华老宋体允许中文）。 |
-| **`scripts/`** | Python + Bash + systemd | `validate_catalog_sync.py`（8 处 SSOT 校验）、`validate_canister_palettes.py`、`normalize_canisters.py`（`ADR-040` `~13.5°` 白底无损抠图 + `--shells`）、`generate_pwa_icons.py`（仅生产 `canister` 图标）、`backup_db.sh` + `systemd/film-lab-backup.{service,timer}`。 |
+| **`scripts/`** | Python + Bash + systemd | `validate_catalog_sync.py`（12 处 SSOT 校验）、`validate_canister_palettes.py`、`normalize_canisters.py`（`ADR-040` `~13.5°` 白底无损抠图 + `--shells`）、`render_rebate_qc.py`（实拍 vs 渲染 1:1 边字对比质检板）、`generate_pwa_icons.py`（仅生产 `canister` 图标）、`backup_db.sh` + `systemd/film-lab-backup.{service,timer}`。 |
 
 ```text
 gss-film-lab/
 ├── agent.md
 ├── README.md / README.zh-CN.md
 ├── .env.example / .dockerignore / docker-compose.yml
-├── shared/                          # SSOT：stock_catalog.json (29), donor_shells_catalog.json (40)
+├── shared/                          # SSOT：stock_catalog.json (29), donor_shells_catalog.json (40), film_rebate_specs.json (v2), fonts/rebate/ (7)
 ├── docs/
 │   ├── PRD.md                       # 当前生效产品规格与 REST v1 唯一契约
 │   ├── DECISIONS.md                 # 不可变 ADR 历史账本（含状态索引表）
@@ -63,7 +63,7 @@ gss-film-lab/
 2. **Modal 防烧钱硬参数**：`scaledown_window` 严格锁定 `15–30s`（默认 `20`），`max_containers` 严格限制 `3–5` 路（默认 `4`），单次硬限 `<= 60MB`、超时 `120s`；**严禁开启** Region Pinning 与 Non-preemptible。
 3. **Proxy Auth 与对称 Volume v2 传图**：Modal 端点强制 `requires_proxy_auth=True`；采用 **Modal Volume v2** 中转卷 `gss-film-lab-staging`（`jobs/{job_id}/input.DNG` + `sha256` 45min 短缓存），**严禁将 DNG 转 Base64 塞入 JSON**。
 4. **禁止定时心跳探活**：严禁后台定时 ping/唤醒 Modal 容器。健康状态仅由配置与近期任务推断，或由用户手动点击「测试通道」触发无 GPU 探活。
-5. **严禁自动触发重算、引擎外魔改与重复造轮子（`ADR-014`）**：前端调参**绝不**自动发起渲染，须显式点击 `PROOF`；严禁在底座引擎原生参数外自创像素级后处理；光谱渲染、胶卷档案、齿孔边条须优先复用 `noahhaasis/negs`、`andreavolpato/spektrafilm`、`turbasvin/spektrafilm-rs`。
+5. **严禁自动触发重算、引擎外魔改与重复造轮子（`ADR-014` / `ADR-047`）**：前端调参**绝不**自动发起渲染，须显式点击 `PROOF`；严禁在底座引擎原生参数外自创像素级后处理；光谱渲染与胶卷档案严守复用 `noahhaasis/negs`、`andreavolpato/spektrafilm`、`turbasvin/spektrafilm-rs`，35mm 齿孔与边字层则由自研双层 SSOT 引擎（`shared/film_rebate_specs.json`，`ADR-047`）统一驱动。
 6. **严禁范围膨胀与重复目录（`ADR-045`）**：严格遵守 [`docs/PRD.md`](./docs/PRD.md) 与 [`docs/ROADMAP.md`](./docs/ROADMAP.md) 边界，不擅自重新引入已退役的设备直传、ZIP 下载、联系表导出、独立晾片室或 `film-tabs/`。**新增或修改胶卷/盲盒壳必须先改 `shared/*.json` 并通过 `validate_catalog_sync.py`**，严禁在代码中硬编码第二份目录。
 7. **数据库演进与热备铁律**：所有 SQLite 表结构变更必须经 **Alembic Migration** 完成，严禁删库重建（保留历史 `upload_sessions` 表以遵循 `ADR-009`）；WAL 模式热备强制使用 `VACUUM INTO` 或 `.backup`，**严禁直接 `cp` 数据库文件**。
 8. **宿主机保护红线（`ADR-010` / `ADR-042`）**：入库前强检可用磁盘 `>= 20 GiB`（否则返回 `507`）；Docker Compose 强制日志轮转（`10m` × `3`）；启动自动重置僵尸任务并周期清理空暗盒与过期 `vault_cache`；Immich 联动严守 **15 项最小权限**（零删除权、零公网分享），仅放开 `film_lab_prints` 可写挂载以持久化 `.jpg.xmp`，`RawFiles` 严守 `:ro`。

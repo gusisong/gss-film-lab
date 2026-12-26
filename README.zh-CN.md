@@ -131,11 +131,11 @@
 └───────────────────────────┘                          └───────────────────────────────┘  └────────────────────┘
 ```
 
-* **`shared/`**：胶卷与盲盒原壳单一事实来源（`stock_catalog.json`、`donor_shells_catalog.json`）。
-* **`frontend/`**：React 19 + TypeScript + Vite 6 SPA、`tokens.css`、`EtchedIcons`、`rebateStyles.ts`、`VITE_DEMO_MODE=true` 与 12 项 Playwright `390×844` E2E 测试。
-* **`backend/`**：FastAPI + SQLAlchemy 2.0 + Alembic (`0010`) + SQLite WAL + `ExifTool` + `RenderQueue` + `ImmichSyncService`。
+* **`shared/`**：胶卷、盲盒原壳与 35mm 边字单一事实来源（`stock_catalog.json`、`donor_shells_catalog.json`、`film_rebate_specs.json` v2.0.0）及 7 枚 SIL OFL 边字字体（`fonts/rebate/`）。
+* **`frontend/`**：React 19 + TypeScript + Vite 6 SPA、`tokens.css`、`EtchedIcons`、零 `<mask>` KS/BH SSOT SVG 齿孔轨（`components/film/` + `shared/film_rebate_specs.json`）、`VITE_DEMO_MODE=true` 与 12 项 Playwright `390×844` E2E 测试。
+* **`backend/`**：FastAPI + SQLAlchemy 2.0 + Alembic (`0010`) + SQLite WAL + `ExifTool` + `RenderQueue` + `ImmichSyncService` + 纯 Pillow SSOT 35mm 边框合成器（`border_35mm.py`）。
 * **`modal_worker/`**：无状态 Modal 算力应用（`WORKER 0.12.0`、`house_calibration.json v0.16.0`），编译 `noahhaasis/negs` 并强制 `requires_proxy_auth=True`。
-* **`scripts/`**：`validate_catalog_sync.py`、`normalize_canisters.py`（`ADR-040`）、`generate_pwa_icons.py` 与 `backup_db.sh`（`VACUUM INTO`）。
+* **`scripts/`**：`validate_catalog_sync.py`、`normalize_canisters.py`（`ADR-040`）、`render_rebate_qc.py`（`ADR-047`）、`generate_pwa_icons.py` 与 `backup_db.sh`（`VACUUM INTO`）。
 
 ---
 
@@ -163,7 +163,7 @@ docker compose build
 
 * [`agent.md`](./agent.md) — AI Agent 与工程操作手册及十条红线
 * [`docs/PRD.md`](./docs/PRD.md) — 当前生效产品规格、29+1 胶卷表与 REST v1 契约
-* [`docs/DECISIONS.md`](./docs/DECISIONS.md) — 不可变架构决策记录（`ADR-001` 至 `ADR-045` + 顶部状态索引）
+* [`docs/DECISIONS.md`](./docs/DECISIONS.md) — 不可变架构决策记录（`ADR-001` 至 `ADR-047` + 顶部状态索引）
 * [`docs/PWA_UX_AND_QA_GUIDE.md`](./docs/PWA_UX_AND_QA_GUIDE.md) — 现行暗房光学设计、手势仲裁矩阵与工程 QA Gate
 * [`docs/REAL_DEVICE_TEST_MANUAL.md`](./docs/REAL_DEVICE_TEST_MANUAL.md) — 摄影师视角 iPhone / iPad 实机验收手册
 * [`docs/FILM_STOCK_BASELINE_AUDIT.md`](./docs/FILM_STOCK_BASELINE_AUDIT.md) — 现行 29 款胶卷速查与 Stage 2F–2S 标定归档
@@ -179,5 +179,7 @@ docker compose build
 | **阶段 2H–2R** | `film35-cli`、`Test Strip`、`RAW LIBRARY`（`ADR-030`）、iOS 推送与异步化（`ADR-033`）、MTF/颗粒/E-6（`ADR-034`/`035`）、`AUTO METER` 与 7 档 `BRK`（`ADR-036`/`037`）、钨丝 WB 与 `800T` 纯红光晕（`ADR-038`） | **已完成** |
 | **ADR-039 – 044** | 分装卷盲盒撕标（`28/40`）、38 枚 `~13.5°` 白底暗盒、3D 托盘与 `Velvia 100` / `CineStill 50D`（`v0.16.0`）、纯暗房 Z-4 1:1 监看、Immich `v3.3.6` 15 权限联动与 120Hz WAAPI 弹簧 | **已完成（已上线）** |
 | **ADR-045** | 顶层设计对齐：`shared/` SSOT、5 层正交文档、Service 解耦去重、3 处 P0 Bug 修复（E-6 标签/回退下标/AE 试条）与退役残留清理 | **已完成** |
+| **ADR-046** | Stage 3A：统一 5 个暗房拟物 UI 原语并拆解 5 个前端超大单文件 | **已完成** |
+| **ADR-047** | 双层 SSOT 35mm 齿孔与实拍校准边字引擎（12 家族模板、4 卷灯箱锚点、连体梳状 ISO 1007 DX、64 孔 Keykode；退役 `negs` WebP 与 Rust `film35`） | **已完成** |
 | **阶段 2C** | 最终 iPhone / iPad 真机 QA 与 Immich 历史回填 → 发布 **`v1.0.0`** Tag | **待真机 QA** |
-| **阶段 3** | 设计系统统一 + Batch 3 前端拆解、多机身 RAW 标定（`A7R3/A7M2/X100V`）、其余 2020+ 胶卷与冷归档（[`docs/ROADMAP.md`](./docs/ROADMAP.md)） | 规划预留 |
+| **阶段 3B–3C** | 多机身 RAW 标定（`A7R3/A7M2/X100V`）、其余 2020+ 胶卷与冷归档（[`docs/ROADMAP.md`](./docs/ROADMAP.md)） | 规划预留 |

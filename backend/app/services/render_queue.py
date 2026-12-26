@@ -1,4 +1,4 @@
-"""Controlled-concurrency render queue with optimistic generation lock and background 35mm pre-compositing."""
+"""Controlled-concurrency render queue with optimistic generation lock and background 35mm compositing."""
 
 from __future__ import annotations
 
@@ -23,9 +23,7 @@ from app.config import Settings
 from app.models import BackgroundJob, Frame, RenderBatch, RenderJob, Roll
 from app.schemas import STOCK_CATALOG, DarkroomParams, is_frame_params_adjusted
 from app.services.border import (
-    BorderRunner,
     ensure_paper_border,
-    resolve_border_35mm_assets_dir,
     resolve_print_serving_path,
     unlink_cached_borders,
 )
@@ -145,7 +143,7 @@ def reset_zombie_tasks_on_startup(db: Session) -> dict[str, int]:
 
 
 class RenderQueue:
-    """Bounded async dispatcher enforcing concurrency limits, generation locks, and background film35."""
+    """Bounded async dispatcher enforcing concurrency limits, generation locks, and background 35mm border."""
 
     def __init__(
         self,
@@ -154,7 +152,6 @@ class RenderQueue:
         session_factory: sessionmaker[Session],
         provider: RenderProvider,
         exif_runner: ExifRunner | None = None,
-        border_runner: BorderRunner | None = None,
         push_service: PushService | None = None,
         immich_sync: ImmichSyncService | None = None,
     ) -> None:
@@ -162,7 +159,6 @@ class RenderQueue:
         self.session_factory = session_factory
         self.provider = provider
         self.exif_runner = exif_runner
-        self.border_runner = border_runner
         self.push_service = push_service
         self.immich_sync = immich_sync
         self._semaphore: asyncio.Semaphore | None = None
@@ -831,7 +827,6 @@ class RenderQueue:
                     exif_runner=self.exif_runner,
                 )
             if want_35mm:
-                border_assets_dir = resolve_border_35mm_assets_dir(self.settings.frontend_dist_dir)
                 border_result = await asyncio.to_thread(
                     resolve_print_serving_path,
                     master_path,
@@ -839,9 +834,7 @@ class RenderQueue:
                     "35mm",
                     stock_id=stock_id,
                     frame_number=frame_number,
-                    film35_cli_path=self.settings.film35_cli_path,
-                    border_assets_dir=border_assets_dir,
-                    border_runner=self.border_runner,
+                    frame_seed=frame_id,
                     exif_runner=self.exif_runner,
                 )
 

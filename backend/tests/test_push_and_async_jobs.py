@@ -63,7 +63,6 @@ def push_client(
         modal_warn_ratio=0.80,
         modal_halt_ratio=0.90,
         modal_billing_dashboard_url="https://modal.com/settings/usage",
-        film35_cli_path="",
         retry_backoff_seconds=(0.01, 0.02),
         raw_library_dir=raw_lib,
     )

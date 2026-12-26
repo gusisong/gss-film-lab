@@ -562,11 +562,6 @@ export interface TestStripResponse {
   variants: TestStripVariantResult[];
 }
 
-export function getBorder35mmImage(stockId: StockId | null | undefined): string {
-  if (!stockId) return "/borders/35mm/generic.webp";
-  return `/borders/35mm/${stockId}.webp`;
-}
-
 export interface VaultRootRecord {
   id: string;
   label: string;
