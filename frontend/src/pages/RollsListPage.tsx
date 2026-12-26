@@ -5,7 +5,14 @@ import { FilmStockDrawer } from "../components/FilmStockDrawer";
 import { IconDevTank, IconPeelCorner, IconPencil, IconReRoll, IconTrash } from "../components/icons/EtchedIcons";
 import { useBottomDrawerDrag } from "../hooks/useBottomDrawerDrag";
 import { usePinchHierarchy } from "../hooks/usePinchHierarchy";
-import { ExposureRating, ProcessMode, RollSummary, StockId } from "../types/api";
+import {
+  ExposureRating,
+  ModalStatusResponse,
+  ProcessMode,
+  RollSummary,
+  StockId,
+  StorageStatusResponse,
+} from "../types/api";
 import { getRollYearMonth } from "../utils/dateFormat";
 import { blurActiveElement } from "../utils/dom";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
@@ -14,10 +21,14 @@ import { RollTaskIndicators } from "../utils/taskIndicators";
 
 interface RollsListPageProps {
   rolls: RollSummary[];
+  isActive?: boolean;
+  modalStatus?: ModalStatusResponse | null;
+  storageStatus?: StorageStatusResponse | null;
   rollIndicatorsById?: Record<string, RollTaskIndicators>;
   onOpenRoll: (rollId: string) => void;
   onCreateRoll: (input: CreateRollInput) => Promise<void>;
   onSwitchToShadowbox?: () => void;
+  onOpenStatusDrawer?: () => void;
   onRenameRollById?: (rollId: string, title: string) => Promise<void>;
   onDeleteRollById?: (rollId: string) => Promise<void>;
   onDevelopRollById?: (rollId: string, opts: DevelopRollOptions) => Promise<void>;
@@ -84,10 +95,14 @@ interface QuickMenuState {
 
 export function RollsListPage({
   rolls,
+  isActive = true,
+  modalStatus = null,
+  storageStatus = null,
   rollIndicatorsById,
   onOpenRoll,
   onCreateRoll,
   onSwitchToShadowbox,
+  onOpenStatusDrawer,
   onRenameRollById,
   onDeleteRollById,
   onDevelopRollById,
@@ -125,6 +140,18 @@ export function RollsListPage({
   const jumpBackdropRef = useRef<HTMLDivElement | null>(null);
   const jumpSheetRef = useRef<HTMLDivElement | null>(null);
   const jumpListRef = useRef<HTMLDivElement | null>(null);
+  const plinthTouchRef = useRef<{ x: number; y: number } | null>(null);
+  const suppressPlinthClickRef = useRef(false);
+
+  const health = modalStatus?.health_state ?? "ready";
+  const plinthLedTone =
+    health === "halted" || modalStatus?.halted_90_triggered || storageStatus?.low_disk_halted
+      ? "halted"
+      : health === "degraded" || modalStatus?.warn_80_triggered
+        ? "degraded"
+        : health === "active"
+          ? "active"
+          : "ready";
 
   const anyModalOpen =
     showCreate ||
@@ -148,7 +175,7 @@ export function RollsListPage({
   usePinchHierarchy({
     targetRef: scrollRef,
     feedbackRef: contentWrapRef,
-    enabled: !anyModalOpen && Boolean(onSwitchToShadowbox),
+    enabled: isActive && !anyModalOpen && Boolean(onSwitchToShadowbox),
     onPinchIn: onSwitchToShadowbox,
   });
 
@@ -785,12 +812,46 @@ export function RollsListPage({
       {/* Viewport-Locked Overhead Warm-White Light Cone + Side Vignette */}
       <div className="dry-cabinet-light-cone" aria-hidden="true" />
 
-      {/* Fixed Dry Cabinet Dehumidifier Base Plinth */}
-      <div className="dry-cabinet-plinth" aria-hidden="true">
-        <div className="dry-cabinet-plinth-grille" />
-        <span className="dry-cabinet-plinth-label mono">DRY CABINET · 45% RH</span>
-        <div className="dry-cabinet-plinth-grille" />
-      </div>
+      {/* Fixed Interactive Dry Cabinet Dehumidifier Base Plinth */}
+      <button
+        type="button"
+        className="dry-cabinet-plinth is-interactive"
+        data-testid="dry-cabinet-plinth"
+        aria-label="Dry Cabinet status — Tap for Modal Ledger or swipe up for Shadowbox"
+        onTouchStart={(e) => {
+          if (e.touches.length === 1) {
+            plinthTouchRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+            suppressPlinthClickRef.current = false;
+          }
+        }}
+        onTouchEnd={(e) => {
+          const start = plinthTouchRef.current;
+          plinthTouchRef.current = null;
+          if (!start || e.changedTouches.length !== 1) return;
+          const dx = e.changedTouches[0].clientX - start.x;
+          const dy = e.changedTouches[0].clientY - start.y;
+          if (dy < -40 && Math.abs(dy) > Math.abs(dx) * 1.2) {
+            suppressPlinthClickRef.current = true;
+            playMechanicalSound("detent");
+            onSwitchToShadowbox?.();
+          }
+        }}
+        onClick={() => {
+          if (suppressPlinthClickRef.current) {
+            suppressPlinthClickRef.current = false;
+            return;
+          }
+          playMechanicalSound("detent");
+          onOpenStatusDrawer?.();
+        }}
+      >
+        <span className="dry-cabinet-plinth-grille" aria-hidden="true" />
+        <span className="dry-cabinet-plinth-center mono">
+          <span className={`plinth-led-dot ${plinthLedTone}`} aria-hidden="true" />
+          <span className="dry-cabinet-plinth-label">DRY CABINET · 45% RH</span>
+        </span>
+        <span className="dry-cabinet-plinth-grille" aria-hidden="true" />
+      </button>
 
       {/* Long-Press In-Place Canister Quick Action Bar */}
       {quickMenu && (

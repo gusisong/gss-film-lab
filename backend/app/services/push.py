@@ -357,7 +357,7 @@ def build_roll_print_payload(
         title=title,
         body=f"{roll_title}\n{detail}",
         tag=f"print-{roll_id}",
-        url=f"/?roll={roll_id}&tab=prints",
+        url=f"/?roll={roll_id}",
     )
 
 
@@ -368,14 +368,20 @@ def build_frame_print_payload(
     frame_number: str,
     stock_id: str,
     succeeded: bool,
+    frame_id: str | None = None,
 ) -> PushPayload:
     num = frame_number or "--"
     if succeeded:
+        target_url = (
+            f"/?roll={roll_id}&frame={frame_id}&inspect=24m"
+            if frame_id
+            else f"/?roll={roll_id}"
+        )
         return PushPayload(
             title=f"24MP Ready · #{num}",
             body=f"{roll_title}\n{_format_stock_short(stock_id)} · Synced to Immich",
             tag=f"frame-print-{roll_id}-{num}",
-            url=f"/?roll={roll_id}&tab=prints",
+            url=target_url,
         )
     return PushPayload(
         title=f"24MP Failed · #{num}",

@@ -135,6 +135,8 @@ def serialize_frame(frame: Frame) -> FrameRecord:
         is_adjusted=is_adjusted,
         print_url=print_url,
         print_dirty=frame.print_dirty,
+        immich_paper_enabled=bool(frame.immich_paper_enabled),
+        immich_35mm_enabled=bool(frame.immich_35mm_enabled),
         last_compute_seconds=frame.last_compute_seconds,
         last_error=frame.last_error,
     )
@@ -249,6 +251,13 @@ def serialize_roll_summary(roll: Roll) -> RollSummary:
             for f in frames
             if f.print_relpath is not None
             and not f.print_dirty
+            and f.status not in ("uploading", "print_queued")
+        ),
+        dirty_print_count=sum(
+            1
+            for f in frames
+            if f.print_relpath is not None
+            and f.print_dirty
             and f.status not in ("uploading", "print_queued")
         ),
         preview_urls=_preview_urls(frames),

@@ -238,14 +238,15 @@ def test_batch_aggregation_single_push_reproof_silent_and_pref_filter(
     _, print_msg = push_sender.sent[0]
     assert print_msg.title == "24MP Prints Ready"
     assert "3/3 prints · Synced to Immich" in print_msg.body
-    assert print_msg.url == f"/?roll={roll_id}&tab=prints"
+    assert print_msg.url == f"/?roll={roll_id}"
 
-    # Single-frame 24M pushes when frame_print=True
+    # Single-frame 24M pushes when frame_print=True (deep links into 24M optical inspect)
     push_sender.sent.clear()
     tc.post(f"/api/v1/frames/{frames[0]['id']}/print")
     _wait_all(tc)
     assert len(push_sender.sent) == 1
     assert push_sender.sent[0][1].title.startswith("24MP Ready · #")
+    assert push_sender.sent[0][1].url == f"/?roll={roll_id}&frame={frames[0]['id']}&inspect=24m"
 
     # Disable frame_print preference -> subsequent single-frame 24M stays silent
     push_sender.sent.clear()

@@ -4,6 +4,8 @@ import { playMechanicalSound } from "../utils/mechanicalAudio";
 
 interface HoldToEnlargeButtonProps {
   count: number;
+  label?: string;
+  className?: string;
   disabled?: boolean;
   onTrigger: () => void;
 }
@@ -12,6 +14,8 @@ const HOLD_DURATION_MS = 800;
 
 export function HoldToEnlargeButton({
   count,
+  label,
+  className = "",
   disabled = false,
   onTrigger,
 }: HoldToEnlargeButtonProps) {
@@ -105,13 +109,15 @@ export function HoldToEnlargeButton({
     stopHold(true);
   };
 
+  const resolvedLabel = label ?? `ENLARGE · ${count}`;
+
   return (
     <button
       ref={btnRef}
       type="button"
-      className="btn btn-primary hold-enlarge-btn mono"
+      className={`btn btn-primary hold-enlarge-btn mono ${className}`.trim()}
       disabled={disabled}
-      aria-label={`Hold to Enlarge · ${count}`}
+      aria-label={`Hold to Enlarge · ${resolvedLabel}`}
       onContextMenu={(e) => e.preventDefault()}
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerRelease}
@@ -120,7 +126,7 @@ export function HoldToEnlargeButton({
       <span ref={fillRef} className="hold-enlarge-fill" aria-hidden="true" />
       <span className="hold-enlarge-label">
         <IconEnlarger size={16} />
-        <span>ENLARGE · {count}</span>
+        <span>{resolvedLabel}</span>
       </span>
     </button>
   );

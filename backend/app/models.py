@@ -105,7 +105,10 @@ class Frame(Base):
     baseline_contact_relpath: Mapped[str | None] = mapped_column(String(512), nullable=True)
     baseline_generation: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     print_relpath: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    print_paper_relpath: Mapped[str | None] = mapped_column(String(512), nullable=True)
     print_35mm_relpath: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    immich_paper_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    immich_35mm_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     border_35mm_status: Mapped[str] = mapped_column(String(32), nullable=False, default="none")
     recipe_relpath: Mapped[str | None] = mapped_column(String(512), nullable=True)
 

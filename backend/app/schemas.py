@@ -370,41 +370,21 @@ class SelectionPatchRequest(BaseModel):
     selected_for_print: bool
 
 
-class UploadInitRequest(BaseModel):
+ImmichEditionKind = Literal["paper", "35mm"]
+
+
+class ImmichEditionUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    roll_id: str = Field(..., min_length=1, max_length=64)
-    filename: str = Field(..., min_length=1, max_length=255)
-    total_size: int = Field(..., gt=0)
-    sha256: str | None = Field(default=None, min_length=64, max_length=64)
-
-    @field_validator("sha256")
-    @classmethod
-    def validate_sha256(cls, v: str | None) -> str | None:
-        if v is None:
-            return None
-        low = v.strip().lower()
-        if any(c not in "0123456789abcdef" for c in low):
-            raise ValueError("sha256 must be a 64-character hex digest.")
-        return low
+    edition: ImmichEditionKind
+    enabled: bool
 
 
-class UploadInitResponse(BaseModel):
-    status: Literal["created", "resumed", "duplicate"]
-    session_id: str | None = None
-    frame_id: str | None = None
-    target_roll_id: str
-    target_roll_title: str
-    frame_number: str | None = None
-    chunk_size: int
-    total_chunks: int
-    uploaded_chunks: list[int] = Field(default_factory=list)
-
-
-class UploadChunkResponse(BaseModel):
-    session_id: str
-    chunk_index: int
-    received_bytes: int
-    uploaded_chunks: list[int]
+class ImmichLinkResponse(BaseModel):
+    configured: bool
+    status: Literal["indexed", "pending", "unconfigured"]
+    album_url: str | None = None
+    asset_url: str | None = None
+    edition: BorderMode = "none"
 
 
 class FrameRecord(BaseModel):
@@ -435,6 +415,8 @@ class FrameRecord(BaseModel):
     is_adjusted: bool = False
     print_url: str | None = None
     print_dirty: bool
+    immich_paper_enabled: bool = False
+    immich_35mm_enabled: bool = False
     last_compute_seconds: float | None = None
     last_error: str | None = None
 
@@ -536,6 +518,7 @@ class RollSummary(BaseModel):
     contact_ready_count: int
     printing_count: int = 0
     print_ready_count: int
+    dirty_print_count: int = 0
     preview_urls: list[str]
     donor_shell: RollDonorShellSummary | None = None
 
@@ -581,12 +564,6 @@ class ArchiveStatsResponse(BaseModel):
     latest_captured_at: str | None = None
     stocks: list[ArchiveStockStat]
     lenses: list[ArchiveLensStat] = Field(default_factory=list)
-
-
-class ContactSheetImmichSyncResponse(BaseModel):
-    synced: bool
-    filename: str
-    marks: bool
 
 
 AiRecommendationTier = Literal["primary", "character", "alternate"]

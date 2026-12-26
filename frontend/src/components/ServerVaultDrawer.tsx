@@ -21,7 +21,6 @@ import {
 import {
   IconBack,
   IconCheck,
-  IconDeviceUpload,
   IconFolder,
   IconLock,
   IconLoupe10x,
@@ -36,7 +35,6 @@ interface ServerVaultDrawerProps {
   rollId: string;
   rollTitle: string;
   remainingSlots: number;
-  onTriggerDeviceUpload: () => void;
   onStartImportJob: (job: BackgroundJobRecord<VaultImportResponse>) => void;
   activeImportJob?: BackgroundJobRecord<VaultImportResponse> | null;
   onClose: () => void;
@@ -93,7 +91,6 @@ export function ServerVaultDrawer({
   rollId,
   rollTitle: _rollTitle,
   remainingSlots,
-  onTriggerDeviceUpload,
   onStartImportJob,
   activeImportJob = null,
   onClose,
@@ -561,21 +558,6 @@ export function ServerVaultDrawer({
             </h2>
 
             <div className="vault-header-actions">
-              <button
-                type="button"
-                className="vault-device-hardware-btn"
-                aria-label="Upload from Device"
-                title="DEVICE UPLOAD"
-                disabled={!!busyLabel}
-                onClick={() => {
-                  blurActiveElement();
-                  playMechanicalSound("latch");
-                  onClose();
-                  onTriggerDeviceUpload();
-                }}
-              >
-                <IconDeviceUpload size={16} />
-              </button>
               <button
                 type="button"
                 className="vault-icon-btn"

@@ -1,4 +1,4 @@
-"""Chunked uploads (no frontend SHA-256), backend SHA-256 dedupe, portrait latent, 36-frame cap, and GC."""
+"""Retired upload/ZIP/contact-sheet endpoints return 404, vault import validation, 36-frame cap, and GC."""
 
 from __future__ import annotations
 
@@ -17,7 +17,25 @@ from app.services.storage import cleanup_orphan_uploads
 from tests.conftest import build_synthetic_m10_dng, upload_dng_via_api
 
 
-def test_chunked_upload_no_frontend_sha_resume_dedupe_and_portrait_latent(
+def test_retired_upload_zip_and_contact_sheet_endpoints_removed(client: TestClient) -> None:
+    roll = client.post(
+        "/api/v1/rolls",
+        json={"title": "Retired Surface Check", "default_stock": "kodak_portra_160"},
+    ).json()
+
+    assert (
+        client.post(
+            "/api/v1/uploads/init",
+            json={"roll_id": roll["id"], "filename": "L1000001.DNG", "total_size": 1024},
+        ).status_code
+        in (404, 405)
+    )
+    assert client.get(f"/api/v1/rolls/{roll['id']}/raw.zip").status_code == 404
+    assert client.get(f"/api/v1/rolls/{roll['id']}/contact-sheet").status_code == 404
+    assert client.post(f"/api/v1/rolls/{roll['id']}/contact-sheet/immich").status_code == 404
+
+
+def test_vault_import_dedupe_and_portrait_latent(
     client: TestClient,
     test_settings: Settings,
 ) -> None:
@@ -28,50 +46,7 @@ def test_chunked_upload_no_frontend_sha_resume_dedupe_and_portrait_latent(
 
     # Portrait Leica M10 DNG (orientation=6, embedded landscape preview -> must transpose physically!)
     dng = build_synthetic_m10_dng(min_bytes=9000, orientation=6, preview_size=(160, 106))
-    assert len(dng) > test_settings.upload_chunk_size_bytes
-
-    # Init upload WITHOUT frontend sha256, send chunk 0, then re-init by filename+size to verify resume
-    init1 = client.post(
-        "/api/v1/uploads/init",
-        json={
-            "roll_id": roll["id"],
-            "filename": "L1001024.DNG",
-            "total_size": len(dng),
-        },
-    ).json()
-    assert init1["status"] == "created"
-    sess_id = init1["session_id"]
-
-    chunk0 = dng[: init1["chunk_size"]]
-    r0 = client.put(
-        f"/api/v1/uploads/{sess_id}/chunks/0",
-        content=chunk0,
-        headers={"Content-Type": "application/octet-stream"},
-    )
-    assert r0.status_code == 200
-
-    resumed = client.post(
-        "/api/v1/uploads/init",
-        json={
-            "roll_id": roll["id"],
-            "filename": "L1001024.DNG",
-            "total_size": len(dng),
-        },
-    ).json()
-    assert resumed["status"] == "resumed"
-    assert resumed["session_id"] == sess_id
-    assert resumed["uploaded_chunks"] == [0]
-
-    for idx in range(1, resumed["total_chunks"]):
-        part = dng[idx * resumed["chunk_size"] : (idx + 1) * resumed["chunk_size"]]
-        r = client.put(
-            f"/api/v1/uploads/{sess_id}/chunks/{idx}",
-            content=part,
-            headers={"Content-Type": "application/octet-stream"},
-        )
-        assert r.status_code == 200
-
-    frame = client.post(f"/api/v1/uploads/{sess_id}/complete").json()
+    frame = upload_dng_via_api(client, roll["id"], "L1001024.DNG", dng)
     assert frame["status"] == "latent_ready"
     assert frame["frame_number"] == "01A"
     assert frame["width"] == 3992
@@ -95,77 +70,47 @@ def test_chunked_upload_no_frontend_sha_resume_dedupe_and_portrait_latent(
         assert max(t_img.size) <= 320
         assert t_img.height > t_img.width
 
-    # 1) Fast init duplicate check by filename + total_size
-    dup_fast = client.post(
-        "/api/v1/uploads/init",
-        json={
-            "roll_id": roll["id"],
-            "filename": "L1001024.DNG",
-            "total_size": len(dng),
-        },
-    ).json()
-    assert dup_fast["status"] == "duplicate"
-    assert dup_fast["frame_id"] == frame["id"]
-
-    # 2) Renamed identical file passes init, then backend streaming SHA-256 catches duplicate at /complete
+    # Renamed identical file in raw library is caught by SHA-256 dedupe inside the same roll
     dup_renamed = upload_dng_via_api(client, roll["id"], "L1001024_COPY.DNG", dng)
     assert dup_renamed["id"] == frame["id"]
     assert dup_renamed["frame_number"] == "01A"
     assert client.get(f"/api/v1/rolls/{roll['id']}").json()["total_frames"] == 1
 
 
-def test_upload_rejects_oversized_and_fake_jpg(client: TestClient) -> None:
+def test_vault_import_rejects_fake_jpg_and_wrong_resolution(
+    client: TestClient,
+    test_settings: Settings,
+) -> None:
     roll = client.post(
         "/api/v1/rolls",
         json={"title": "Validation Roll", "default_stock": "fuji_velvia_50"},
     ).json()
 
-    # > 60 MiB -> 413
-    too_big = client.post(
-        "/api/v1/uploads/init",
-        json={
-            "roll_id": roll["id"],
-            "filename": "HUGE.DNG",
-            "total_size": 65 * 1024 * 1024,
-        },
-    )
-    assert too_big.status_code == 413
+    lib_dir = test_settings.effective_raw_library_dir / "Image" / "2026" / "2026-12-01"
+    lib_dir.mkdir(parents=True, exist_ok=True)
 
-    # Fake JPG renamed as .DNG -> 422 on complete
     buf = io.BytesIO()
     Image.new("RGB", (64, 64), color=(200, 100, 50)).save(buf, format="JPEG")
-    jpg_bytes = buf.getvalue()
+    (lib_dir / "L1000999.DNG").write_bytes(buf.getvalue())
 
-    init = client.post(
-        "/api/v1/uploads/init",
-        json={
-            "roll_id": roll["id"],
-            "filename": "L1000999.DNG",
-            "total_size": len(jpg_bytes),
-        },
-    ).json()
-    client.put(
-        f"/api/v1/uploads/{init['session_id']}/chunks/0",
-        content=jpg_bytes,
-        headers={"Content-Type": "application/octet-stream"},
-    )
-    comp = client.post(f"/api/v1/uploads/{init['session_id']}/complete")
-    assert comp.status_code == 422
-
-    # Wrong resolution DNG -> 422
     wrong_dim_dng = build_synthetic_m10_dng(width=1200, height=800)
-    init2 = client.post(
-        "/api/v1/uploads/init",
+    (lib_dir / "SMALL.DNG").write_bytes(wrong_dim_dng)
+
+    resp = client.post(
+        "/api/v1/vault/import",
         json={
             "roll_id": roll["id"],
-            "filename": "SMALL.DNG",
-            "total_size": len(wrong_dim_dng),
+            "root_id": "raw_library",
+            "paths": [
+                "Image/2026/2026-12-01/L1000999.DNG",
+                "Image/2026/2026-12-01/SMALL.DNG",
+            ],
         },
-    ).json()
-    for idx in range(init2["total_chunks"]):
-        part = wrong_dim_dng[idx * init2["chunk_size"] : (idx + 1) * init2["chunk_size"]]
-        client.put(f"/api/v1/uploads/{init2['session_id']}/chunks/{idx}", content=part)
-    assert client.post(f"/api/v1/uploads/{init2['session_id']}/complete").status_code == 422
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["imported"] == 0
+    assert body["rejected"] == 2
 
 
 def test_roll_36_frame_cap_frame_number_freeze_and_auto_split(client: TestClient) -> None:
@@ -174,7 +119,7 @@ def test_roll_36_frame_cap_frame_number_freeze_and_auto_split(client: TestClient
         json={"title": "Nara Trip", "default_stock": "kodak_vision3_250d"},
     ).json()
 
-    # Upload 35 frames, cull frame 2, verify frame numbers stay frozen and 37th overflows to #2
+    # Import 35 frames, cull frame 2, verify frame numbers stay frozen and 37th overflows to #2
     first_35 = []
     for i in range(1, 36):
         dng = build_synthetic_m10_dng(captured_at=f"2026:12:01 10:{i // 60:02d}:{i % 60:02d}")
@@ -222,23 +167,25 @@ def test_orphan_upload_gc_24h(client: TestClient, test_settings: Settings) -> No
         json={"title": "GC Roll", "default_stock": "ilford_hp5_plus"},
     ).json()
     dng = build_synthetic_m10_dng()
-    init = client.post(
-        "/api/v1/uploads/init",
-        json={
-            "roll_id": roll["id"],
-            "filename": "STALE.DNG",
-            "total_size": len(dng),
-            "sha256": hashlib.sha256(dng).hexdigest(),
-        },
-    ).json()
-    sess_id = init["session_id"]
+    sess_id = "stale-session-001"
     chunk_dir = test_settings.tmp_uploads_dir / sess_id
-    assert chunk_dir.exists()
+    chunk_dir.mkdir(parents=True, exist_ok=True)
+    (chunk_dir / "0.part").write_bytes(dng)
 
     with client.app.state.session_factory() as db:  # type: ignore[attr-defined]
-        sess = db.get(UploadSession, sess_id)
-        assert sess is not None
-        sess.updated_at = datetime.now(UTC) - timedelta(hours=25)
+        sess = UploadSession(
+            id=sess_id,
+            roll_id=roll["id"],
+            target_roll_id=roll["id"],
+            filename="STALE.DNG",
+            total_size=len(dng),
+            chunk_size=4096,
+            total_chunks=1,
+            sha256=hashlib.sha256(dng).hexdigest(),
+            status="uploading",
+            updated_at=datetime.now(UTC) - timedelta(hours=25),
+        )
+        db.add(sess)
         db.commit()
         old_ts = time.time() - 25 * 3600
         os.utime(chunk_dir, (old_ts, old_ts))

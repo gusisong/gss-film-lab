@@ -1,35 +1,41 @@
 import { RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { filmLabApi } from "../api/client";
 import { useZoomPanLightbox } from "../hooks/useZoomPanLightbox";
-import { BorderMode, FrameRecord, getBorder35mmImage, getStockMeta } from "../types/api";
-import { SegmentedDetentControl } from "./DarkroomControls";
-import { DarkroomToast } from "./DarkroomToast";
-import { IconBack, IconExportTray } from "./icons/EtchedIcons";
+import {
+  BorderMode,
+  FrameRecord,
+  ImmichEditionKind,
+  ImmichLinkResponse,
+  getBorder35mmImage,
+  getStockMeta,
+} from "../types/api";
 import { formatExifSummary } from "../utils/dateFormat";
 import { isImageDecoded, markImageDecoded, preloadImage } from "../utils/imagePreload";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
 import { prefersReducedMotion } from "../utils/motionPhysics";
+import { SegmentedDetentControl } from "./DarkroomControls";
+import { HoldToEnlargeButton } from "./HoldToEnlargeButton";
+import { IconBack, IconBorder35mm, IconBorderPaper, IconImmichJump } from "./icons/EtchedIcons";
 
-interface PrintLightboxModalProps {
+interface LoupeEnlargerInspectLayerProps {
   frames: FrameRecord[];
   activeIndex: number;
-  printBorders: Record<string, BorderMode>;
-  defaultBorder: BorderMode;
   isDemoMode: boolean;
-  busyLabel: string | null;
-  saveReadyKey?: string | null;
-  saveNotice?: { kind: "warn" | "info"; text: string } | null;
-  onPrefetchPrint?: (frame: FrameRecord, border: BorderMode) => void;
-  onDismissSaveNotice?: () => void;
+  rawPurged?: boolean;
   onSelectIndex: (idx: number) => void;
-  onChangeBorder: (frameId: string, mode: BorderMode) => void;
-  onSavePrint: (frame: FrameRecord, border: BorderMode) => Promise<void>;
+  onPrintFrame?: (frame: FrameRecord) => Promise<void>;
+  onSetFrameImmichEdition?: (
+    frame: FrameRecord,
+    edition: ImmichEditionKind,
+    enabled: boolean
+  ) => Promise<void>;
   onClose: () => void;
 }
 
 const BORDER_MODE_OPTIONS = [
-  { id: "paper", label: "PAPER" },
   { id: "none", label: "FULL" },
+  { id: "paper", label: "PAPER" },
   { id: "35mm", label: "35MM" },
 ] as const;
 
@@ -61,7 +67,7 @@ function computeFittedFrameSize(
   return { w: Math.round(fittedW), h: Math.round(fittedH) };
 }
 
-interface PrintSlideCardProps {
+interface InspectSlideCardProps {
   slideFrame: FrameRecord;
   slotOffset: -1 | 0 | 1;
   border: BorderMode;
@@ -84,8 +90,9 @@ interface PrintSlideCardProps {
 /**
  * Single carousel slot keyed by `frame.id` so a peeking neighbor promoted into
  * center reuses its exact DOM node and GPU-decoded image textures (zero flash).
+ * Strictly omits `will-change: transform` on zoomed 24MP containers (ADR-022 / ADR-023).
  */
-function PrintSlideCard({
+function InspectSlideCard({
   slideFrame,
   slotOffset,
   border,
@@ -98,13 +105,15 @@ function PrintSlideCard({
   contentBoxRef,
   imgRef,
   onActiveFullLoaded,
-}: PrintSlideCardProps) {
+}: InspectSlideCardProps) {
   const isActive = slotOffset === 0;
   const isPortrait = slideFrame.height > slideFrame.width;
-  const fullResUrl =
-    !isDemoMode && slideFrame.print_url
+  const hasPrintMaster = Boolean(slideFrame.print_url);
+  const fullResUrl = hasPrintMaster
+    ? !isDemoMode && slideFrame.print_url
       ? `${slideFrame.print_url}${slideFrame.print_url.includes("?") ? "&" : "?"}border=none`
-      : slideFrame.print_url ?? slideFrame.contact_url ?? "";
+      : slideFrame.print_url ?? ""
+    : slideFrame.contact_url ?? "";
   const thumbUrl = slideFrame.contact_thumb_url ?? "";
   const midUrl =
     slideFrame.contact_url &&
@@ -116,8 +125,6 @@ function PrintSlideCard({
   const [l1ReadyUrl, setL1ReadyUrl] = useState<string | null>(() =>
     midUrl && isImageDecoded(midUrl) ? midUrl : null
   );
-  // Per-instance decode state: ALWAYS starts false on mount and resets whenever the slide
-  // leaves active position so iOS WebKit never hides L0/L1 while re-decoding a 15MB 24MP JPEG.
   const [l2ReadyUrl, setL2ReadyUrl] = useState<string | null>(null);
   const [border35mmFallback, setBorder35mmFallback] = useState(false);
 
@@ -129,8 +136,6 @@ function PrintSlideCard({
     setBorder35mmFallback(false);
   }, [slideFrame.id, border]);
 
-  // Reset per-instance L2 decode state when demoted to peek slot so returning to this
-  // slide keeps L0/L1 visible until the fresh <img> finishes decode().
   useEffect(() => {
     if (!isActive) {
       setL2ReadyUrl(null);
@@ -175,8 +180,8 @@ function PrintSlideCard({
     ? "/borders/35mm/generic.webp"
     : getBorder35mmImage(slideFrame.params.stock);
 
-  const slideClass = isActive ? "print-lb-sheet" : "print-lb-sheet-peek";
-  const frameClass = isActive ? "print-lb-photo-frame" : "print-lb-photo-frame-peek";
+  const slideClass = isActive ? "inspect-sheet" : "inspect-sheet-peek";
+  const frameClass = isActive ? "inspect-photo-frame" : "inspect-photo-frame-peek";
 
   const layers = (
     <>
@@ -185,7 +190,7 @@ function PrintSlideCard({
           src={thumbUrl}
           alt=""
           aria-hidden="true"
-          className="print-lb-img-placeholder is-l0"
+          className="inspect-img-placeholder is-l0"
           loading="eager"
           decoding="sync"
           draggable={false}
@@ -201,7 +206,7 @@ function PrintSlideCard({
           src={midUrl}
           alt={isActive ? "" : slideFrame.original_filename}
           aria-hidden={isActive ? true : undefined}
-          className={`print-lb-img-placeholder is-l1 ${
+          className={`inspect-img-placeholder is-l1 ${
             isL1Loaded || !thumbUrl ? "is-loaded" : ""
           }`}
           loading="eager"
@@ -220,7 +225,7 @@ function PrintSlideCard({
           }}
           src={fullResUrl}
           alt={slideFrame.original_filename}
-          className={`print-lb-img ${border === "35mm" ? "is-35mm-img" : ""} ${
+          className={`inspect-img ${border === "35mm" ? "is-35mm-img" : ""} ${
             isL2Loaded ? "is-loaded" : ""
           }`}
           decoding="async"
@@ -229,7 +234,7 @@ function PrintSlideCard({
         />
       )}
       {!isL2Loaded && !hasPlaceholder && (
-        <div className="print-lb-loading mono" aria-hidden="true">
+        <div className="inspect-loading mono" aria-hidden="true">
           <span className="safelight-orb" />
         </div>
       )}
@@ -238,7 +243,7 @@ function PrintSlideCard({
 
   return (
     <div
-      className="print-lb-carousel-slide"
+      className="inspect-carousel-slide"
       data-slot={slotOffset}
       style={{
         left: `calc(${slotOffset * 100}% + ${slotOffset * CAROUSEL_GAP_PX}px)`,
@@ -255,7 +260,7 @@ function PrintSlideCard({
         {border === "35mm" ? (
           <div
             ref={isActive ? contentBoxRef : undefined}
-            className={`print-lb-35mm-stage ${isPortrait ? "is-portrait" : "is-landscape"}`}
+            className={`inspect-35mm-stage ${isPortrait ? "is-portrait" : "is-landscape"}`}
             style={isActive ? zoomedContentStyle : undefined}
           >
             <div className={`${frameClass} is-35mm-gate`}>{layers}</div>
@@ -263,7 +268,7 @@ function PrintSlideCard({
               src={border35mmSrc}
               alt=""
               aria-hidden="true"
-              className={`print-lb-35mm-overlay ${isPortrait ? "is-portrait" : ""}`}
+              className={`inspect-35mm-overlay ${isPortrait ? "is-portrait" : ""}`}
               draggable={false}
               onError={() => {
                 if (!border35mmFallback) setBorder35mmFallback(true);
@@ -284,32 +289,36 @@ function PrintSlideCard({
   );
 }
 
-export function PrintLightboxModal({
+/**
+ * Embedded Z-4 1:1 24MP Enlarger Inspection Layer launched from the 4× Optical Loupe.
+ * Preserves battle-tested L0->L1->L2 decode, settledZoom layout resampling, upright portrait
+ * rotation, Clean Mode, live FULL/PAPER/35MM edition preview, edition sync toggle latches,
+ * and synchronous zero-await iOS `immich://` handoff links.
+ */
+export function LoupeEnlargerInspectLayer({
   frames,
   activeIndex,
-  printBorders,
-  defaultBorder,
   isDemoMode,
-  busyLabel,
-  saveReadyKey = null,
-  saveNotice = null,
-  onPrefetchPrint,
-  onDismissSaveNotice,
+  rawPurged = false,
   onSelectIndex,
-  onChangeBorder,
-  onSavePrint,
+  onPrintFrame,
+  onSetFrameImmichEdition,
   onClose,
-}: PrintLightboxModalProps) {
+}: LoupeEnlargerInspectLayerProps) {
   const frame = frames[activeIndex] ?? frames[0] ?? null;
   const [cleanMode, setCleanMode] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [settledZoom, setSettledZoom] = useState(1);
   const [activeFullLoadedId, setActiveFullLoadedId] = useState<string | null>(null);
+  const [previewBorder, setPreviewBorder] = useState<BorderMode>("none");
+  const [editionBusy, setEditionBusy] = useState(false);
+  const [printBusy, setPrintBusy] = useState(false);
+  const [immichLink, setImmichLink] = useState<ImmichLinkResponse | null>(null);
   const [vpSize, setVpSize] = useState<{ w: number; h: number }>(() => {
     if (typeof window === "undefined") return { w: 390, h: 660 };
     return {
       w: window.innerWidth,
-      h: Math.max(320, window.innerHeight - 130),
+      h: Math.max(320, window.innerHeight - 140),
     };
   });
 
@@ -321,12 +330,13 @@ export function PrintLightboxModal({
   const imgRef = useRef<HTMLImageElement | null>(null);
   const isClosingRef = useRef(false);
   const closeTimerRef = useRef<number | null>(null);
+  const repollTimerRef = useRef<number | null>(null);
 
   const settledZoomRef = useRef(1);
   const baseSheetSizeRef = useRef<{ w: number; h: number } | null>(null);
   const baseContentSizeRef = useRef<{ w: number; h: number } | null>(null);
 
-  const currentBorder = frame ? (printBorders[frame.id] ?? defaultBorder) : defaultBorder;
+  const currentBorder = previewBorder;
 
   useLayoutEffect(() => {
     const vp = viewportRef.current;
@@ -348,15 +358,7 @@ export function PrintLightboxModal({
     return () => ro.disconnect();
   }, []);
 
-  useEffect(() => {
-    if (!frame || !onPrefetchPrint) return;
-    const timer = window.setTimeout(() => {
-      onPrefetchPrint(frame, currentBorder);
-    }, 220);
-    return () => window.clearTimeout(timer);
-  }, [frame, currentBorder, onPrefetchPrint]);
-
-  // Preload lightweight thumbs (±1 high, ±2 low) and contact_url (±1 low) — never 15MB masters.
+  // Preload lightweight neighbor thumbs (±1 high, ±2 low) and contact_url (±1 low)
   useEffect(() => {
     [activeIndex + 1, activeIndex - 1].forEach((idx) => {
       const f = frames[idx];
@@ -369,6 +371,51 @@ export function PrintLightboxModal({
       if (f?.contact_thumb_url) void preloadImage(f.contact_thumb_url, "low");
     });
   }, [activeIndex, frames]);
+
+  // Pre-resolve synchronous immich:// link for the active frame & border edition
+  const fetchImmichLink = useCallback(
+    async (targetFrameId: string, border: BorderMode, signal?: { cancelled: boolean }) => {
+      try {
+        const res = await filmLabApi.getFrameImmichLink(targetFrameId, border);
+        if (!signal?.cancelled) {
+          setImmichLink(res);
+        }
+      } catch {
+        if (!signal?.cancelled) {
+          setImmichLink(null);
+        }
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (!frame || !frame.print_url) {
+      setImmichLink(null);
+      return;
+    }
+    const signal = { cancelled: false };
+    void fetchImmichLink(frame.id, currentBorder, signal);
+    return () => {
+      signal.cancelled = true;
+    };
+  }, [
+    currentBorder,
+    fetchImmichLink,
+    frame?.id,
+    frame?.immich_35mm_enabled,
+    frame?.immich_paper_enabled,
+    frame?.print_url,
+    frame?.status,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      if (repollTimerRef.current !== null) {
+        window.clearTimeout(repollTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleActiveFullLoaded = useCallback((frameId: string, loaded: boolean) => {
     setActiveFullLoadedId((prev) => {
@@ -427,7 +474,7 @@ export function PrintLightboxModal({
       : 1;
     if (backdrop && typeof backdrop.animate === "function") {
       backdrop.animate([{ opacity: currentBackdropOpacity }, { opacity: 0 }], {
-        duration: 240,
+        duration: 220,
         easing: "ease-out",
         fill: "forwards",
       });
@@ -442,19 +489,19 @@ export function PrintLightboxModal({
           opacity: 1,
         },
         {
-          transform: `translate3d(${panX.toFixed(2)}px, ${(panY + 32).toFixed(2)}px, 0) scale(${(relScale * 0.92).toFixed(4)})`,
+          transform: `translate3d(${panX.toFixed(2)}px, ${panY.toFixed(2)}px, 0) scale(${(relScale * 0.88).toFixed(4)})`,
           opacity: 0,
         },
       ],
       {
-        duration: 240,
+        duration: 220,
         easing: "cubic-bezier(0.2, 0, 0, 1)",
         fill: "forwards",
       }
     );
     anim.onfinish = finish;
     anim.oncancel = finish;
-    closeTimerRef.current = window.setTimeout(finish, 280);
+    closeTimerRef.current = window.setTimeout(finish, 260);
   }, [onClose]);
 
   const { getTransformState, syncTargetTransform, animateSwipeBy } = useZoomPanLightbox({
@@ -509,8 +556,8 @@ export function PrintLightboxModal({
     if (sheet && typeof sheet.animate === "function") {
       sheet.animate(
         [
-          { transform: "translate3d(0, 20px, 0) scale(0.95)", opacity: 0 },
-          { transform: "translate3d(0, 0, 0) scale(1)", opacity: 1 },
+          { transform: "scale(0.91)", opacity: 0 },
+          { transform: "scale(1)", opacity: 1 },
         ],
         {
           duration: 300,
@@ -518,7 +565,7 @@ export function PrintLightboxModal({
         }
       );
       sheet.animate(
-        [{ filter: "blur(1.8px)" }, { filter: "blur(0px)" }],
+        [{ filter: "blur(2px)" }, { filter: "blur(0px)" }],
         {
           duration: 180,
           easing: "ease-out",
@@ -527,14 +574,12 @@ export function PrintLightboxModal({
     }
   }, []);
 
-  // Reset base sizes strictly on frame/border change (NOT on cleanMode!)
   useEffect(() => {
     settledZoomRef.current = 1;
     baseSheetSizeRef.current = null;
     baseContentSizeRef.current = null;
   }, [frame?.id, currentBorder]);
 
-  // Synchronously rebase GPU relative scale when layout dimensions resample at settledZoom
   useLayoutEffect(() => {
     syncTargetTransform();
   }, [settledZoom, syncTargetTransform]);
@@ -549,7 +594,10 @@ export function PrintLightboxModal({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") handleAnimatedClose();
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        handleAnimatedClose();
+      }
       if (e.key === "ArrowLeft" && activeIndex > 0 && zoom <= 1.02) {
         playMechanicalSound("detent");
         animateSwipeBy("prev", () => onSelectIndex(activeIndex - 1));
@@ -559,18 +607,9 @@ export function PrintLightboxModal({
         animateSwipeBy("next", () => onSelectIndex(activeIndex + 1));
       }
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, { capture: true });
+    return () => window.removeEventListener("keydown", onKeyDown, { capture: true });
   }, [activeIndex, animateSwipeBy, frames.length, handleAnimatedClose, onSelectIndex, zoom]);
-
-  useEffect(() => {
-    if (typeof document === "undefined") return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = prevOverflow;
-    };
-  }, []);
 
   if (!frame) return null;
 
@@ -582,6 +621,22 @@ export function PrintLightboxModal({
     frame.iso ? `ISO ${frame.iso}` : null,
   ]);
   const isPortrait = frame.height > frame.width;
+  const hasPrintMaster = Boolean(frame.print_url);
+  const isDirty = frame.print_dirty || frame.status === "print_dirty";
+  const isPrintQueued = frame.status === "print_queued";
+  const needsEnlarge = !hasPrintMaster || isDirty;
+  const paperEnabled = Boolean(frame.immich_paper_enabled);
+  const film35Enabled = Boolean(frame.immich_35mm_enabled);
+  const activeEdition: ImmichEditionKind | null =
+    currentBorder === "paper" || currentBorder === "35mm" ? currentBorder : null;
+  const activeEditionEnabled =
+    activeEdition === "paper"
+      ? paperEnabled
+      : activeEdition === "35mm"
+        ? film35Enabled
+        : false;
+  const immichUrl = immichLink?.asset_url || immichLink?.album_url || null;
+  const isExactAsset = Boolean(immichLink?.asset_url);
 
   const isLayoutZoomed = settledZoom > 1.05 && baseContentSizeRef.current !== null;
   const zoomedContentStyle = isLayoutZoomed
@@ -609,26 +664,60 @@ export function PrintLightboxModal({
     visibleSlides.push({ slideFrame: frames[activeIndex + 1], slotOffset: 1 });
   }
 
+  const handleToggleEdition = async () => {
+    if (!activeEdition || !onSetFrameImmichEdition || !hasPrintMaster || editionBusy) return;
+    playMechanicalSound("switch");
+    setEditionBusy(true);
+    const nextEnabled = !activeEditionEnabled;
+    const targetFrameId = frame.id;
+    const targetBorder = currentBorder;
+    try {
+      await onSetFrameImmichEdition(frame, activeEdition, nextEnabled);
+      if (nextEnabled) {
+        if (repollTimerRef.current !== null) window.clearTimeout(repollTimerRef.current);
+        // Immich external library inotify watcher has a ~5s debounce; silently re-check once.
+        repollTimerRef.current = window.setTimeout(() => {
+          repollTimerRef.current = null;
+          void fetchImmichLink(targetFrameId, targetBorder);
+        }, 6000);
+      }
+    } finally {
+      setEditionBusy(false);
+    }
+  };
+
+  const handleEnlargeSingle = async () => {
+    if (!onPrintFrame || printBusy || rawPurged) return;
+    playMechanicalSound("switch");
+    setPrintBusy(true);
+    try {
+      await onPrintFrame(frame);
+    } finally {
+      setPrintBusy(false);
+    }
+  };
+
   const modalNode = (
     <div
       ref={backdropRef}
-      className={`print-lb-backdrop ${cleanMode ? "is-clean" : ""}`}
+      className={`inspect-layer-backdrop ${cleanMode ? "is-clean" : ""}`}
+      data-testid="loupe-enlarger-inspect"
       role="dialog"
       aria-modal="true"
-      aria-label={`24MP PRINT ${frame.frame_number}`}
+      aria-label={`1:1 INSPECT ${frame.frame_number}`}
     >
-      <header className="print-lb-topbar" aria-hidden={cleanMode}>
+      <header className="inspect-layer-topbar" aria-hidden={cleanMode}>
         <button
           type="button"
           className="topbar-icon-btn"
           tabIndex={cleanMode ? -1 : 0}
           onClick={handleAnimatedClose}
-          aria-label="Back to Drying Line"
+          aria-label="Back to 4× Loupe"
         >
           <IconBack size={18} />
         </button>
 
-        <div className="print-lb-meta mono">
+        <div className="inspect-layer-meta mono">
           <span className="frame-num">{frame.frame_number}</span>
           <span>·</span>
           <span>{stockMeta.shortName.toUpperCase()}</span>
@@ -640,31 +729,35 @@ export function PrintLightboxModal({
           )}
           <span>·</span>
           <span>
-            {isFullLoaded ? (
-              dimsLabel ? `24MP · ${dimsLabel}` : "24MP"
+            {hasPrintMaster ? (
+              isFullLoaded ? (
+                dimsLabel ? `24MP · ${dimsLabel}` : "24MP"
+              ) : (
+                <span className="inspect-loading-tag">24MP · LOADING</span>
+              )
             ) : (
-              <span className="print-lb-loading-tag">24MP · LOADING</span>
+              "PROOF"
             )}
             {zoom > 1.05 ? ` · ${zoom.toFixed(1)}×` : ""}
           </span>
         </div>
 
-        <span className="print-lb-counter mono">
+        <span className="inspect-layer-counter mono">
           {activeIndex + 1}/{frames.length}
         </span>
       </header>
 
-      <div ref={viewportRef} className="print-lb-viewport">
+      <div ref={viewportRef} className="inspect-layer-viewport">
         <div
           ref={trackRef}
-          className={`print-lb-carousel-track ${zoom > 1.02 ? "is-zoomed-active" : ""}`}
+          className={`inspect-carousel-track ${zoom > 1.02 ? "is-zoomed-active" : ""}`}
         >
           {visibleSlides.map(({ slideFrame, slotOffset }) => (
-            <PrintSlideCard
+            <InspectSlideCard
               key={slideFrame.id}
               slideFrame={slideFrame}
               slotOffset={slotOffset}
-              border={printBorders[slideFrame.id] ?? defaultBorder}
+              border={currentBorder}
               isDemoMode={isDemoMode}
               vpSize={vpSize}
               zoom={zoom}
@@ -679,46 +772,88 @@ export function PrintLightboxModal({
         </div>
       </div>
 
-      {!cleanMode && (
-        <DarkroomToast
-          message={saveNotice}
-          bottomOffset="calc(78px + var(--safe-bottom))"
-          onDismiss={onDismissSaveNotice}
-        />
-      )}
-
-      <footer className="print-lb-dock" aria-hidden={cleanMode}>
-        <div className="print-lb-dock-inner">
-          <div className="print-lb-border-switch">
-            <SegmentedDetentControl<BorderMode>
-              options={BORDER_MODE_OPTIONS}
-              value={currentBorder}
-              onChange={(mode) => onChangeBorder(frame.id, mode)}
-            />
+      <footer className="inspect-layer-dock" aria-hidden={cleanMode}>
+        <div className="inspect-layer-dock-inner">
+          <div className="inspect-edition-bar">
+            <div className="inspect-border-switch">
+              <SegmentedDetentControl<BorderMode>
+                options={BORDER_MODE_OPTIONS}
+                value={currentBorder}
+                onChange={(mode) => setPreviewBorder(mode)}
+              />
+              <div className="inspect-edition-pilots" aria-hidden="true">
+                <span className="inspect-pilot-slot" />
+                <span className="inspect-pilot-slot">
+                  <span
+                    className={`inspect-pilot-dot ${paperEnabled ? "is-on" : ""}`}
+                    data-testid="edition-pilot-paper"
+                  />
+                </span>
+                <span className="inspect-pilot-slot">
+                  <span
+                    className={`inspect-pilot-dot ${film35Enabled ? "is-on" : ""}`}
+                    data-testid="edition-pilot-35mm"
+                  />
+                </span>
+              </div>
+            </div>
           </div>
 
-          <button
-            type="button"
-            tabIndex={cleanMode ? -1 : 0}
-            className={`btn btn-primary print-lb-save-btn mono ${
-              saveReadyKey === `${frame.id}:${currentBorder}` ? "is-share-ready" : ""
-            }`}
-            disabled={!!busyLabel}
-            onClick={() => {
-              playMechanicalSound("switch");
-              void onSavePrint(frame, currentBorder);
-            }}
-            aria-label={`Save ${frame.frame_number} (${currentBorder})`}
-          >
-            <IconExportTray size={15} />
-            <span>
-              {busyLabel
-                ? busyLabel
-                : saveReadyKey === `${frame.id}:${currentBorder}`
-                  ? "SHARE"
-                  : "SAVE"}
-            </span>
-          </button>
+          <div className="inspect-action-row">
+            {hasPrintMaster && activeEdition && !rawPurged && onSetFrameImmichEdition && (
+              <button
+                type="button"
+                tabIndex={cleanMode ? -1 : 0}
+                className={`btn inspect-sync-latch mono ${activeEditionEnabled ? "is-on" : ""}`}
+                data-testid={`edition-sync-latch-${activeEdition}`}
+                aria-pressed={activeEditionEnabled}
+                disabled={editionBusy || isPrintQueued}
+                onClick={() => void handleToggleEdition()}
+              >
+                {activeEdition === "paper" ? (
+                  <IconBorderPaper size={14} />
+                ) : (
+                  <IconBorder35mm size={14} />
+                )}
+                <span className={`latch-pilot ${activeEditionEnabled ? "is-on" : ""}`} aria-hidden="true" />
+                <span>
+                  {editionBusy
+                    ? "..."
+                    : activeEdition === "paper"
+                      ? activeEditionEnabled
+                        ? "PAPER · ON"
+                        : "SYNC PAPER"
+                      : activeEditionEnabled
+                        ? "35MM · ON"
+                        : "SYNC 35MM"}
+                </span>
+              </button>
+            )}
+
+            {needsEnlarge && !rawPurged && !isPrintQueued && onPrintFrame && (
+              <HoldToEnlargeButton
+                count={1}
+                label={printBusy ? "QUEUEING..." : isDirty ? "RE-ENLARGE" : "ENLARGE 24M"}
+                className="inspect-enlarge-btn"
+                disabled={printBusy}
+                onTrigger={() => void handleEnlargeSingle()}
+              />
+            )}
+
+            {hasPrintMaster && immichUrl && (
+              <a
+                href={immichUrl}
+                tabIndex={cleanMode ? -1 : 0}
+                className={`btn inspect-immich-link mono ${isExactAsset ? "is-asset" : "is-album"}`}
+                data-testid="inspect-immich-link"
+                aria-label={isExactAsset ? "Open asset in Immich" : "Open album in Immich"}
+                onClick={() => playMechanicalSound("detent")}
+              >
+                <IconImmichJump size={14} />
+                <span>IMMICH</span>
+              </a>
+            )}
+          </div>
         </div>
       </footer>
     </div>

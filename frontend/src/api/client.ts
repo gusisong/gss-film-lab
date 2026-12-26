@@ -7,13 +7,15 @@ import {
   AiRollRecommendation,
   ArchiveStatsResponse,
   BackgroundJobRecord,
-  ContactSheetImmichSyncResponse,
+  BorderMode,
   DarkroomParams,
   DiffusionFilterId,
   EvBracketApplyInput,
   EvBracketResponse,
   ExposureRating,
   FrameRecord,
+  ImmichEditionKind,
+  ImmichLinkResponse,
   ModalStatusResponse,
   PeelDonorShellResponse,
   ProcessMode,
@@ -29,8 +31,6 @@ import {
   StorageStatusResponse,
   TestStripItemInput,
   TestStripResponse,
-  UploadInitResponse,
-  UploadProgress,
   VaultBrowseResponse,
   VaultImportResponse,
   VaultRootRecord,
@@ -71,20 +71,16 @@ export interface FilmLabApi {
   deleteRollRaw(rollId: string): Promise<{ deleted_files: number; freed_bytes: number }>;
   recommendRollStocks(rollId: string, forceRefresh?: boolean): Promise<AiRollRecommendation>;
   runFrameTestStrip(frameId: string, items: TestStripItemInput[]): Promise<TestStripResponse>;
-  fetchContactSheetFile(rollId: string, rollSlug: string, marks: boolean): Promise<File>;
-  syncContactSheetToImmich(
-    rollId: string,
-    marks: boolean
-  ): Promise<ContactSheetImmichSyncResponse>;
   toggleSelection(frameId: string, selectedForPrint: boolean): Promise<FrameRecord>;
   deleteFrame(frameId: string): Promise<void>;
   reproofFrame(frameId: string, params: DarkroomParams): Promise<FrameRecord>;
   printFrame(frameId: string): Promise<FrameRecord>;
-  uploadFilesSerial(
-    rollId: string,
-    files: File[],
-    onProgress?: (progress: UploadProgress) => void
-  ): Promise<{ uploaded: number; skippedDuplicates: number; targetRollIds: string[] }>;
+  setFrameImmichEdition(
+    frameId: string,
+    edition: ImmichEditionKind,
+    enabled: boolean
+  ): Promise<FrameRecord>;
+  getFrameImmichLink(frameId: string, edition: BorderMode): Promise<ImmichLinkResponse>;
   simulateUploadDng(rollId: string, rejectAsJpg?: boolean): Promise<RollDetail>;
   getArchiveStats(signal?: AbortSignal): Promise<ArchiveStatsResponse>;
   getShellCollectionStats(signal?: AbortSignal): Promise<ShellCollectionStatsResponse>;
@@ -314,158 +310,28 @@ export class HttpFilmLabApi implements FilmLabApi {
     });
   }
 
-  async uploadFilesSerial(
-    rollId: string,
-    files: File[],
-    onProgress?: (progress: UploadProgress) => void
-  ): Promise<{ uploaded: number; skippedDuplicates: number; targetRollIds: string[] }> {
-    const ordered = sortFilesNaturally(files);
-    const targetIds = new Set<string>();
-    let uploaded = 0;
-    let skippedDuplicates = 0;
-
-    // Request Screen Wake Lock if supported by Safari/iOS
-    let wakeLock: { release: () => Promise<void> } | null = null;
-    try {
-      const nav = navigator as Navigator & {
-        wakeLock?: { request: (type: "screen") => Promise<{ release: () => Promise<void> }> };
-      };
-      if (nav.wakeLock) {
-        wakeLock = await nav.wakeLock.request("screen");
+  setFrameImmichEdition(
+    frameId: string,
+    edition: ImmichEditionKind,
+    enabled: boolean
+  ): Promise<FrameRecord> {
+    return jsonFetch<FrameRecord>(
+      `/api/v1/frames/${encodeURIComponent(frameId)}/immich-editions`,
+      {
+        method: "PUT",
+        body: JSON.stringify({ edition, enabled }),
       }
-    } catch {
-      wakeLock = null;
-    }
+    );
+  }
 
-    try {
-      for (let i = 0; i < ordered.length; i += 1) {
-        const file = ordered[i];
-        onProgress?.({
-          fileIndex: i,
-          totalFiles: ordered.length,
-          filename: file.name,
-          chunkIndex: 0,
-          totalChunks: 1,
-          statusLabel: `INIT ${file.name}`,
-        });
-
-        const initResp = await jsonFetch<UploadInitResponse>("/api/v1/uploads/init", {
-          method: "POST",
-          body: JSON.stringify({
-            roll_id: rollId,
-            filename: file.name,
-            total_size: file.size,
-          }),
-        });
-        targetIds.add(initResp.target_roll_id);
-
-        if (initResp.status === "duplicate" || !initResp.session_id) {
-          skippedDuplicates += 1;
-          continue;
-        }
-
-        const doneChunks = new Set(initResp.uploaded_chunks);
-        const pendingChunks: number[] = [];
-        for (let c = 0; c < initResp.total_chunks; c += 1) {
-          if (!doneChunks.has(c)) pendingChunks.push(c);
-        }
-
-        let completedCount = doneChunks.size;
-        let bytesSent = 0;
-        const fileStartMs = performance.now();
-        let nextPos = 0;
-        const CHUNK_CONCURRENCY = 3;
-
-        const uploadOneChunk = async (c: number) => {
-          const start = c * initResp.chunk_size;
-          const end = Math.min(file.size, start + initResp.chunk_size);
-          // Strictly slice 4 MiB chunk on demand (bounded concurrency <= 12 MiB peak memory)
-          const sliceBlob = file.slice(start, end);
-          let lastErr: unknown = null;
-          for (let attempt = 0; attempt < 3; attempt += 1) {
-            try {
-              const putResp = await fetch(
-                `/api/v1/uploads/${encodeURIComponent(initResp.session_id!)}/chunks/${c}`,
-                {
-                  method: "PUT",
-                  credentials: "include",
-                  headers: { "Content-Type": "application/octet-stream" },
-                  body: sliceBlob,
-                }
-              );
-              if (putResp.ok) {
-                bytesSent += end - start;
-                completedCount += 1;
-                const elapsedSec = Math.max(0.15, (performance.now() - fileStartMs) / 1000);
-                const mbPerSec = (bytesSent / (1024 * 1024) / elapsedSec).toFixed(1);
-                onProgress?.({
-                  fileIndex: i,
-                  totalFiles: ordered.length,
-                  filename: file.name,
-                  chunkIndex: completedCount,
-                  totalChunks: initResp.total_chunks,
-                  statusLabel: `UPLOAD ${file.name} (${completedCount}/${initResp.total_chunks} · ${mbPerSec} MB/s)`,
-                });
-                return;
-              }
-              const errText = await putResp.text();
-              if (putResp.status >= 400 && putResp.status < 500) {
-                throw new Error(errText || `Chunk ${c} rejected (${putResp.status})`);
-              }
-              lastErr = new Error(errText || `Chunk ${c} failed (${putResp.status})`);
-            } catch (err) {
-              lastErr = err;
-            }
-            if (attempt < 2) {
-              await new Promise((r) => window.setTimeout(r, 600));
-            }
-          }
-          throw lastErr instanceof Error ? lastErr : new Error(`Chunk ${c} failed`);
-        };
-
-        const workers = Array.from(
-          { length: Math.min(CHUNK_CONCURRENCY, pendingChunks.length) },
-          async () => {
-            while (true) {
-              const idx = nextPos;
-              nextPos += 1;
-              if (idx >= pendingChunks.length) break;
-              await uploadOneChunk(pendingChunks[idx]);
-            }
-          }
-        );
-        await Promise.all(workers);
-
-        onProgress?.({
-          fileIndex: i,
-          totalFiles: ordered.length,
-          filename: file.name,
-          chunkIndex: initResp.total_chunks,
-          totalChunks: initResp.total_chunks,
-          statusLabel: `VERIFY ${file.name}`,
-        });
-        const frame = await jsonFetch<FrameRecord>(
-          `/api/v1/uploads/${encodeURIComponent(initResp.session_id)}/complete`,
-          { method: "POST" }
-        );
-        targetIds.add(frame.roll_id);
-        uploaded += 1;
-      }
-    } finally {
-      if (wakeLock) {
-        await wakeLock.release().catch(() => {});
-      }
-    }
-
-    return {
-      uploaded,
-      skippedDuplicates,
-      targetRollIds: Array.from(targetIds),
-    };
+  getFrameImmichLink(frameId: string, edition: BorderMode): Promise<ImmichLinkResponse> {
+    return jsonFetch<ImmichLinkResponse>(
+      `/api/v1/frames/${encodeURIComponent(frameId)}/immich-link?edition=${encodeURIComponent(edition)}`
+    );
   }
 
   async simulateUploadDng(): Promise<RollDetail> {
-    throw new Error("Live mode uses uploadFilesSerial().");
+    throw new Error("Live mode uses RAW Library import.");
   }
 
   getArchiveStats(signal?: AbortSignal): Promise<ArchiveStatsResponse> {
@@ -535,35 +401,6 @@ export class HttpFilmLabApi implements FilmLabApi {
         method: "POST",
         body: JSON.stringify({ items }),
       }
-    );
-  }
-
-  async fetchContactSheetFile(rollId: string, rollSlug: string, marks: boolean): Promise<File> {
-    const resp = await fetch(
-      `/api/v1/rolls/${encodeURIComponent(rollId)}/contact-sheet?marks=${marks ? "true" : "false"}`,
-      { credentials: "include" }
-    );
-    if (!resp.ok) {
-      const text = await resp.text();
-      throw new Error(text || `HTTP ${resp.status}`);
-    }
-    const blob = await resp.blob();
-    const safeSlug = rollSlug.replace(/[^A-Za-z0-9._-]+/g, "-") || "roll";
-    const suffix = marks ? "marked" : "clean";
-    return new File([blob], `${safeSlug}_contact_sheet_${suffix}.jpg`, {
-      type: "image/jpeg",
-    });
-  }
-
-  syncContactSheetToImmich(
-    rollId: string,
-    marks: boolean
-  ): Promise<ContactSheetImmichSyncResponse> {
-    return jsonFetch<ContactSheetImmichSyncResponse>(
-      `/api/v1/rolls/${encodeURIComponent(rollId)}/contact-sheet/immich?marks=${
-        marks ? "true" : "false"
-      }`,
-      { method: "POST" }
     );
   }
 

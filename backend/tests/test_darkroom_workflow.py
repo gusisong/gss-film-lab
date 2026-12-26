@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import io
 import json
-import os
-import zipfile
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -128,24 +126,26 @@ def test_full_three_stage_darkroom_workflow(
     assert slide_reproof.json()["params"]["lens_filter"]["color_temp"] == "80a"
     client.app.state.render_queue.wait_idle_sync()  # type: ignore[attr-defined]
 
-    # Stage 3: Print roll (only selected f1 should print + background film35 precomposite)
+    # Stage 3: Print roll (only selected f1 should print; NO auto 35mm precomposite!)
     print_resp = client.post(f"/api/v1/rolls/{roll['id']}/print")
     assert print_resp.status_code == 200
     client.app.state.render_queue.wait_idle_sync()  # type: ignore[attr-defined]
 
     after_print = client.get(f"/api/v1/rolls/{roll['id']}").json()
     assert after_print["print_ready_count"] == 1
+    assert after_print["dirty_print_count"] == 0
     fr1, fr2 = after_print["frames"]
     assert fr1["status"] == "print_ready"
     assert fr1["print_dirty"] is False
-    assert fr1["border_35mm_status"] == "ready"
+    assert fr1["border_35mm_status"] == "none"
+    assert fr1["immich_paper_enabled"] is False
+    assert fr1["immich_35mm_enabled"] is False
     assert fr1["print_url"].endswith("-o1")
     assert fr2["status"] == "contact_ready"
     assert fr2["print_url"] is None
 
-    # ExifTool ran 3 times: 1) master DNG -> print, 2) print master -> 35mm precomposite,
-    # 3) PrintFile 35-6B contact-sheet EXIF stamp before Immich auto-cover hardlink
-    assert len(exif_calls) == 3
+    # ExifTool ran once for master DNG -> print (zero auto 35mm or contact sheet stamp)
+    assert len(exif_calls) == 1
     assert "-TagsFromFile" in exif_calls[0]
     assert "--Orientation" in exif_calls[0]
     assert "--ImageWidth" in exif_calls[0]
@@ -153,20 +153,25 @@ def test_full_three_stage_darkroom_workflow(
     assert "--ExifImageWidth" in exif_calls[0]
     assert "--ExifImageHeight" in exif_calls[0]
     assert "-Orientation#=1" in exif_calls[0]
-    assert "-ICC_Profile" in exif_calls[1]
-    assert "--ImageWidth" in exif_calls[1]
-    assert "--ImageHeight" in exif_calls[1]
-    assert "--Orientation" in exif_calls[1]
-    assert "-Orientation#=1" in exif_calls[1]
-    assert any(arg.startswith("-DateTimeOriginal=") for arg in exif_calls[2])
-    assert len(border_calls) == 1
-    assert border_calls[0][:3] == ["nice", "-n", "15"]
+    assert len(border_calls) == 0
 
     recipe_files = list((test_settings.rolls_dir / detail["slug"] / "prints").glob("*.recipe.json"))
     assert len(recipe_files) == 1
     recipe_data = json.loads(recipe_files[0].read_text(encoding="utf-8"))
     assert recipe_data["darkroom_params"]["stock"] == "kodak_vision3_500t"
     assert recipe_data["engine_commit"] == "mock-91bf26d842"
+
+    # Toggle 35mm specialty edition ON explicitly -> runs film35 under nice -n 15 + ExifTool
+    ed_35 = client.put(
+        f"/api/v1/frames/{f1['id']}/immich-editions",
+        json={"edition": "35mm", "enabled": True},
+    )
+    assert ed_35.status_code == 200
+    assert ed_35.json()["immich_35mm_enabled"] is True
+    assert ed_35.json()["border_35mm_status"] == "ready"
+    assert len(border_calls) == 1
+    assert border_calls[0][:3] == ["nice", "-n", "15"]
+    assert "-ICC_Profile" in exif_calls[1]
 
     # Both border=35mm and border=none deliver pre-built files purely statically
     calls_before_get = len(border_calls)
@@ -179,7 +184,7 @@ def test_full_three_stage_darkroom_workflow(
     assert p_none.headers["x-border-applied"] == "none"
     assert len(border_calls) == calls_before_get  # zero on-demand film35 invocation
 
-    # Re-proofing a printed frame marks print_dirty=True
+    # Re-proofing a printed frame marks print_dirty=True and bumps dirty_print_count
     client.post(
         f"/api/v1/frames/{f1['id']}/preview",
         json={
@@ -192,21 +197,19 @@ def test_full_three_stage_darkroom_workflow(
     )
     client.app.state.render_queue.wait_idle_sync()  # type: ignore[attr-defined]
     dirty_roll = client.get(f"/api/v1/rolls/{roll['id']}").json()
+    assert dirty_roll["dirty_print_count"] == 1
     assert dirty_roll["frames"][0]["status"] == "print_dirty"
     assert dirty_roll["frames"][0]["print_dirty"] is True
 
-    # Single-frame re-print clears print_dirty and re-runs precomposite
+    # Single-frame re-print clears print_dirty and refreshes enabled 35mm edition
     client.post(f"/api/v1/frames/{f1['id']}/print")
     client.app.state.render_queue.wait_idle_sync()  # type: ignore[attr-defined]
     clean_roll = client.get(f"/api/v1/rolls/{roll['id']}").json()
+    assert clean_roll["dirty_print_count"] == 0
     assert clean_roll["frames"][0]["status"] == "print_ready"
     assert clean_roll["frames"][0]["print_dirty"] is False
     assert clean_roll["frames"][0]["border_35mm_status"] == "ready"
-
-    z_raw = client.get(f"/api/v1/rolls/{roll['id']}/raw.zip")
-    assert z_raw.status_code == 200
-    with zipfile.ZipFile(io.BytesIO(z_raw.content)) as zf:
-        assert len(zf.namelist()) == 2
+    assert clean_roll["frames"][0]["immich_35mm_enabled"] is True
 
     # DELETE /raw marks raw_purged=True -> 409 Conflict on all mutations, browsing/export still work
     assert client.request("DELETE", f"/api/v1/rolls/{roll['id']}/raw", json={"confirm": False}).status_code == 400
@@ -237,8 +240,8 @@ def test_full_three_stage_darkroom_workflow(
     )
     assert (
         client.post(
-            "/api/v1/uploads/init",
-            json={"roll_id": roll["id"], "filename": "NEW.DNG", "total_size": 1024},
+            "/api/v1/vault/import",
+            json={"roll_id": roll["id"], "root_id": "raw_library", "paths": ["Image/2026/2026-12-01/NEW.DNG"]},
         ).status_code
         == 409
     )
@@ -491,23 +494,10 @@ def test_pillow_35mm_border_composition_landscape_portrait_and_concurrent_chunks
         with Image.open(port_out) as pim:
             assert pim.height > pim.width
 
-    # Verify HTTP out-of-order / concurrent chunk tracking via disk .part scan
-    roll = client.post("/api/v1/rolls", json={"title": "Chunk Order"}).json()
+    # Import via authoritative vault pipeline
+    roll = client.post("/api/v1/rolls", json={"title": "Pillow 35mm Fallback"}).json()
     dng_bytes = build_synthetic_m10_dng(captured_at="2026:12:06 10:00:00")
-    init = client.post(
-        "/api/v1/uploads/init",
-        json={"roll_id": roll["id"], "filename": "L1009999.DNG", "total_size": len(dng_bytes)},
-    ).json()
-    assert init["total_chunks"] == 1
-    put_resp = client.put(
-        f"/api/v1/uploads/{init['session_id']}/chunks/0",
-        content=dng_bytes,
-        headers={"Content-Type": "application/octet-stream"},
-    )
-    assert put_resp.status_code == 200
-    assert put_resp.json()["uploaded_chunks"] == [0]
-    done = client.post(f"/api/v1/uploads/{init['session_id']}/complete")
-    assert done.status_code == 200
+    upload_dng_via_api(client, roll["id"], "L1009999.DNG", dng_bytes)
 
     # Verify HTTP ?border=35mm uses Pillow fallback cleanly when film35_cli_path is empty
     client.post(f"/api/v1/rolls/{roll['id']}/develop", json={"stock": "kodak_vision3_250d"})
@@ -744,101 +734,7 @@ def test_frame_three_stock_test_strip_caches_and_records_ledger(
     assert client.post(f"/api/v1/frames/{f['id']}/test-strip", json={"items": items}).status_code == 409
 
 
-def test_roll_contact_sheet_export_marks_cutout_and_cache(client: TestClient) -> None:
-    empty_roll = client.post("/api/v1/rolls", json={"title": "Empty Sheet"}).json()
-    assert client.get(f"/api/v1/rolls/{empty_roll['id']}/contact-sheet").status_code == 400
-
-    roll = client.post(
-        "/api/v1/rolls",
-        json={"title": "京都夜行 Kyoto Roll", "default_stock": "kodak_portra_400"},
-    ).json()
-    f1 = upload_dng_via_api(
-        client,
-        roll["id"],
-        "L1008001.DNG",
-        build_synthetic_m10_dng(captured_at="2026:12:18 10:00:00"),
-    )
-    f2 = upload_dng_via_api(
-        client,
-        roll["id"],
-        "L1008002.DNG",
-        build_synthetic_m10_dng(captured_at="2026:12:18 10:02:00"),
-    )
-    f3 = upload_dng_via_api(
-        client,
-        roll["id"],
-        "L1008003.DNG",
-        build_synthetic_m10_dng(captured_at="2026:12:18 10:05:00"),
-    )
-
-    assert (
-        client.post(
-            f"/api/v1/rolls/{roll['id']}/develop",
-            json={"stock": "kodak_portra_400", "exposure_rating": "over_2_3"},
-        ).status_code
-        == 200
-    )
-    client.app.state.render_queue.wait_idle_sync()  # type: ignore[attr-defined]
-
-    # Middle CUT slot (02A removed) + culled frame (03A) + printed frame (01A)
-    assert client.delete(f"/api/v1/frames/{f2['id']}").status_code == 200
-    assert (
-        client.patch(
-            f"/api/v1/frames/{f3['id']}/selection",
-            json={"selected_for_print": False},
-        ).status_code
-        == 200
-    )
-    assert client.post(f"/api/v1/rolls/{roll['id']}/print").status_code == 200
-    client.app.state.render_queue.wait_idle_sync()  # type: ignore[attr-defined]
-
-    # Print already auto-rendered and cached marks=true sheet for Immich cover sync
-    resp_marked = client.get(f"/api/v1/rolls/{roll['id']}/contact-sheet?marks=true")
-    assert resp_marked.status_code == 200
-    assert resp_marked.headers["content-type"] == "image/jpeg"
-    assert resp_marked.headers["x-contact-sheet-cached"] == "1"
-    with Image.open(io.BytesIO(resp_marked.content)) as img:
-        assert img.size == (3200, 4000)
-        assert img.mode == "RGB"
-        assert img.info.get("icc_profile")
-        # D50 backlit sheet corridor between rows should be visibly brighter than matte desk
-        corridor_px = img.getpixel((1600, 2000))
-        assert isinstance(corridor_px, tuple)
-        assert sum(corridor_px) / 3.0 > 48.0
-        # Empty row 5 pocket tray (#090909 / recessed #11100e bay) should be dark, not bare sheet grey
-        empty_tray_px = img.getpixel((1600, 3500))
-        assert isinstance(empty_tray_px, tuple)
-        assert sum(empty_tray_px) / 3.0 < 24.0
-
-    resp_marked_cached = client.get(f"/api/v1/rolls/{roll['id']}/contact-sheet?marks=true")
-    assert resp_marked_cached.status_code == 200
-    assert resp_marked_cached.headers["x-contact-sheet-cached"] == "1"
-
-    resp_clean = client.get(f"/api/v1/rolls/{roll['id']}/contact-sheet?marks=false")
-    assert resp_clean.status_code == 200
-    assert resp_clean.headers["x-contact-sheet-cached"] == "0"
-    assert resp_clean.content != resp_marked.content
-    with Image.open(io.BytesIO(resp_clean.content)) as img_clean:
-        assert img_clean.size == (3200, 4000)
-
-    # Verify f1 survived & budget halt blocks test-strip cleanly
-    assert (
-        client.post("/api/v1/modal/ledger/calibrate", json={"official_used_usd": 28.0}).status_code
-        == 200
-    )
-    halted_strip = client.post(
-        f"/api/v1/frames/{f1['id']}/test-strip",
-        json={
-            "items": [
-                {"stock": "kodak_portra_400"},
-                {"stock": "kodak_ektar_100"},
-            ]
-        },
-    )
-    assert halted_strip.status_code == 402
-
-
-def test_stage2k_archive_yearbook_and_immich_contact_sheet_sync(
+def test_stage2k_archive_yearbook_stats_and_immich_cleanup(
     client: TestClient,
     test_settings: Settings,
 ) -> None:
@@ -898,20 +794,9 @@ def test_stage2k_archive_yearbook_and_immich_contact_sheet_sync(
     assert any(b["label"] == "≤ f/1.4" and b["count"] == 1 for b in lux["aperture_histogram"])
     assert cron["top_stocks"][0]["stock_id"] == "kodak_portra_400"
 
-    # Auto-synced 00_contact_sheet.jpg exists in immich-prints/<slug>/
+    # Deleting the only printed frame prunes immich-prints/<slug>/ cleanly (no orphan contact sheet cover)
     roll_detail = client.get(f"/api/v1/rolls/{roll['id']}").json()
     roll_slug = roll_detail["slug"]
-    immich_cover = test_settings.immich_prints_dir / roll_slug / "00_contact_sheet.jpg"
-    assert immich_cover.is_file()
-
-    # Manual sync with marks=false hardlinks the clean contact sheet (_contact_sheet_m0_*.jpg)
-    sync_clean = client.post(f"/api/v1/rolls/{roll['id']}/contact-sheet/immich?marks=false")
-    assert sync_clean.status_code == 200
-    assert sync_clean.json() == {"synced": True, "filename": "00_contact_sheet.jpg", "marks": False}
-    clean_files = list((test_settings.rolls_dir / roll_slug / "contact").glob("_contact_sheet_m0_*.jpg"))
-    assert len(clean_files) == 1
-    assert os.stat(immich_cover).st_ino == os.stat(clean_files[0]).st_ino
-
-    # Deleting the only printed frame prunes cover-only immich-prints/<slug>/ cleanly
+    assert (test_settings.immich_prints_dir / roll_slug).is_dir()
     assert client.delete(f"/api/v1/frames/{f1['id']}").status_code == 200
     assert not (test_settings.immich_prints_dir / roll_slug).exists()

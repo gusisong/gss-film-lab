@@ -2,34 +2,20 @@ import { RefObject, useEffect } from "react";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
 import { computeReleaseVelocity, prefersReducedMotion } from "../utils/motionPhysics";
 
-export type WorkspaceTab = "contact" | "prints";
-
 interface UseWorkspaceSwipeGesturesOptions {
   workspaceRef: RefObject<HTMLElement | null>;
-  sliderRef: RefObject<HTMLSpanElement | null>;
-  lightboxPlateRef: RefObject<HTMLDivElement | null>;
-  printBoxPanelRef: RefObject<HTMLDivElement | null>;
-  activeTabRef: RefObject<WorkspaceTab>;
   overlayOpenRef: RefObject<boolean>;
   onBackRef: RefObject<() => void>;
-  setActiveTab: (tab: WorkspaceTab) => void;
 }
 
 /**
- * Arbitrates horizontal touch gestures in the roll workspace:
- * - On prints tab: swipe right switches back to contact tab.
- * - On contact tab left edge (<= 28px): swipe right exits roll to Dry Cabinet.
- * - On contact tab (> 28px): swipe left switches to 24M prints tab.
+ * Arbitrates horizontal edge-back swipe gesture in the single-surface PrintFile workspace:
+ * - Left edge (<= 28px) swipe right exits roll back to Dry Cabinet with 1:1 tracking.
  */
 export function useWorkspaceSwipeGestures({
   workspaceRef,
-  sliderRef,
-  lightboxPlateRef,
-  printBoxPanelRef,
-  activeTabRef,
   overlayOpenRef,
   onBackRef,
-  setActiveTab,
 }: UseWorkspaceSwipeGesturesOptions): void {
   useEffect(() => {
     const ws = workspaceRef.current;
@@ -37,7 +23,7 @@ export function useWorkspaceSwipeGestures({
 
     let startX = 0;
     let startY = 0;
-    let mode: "none" | "edge_back" | "tab_to_prints" | "tab_to_contact" | "ignore" = "none";
+    let mode: "none" | "edge_back" | "ignore" = "none";
     let latestDx = 0;
     let rafId: number | null = null;
     let settleTimer: number | null = null;
@@ -53,24 +39,8 @@ export function useWorkspaceSwipeGestures({
     const applyVisual = () => {
       rafId = null;
       const wsEl = workspaceRef.current;
-      const sliderEl = sliderRef.current;
-      const plateEl = lightboxPlateRef.current;
-      const printEl = printBoxPanelRef.current;
-
       if (mode === "edge_back" && wsEl) {
         wsEl.style.transform = `translate3d(${Math.max(0, latestDx).toFixed(2)}px, 0, 0)`;
-      } else if (mode === "tab_to_prints") {
-        const progress = Math.max(0, Math.min(1, -latestDx / 180));
-        if (sliderEl) sliderEl.style.transform = `translate3d(${(progress * 100).toFixed(2)}%, 0, 0)`;
-        if (plateEl) {
-          plateEl.style.transform = `translate3d(${(-Math.min(72, -latestDx * 0.35)).toFixed(2)}px, 0, 0)`;
-        }
-      } else if (mode === "tab_to_contact") {
-        const progress = Math.max(0, Math.min(1, 1 - latestDx / 180));
-        if (sliderEl) sliderEl.style.transform = `translate3d(${(progress * 100).toFixed(2)}%, 0, 0)`;
-        if (printEl) {
-          printEl.style.transform = `translate3d(${Math.min(72, latestDx * 0.35).toFixed(2)}px, 0, 0)`;
-        }
       }
     };
 
@@ -106,28 +76,16 @@ export function useWorkspaceSwipeGestures({
           mode = "ignore";
           return;
         }
-        const tab = activeTabRef.current;
-        if (tab === "prints" && dx > 0) {
-          mode = "tab_to_contact";
-        } else if (tab === "contact" && startX <= 28 && dx > 0) {
+        if (startX <= 28 && dx > 0) {
           mode = "edge_back";
-        } else if (tab === "contact" && startX > 28 && dx < 0) {
-          mode = "tab_to_prints";
         } else {
           mode = "ignore";
           return;
         }
 
-        if (sliderRef.current) sliderRef.current.style.transition = "none";
-        if (mode === "edge_back" && workspaceRef.current) {
+        if (workspaceRef.current) {
           workspaceRef.current.style.transition = "none";
           workspaceRef.current.style.willChange = "transform";
-        }
-        if (mode === "tab_to_prints" && lightboxPlateRef.current) {
-          lightboxPlateRef.current.style.transition = "none";
-        }
-        if (mode === "tab_to_contact" && printBoxPanelRef.current) {
-          printBoxPanelRef.current.style.transition = "none";
         }
       }
 
@@ -148,98 +106,45 @@ export function useWorkspaceSwipeGestures({
       }
       const curMode = mode;
       mode = "none";
-      if (curMode === "none" || curMode === "ignore") return;
+      if (curMode !== "edge_back") return;
 
       const vx = computeReleaseVelocity(samples);
-
-      const sliderEl = sliderRef.current;
       const wsEl = workspaceRef.current;
-      const plateEl = lightboxPlateRef.current;
-      const printEl = printBoxPanelRef.current;
+      const shouldExit = latestDx > 84 || vx > 0.5;
 
-      if (sliderEl) sliderEl.style.transition = "";
-
-      if (curMode === "edge_back") {
-        const shouldExit = latestDx > 84 || vx > 0.5;
-        if (shouldExit) {
-          playMechanicalSound("detent");
-          if (wsEl && !prefersReducedMotion()) {
-            wsEl.style.transition =
-              "transform 200ms cubic-bezier(0.2, 0, 0, 1), opacity 180ms ease-out";
-            wsEl.style.transform = "translate3d(100%, 0, 0)";
-            wsEl.style.opacity = "0";
-            clearSettle();
-            settleTimer = window.setTimeout(() => {
-              onBackRef.current();
-            }, 190);
-            return;
-          }
-          if (wsEl) {
-            wsEl.style.transform = "";
-            wsEl.style.transition = "";
-            wsEl.style.willChange = "";
-          }
-          onBackRef.current();
+      if (shouldExit) {
+        playMechanicalSound("detent");
+        if (wsEl && !prefersReducedMotion()) {
+          wsEl.style.transition =
+            "transform 200ms cubic-bezier(0.2, 0, 0, 1), opacity 180ms ease-out";
+          wsEl.style.transform = "translate3d(100%, 0, 0)";
+          wsEl.style.opacity = "0";
+          clearSettle();
+          settleTimer = window.setTimeout(() => {
+            onBackRef.current();
+          }, 190);
           return;
         }
         if (wsEl) {
-          wsEl.style.transition = "transform 280ms cubic-bezier(0.22, 1.04, 0.36, 1)";
-          wsEl.style.transform = "translate3d(0, 0, 0)";
-          clearSettle();
-          settleTimer = window.setTimeout(() => {
-            if (workspaceRef.current) {
-              workspaceRef.current.style.transform = "";
-              workspaceRef.current.style.transition = "";
-              workspaceRef.current.style.willChange = "";
-            }
-          }, 300);
+          wsEl.style.transform = "";
+          wsEl.style.transition = "";
+          wsEl.style.willChange = "";
         }
+        onBackRef.current();
         return;
       }
 
-      if (curMode === "tab_to_prints") {
-        const shouldSwitch = -latestDx > 56 || -vx > 0.45;
-        if (plateEl) {
-          plateEl.style.transition = "transform 220ms cubic-bezier(0.2, 0, 0, 1)";
-          plateEl.style.transform = "translate3d(0, 0, 0)";
-        }
-        if (shouldSwitch) {
-          playMechanicalSound("detent");
-          if (sliderEl) sliderEl.style.transform = "translate3d(100%, 0, 0)";
-          setActiveTab("prints");
-        } else if (sliderEl) {
-          sliderEl.style.transform = "translate3d(0%, 0, 0)";
-        }
+      if (wsEl) {
+        wsEl.style.transition = "transform 280ms cubic-bezier(0.22, 1.04, 0.36, 1)";
+        wsEl.style.transform = "translate3d(0, 0, 0)";
         clearSettle();
         settleTimer = window.setTimeout(() => {
-          if (lightboxPlateRef.current) {
-            lightboxPlateRef.current.style.transform = "";
-            lightboxPlateRef.current.style.transition = "";
+          if (workspaceRef.current) {
+            workspaceRef.current.style.transform = "";
+            workspaceRef.current.style.transition = "";
+            workspaceRef.current.style.willChange = "";
           }
-        }, 240);
-        return;
-      }
-
-      if (curMode === "tab_to_contact") {
-        const shouldSwitch = latestDx > 56 || vx > 0.45;
-        if (printEl) {
-          printEl.style.transition = "transform 220ms cubic-bezier(0.2, 0, 0, 1)";
-          printEl.style.transform = "translate3d(0, 0, 0)";
-        }
-        if (shouldSwitch) {
-          playMechanicalSound("detent");
-          if (sliderEl) sliderEl.style.transform = "translate3d(0%, 0, 0)";
-          setActiveTab("contact");
-        } else if (sliderEl) {
-          sliderEl.style.transform = "translate3d(100%, 0, 0)";
-        }
-        clearSettle();
-        settleTimer = window.setTimeout(() => {
-          if (printBoxPanelRef.current) {
-            printBoxPanelRef.current.style.transform = "";
-            printBoxPanelRef.current.style.transition = "";
-          }
-        }, 240);
+        }, 300);
       }
     };
 
@@ -256,14 +161,5 @@ export function useWorkspaceSwipeGestures({
       ws.removeEventListener("touchend", finishSwipe);
       ws.removeEventListener("touchcancel", finishSwipe);
     };
-  }, [
-    activeTabRef,
-    lightboxPlateRef,
-    onBackRef,
-    overlayOpenRef,
-    printBoxPanelRef,
-    setActiveTab,
-    sliderRef,
-    workspaceRef,
-  ]);
+  }, [onBackRef, overlayOpenRef, workspaceRef]);
 }

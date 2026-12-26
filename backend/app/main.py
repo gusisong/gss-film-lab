@@ -16,11 +16,12 @@ from fastapi.responses import FileResponse
 from app import __version__
 from app.config import Settings
 from app.db import Base, create_session_factory, create_sqlite_engine
-from app.routers import auth, frames, jobs, push, rolls, system, uploads, vault
+from app.routers import auth, frames, jobs, push, rolls, system, vault
 from app.services.background_jobs import BackgroundJobManager
 from app.services.border import BorderRunner
 from app.services.donor_shells import backfill_respooled_donor_shells, discover_available_shell_ids
 from app.services.exif import ExifRunner
+from app.services.immich_client import ImmichLinkResolver
 from app.services.push import MockPushSender, PushSender, PushService, WebPushSender
 from app.services.raw_library import ensure_raw_library_dirs, sync_raw_library_index
 from app.services.render_provider import RenderProvider, create_render_provider
@@ -148,6 +149,7 @@ def create_app(
         app.state.push_service = push_service
         app.state.render_queue = queue
         app.state.job_manager = job_manager
+        app.state.immich_resolver = ImmichLinkResolver()
         app.state.raw_library_lock = asyncio.Lock()
 
         with session_factory() as db:
@@ -191,7 +193,6 @@ def create_app(
     )
     app.include_router(auth.router)
     app.include_router(rolls.router)
-    app.include_router(uploads.router)
     app.include_router(vault.router)
     app.include_router(frames.router)
     app.include_router(jobs.router)

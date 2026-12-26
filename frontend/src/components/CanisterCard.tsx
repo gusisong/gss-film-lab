@@ -131,12 +131,32 @@ export function CanisterCard({
   }, [activityMode, activityFillPct, activityStepRoom]);
 
   const dateLabel = formatRollMonthDay(roll.captured_at, roll.created_at);
+  const dirtyCount = roll.dirty_print_count ?? 0;
+  const printReadyCount = roll.print_ready_count ?? 0;
+  const selectedDenom = Math.max(1, roll.selected_count || roll.total_frames);
+  const shelfInlayState = (() => {
+    if (roll.total_frames === 0 && !roll.raw_purged) return { kind: "empty" as const, pct: 0, hasDirty: false };
+    if (!roll.stock_locked && roll.total_frames > 0) return { kind: "latent" as const, pct: 0, hasDirty: false };
+    if (activity) return { kind: "active" as const, pct: 0, hasDirty: false };
+    if (roll.raw_purged) return { kind: "purged" as const, pct: 100, hasDirty: false };
+    if (printReadyCount === 0 && dirtyCount === 0) return { kind: "proofed" as const, pct: 0, hasDirty: false };
+    const cleanPct = Math.min(100, Math.round((printReadyCount / selectedDenom) * 100));
+    if (dirtyCount === 0 && printReadyCount >= selectedDenom) {
+      return { kind: "completed" as const, pct: 100, hasDirty: false };
+    }
+    return {
+      kind: "partial" as const,
+      pct: Math.max(14, cleanPct),
+      hasDirty: dirtyCount > 0,
+    };
+  })();
 
   return (
     <button
       ref={btnRef}
       type="button"
-      className={`canister-card ${activity ? `is-${activity.mode}` : ""} ${
+      data-roll-state={shelfInlayState.kind}
+      className={`canister-card is-state-${shelfInlayState.kind} ${activity ? `is-${activity.mode}` : ""} ${
         isPressingLong || isQuickMenuOpen ? "is-long-pressed" : ""
       }`}
       onContextMenu={(e) => e.preventDefault()}
@@ -256,6 +276,28 @@ export function CanisterCard({
             </svg>
           )}
         </picture>
+        {shelfInlayState.kind !== "empty" &&
+          shelfInlayState.kind !== "proofed" &&
+          shelfInlayState.kind !== "active" && (
+            <span
+              className={`canister-shelf-inlay is-${shelfInlayState.kind} ${
+                shelfInlayState.hasDirty ? "has-dirty" : ""
+              }`}
+              data-testid={`canister-inlay-${roll.id}`}
+              aria-hidden="true"
+            >
+              {shelfInlayState.kind === "latent" && <span className="inlay-latent-pip" />}
+              {(shelfInlayState.kind === "partial" ||
+                shelfInlayState.kind === "completed" ||
+                shelfInlayState.kind === "purged") && (
+                <span
+                  className="inlay-fill-bar"
+                  style={{ width: `${shelfInlayState.pct}%` }}
+                />
+              )}
+              {shelfInlayState.hasDirty && <span className="inlay-dirty-tip" />}
+            </span>
+          )}
       </div>
 
       <div className="canister-caption">
@@ -270,7 +312,7 @@ export function CanisterCard({
             <div className="canister-telemetry-row mono">
               <span className="canister-telemetry-dot" aria-hidden="true" />
               <span className="canister-telemetry-label">
-                {activity.mode === "developing" ? "DEV" : "24M"} · {activity.done}/{activity.total}
+                {activity.done}/{activity.total}
               </span>
             </div>
             <div className="canister-telemetry-track" aria-hidden="true">

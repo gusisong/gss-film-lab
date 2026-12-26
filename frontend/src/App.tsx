@@ -24,6 +24,7 @@ import {
   EvBracketApplyInput,
   ExposureRating,
   FrameRecord,
+  ImmichEditionKind,
   ModalStatusResponse,
   ProcessMode,
   RollDetail,
@@ -31,7 +32,6 @@ import {
   ShellCollectionStatsResponse,
   StockId,
   StorageStatusResponse,
-  UploadProgress,
 } from "./types/api";
 import { playMechanicalSound } from "./utils/mechanicalAudio";
 import {
@@ -692,20 +692,41 @@ export function App() {
     await refreshGlobals();
   };
 
+  const handlePrintFrame = async (frame: FrameRecord) => {
+    const targetId = activeRoll?.id ?? null;
+    const epoch = navigationEpochRef.current;
+    const updated = await filmLabApi.printFrame(frame.id);
+    if (navigationEpochRef.current === epoch && activeRollIdRef.current === targetId) {
+      setActiveRoll((prev) => {
+        if (!prev || prev.id !== targetId) return prev;
+        const frames = prev.frames.map((f) => (f.id === updated.id ? updated : f));
+        return { ...prev, frames };
+      });
+    }
+    await refreshGlobals();
+  };
+
+  const handleSetFrameImmichEdition = async (
+    frame: FrameRecord,
+    edition: ImmichEditionKind,
+    enabled: boolean
+  ) => {
+    const targetId = activeRoll?.id ?? null;
+    const epoch = navigationEpochRef.current;
+    const updated = await filmLabApi.setFrameImmichEdition(frame.id, edition, enabled);
+    if (navigationEpochRef.current === epoch && activeRollIdRef.current === targetId) {
+      setActiveRoll((prev) => {
+        if (!prev || prev.id !== targetId) return prev;
+        const frames = prev.frames.map((f) => (f.id === updated.id ? updated : f));
+        return { ...prev, frames };
+      });
+    }
+  };
+
   const handleDeleteRollRaw = async () => {
     if (!activeRoll) return;
     await filmLabApi.deleteRollRaw(activeRoll.id);
     await refreshActiveRoll(activeRoll.id);
-  };
-
-  const handleUploadFiles = async (
-    files: File[],
-    onProgress: (p: UploadProgress) => void
-  ): Promise<{ uploaded: number; skippedDuplicates: number }> => {
-    if (!activeRoll) return { uploaded: 0, skippedDuplicates: 0 };
-    const res = await filmLabApi.uploadFilesSerial(activeRoll.id, files, onProgress);
-    await refreshActiveRoll(activeRoll.id);
-    return { uploaded: res.uploaded, skippedDuplicates: res.skippedDuplicates };
   };
 
   const handleVaultImported = async () => {
@@ -820,37 +841,58 @@ export function App() {
             onApplyEvBracket={handleApplyEvBracket}
             onApplyRollStock={handleApplyRollStock}
             onPrintRoll={handlePrintRoll}
+            onPrintFrame={handlePrintFrame}
+            onSetFrameImmichEdition={handleSetFrameImmichEdition}
             onDeleteRollRaw={handleDeleteRollRaw}
             onOpenPeelRoll={() => setPeelModalState({ mode: "roll", roll: activeRoll })}
-            onUploadFiles={handleUploadFiles}
             onVaultImported={handleVaultImported}
           />
-        ) : homeView === "shadowbox" ? (
-          <ShadowboxView
-            rolls={rolls}
-            archiveStats={archiveStats}
-            shellStats={shellStats}
-            displayMode={shadowboxDisplayMode}
-            onOpenRoll={(id) => void handleOpenRoll(id)}
-            onSwitchToCabinet={() => setHomeView("shelf")}
-            onRequestShellStats={() => void refreshShellStats()}
-            onSelectShellSpecimen={(entry) =>
-              setPeelModalState({ mode: "specimen", entry })
-            }
-          />
         ) : (
-          <RollsListPage
-            rolls={rolls}
-            rollIndicatorsById={rollIndicatorsById}
-            onOpenRoll={(id) => void handleOpenRoll(id)}
-            onCreateRoll={handleCreateRoll}
-            onSwitchToShadowbox={() => setHomeView("shadowbox")}
-            onRenameRollById={handleRenameRollById}
-            onDeleteRollById={handleDeleteRollById}
-            onDevelopRollById={handleDevelopRollById}
-            onOpenPeelRoll={(target) => setPeelModalState({ mode: "roll", roll: target })}
-            onApplyRollStockById={handleApplyRollStockById}
-          />
+          <div className={`home-spatial-stage ${homeView === "shadowbox" ? "is-view-shadowbox" : "is-view-shelf"}`}>
+            <div
+              className="home-spatial-layer is-shelf-layer"
+              aria-hidden={homeView !== "shelf"}
+            >
+              <RollsListPage
+                rolls={rolls}
+                isActive={homeView === "shelf"}
+                modalStatus={modalStatus}
+                storageStatus={storageStatus}
+                rollIndicatorsById={rollIndicatorsById}
+                onOpenRoll={(id) => void handleOpenRoll(id)}
+                onCreateRoll={handleCreateRoll}
+                onSwitchToShadowbox={() => setHomeView("shadowbox")}
+                onOpenStatusDrawer={() => {
+                  blurActiveElement();
+                  setStatusDrawerOpen(true);
+                }}
+                onRenameRollById={handleRenameRollById}
+                onDeleteRollById={handleDeleteRollById}
+                onDevelopRollById={handleDevelopRollById}
+                onOpenPeelRoll={(target) => setPeelModalState({ mode: "roll", roll: target })}
+                onApplyRollStockById={handleApplyRollStockById}
+              />
+            </div>
+
+            <div
+              className="home-spatial-layer is-shadowbox-layer"
+              aria-hidden={homeView !== "shadowbox"}
+            >
+              <ShadowboxView
+                rolls={rolls}
+                isActive={homeView === "shadowbox"}
+                archiveStats={archiveStats}
+                shellStats={shellStats}
+                displayMode={shadowboxDisplayMode}
+                onOpenRoll={(id) => void handleOpenRoll(id)}
+                onSwitchToCabinet={() => setHomeView("shelf")}
+                onRequestShellStats={() => void refreshShellStats()}
+                onSelectShellSpecimen={(entry) =>
+                  setPeelModalState({ mode: "specimen", entry })
+                }
+              />
+            </div>
+          </div>
         )}
       </main>
 

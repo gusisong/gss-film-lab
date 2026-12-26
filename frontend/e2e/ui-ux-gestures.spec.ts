@@ -57,7 +57,9 @@ async function assertUnifiedDrawerHandle(dialog: ReturnType<Page["getByRole"]>) 
 }
 
 test.describe("UI/UX Gesture & Visual Language Regression Suite", () => {
-  test("Unified drawer headers, handle pills & zero blur on drawer backdrops", async ({ page }) => {
+  test("Unified drawer headers, handle pills, canister inlays & zero blur on drawer backdrops", async ({
+    page,
+  }) => {
     const errors = attachErrorGuards(page);
     await openDryCabinet(page);
 
@@ -77,8 +79,11 @@ test.describe("UI/UX Gesture & Visual Language Regression Suite", () => {
       expect(f).not.toContain("blur(");
     }
 
+    // Physical shelf bevel inlay present on Kyoto roll with 24MP prints
+    await expect(page.locator('[data-testid="canister-inlay-roll-kyoto-01"]')).toBeVisible();
+
     // 1. ModalStatusDrawer: unified header, no redundant h1, zero backdrop-filter blur
-    await page.getByRole("button", { name: /Modal Channel/i }).click();
+    await page.locator('[data-testid="topbar-status-lamp"]').click();
     const statusDialog = page.getByRole("dialog", { name: "Modal Channel and Ledger" });
     await expect(statusDialog).toBeVisible();
     await assertUnifiedDrawerHandle(statusDialog);
@@ -92,8 +97,9 @@ test.describe("UI/UX Gesture & Visual Language Regression Suite", () => {
     await page.keyboard.press("Escape");
     await expect(statusDialog).toBeHidden();
 
-    // 2. Archive Yearbook drawer in Shadowbox
-    await page.getByRole("button", { name: "Switch to Collector Shadowbox" }).click();
+    // 2. Archive Yearbook drawer in Shadowbox (reached via depth micro-track)
+    await page.locator('[data-testid="topbar-depth-track"]').click();
+    await expect(page.locator(".home-spatial-stage")).toHaveClass(/is-view-shadowbox/);
     await page.getByRole("button", { name: /Archive Plaque/i }).click();
     const yearbook = page.getByRole("dialog", { name: "Archive Yearbook" });
     await expect(yearbook).toBeVisible();
@@ -103,7 +109,8 @@ test.describe("UI/UX Gesture & Visual Language Regression Suite", () => {
     await expect(yearbook).toBeHidden();
 
     // 3. FilmStockDrawer & PrinterNoteDrawer inside roll workspace
-    await page.getByRole("button", { name: "Switch to Dry Cabinet" }).click();
+    await page.locator('[data-testid="topbar-depth-track"]').click();
+    await expect(page.locator(".home-spatial-stage")).toHaveClass(/is-view-shelf/);
     await page.locator(".canister-card", { hasText: /KYOTO/i }).first().click();
     await expect(page.locator('[data-testid="sleeve-frame-01A"]')).toBeVisible();
 
@@ -126,20 +133,25 @@ test.describe("UI/UX Gesture & Visual Language Regression Suite", () => {
     errors.assertZeroErrors();
   });
 
-  test("PrintLightboxModal double-tap zoom survives cleanMode toggle and closes cleanly", async ({
+  test("Optical Loupe double-tap dive enters 1:1 inspect, zoom survives cleanMode & closes cleanly", async ({
     page,
   }) => {
     const errors = attachErrorGuards(page);
     await openFirstDevelopedRoll(page);
 
-    await page.getByRole("tab", { name: "24M Print Box" }).click();
-    await page.locator(".drying-print-card").first().click();
+    await page.locator('[data-testid="sleeve-frame-01A"]').click();
+    const stripModal = page.locator(".strip-modal-backdrop");
+    await expect(stripModal).toBeVisible();
 
-    const lightbox = page.locator(".print-lb-backdrop");
-    await expect(lightbox).toBeVisible();
+    // Double-tap on 4× Loupe viewport dives into embedded Z-4 LoupeEnlargerInspectLayer
+    const loupeViewport = stripModal.locator(".l2-middle-viewport");
+    await loupeViewport.dblclick();
 
-    const viewport = lightbox.locator(".print-lb-viewport");
-    const sheet = lightbox.locator(".print-lb-sheet");
+    const inspectLayer = page.locator('[data-testid="loupe-enlarger-inspect"]');
+    await expect(inspectLayer).toBeVisible();
+
+    const viewport = inspectLayer.locator(".inspect-layer-viewport");
+    const sheet = inspectLayer.locator(".inspect-sheet");
     const box = await viewport.boundingBox();
     expect(box).not.toBeNull();
     const cx = box!.x + box!.width / 2;
@@ -159,30 +171,31 @@ test.describe("UI/UX Gesture & Visual Language Regression Suite", () => {
 
     const zoomedWidth = await getSheetWidth();
     expect(zoomedWidth / baseWidth).toBeGreaterThan(1.8);
-    await expect(lightbox.locator(".print-lb-meta")).toContainText("2.6×");
+    await expect(inspectLayer.locator(".inspect-layer-meta")).toContainText("2.6×");
 
     // Wait past double-tap window, then single-tap to toggle cleanMode
     await page.waitForTimeout(360);
     await page.mouse.click(cx, cy);
     await page.waitForTimeout(300);
 
-    await expect(lightbox).toHaveClass(/is-clean/);
+    await expect(inspectLayer).toHaveClass(/is-clean/);
     const widthAfterCleanToggle = await getSheetWidth();
     expect(widthAfterCleanToggle / baseWidth).toBeGreaterThan(1.8);
-    await expect(lightbox.locator(".print-lb-meta")).toContainText("2.6×");
+    await expect(inspectLayer.locator(".inspect-layer-meta")).toContainText("2.6×");
 
-    // Single-tap again to reveal chrome, then close while zoomed
+    // Single-tap again to reveal chrome, then exit cleanly back to 4× Loupe
     await page.waitForTimeout(320);
     await page.mouse.click(cx, cy);
     await page.waitForTimeout(280);
-    await expect(lightbox).not.toHaveClass(/is-clean/);
+    await expect(inspectLayer).not.toHaveClass(/is-clean/);
 
-    await page.getByRole("button", { name: "Back to Drying Line" }).click();
-    await expect(lightbox).toBeHidden({ timeout: 3000 });
+    await inspectLayer.getByRole("button", { name: "Back to 4× Loupe" }).click();
+    await expect(inspectLayer).toBeHidden({ timeout: 3000 });
+    await expect(stripModal).toBeVisible();
     errors.assertZeroErrors();
   });
 
-  test("RollWorkspace overflow menu dismisses on outside click and Contact Sheet preview is zoom-ready", async ({
+  test("RollWorkspace overflow menu dismisses on outside click and omits retired upload/ZIP actions", async ({
     page,
   }) => {
     const errors = attachErrorGuards(page);
@@ -192,24 +205,11 @@ test.describe("UI/UX Gesture & Visual Language Regression Suite", () => {
     await moreBtn.click();
     const menu = page.locator(".overflow-menu");
     await expect(menu).toBeVisible();
+    const menuText = await menu.innerText();
+    expect(menuText).not.toMatch(/ZIP|UPLOAD|CONTACT SHEET/i);
 
-    // Outside click dismisses overflow menu cleanly
     await page.mouse.click(20, 120);
     await expect(menu).toBeHidden();
-
-    // Open Contact Sheet Export and verify zoom-ready preview frame
-    await page.getByRole("button", { name: "Export Contact Sheet" }).click();
-    const sheetDialog = page.getByRole("dialog", { name: "PrintFile 35-6B Contact Sheet Export" });
-    await expect(sheetDialog).toBeVisible();
-    await expect(sheetDialog.locator(".contact-sheet-preview-img")).toBeVisible({ timeout: 10000 });
-
-    const touchAction = await sheetDialog
-      .locator(".contact-sheet-preview-frame")
-      .evaluate((el) => getComputedStyle(el).touchAction);
-    expect(touchAction).toBe("none");
-
-    await sheetDialog.getByRole("button", { name: "Close Contact Sheet Export" }).click();
-    await expect(sheetDialog).toBeHidden();
 
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth <= window.innerWidth
@@ -218,17 +218,10 @@ test.describe("UI/UX Gesture & Visual Language Regression Suite", () => {
     errors.assertZeroErrors();
   });
 
-  test("PrintLightboxModal locks frame geometry (no tiny white box) and Loupe virtualizes distant strips", async ({
+  test("LoupeEnlargerInspectLayer locks frame geometry, omits will-change & Loupe virtualizes distant strips", async ({
     page,
   }) => {
     const errors = attachErrorGuards(page);
-
-    // Delay any real HTTP print requests if present
-    await page.route("**/print*", async (route) => {
-      await new Promise((r) => setTimeout(r, 800));
-      await route.continue();
-    });
-
     await openFirstDevelopedRoll(page);
 
     // 1. Loupe virtualization: non-nearby strips (|sIdx - 0| > 1) must not mount eager <img> tags
@@ -254,20 +247,17 @@ test.describe("UI/UX Gesture & Visual Language Regression Suite", () => {
     expect(stripStats.distantTableImgs).toBe(0);
     expect(stripStats.distantMagImgs).toBe(0);
 
-    await page.getByRole("button", { name: "Close Strip View" }).click();
-    await expect(stripModal).toBeHidden();
+    // 2. Open embedded 1:1 inspect layer and verify geometry lock & no will-change: transform (ADR-022/023)
+    await stripModal.locator('[data-testid="loupe-inspect-24m-btn"]').click();
+    const inspectLayer = page.locator('[data-testid="loupe-enlarger-inspect"]');
+    const sheet = inspectLayer.locator(".inspect-sheet");
+    const photoFrame = inspectLayer.locator(".inspect-photo-frame");
+    await expect(inspectLayer).toBeVisible();
 
-    // 2. PrintLightboxModal geometry lock on initial open and right after ArrowRight
-    await page.getByRole("tab", { name: "24M Print Box" }).click();
-    await page.locator(".drying-print-card").first().click();
+    const willChange = await sheet.evaluate((el) => getComputedStyle(el).willChange);
+    expect(willChange).not.toContain("transform");
 
-    const lightbox = page.locator(".print-lb-backdrop");
-    const sheet = lightbox.locator(".print-lb-sheet");
-    const photoFrame = lightbox.locator(".print-lb-photo-frame");
-    await expect(lightbox).toBeVisible();
-
-    // Neighbor peek slide must be pre-mounted for zero-flash continuous carousel swipe
-    await expect(lightbox.locator(".print-lb-sheet-peek")).toHaveCount(1);
+    await expect(inspectLayer.locator(".inspect-sheet-peek")).toHaveCount(1);
 
     const initialSheetBox = await sheet.boundingBox();
     const initialFrameBox = await photoFrame.boundingBox();
@@ -277,10 +267,9 @@ test.describe("UI/UX Gesture & Visual Language Regression Suite", () => {
     expect(initialSheetBox!.height).toBeGreaterThanOrEqual(150);
     expect(initialFrameBox!.width).toBeGreaterThanOrEqual(180);
 
-    // Navigate to next print after L2 loads and assert demoted peek slide keeps visible L0/L1 underlay
     const assertPeekSlidesHaveVisibleImg = async () => {
-      const peekImgs = await lightbox.evaluate((lb) => {
-        const peeks = Array.from(lb.querySelectorAll<HTMLElement>(".print-lb-sheet-peek"));
+      const peekImgs = await inspectLayer.evaluate((lb) => {
+        const peeks = Array.from(lb.querySelectorAll<HTMLElement>(".inspect-sheet-peek"));
         return peeks.map((peek) => {
           const imgs = Array.from(peek.querySelectorAll<HTMLImageElement>("img"));
           return imgs.some(
@@ -309,8 +298,10 @@ test.describe("UI/UX Gesture & Visual Language Regression Suite", () => {
     await page.waitForTimeout(350);
     await assertPeekSlidesHaveVisibleImg();
 
-    await page.getByRole("button", { name: "Back to Drying Line" }).click();
-    await expect(lightbox).toBeHidden({ timeout: 3000 });
+    await inspectLayer.getByRole("button", { name: "Back to 4× Loupe" }).click();
+    await expect(inspectLayer).toBeHidden({ timeout: 3000 });
+    await page.getByRole("button", { name: "Close Strip View" }).click();
+    await expect(stripModal).toBeHidden();
     errors.assertZeroErrors();
   });
 });

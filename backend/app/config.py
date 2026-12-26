@@ -65,6 +65,10 @@ class Settings:
     film35_cli_path: str
     frontend_dist_dir: Path | None = None
     immich_export_border: str = "none"
+    immich_album_id: str = ""
+    immich_api_url: str = ""
+    immich_api_key: str = ""
+    immich_external_mount_prefix: str = "/usr/src/app/external/film_lab_prints"
     empty_roll_gc_days: int = 7
     overflow_empty_roll_gc_hours: int = 24
     retry_backoff_seconds: tuple[float, ...] = (5.0, 15.0, 45.0)
@@ -200,6 +204,18 @@ class Settings:
                 else None
             ),
             immich_export_border=immich_export_border,
+            immich_album_id=os.environ.get("IMMICH_ALBUM_ID", "").strip(),
+            immich_api_url=os.environ.get("IMMICH_API_URL", "").strip().rstrip("/"),
+            immich_api_key=os.environ.get("IMMICH_API_KEY", "").strip(),
+            immich_external_mount_prefix=(
+                os.environ.get(
+                    "IMMICH_EXTERNAL_MOUNT_PREFIX",
+                    "/usr/src/app/external/film_lab_prints",
+                )
+                .strip()
+                .rstrip("/")
+                or "/usr/src/app/external/film_lab_prints"
+            ),
             empty_roll_gc_days=_env_int("EMPTY_ROLL_GC_DAYS", 7),
             overflow_empty_roll_gc_hours=_env_int("OVERFLOW_EMPTY_ROLL_GC_HOURS", 24),
             modal_http_proxy=os.environ.get("MODAL_HTTP_PROXY", "").strip(),

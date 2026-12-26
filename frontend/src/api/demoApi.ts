@@ -9,7 +9,7 @@ import {
   ArchiveStatsResponse,
   ArchiveStockStat,
   BackgroundJobRecord,
-  ContactSheetImmichSyncResponse,
+  BorderMode,
   DEFAULT_EV_BRACKET_STOPS,
   DarkroomParams,
   DiffusionFilterId,
@@ -18,6 +18,8 @@ import {
   EvBracketVariantResult,
   ExposureRating,
   FrameRecord,
+  ImmichEditionKind,
+  ImmichLinkResponse,
   ModalStatusResponse,
   PeelDonorShellResponse,
   ProcessMode,
@@ -34,7 +36,6 @@ import {
   StorageStatusResponse,
   TestStripItemInput,
   TestStripResponse,
-  UploadProgress,
   VaultBrowseResponse,
   VaultImportResponse,
   VaultRootRecord,
@@ -43,7 +44,6 @@ import {
   isFrameParamsAdjusted,
   normalizeDarkroomParams,
 } from "../types/api";
-import { getRebateStyle, parseFrameNumberParts } from "../config/rebateStyles";
 import {
   DONOR_SHELL_CATALOG_LIST,
   DONOR_SHELL_MAP,
@@ -51,7 +51,7 @@ import {
   getActiveDemoShellDefs,
   toDonorShellMeta,
 } from "../config/donorShells";
-import { CreateRollInput, DevelopRollOptions, FilmLabApi, sortFilesNaturally } from "./client";
+import { CreateRollInput, DevelopRollOptions, FilmLabApi } from "./client";
 import { DemoSceneKey, renderDemoLatent, renderDemoScene } from "./demoRenderer";
 
 interface InternalFrame extends FrameRecord {
@@ -692,6 +692,7 @@ export class DemoFilmLabApi implements FilmLabApi {
       contact_ready_count: contactReadyCount,
       printing_count: r.frames.filter((f) => f.status === "print_queued").length,
       print_ready_count: r.frames.filter((f) => f.status === "print_ready" && !f.print_dirty).length,
+      dirty_print_count: r.frames.filter((f) => f.status === "print_dirty" || (Boolean(f.print_url) && f.print_dirty)).length,
       preview_urls: r.frames
         .slice(0, 4)
         .map((f) => f.contact_thumb_url ?? f.latent_thumb_url ?? ""),
@@ -1051,35 +1052,52 @@ export class DemoFilmLabApi implements FilmLabApi {
     throw new Error("Frame not found");
   }
 
-  async uploadFilesSerial(
-    rollId: string,
-    files: File[],
-    onProgress?: (progress: UploadProgress) => void
-  ): Promise<{ uploaded: number; skippedDuplicates: number; targetRollIds: string[] }> {
-    const ordered = sortFilesNaturally(files);
-    let uploaded = 0;
-    const targetRollIds = new Set<string>([rollId]);
-
-    for (let i = 0; i < ordered.length; i += 1) {
-      const file = ordered[i];
-      if (!file.name.toLowerCase().endsWith(".dng")) {
-        throw new Error(`HTTP 422: ${file.name} 不是有效 Leica M10 DNG（5976×3992），已拦截。`);
+  async setFrameImmichEdition(
+    frameId: string,
+    edition: ImmichEditionKind,
+    enabled: boolean
+  ): Promise<FrameRecord> {
+    await wait(240);
+    for (const r of this.rolls) {
+      const f = r.frames.find((x) => x.id === frameId);
+      if (f) {
+        if (!f.print_url) throw new Error("24MP master print is not ready for this frame.");
+        if (edition === "paper") f.immich_paper_enabled = enabled;
+        if (edition === "35mm") f.immich_35mm_enabled = enabled;
+        const { scene: _scene, ...rest } = f;
+        return { ...rest };
       }
-      onProgress?.({
-        fileIndex: i,
-        totalFiles: ordered.length,
-        filename: file.name,
-        chunkIndex: 1,
-        totalChunks: 1,
-        statusLabel: `4MB 串行分片上传 ${file.name} (${i + 1}/${ordered.length})...`,
-      });
-      await wait(160);
-      const res = await this.simulateUploadDng(rollId, false, file.name);
-      targetRollIds.add(res.id);
-      uploaded += 1;
     }
+    throw new Error("Frame not found");
+  }
 
-    return { uploaded, skippedDuplicates: 0, targetRollIds: Array.from(targetRollIds) };
+  async getFrameImmichLink(frameId: string, edition: BorderMode): Promise<ImmichLinkResponse> {
+    await wait(40);
+    for (const r of this.rolls) {
+      const f = r.frames.find((x) => x.id === frameId);
+      if (f) {
+        const synced =
+          edition === "none"
+            ? Boolean(f.print_url)
+            : edition === "paper"
+              ? Boolean(f.print_url && f.immich_paper_enabled)
+              : Boolean(f.print_url && f.immich_35mm_enabled);
+        return {
+          configured: true,
+          status: synced ? "indexed" : "pending",
+          album_url: "immich://album?id=demo-filmlab",
+          asset_url: synced ? `immich://asset?id=demo-${frameId}-${edition}` : null,
+          edition,
+        };
+      }
+    }
+    return {
+      configured: true,
+      status: "pending",
+      album_url: "immich://album?id=demo-filmlab",
+      asset_url: null,
+      edition,
+    };
   }
 
   async simulateUploadDng(
@@ -1455,324 +1473,6 @@ export class DemoFilmLabApi implements FilmLabApi {
       };
     }
     throw new Error("Frame not found.");
-  }
-
-  async fetchContactSheetFile(rollId: string, rollSlug: string, marks: boolean): Promise<File> {
-    const roll = this.rolls.find((r) => r.id === rollId);
-    if (!roll || roll.frames.length === 0) {
-      throw new Error("Upload at least one frame before exporting a contact sheet.");
-    }
-    await wait(160);
-    const W = 1600;
-    const H = 2000;
-    const canvas = document.createElement("canvas");
-    canvas.width = W;
-    canvas.height = H;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error("Canvas unavailable.");
-
-    ctx.fillStyle = "#0e0d0c";
-    ctx.fillRect(0, 0, W, H);
-
-    // D50 backlit PrintFile sleeve plate matching .lightbox-plate CSS
-    const sx0 = 21;
-    const sy0 = 21;
-    const sw = W - 42;
-    const sh = H - 42;
-    const meta = getStockMeta(roll.default_stock);
-    const isRev = roll.stock_locked && meta.category === "positive";
-    ctx.fillStyle = isRev ? "#252422" : "#1e1d1b";
-    ctx.fillRect(sx0, sy0, sw, sh);
-
-    ctx.save();
-    ctx.translate(sx0 + sw * 0.54, sy0 + sh * 0.48);
-    ctx.scale(1, (sh * 0.78) / (sw * 0.86));
-    const grad = ctx.createRadialGradient(0, 0, 10, 0, 0, sw * 0.86);
-    grad.addColorStop(0, isRev ? "rgba(244,245,242,0.28)" : "rgba(232,230,224,0.22)");
-    grad.addColorStop(0.58, isRev ? "rgba(210,212,208,0.18)" : "rgba(196,194,188,0.14)");
-    grad.addColorStop(1, isRev ? "rgba(168,170,166,0.12)" : "rgba(152,150,145,0.09)");
-    ctx.fillStyle = grad;
-    ctx.fillRect(-sw, -sh * 2, sw * 2, sh * 4);
-    ctx.restore();
-
-    ctx.strokeStyle = "rgba(238, 236, 228, 0.26)";
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(sx0, sy0, sw, sh);
-
-    // Frosted left 7-hole binder punch strip
-    const marginW = 66;
-    ctx.fillStyle = "rgba(238, 236, 230, 0.06)";
-    ctx.fillRect(sx0, sy0, marginW, sh);
-    ctx.strokeStyle = "rgba(234, 227, 210, 0.16)";
-    ctx.beginPath();
-    ctx.moveTo(sx0 + marginW, sy0);
-    ctx.lineTo(sx0 + marginW, sy0 + sh);
-    ctx.stroke();
-
-    for (const hy of [
-      sy0 + 52,
-      sy0 + 108,
-      sy0 + 525,
-      sy0 + 979,
-      sy0 + 1433,
-      sy0 + sh - 108,
-      sy0 + sh - 52,
-    ]) {
-      ctx.beginPath();
-      ctx.arc(sx0 + marginW / 2, hy, 11, 0, Math.PI * 2);
-      ctx.fillStyle = "#0e0d0c";
-      ctx.fill();
-      ctx.strokeStyle = "rgba(238, 236, 230, 0.36)";
-      ctx.lineWidth = 1.25;
-      ctx.stroke();
-    }
-
-    const bx0 = sx0 + marginW + 17;
-    const bx1 = sx0 + sw - 17;
-    const bw = bx1 - bx0;
-
-    // Compact 2-row silkscreen memo header (no 3rd optics row)
-    ctx.fillStyle = "#e0ddd6";
-    ctx.font = "bold 22px Georgia, serif";
-    ctx.fillText("Print File®", bx0, sy0 + 36);
-    ctx.fillStyle = "#a6a196";
-    ctx.font = "bold 9px sans-serif";
-    ctx.fillText("ARCHIVAL PRESERVERS", bx0, sy0 + 50);
-
-    ctx.textAlign = "center";
-    ctx.fillStyle = "#8a867d";
-    ctx.font = "10.5px monospace";
-    ctx.fillText("INSERT EMULSION SIDE DOWN", bx0 + bw / 2, sy0 + 34);
-
-    ctx.textAlign = "right";
-    ctx.fillStyle = "#d0ccc4";
-    ctx.font = "bold 13px monospace";
-    ctx.fillText("STYLE NO. 35-6B", bx1, sy0 + 34);
-
-    const row2Y = sy0 + 73;
-    const rollDate = roll.created_at.slice(0, 10).replace(/-/g, ".");
-    ctx.textAlign = "left";
-    ctx.font = "11px monospace";
-    ctx.fillStyle = "#807c73";
-    ctx.fillText("DATE: ", bx0, row2Y);
-    const dateLabelW = ctx.measureText("DATE: ").width;
-    ctx.fillStyle = "#a6a196";
-    ctx.fillText(rollDate, bx0 + dateLabelW, row2Y);
-
-    ctx.textAlign = "center";
-    ctx.fillStyle = "#e0ddd6";
-    ctx.font = "bold 11.5px sans-serif";
-    ctx.fillText(
-      `ASSIGNMENT: ${roll.title}  ·  ${roll.stock_locked ? `${meta.shortName.toUpperCase()} · ${meta.processLabel}` : "UNEXPOSED"}`,
-      bx0 + bw / 2,
-      row2Y
-    );
-
-    ctx.textAlign = "right";
-    ctx.fillStyle = "#a6a196";
-    ctx.font = "11px monospace";
-    ctx.fillText(`FILE NO: ${roll.frames.length}/36`, bx1, row2Y);
-    ctx.textAlign = "left";
-
-    const headerDivY = sy0 + 89;
-    ctx.strokeStyle = "#5e5b54";
-    ctx.beginPath();
-    ctx.moveTo(bx0, headerDivY);
-    ctx.lineTo(bx1, headerDivY);
-    ctx.stroke();
-
-    const byIdx = new Map<number, InternalFrame>();
-    let maxIdx = 0;
-    for (const f of roll.frames) {
-      byIdx.set(f.frame_index, f);
-      if (f.frame_index > maxIdx) maxIdx = f.frame_index;
-    }
-
-    const loadImg = (url: string) =>
-      new Promise<HTMLImageElement | null>((resolve) => {
-        const img = new Image();
-        img.onload = () => resolve(img);
-        img.onerror = () => resolve(null);
-        img.src = url;
-      });
-
-    const stripPadX = 6;
-    const slotW = Math.floor((bw - 2 * stripPadX) / 6);
-    const trackW = 6 * slotW + 2 * stripPadX;
-    const stripH = 236;
-    const rowPitch = 297;
-    const startY = headerDivY + 36;
-    const gateW = 228;
-    const gateH = 152;
-    const gdx = Math.floor((slotW - gateW) / 2);
-    const gdy = Math.floor((stripH - gateH) / 2);
-    const perfW = 11;
-    const perfH = 14;
-    const perfPitch = slotW / 8;
-
-    for (let row = 0; row < 6; row += 1) {
-      const sy = startY + row * rowPitch;
-      if (row > 0) {
-        const seamY = sy - (rowPitch - stripH) / 2;
-        ctx.strokeStyle = "rgba(0,0,0,0.56)";
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(bx0 - 12, seamY - 1);
-        ctx.lineTo(bx1 + 12, seamY - 1);
-        ctx.stroke();
-        ctx.strokeStyle = "rgba(234,227,210,0.085)";
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(bx0 - 12, seamY + 0.5);
-        ctx.lineTo(bx1 + 12, seamY + 0.5);
-        ctx.stroke();
-        ctx.strokeStyle = "rgba(0,0,0,0.5)";
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(bx0 - 12, seamY + 2);
-        ctx.lineTo(bx1 + 12, seamY + 2);
-        ctx.stroke();
-      }
-
-      // Drop shadow & #090909 tray on ALL 6 rows
-      ctx.fillStyle = "rgba(0,0,0,0.52)";
-      ctx.fillRect(bx0 - 1, sy + 3, trackW + 2, stripH + 4);
-      ctx.fillStyle = "#090909";
-      ctx.fillRect(bx0, sy, trackW, stripH);
-
-      let rowPopulated = false;
-      for (let col = 0; col < 6; col += 1) {
-        const slot = row * 6 + col + 1;
-        if (slot <= maxIdx) rowPopulated = true;
-        const sx = bx0 + stripPadX + col * slotW;
-        const gx = sx + gdx;
-        const gy = sy + gdy;
-        const frame = byIdx.get(slot);
-        const isCut = !frame && slot < maxIdx;
-
-        if (!frame && !isCut) {
-          ctx.fillStyle = "#11100e";
-          ctx.fillRect(gx, gy, gateW, gateH);
-          ctx.strokeStyle = "#26231e";
-          ctx.lineWidth = 1;
-          ctx.strokeRect(gx, gy, gateW, gateH);
-          continue;
-        }
-
-        // Sleek translucent ISO 1007 sprockets
-        ctx.fillStyle = isRev ? "#5c5e62" : "#3e3f42";
-        for (let p = 0; p < 8; p += 1) {
-          const px = Math.round(sx + (p + 0.5) * perfPitch - perfW / 2);
-          ctx.fillRect(px, sy + 20, perfW, perfH);
-          ctx.fillRect(px, sy + stripH - 20 - perfH, perfW, perfH);
-        }
-
-        if (isCut || !frame) {
-          ctx.fillStyle = "#171512";
-          ctx.fillRect(gx, gy, gateW, gateH);
-          ctx.strokeStyle = "#2c2822";
-          ctx.strokeRect(gx, gy, gateW, gateH);
-          continue;
-        }
-
-        const rebate = getRebateStyle(roll.stock_locked ? frame.params.stock : null);
-        const parts = parseFrameNumberParts(frame.frame_number, slot);
-        const useSans =
-          rebate.family === "fuji" || rebate.family === "bw" || rebate.family === "harman";
-        ctx.fillStyle = rebate.color;
-        ctx.font = `bold 11px ${useSans ? "sans-serif" : "monospace"}`;
-        ctx.fillText(rebate.topLabel, gx + 2, sy + 14);
-        if (rebate.family === "kodak_still") {
-          ctx.textAlign = "right";
-          ctx.fillText(parts.main, gx + gateW - 2, sy + 14);
-          ctx.textAlign = "left";
-        } else if (rebate.showKeykode) {
-          const kk = `${rebate.keykodePrefix ?? "KJ 27"} ${String(1000 + parts.numeric * 15).padStart(4, "0")}+00`;
-          ctx.textAlign = "right";
-          ctx.fillText(kk, gx + gateW - 2, sy + 14);
-          ctx.textAlign = "left";
-        }
-
-        ctx.font = `bold 12px ${useSans ? "sans-serif" : "monospace"}`;
-        if (rebate.family === "fuji" && rebate.showHalfFrame) {
-          ctx.textAlign = "center";
-          ctx.fillText(parts.plain, gx + gateW * 0.28, sy + stripH - 7);
-          ctx.fillText(`${rebate.arrowSymbol}${parts.half}`, gx + gateW * 0.72, sy + stripH - 7);
-          ctx.textAlign = "left";
-        } else {
-          ctx.textAlign = "center";
-          ctx.fillText(
-            `${rebate.arrowSymbol}${parts.main}`,
-            gx + gateW / 2,
-            sy + stripH - 7
-          );
-          ctx.textAlign = "left";
-        }
-
-        const src = frame.contact_thumb_url ?? frame.latent_thumb_url ?? "";
-        const img = src ? await loadImg(src) : null;
-        if (img) {
-          ctx.save();
-          if (marks && !frame.selected_for_print) {
-            ctx.globalAlpha = 0.35;
-            ctx.filter = "saturate(0.2)";
-          }
-          ctx.drawImage(img, gx, gy, gateW, gateH);
-          ctx.restore();
-        }
-        if (marks && !frame.selected_for_print) {
-          const mapX = (vx: number) => gx + (vx / 240) * gateW;
-          const mapY = (vy: number) => gy + (vy / 160) * gateH;
-          ctx.save();
-          ctx.lineCap = "round";
-          ctx.strokeStyle = "rgba(201, 59, 43, 0.94)";
-          ctx.lineWidth = 9;
-          ctx.beginPath();
-          ctx.moveTo(mapX(28), mapY(136));
-          ctx.bezierCurveTo(mapX(72), mapY(104), mapX(150), mapY(52), mapX(214), mapY(22));
-          ctx.stroke();
-          ctx.strokeStyle = "rgba(229, 106, 92, 0.52)";
-          ctx.lineWidth = 2.5;
-          ctx.beginPath();
-          ctx.moveTo(mapX(34), mapY(132));
-          ctx.bezierCurveTo(mapX(84), mapY(96), mapX(152), mapY(54), mapX(208), mapY(28));
-          ctx.stroke();
-          ctx.restore();
-        }
-      }
-
-      if (rowPopulated) {
-        const sheenGrad = ctx.createLinearGradient(0, sy, 0, sy + stripH);
-        sheenGrad.addColorStop(0, "rgba(255,252,245,0.02)");
-        sheenGrad.addColorStop(0.14, "rgba(255,252,245,0.055)");
-        sheenGrad.addColorStop(0.32, "rgba(255,252,245,0)");
-        sheenGrad.addColorStop(0.9, "rgba(0,0,0,0)");
-        sheenGrad.addColorStop(1, "rgba(0,0,0,0.22)");
-        ctx.fillStyle = sheenGrad;
-        ctx.fillRect(bx0, sy, trackW, stripH);
-      }
-    }
-
-    const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, "image/jpeg", 0.92)
-    );
-    if (!blob) throw new Error("Failed encoding contact sheet.");
-    const safeSlug = rollSlug.replace(/[^A-Za-z0-9._-]+/g, "-") || "roll";
-    return new File([blob], `${safeSlug}_contact_sheet_${marks ? "marked" : "clean"}.jpg`, {
-      type: "image/jpeg",
-    });
-  }
-
-  async syncContactSheetToImmich(
-    _rollId: string,
-    marks: boolean
-  ): Promise<ContactSheetImmichSyncResponse> {
-    await wait(120);
-    return {
-      synced: true,
-      filename: "00_contact_sheet.jpg",
-      marks,
-    };
   }
 
   async getVaultRoots(): Promise<VaultRootRecord[]> {

@@ -1,17 +1,36 @@
 import type { RefObject } from "react";
 
+export type LoupeOpticalState =
+  | "empty"
+  | "latent"
+  | "active"
+  | "proofed"
+  | "printed"
+  | "dirty"
+  | "failed";
+
 interface WestGermanLoupe4xOverlayProps {
   overlayRef?: RefObject<HTMLDivElement | null>;
+  opticalState?: LoupeOpticalState;
 }
 
 /**
  * Fixed 4x West German optical loupe overlay (Level 2 only).
  * - Pure CSS GPU-composited stepped housing + flared smoked-acrylic rim (zero heavy SVG filter).
- * - Lightweight concentric SVG barrel (anodized inner wall, baffle grooves, 10-o'clock glint).
+ * - Lightweight concentric SVG barrel (anodized inner wall, baffle grooves, 10-o'clock glint,
+ *   and recessed 12-o'clock optical state jewel).
  */
-export function WestGermanLoupe4xOverlay({ overlayRef }: WestGermanLoupe4xOverlayProps) {
+export function WestGermanLoupe4xOverlay({
+  overlayRef,
+  opticalState = "empty",
+}: WestGermanLoupe4xOverlayProps) {
   return (
-    <div ref={overlayRef} className="l2-loupe-4x-layer" aria-hidden="true">
+    <div
+      ref={overlayRef}
+      className={`l2-loupe-4x-layer is-jewel-${opticalState}`}
+      data-optical-state={opticalState}
+      aria-hidden="true"
+    >
       <div className="l2-loupe-skirt" />
       <div className="l2-loupe-housing" />
       <svg
@@ -72,6 +91,10 @@ export function WestGermanLoupe4xOverlay({ overlayRef }: WestGermanLoupe4xOverla
           strokeDasharray="92 1098"
           transform="rotate(-160 200 200)"
         />
+
+        {/* Recessed 12-o'clock optical state jewel */}
+        <circle cx="200" cy="10.5" r="4.2" fill="#0d0c0a" stroke="rgba(194, 166, 121, 0.34)" strokeWidth="0.7" />
+        <circle cx="200" cy="10.5" r="2.4" className="l2-loupe-jewel-core" />
       </svg>
     </div>
   );

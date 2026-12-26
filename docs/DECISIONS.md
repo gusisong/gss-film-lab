@@ -408,3 +408,18 @@
   3. **Peel-to-Reveal 彩蛋撕标曲面重标定与 8 枚盲盒壳激活**：基于新版 `Vision3` 四款 + `Double-X 5222` + `Aerocolor IV 2460` 实测重标定 `CanisterPeelModal.tsx`（`CYL_CX=340, CYL_RX=177, X_START=517, X_END=128`, `cylArcYTop: 213 + 32*sqrt(1-u²)`, `cylArcYBot: 717 + 49*sqrt(1-u²)`，匹配 `~13.5°` 新倾角）；`canister-peel.css` 更新 `.peel-corner-cue` / `.shadowbox-peel-cue`（`top: 27.0%–27.2%; right: 22.0%`）与 `.peel-spotlight-ring`（`64%`）。8 枚新原壳写入 `frontend/public/canisters/shells/` 后自动激活，可用原壳池升至 **`28 / 40`**（`12` 待补齐）。
   4. **静态资源缓存破坏（`?v=2`）**：`types/api.ts`、`donorShells.ts`、`donor_shells.py` 与 `.shell-silhouette-mask` 统一追加 `?v=2`，并修复 `CanisterCard.tsx` / `CanisterPeelModal.tsx` 的扩展名替换正则以兼容查询参数。
 * **影响**：替换全部 30 枚现役暗盒并新增 8 枚盲盒限定壳（共 38 枚）；零数据库迁移；零修改 `modal_worker/`；须同步更新并重启 `mac-server` 统一容器。
+
+---
+
+### ADR-041：纯暗房处理管线重构、统一观片器 1:1 放大监看、独立冲印形态与 Immich 原生直跳
+* **日期**：2026-12-26
+* **状态**：已接受（已实现）
+* **背景**：SFTP 上传 RAW → 服务器选片入库 → 24MP 成片自动 `inotify` 落入 Immich 相册的外部闭环已经成熟。原有独立 24MP 晾片室（`DryingRoomPanel` / `PrintLightboxModal`）、设备端直传、ZIP 打包下载和联系表导出功能与定位重叠；同时前端视图切换偏硬、状态角标（`24M` / `±` / `RE-DEV`）破坏暗房物理拟真感。
+* **决策**：
+  1. **纯暗房处理管线与功能精简**：彻底移除前端与后端的设备直传（`/api/v1/uploads/*`）、RAW ZIP 打包下载（`/api/v1/rolls/{id}/raw.zip`）以及用户侧 PrintFile 35-6B 联系表导出/同步（保留数据库历史 `upload_sessions` 表以遵循 ADR-009，保留 `ai_advisor.py::build_roll_color_contact_sheets` 仅供 AI Printer's Note）。
+  2. **干燥箱 ↔ 收藏盒连续 Z 轴空间过渡**：以 `.home-spatial-stage` 保持两层同时挂载并通过 `scale` / `opacity` 连续切换；干燥箱独享算力/存储状态灯（顶栏微灯 + 底部可交互除湿底座 `dry-cabinet-plinth`），收藏盒彻底移除状态灯；支持双指缩放、顶栏居中微轨（`topbar-depth-track`）点击/横滑、干燥箱底座上滑及收藏盒顶框下拉。
+  3. **统一观片器 1:1 24MP 监看层（`LoupeEnlargerInspectLayer`）**：砍掉独立 24MP 晾片室标签页，在 `FilmStripModal`（4× 光学观片器）内通过双击/双指张开自然下潜至 Z-4 1:1 监看层；完整继承 L0→L1→L2 渐进解码、3 槽轮播、`settledZoom` 布局尺寸重采样（禁用 `will-change: transform`，遵循 ADR-022/023）与 Clean Mode；支持 `FULL | PAPER | 35MM` 实时预览与单张按住放大（`HoldToEnlargeButton`）。
+  4. **独立并存的个性化冲印形态与硬链接**：24MP 放大完成后仅自动为无边框主图（`FULL`）建立 `immich-prints/<roll_slug>/` 硬链接，不再自动预合成 `film35`；用户手动拨动 `PAPER` / `35MM` 独立同步开关后，在 `mac-server` 本地低优先级合成（$0 Modal 成本）并创建/移除独立的 `_paper.jpg` / `_35mm.jpg` POSIX 硬链接；`RE-ROLL` 与单张删除同步清理并重置开关。新增迁移 `0010_frame_immich_editions`（`print_paper_relpath`、`immich_paper_enabled`、`immich_35mm_enabled`）。
+  5. **iOS Immich 原生应用直跳（Tier 1 + Tier 2）**：规避 iOS Standalone PWA 拦截 Universal Link 的问题，统一采用 `immich://` 自定义协议；后端新增 `ImmichLinkResolver`（Tier 1 `IMMICH_ALBUM_ID` 保底返回 `immich://album?id=...`，Tier 2 可选只读 `IMMICH_API_URL` / `IMMICH_API_KEY` 预解析精确 `immich://asset?id=...`，120s TTL 缓存与超时降级）；前端在 `useEffect` 中预取并在开启形态 6s 后静默复检一次以匹配 `inotify` 防抖，始终渲染零 `await` 同步 `<a href={assetUrl || albumUrl}>`。
+  6. **零文字暗房物理状态编码**：移除 `.punch-24m`、`±` 及观片器状态文字；干燥箱暗盒采用 6 态物理层板金属嵌条（空 / 潜影微点 / 进行中无前缀比例条 / 已冲样 / 部分成片银条+脏帧琥珀尖点 / 全完成或已清底）；PrintFile 底片袋保留 4 角裁切准星、左下 3.5px 琥珀蜡点及右下几何形态微标；观片器镜筒 12 点钟位置嵌入微型光学宝石灯，6×6 缩略导航同步区分已成片与待重放大状态。
+* **影响**：涉及数据库迁移 `0010_frame_immich_editions`、后端路由/存储/队列/推送与前端视图/样式/E2E 全链路；零修改 `modal_worker/`；部署时需同步执行 Alembic 迁移并在 `.env` 中按需配置 `IMMICH_ALBUM_ID` 等可选只读变量。
