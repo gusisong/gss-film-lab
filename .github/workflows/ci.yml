@@ -1,0 +1,169 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ssot-and-python:
+    name: SSOT, Lint & Python Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            modal_worker/requirements.txt
+
+      - name: Install Python dependencies
+        run: pip install -r backend/requirements.txt -r modal_worker/requirements.txt
+
+      - name: Validate SSOT catalogs & canister palettes
+        run: |
+          python scripts/validate_catalog_sync.py
+          python scripts/validate_canister_palettes.py
+
+      - name: Ruff lint
+        run: |
+          (cd backend && ruff check app tests)
+          ruff check modal_worker scripts/validate_catalog_sync.py scripts/validate_canister_palettes.py
+
+      - name: Modal worker unit tests
+        run: PYTHONPATH=. pytest modal_worker/tests/ -q
+
+      - name: Backend unit & integration tests
+        working-directory: backend
+        run: pytest tests/ -q
+
+  frontend:
+    name: Frontend Typecheck, Build & E2E
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Typecheck
+        working-directory: frontend
+        run: npm run typecheck
+
+      - name: Production build
+        working-directory: frontend
+        run: npm run build
+
+      - name: Ensure Playwright Chromium is available
+        working-directory: frontend
+        run: |
+          if [ ! -x /usr/bin/google-chrome ] && [ ! -x /opt/google/chrome/chrome ]; then
+            npx playwright install --with-deps chromium
+          fi
+
+      - name: Playwright E2E (Demo Mode)
+        working-directory: frontend
+        env:
+          CI: "true"
+        run: npm run test:e2e
+
+      - name: Upload Playwright failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-test-results
+          path: frontend/test-results/
+          if-no-files-found: ignore
+
+  docs-guard:
+    name: Docs Links & Copy Guard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate relative links, paths & forbidden copy
+        run: |
+          python3 - <<'PY'
+          import re
+          import sys
+          from pathlib import Path
+
+          root = Path(".").resolve()
+          docs = [
+              root / "README.md",
+              root / "README.zh-CN.md",
+              root / "agent.md",
+              *sorted((root / "docs").glob("*.md")),
+          ]
+
+          errors: list[str] = []
+          link_re = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
+          forbidden_word = "主理人"
+
+          for doc in docs:
+              if not doc.is_file():
+                  errors.append(f"Missing expected doc: {doc.relative_to(root)}")
+                  continue
+              text = doc.read_text(encoding="utf-8")
+              rel_doc = doc.relative_to(root)
+
+              if ".gemini/antigravity/worktrees/" in text or "/worktrees/" in text:
+                  errors.append(f"{rel_doc}: contains forbidden local worktree path")
+              if "file:///" in text:
+                  errors.append(f"{rel_doc}: contains forbidden 'file:///' URI")
+
+              if rel_doc.as_posix() != "agent.md" and forbidden_word in text:
+                  errors.append(f"{rel_doc}: contains forbidden word '{forbidden_word}'")
+
+              for match in link_re.finditer(text):
+                  raw_target = match.group(1).strip()
+                  target = raw_target.split()[0].strip("<>")
+                  if (
+                      not target
+                      or target.startswith("#")
+                      or target.startswith("http://")
+                      or target.startswith("https://")
+                      or target.startswith("mailto:")
+                      or target.startswith("file://")
+                  ):
+                      continue
+                  path_part = target.split("#", 1)[0]
+                  if not path_part:
+                      continue
+                  resolved = (doc.parent / path_part).resolve()
+                  if not resolved.exists():
+                      errors.append(f"{rel_doc}: broken relative link '{target}'")
+
+          frontend_src = root / "frontend" / "src"
+          for src_file in sorted(frontend_src.rglob("*")):
+              if src_file.is_file() and src_file.suffix in {".ts", ".tsx", ".js", ".jsx", ".css", ".html"}:
+                  content = src_file.read_text(encoding="utf-8", errors="ignore")
+                  if forbidden_word in content:
+                      errors.append(f"{src_file.relative_to(root)}: contains forbidden word '{forbidden_word}'")
+
+          if errors:
+              for err in errors:
+                  print(f"[FAIL] {err}")
+              sys.exit(1)
+
+          print(f"[ OK ] docs-guard passed ({len(docs)} docs + frontend/src scanned)")
+          PY

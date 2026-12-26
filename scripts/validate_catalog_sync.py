@@ -46,6 +46,7 @@ def main() -> int:
     sys.path.insert(0, str(ROOT))
     sys.path.insert(0, str(ROOT / "backend"))
     from app.schemas import STOCK_CATALOG as BACKEND_CATALOG
+
     from modal_worker.schema import STOCK_CATALOG as WORKER_CATALOG
 
     if set(BACKEND_CATALOG.keys()) != stock_set:

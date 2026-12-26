@@ -64,4 +64,4 @@
 ### 3. 长周期演进（P2 预留）
 * **`archived` 冷热分层归档**：清理旧卷 `raw/` 保留画廊 `contact/`、`prints/` 与配方记录（当前已有单卷 `DELETE /raw` 熔断基础）。
 * **多镜头统计与差异化标定**：配合未来新增 50mm f/1.4 ASPH（`11891`）等镜头做光学出片率统计与微反差核验。
-* **CI 自动化门禁**：引入 GitHub Actions 自动执行 `validate_catalog_sync.py`、`pytest`、`ruff` 与前端 `typecheck + build + e2e`。
+* ~~**CI 自动化门禁**~~（已落地）：已于 `.github/workflows/ci.yml` 接入 GitHub Actions，自动执行 `validate_catalog_sync.py`、`validate_canister_palettes.py`、`ruff`、`pytest`（`modal_worker` + `backend`）、前端 `typecheck + build + e2e` 与 `docs-guard` 文档断链/违禁词校验。
