@@ -107,6 +107,8 @@ class Frame(Base):
     print_relpath: Mapped[str | None] = mapped_column(String(512), nullable=True)
     print_paper_relpath: Mapped[str | None] = mapped_column(String(512), nullable=True)
     print_35mm_relpath: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    linear_proxy_relpath: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    as_shot_kelvin: Mapped[float | None] = mapped_column(Float, nullable=True)
     immich_paper_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     immich_35mm_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     border_35mm_status: Mapped[str] = mapped_column(String(32), nullable=False, default="none")

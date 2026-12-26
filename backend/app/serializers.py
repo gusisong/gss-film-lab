@@ -106,6 +106,11 @@ def serialize_frame(frame: Frame) -> FrameRecord:
         if frame.baseline_contact_relpath
         else None
     )
+    linear_proxy_url = (
+        f"/api/v1/frames/{frame.id}/linear-proxy?v={v}"
+        if frame.linear_proxy_relpath
+        else None
+    )
     is_adjusted = is_frame_params_adjusted(params)
     return FrameRecord(
         id=frame.id,
@@ -132,6 +137,8 @@ def serialize_frame(frame: Frame) -> FrameRecord:
         contact_url=contact_url,
         contact_thumb_url=contact_thumb_url,
         baseline_contact_url=baseline_contact_url,
+        linear_proxy_url=linear_proxy_url,
+        as_shot_kelvin=frame.as_shot_kelvin,
         is_adjusted=is_adjusted,
         print_url=print_url,
         print_dirty=frame.print_dirty,

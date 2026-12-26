@@ -69,6 +69,12 @@ interface FilmStripModalProps {
     signal?: AbortSignal
   ) => Promise<BackgroundJobRecord<EvBracketResponse>>;
   onApplyEvBracket?: (frame: FrameRecord, payload: EvBracketApplyInput) => Promise<void>;
+  onLocalEvBracket?: (
+    frame: FrameRecord,
+    evStops: number[],
+    diffusion: DiffusionFilterId,
+    onProgress: (done: number, total: number) => void
+  ) => Promise<EvBracketResponse | null>;
   onDeleteFrame: (frame: FrameRecord) => Promise<void>;
   onClose: () => void;
 }
@@ -95,6 +101,7 @@ export function FilmStripModal({
   onGetLatestEvBracketJob,
   onGetBackgroundJob,
   onApplyEvBracket,
+  onLocalEvBracket,
   onDeleteFrame,
   onClose,
 }: FilmStripModalProps) {
@@ -713,6 +720,7 @@ export function FilmStripModal({
             onGetLatestJob={onGetLatestEvBracketJob}
             onGetBackgroundJob={onGetBackgroundJob}
             onApplyVariant={onApplyEvBracket}
+            onLocalEvBracket={onLocalEvBracket}
             onClose={() => setShowBracketModal(false)}
           />
         )}

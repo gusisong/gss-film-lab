@@ -4,13 +4,17 @@ import {
   AiRollRecommendation,
   BackgroundJobRecord,
   DarkroomParams,
+  DiffusionFilterId,
   EvBracketApplyInput,
+  EvBracketResponse,
   ExposureRating,
   FrameRecord,
   ImmichEditionKind,
   ProcessMode,
   RollDetail,
   StockId,
+  TestStripItemInput,
+  TestStripResponse,
   VaultImportResponse,
 } from "../../types/api";
 import { RollTaskIndicators } from "../../utils/taskIndicators";
@@ -80,6 +84,16 @@ interface RollWorkspaceDrawersProps {
     enabled: boolean
   ) => Promise<void>;
   onApplyEvBracket: (frame: FrameRecord, payload: EvBracketApplyInput) => Promise<void>;
+  onLocalEvBracket?: (
+    frame: FrameRecord,
+    evStops: number[],
+    diffusion: DiffusionFilterId,
+    onProgress: (done: number, total: number) => void
+  ) => Promise<EvBracketResponse | null>;
+  onLocalTestStrip?: (
+    frame: FrameRecord,
+    items: TestStripItemInput[]
+  ) => Promise<TestStripResponse | null>;
   onDeleteFrame: (frame: FrameRecord) => Promise<void>;
   showRenameModal: boolean;
   renameValue: string;
@@ -144,6 +158,8 @@ export function RollWorkspaceDrawers({
   onPrintFrame,
   onSetFrameImmichEdition,
   onApplyEvBracket,
+  onLocalEvBracket,
+  onLocalTestStrip,
   onDeleteFrame,
   showRenameModal,
   renameValue,
@@ -209,6 +225,7 @@ export function RollWorkspaceDrawers({
         onGetLatestTestStripJob={(frameId) => filmLabApi.getLatestTestStripJob(frameId)}
         onGetBackgroundJob={(jobId, signal) => filmLabApi.getBackgroundJob(jobId, signal)}
         onApplyRecipe={onPrinterNoteDevelop}
+        onLocalTestStrip={onLocalTestStrip}
         onClose={onCloseTestStrip}
       />
 
@@ -247,6 +264,7 @@ export function RollWorkspaceDrawers({
           onGetLatestEvBracketJob={(frameId) => filmLabApi.getLatestEvBracketJob(frameId)}
           onGetBackgroundJob={(jobId, signal) => filmLabApi.getBackgroundJob(jobId, signal)}
           onApplyEvBracket={onApplyEvBracket}
+          onLocalEvBracket={onLocalEvBracket}
           onDeleteFrame={async (frame) => {
             await onDeleteFrame(frame);
             if (roll.frames.length <= 1) onCloseStrip();

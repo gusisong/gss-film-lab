@@ -1207,6 +1207,21 @@ export class DemoFilmLabApi implements FilmLabApi {
     };
   }
 
+  async prepareOfflineProxies(rollId: string): Promise<{
+    roll_id: string;
+    total: number;
+    ready: number;
+    queued: number;
+  }> {
+    const roll = this.rolls.find((r) => r.id === rollId);
+    return {
+      roll_id: rollId,
+      total: roll?.frames.length ?? 0,
+      ready: 0,
+      queued: 0,
+    };
+  }
+
   async syncOfflineBatch(payload: OfflineSyncBatchRequest): Promise<OfflineSyncBatchResponse> {
     await demoWait(80);
     const updated = new Set<string>();

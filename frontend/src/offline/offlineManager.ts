@@ -22,7 +22,14 @@ import {
   removeOutboxItems,
   saveBasePackMeta,
 } from "./offlineDb";
-import { clearAllOpfsRolls, deleteRollDir, requestPersistentStorage } from "./opfsStore";
+import { localDarkroomEngine } from "../engine/localDarkroomEngine";
+import {
+  clearAllOpfsRolls,
+  deleteRollDir,
+  readRollFile,
+  requestPersistentStorage,
+  writeRollFile,
+} from "./opfsStore";
 
 export interface SwCacheStats {
   staticCount: number;
@@ -108,7 +115,17 @@ export async function hydrateBasePack(
 ): Promise<{ cachedCount: number; skippedCount: number; failedCount: number }> {
   void requestPersistentStorage();
   const urls = getBasePackUrls();
-  const total = urls.length;
+  if (!isDemoMode) {
+    const engineManifest = await localDarkroomEngine.checkEnginePack(true);
+    if (engineManifest) {
+      urls.push("/engine/engine-manifest.json");
+      for (const f of engineManifest.files) {
+        if (f?.url) urls.push(f.url);
+      }
+    }
+  }
+  const uniqueUrls = Array.from(new Set(urls));
+  const total = uniqueUrls.length;
   onProgress?.({ done: 0, total, label: "BASE PACK" });
 
   if (isDemoMode) {
@@ -127,14 +144,14 @@ export async function hydrateBasePack(
   let failedCount = 0;
   const chunkSize = 12;
 
-  for (let i = 0; i < urls.length; i += chunkSize) {
-    const chunk = urls.slice(i, i + chunkSize);
+  for (let i = 0; i < uniqueUrls.length; i += chunkSize) {
+    const chunk = uniqueUrls.slice(i, i + chunkSize);
     const res = await sendSwMessage<{
       ok: boolean;
       cached: number;
       skipped: number;
       failed: number;
-    }>({ type: "PRECACHE_URLS", urls: chunk, bucket: "static" }, 25000);
+    }>({ type: "PRECACHE_URLS", urls: chunk, bucket: "static" }, 35000);
     if (res) {
       cachedCount += res.cached;
       skippedCount += res.skipped;
@@ -196,7 +213,8 @@ export async function packRollOffline(
   }
 
   const urlList = Array.from(urls);
-  const total = Math.max(1, urlList.length);
+  const proxyFrames = manifest.frames.filter((f) => Boolean(f.linear_proxy_url));
+  const total = Math.max(1, urlList.length + proxyFrames.length);
   onProgress?.({ done: 0, total, label: manifest.roll_title });
 
   if (!api.isDemoMode && urlList.length > 0) {
@@ -218,6 +236,26 @@ export async function packRollOffline(
         label: manifest.roll_title,
       });
     }
+
+    // Download & persist Path A 1200px linear proxies (`.flp.gz`) into OPFS for local darkroom.
+    for (let i = 0; i < proxyFrames.length; i += 1) {
+      const pf = proxyFrames[i];
+      if (!pf.linear_proxy_url) continue;
+      try {
+        const res = await fetch(pf.linear_proxy_url, { credentials: "include" });
+        if (res.ok) {
+          const bytes = new Uint8Array(await res.arrayBuffer());
+          await writeRollFile(rollId, `${pf.frame_id}.flp.gz`, bytes);
+        }
+      } catch {
+        // Non-fatal: frame still works via cached contact JPEGs and cloud fallback.
+      }
+      onProgress?.({
+        done: Math.min(total, urlList.length + i + 1),
+        total,
+        label: manifest.roll_title,
+      });
+    }
   } else {
     await new Promise((r) => window.setTimeout(r, 140));
     onProgress?.({ done: total, total, label: manifest.roll_title });
@@ -234,6 +272,45 @@ export async function packRollOffline(
   };
   await putPackedRoll(record);
   return record;
+}
+
+/**
+ * Read a frame's `.flp.gz` linear proxy from OPFS first; if missing and online,
+ * fetch from `linearProxyUrl`, cache into OPFS, and return its ArrayBuffer.
+ */
+export async function readFrameLinearProxy(
+  rollId: string,
+  frameId: string,
+  linearProxyUrl?: string | null,
+  isOnline = true
+): Promise<ArrayBuffer | null> {
+  const localBytes = await readRollFile(rollId, `${frameId}.flp.gz`);
+  if (localBytes && localBytes.byteLength > 32) {
+    return localBytes.buffer.slice(
+      localBytes.byteOffset,
+      localBytes.byteOffset + localBytes.byteLength
+    ) as ArrayBuffer;
+  }
+  if (!isOnline || !linearProxyUrl) return null;
+  try {
+    const res = await fetch(linearProxyUrl, { credentials: "include" });
+    if (!res.ok) return null;
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    void writeRollFile(rollId, `${frameId}.flp.gz`, bytes);
+    return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+  } catch {
+    return null;
+  }
+}
+
+export async function blobToBase64(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
 }
 
 export async function unpackRollOffline(rollId: string): Promise<void> {

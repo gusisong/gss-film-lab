@@ -10,13 +10,17 @@ import { useWorkspaceSwipeGestures } from "../hooks/useWorkspaceSwipeGestures";
 import {
   BackgroundJobKind,
   DarkroomParams,
+  DiffusionFilterId,
   EvBracketApplyInput,
+  EvBracketResponse,
   ExposureRating,
   FrameRecord,
   ImmichEditionKind,
   ProcessMode,
   RollDetail,
   StockId,
+  TestStripItemInput,
+  TestStripResponse,
   VaultImportResponse,
   getStockMeta,
 } from "../types/api";
@@ -52,6 +56,16 @@ interface RollWorkspacePageProps {
   onDevelopRoll: (opts: DevelopRollOptions) => Promise<void>;
   onReproofFrame: (frame: FrameRecord, params: DarkroomParams) => Promise<void>;
   onApplyEvBracket: (frame: FrameRecord, payload: EvBracketApplyInput) => Promise<void>;
+  onLocalEvBracket?: (
+    frame: FrameRecord,
+    evStops: number[],
+    diffusion: DiffusionFilterId,
+    onProgress: (done: number, total: number) => void
+  ) => Promise<EvBracketResponse | null>;
+  onLocalTestStrip?: (
+    frame: FrameRecord,
+    items: TestStripItemInput[]
+  ) => Promise<TestStripResponse | null>;
   onApplyRollStock: (
     stock: StockId,
     scope: "all",
@@ -93,6 +107,8 @@ export function RollWorkspacePage({
   onDevelopRoll,
   onReproofFrame,
   onApplyEvBracket,
+  onLocalEvBracket,
+  onLocalTestStrip,
   onApplyRollStock,
   onPrintRoll,
   onPrintFrame,
@@ -690,6 +706,8 @@ export function RollWorkspacePage({
         onPrintFrame={onPrintFrame}
         onSetFrameImmichEdition={onSetFrameImmichEdition}
         onApplyEvBracket={onApplyEvBracket}
+        onLocalEvBracket={onLocalEvBracket}
+        onLocalTestStrip={onLocalTestStrip}
         onDeleteFrame={onDeleteFrame}
         showRenameModal={showRenameModal}
         renameValue={renameValue}

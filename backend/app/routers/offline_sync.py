@@ -75,6 +75,7 @@ def get_roll_offline_manifest(
             + _safe_file_size(settings.data_root, frame.contact_relpath)
             + _safe_file_size(settings.data_root, frame.contact_thumb_relpath)
             + _safe_file_size(settings.data_root, frame.baseline_contact_relpath)
+            + _safe_file_size(settings.data_root, frame.linear_proxy_relpath)
         )
         total_bytes += est_bytes
         assets.append(
@@ -88,11 +89,12 @@ def get_roll_offline_manifest(
                 contact_url=sf.contact_url,
                 contact_thumb_url=sf.contact_thumb_url,
                 baseline_contact_url=sf.baseline_contact_url,
-                linear_proxy_url=None,
+                linear_proxy_url=sf.linear_proxy_url,
                 estimated_bytes=est_bytes,
             )
         )
 
+    has_linear_proxies = len(assets) > 0 and all(a.linear_proxy_url is not None for a in assets)
     ai_rec = parse_ai_recommendation(roll.ai_recommendation_json)
     return RollOfflineManifestResponse(
         roll_id=roll.id,
@@ -100,10 +102,27 @@ def get_roll_offline_manifest(
         updated_at=to_utc_iso_z(datetime.now(UTC)),
         total_frames=len(assets),
         estimated_total_bytes=total_bytes,
-        has_linear_proxies=False,
+        has_linear_proxies=has_linear_proxies,
         frames=assets,
         ai_recommendation=ai_rec,
     )
+
+
+@router.post("/rolls/{roll_id}/prepare-offline-proxies")
+def prepare_roll_offline_proxies(
+    roll_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    """Ensure Path A 1200px linear proxies are queued for extraction on this roll."""
+    roll = db.get(Roll, roll_id)
+    if roll is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Roll not found.")
+    queue = getattr(request.app.state, "linear_proxy_queue", None)
+    if queue is None:
+        return {"roll_id": roll.id, "total": 0, "ready": 0, "queued": 0}
+    stats = queue.enqueue_roll_missing(db, roll.id)
+    return {"roll_id": roll.id, **stats}
 
 
 def _decode_and_validate_contact_jpeg(b64_payload: str) -> bytes:

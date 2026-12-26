@@ -250,6 +250,8 @@ export interface FrameRecord {
   contact_url: string | null;
   contact_thumb_url: string | null;
   baseline_contact_url?: string | null;
+  linear_proxy_url?: string | null;
+  as_shot_kelvin?: number | null;
   is_adjusted?: boolean;
   print_url: string | null;
   print_dirty: boolean;

@@ -10,7 +10,7 @@
 
 | ADR | 主题 | 状态 |
 | :--- | :--- | :--- |
-| ADR-001 | 零本地算力 + Modal Serverless + `RenderProvider` 抽象 | Active |
+| ADR-001 | 零本地算力 + Modal Serverless + `RenderProvider` 抽象 | Active（`ADR-049` 窄口径豁免 Path A `nice(19)` 半分辨率代理子进程） |
 | ADR-002 | Modal Proxy Auth 边缘鉴权 | Active |
 | ADR-003 | React/TS/Vite 解耦 + Tokens + 60s 西德图录基线 | Partially Superseded (`ADR-036/040/041/043/044`) |
 | ADR-004 | 统一 `sRGB` ICC Profile | Active |
@@ -618,3 +618,13 @@
   2. **Push + 分层安全缓存 SW（`frontend/public/sw.js`）**：完整保留 `push` / `notificationclick` / `filmlab-nav-v1`；新增 `filmlab-static-v1`、`filmlab-media-v1`（≤1500）、`filmlab-print-v1`（≤8），严格拦截 `no-store` 响应与动态 API 路径，提供 `MessageChannel` 缓存管理接口。
   3. **IndexedDB + OPFS 本地仓与显式 UI**：新增 `offlineDb.ts`（SWR 快照、装袋记录、幂等折叠 Outbox）、`opfsStore.ts`（能力探测与持久化配额请求）、`offlineManager.ts`；新增全暗房蚀刻 **`CLOUD`**（空心云朵）/ **`LOCAL`**（本地存储）状态徽章（覆盖 `TopBar`、`CanisterCard`、`RollWorkspaceHeader`、`OfflineLabHydrator`），在 `ModalStatusDrawer` 内置 `OfflineLabHydrator` 并开放两个用户开关（联网自动加载基础数据包、联网自动缓存卷图像数据，默认均关闭）；新增 `OfflineSyncDock` 显式分离 `$0` 元数据/本地预览同步与需用户确认的 Modal `24M` 放大派发。
 * **约束**：严禁修改 `modal_worker/__init__.py` 中 `NEGS_COMMIT`；严禁缓存 `no-store` 响应；严禁在网络恢复时自动触发付费云端渲染；全屏抽屉继续使用 `--app-vh`。
+
+#### Milestone 2 已落地（2026-12-27）：Path A 线性代理 + 前端 `negs-wasm` 本地暗房
+* **ADR-001 窄口径修订**：保持 `backend/app/` 对 `tifffile` / `spektrafilm` 绝对禁用，并禁止在任何主进程模块导入 `rawpy`；仅允许在 `backend/app/services/linear_proxy.py` 函数体内延迟导入 `rawpy`，且严格通过 `os.nice(19)` 独立子进程（`max_concurrent=1`）提取半分辨率 1200px 线性代理，由 `test_backend_redline_ast_audits` AST 守卫强制锁定。
+* **后端 `FLP1` 线性代理管线**：
+  1. **Schema & 迁移**：`Frame` 新增 `linear_proxy_relpath` 与 `as_shot_kelvin`（`0011_frame_linear_proxy.py`），`rolls/<slug>/proxy/` 存储 gzip 压缩 32B 头 `FLP1`（`uint16 LE` 线性 sRGB + `as_shot_kelvin` + 单色标志）。
+  2. **接口与生命周期**：新增 `GET /api/v1/frames/{frame_id}/linear-proxy?v={gen}`（`FileResponse` 零拷贝 + `immutable`）、`POST /api/v1/rolls/{roll_id}/prepare-offline-proxies`；`offline-manifest` 实时统计代理体积与 `has_linear_proxies`；`vault` 导入与服务启动自动低优先级入队补齐；删帧同步清理代理文件。
+* **Engine Pack 与本地渲染引擎（零仓库膨胀）**：
+  1. **构建脚本**：新增 `scripts/build_wasm_engine_pack.sh` 按 pinned `NEGS_COMMIT = 91bf26d8` 与 SSOT 目录生成 42 份唯一 Profile + 默认光谱 LUT + 滤镜库 + `house_calibration.json` + `engine-manifest.json` 至 `frontend/public/engine/`（产物全部 `.gitignore`）。
+  2. **前端引擎（`frontend/src/engine/`）**：新增 `whiteBalance.ts`（精确移植 `CAT02` / `ACES` 线性 sRGB 矩阵与 Mired 偏移）、`flpCodec.ts`（`DecompressionStream("gzip")` + `FLP1` 解码）、`runtimeParams.ts`（精确对齐 `modal_worker/pipeline.py`，**严禁输出 `io.photo_long_side_px`** 并锁定 `chroma_noise_reduction=0.0`）、`darkroomWorker.ts`（Dedicated Module Worker，WebGPU 优先 + CPU WASM 自动回退，单帧线性缓存，`r.free()` 防泄漏）及 `localDarkroomEngine.ts`。
+  3. **PWA 闭环接入**：`hydrateBasePack` 缓存 Engine Pack；`packRollOffline` 将 `.flp.gz` 持久化至 OPFS；`reproof` / `EvBracket` / `TestStrip` 在引擎包与代理就绪时优先本地零成本渲染并支持离线编辑，联网时回写 1200px JPEG、离线时入队 Outbox；离线点击 `24M` 放大改为折叠入队 `queue_24mp`，严禁自动唤醒付费 Modal。

@@ -141,6 +141,7 @@ def remove_frame(
             frame.print_relpath,
             frame.print_paper_relpath,
             frame.print_35mm_relpath,
+            frame.linear_proxy_relpath,
             frame.recipe_relpath,
         )
         if rel
@@ -232,6 +233,32 @@ def print_single_frame(
     )
     db.refresh(frame)
     return serialize_frame(frame)
+
+
+@router.get("/{frame_id}/linear-proxy")
+async def get_linear_proxy(
+    frame_id: str,
+    v: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> Response:
+    frame = _get_frame_or_404(db, frame_id)
+    if not frame.linear_proxy_relpath:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Linear proxy not ready.",
+        )
+    path = settings.data_root / frame.linear_proxy_relpath
+    if not path.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Linear proxy file missing.",
+        )
+    return FileResponse(
+        path,
+        media_type="application/octet-stream",
+        headers={"Cache-Control": _cache_control_for_version(v)},
+    )
 
 
 @router.get("/{frame_id}/latent")

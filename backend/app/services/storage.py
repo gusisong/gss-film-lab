@@ -53,9 +53,9 @@ def ensure_data_dirs(settings: Settings) -> None:
 
 
 def create_roll_dirs(settings: Settings, slug: str) -> Path:
-    """Create raw/, latent/, contact/, prints/ subdirectories for a roll."""
+    """Create raw/, latent/, proxy/, contact/, prints/ subdirectories for a roll."""
     roll_dir = settings.rolls_dir / slug
-    for sub in ("raw", "latent", "contact", "prints"):
+    for sub in ("raw", "latent", "proxy", "contact", "prints"):
         (roll_dir / sub).mkdir(parents=True, exist_ok=True)
     return roll_dir
 

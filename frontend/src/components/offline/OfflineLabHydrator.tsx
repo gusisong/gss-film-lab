@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Download, HardDrive, RefreshCw, Trash2 } from "lucide-react";
+import { localDarkroomEngine } from "../../engine/localDarkroomEngine";
 import { BasePackMeta, OfflinePreferences, PackedRollRecord } from "../../offline/offlineDb";
 import {
   PackProgress,
@@ -34,6 +35,7 @@ interface OfflineLabHydratorProps {
   onUnpackRoll: (rollId: string) => Promise<void>;
   onPackAllRolls: () => Promise<void>;
   onClearMediaCache: () => Promise<void>;
+  isDemoMode?: boolean;
 }
 
 /**
@@ -54,10 +56,13 @@ export function OfflineLabHydrator({
   onUnpackRoll,
   onPackAllRolls,
   onClearMediaCache,
+  isDemoMode = false,
 }: OfflineLabHydratorProps) {
   const [caps, setCaps] = useState<LocalCapabilities | null>(null);
   const [swStats, setSwStats] = useState<SwCacheStats | null>(null);
   const [opfsBytes, setOpfsBytes] = useState<number>(0);
+  const [engineLabel, setEngineLabel] = useState<string>("CLOUD ONLY");
+  const [engineReady, setEngineReady] = useState<boolean>(false);
   const [busyBase, setBusyBase] = useState(false);
   const [busyClear, setBusyClear] = useState(false);
   const [busyAll, setBusyAll] = useState(false);
@@ -71,7 +76,24 @@ export function OfflineLabHydrator({
     setCaps(c);
     setSwStats(sw);
     setOpfsBytes(op);
-  }, []);
+    if (!isDemoMode) {
+      const manifest = await localDarkroomEngine.checkEnginePack();
+      const st = localDarkroomEngine.getStatus();
+      if (st.initialized && st.backend) {
+        setEngineReady(true);
+        setEngineLabel(st.backend.toLowerCase().includes("gpu") ? "WebGPU" : "WASM CPU");
+      } else if (manifest) {
+        setEngineReady(true);
+        setEngineLabel("PACK READY");
+      } else {
+        setEngineReady(false);
+        setEngineLabel("CLOUD ONLY");
+      }
+    } else {
+      setEngineReady(false);
+      setEngineLabel("DEMO");
+    }
+  }, [isDemoMode]);
 
   useEffect(() => {
     void refreshTelemetry();
@@ -155,6 +177,9 @@ export function OfflineLabHydrator({
         <span className={`offline-cap-chip ${caps?.storagePersisted ? "is-ok" : ""}`}>
           {caps?.storagePersisted ? "已持久化" : "临时配额"}
         </span>
+        <span className={`offline-cap-chip ${engineReady ? "is-ok" : ""}`}>
+          ENGINE {engineLabel}
+        </span>
       </div>
 
       {/* User-controlled auto-preload switches */}
@@ -163,7 +188,7 @@ export function OfflineLabHydrator({
           <div className="offline-switch-copy">
             <div className="offline-switch-title">联网自动加载基础数据包</div>
             <div className="offline-switch-desc">
-              自动缓存应用外壳、暗盒图鉴与字体（约 49 MB）
+              自动缓存应用外壳、暗盒图鉴、字体与光谱引擎包（约 57 MB）
             </div>
           </div>
           <button

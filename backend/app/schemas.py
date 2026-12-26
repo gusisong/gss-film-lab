@@ -285,6 +285,8 @@ class FrameRecord(BaseModel):
     contact_url: str | None = None
     contact_thumb_url: str | None = None
     baseline_contact_url: str | None = None
+    linear_proxy_url: str | None = None
+    as_shot_kelvin: float | None = None
     is_adjusted: bool = False
     print_url: str | None = None
     print_dirty: bool

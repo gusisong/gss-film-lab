@@ -165,6 +165,12 @@ export interface FilmLabApi {
     options?: { includeRecent?: boolean }
   ): Promise<BackgroundJobRecord[]>;
   getRollOfflineManifest(rollId: string): Promise<RollOfflineManifestResponse>;
+  prepareOfflineProxies(rollId: string): Promise<{
+    roll_id: string;
+    total: number;
+    ready: number;
+    queued: number;
+  }>;
   syncOfflineBatch(payload: OfflineSyncBatchRequest): Promise<OfflineSyncBatchResponse>;
 }
 
@@ -615,6 +621,17 @@ export class HttpFilmLabApi implements FilmLabApi {
     return jsonFetch<RollOfflineManifestResponse>(
       `/api/v1/rolls/${encodeURIComponent(rollId)}/offline-manifest`
     );
+  }
+
+  prepareOfflineProxies(rollId: string): Promise<{
+    roll_id: string;
+    total: number;
+    ready: number;
+    queued: number;
+  }> {
+    return jsonFetch(`/api/v1/rolls/${encodeURIComponent(rollId)}/prepare-offline-proxies`, {
+      method: "POST",
+    });
   }
 
   syncOfflineBatch(payload: OfflineSyncBatchRequest): Promise<OfflineSyncBatchResponse> {

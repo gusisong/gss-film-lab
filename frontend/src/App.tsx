@@ -24,13 +24,16 @@ import {
 } from "./offline/offlineDb";
 import {
   PackProgress,
+  blobToBase64,
   canAutoPreload,
   clearOfflineMediaCaches,
   executeBatchSync,
   hydrateBasePack,
   packRollOffline,
+  readFrameLinearProxy,
   unpackRollOffline,
 } from "./offline/offlineManager";
+import { localDarkroomEngine } from "./engine/localDarkroomEngine";
 import { RollWorkspacePage } from "./pages/RollWorkspacePage";
 import { RollsListPage } from "./pages/RollsListPage";
 import { blurActiveElement } from "./utils/dom";
@@ -47,7 +50,9 @@ import {
   BackgroundJobKind,
   BackgroundJobRecord,
   DarkroomParams,
+  DiffusionFilterId,
   EvBracketApplyInput,
+  EvBracketResponse,
   ExposureRating,
   FrameRecord,
   ImmichEditionKind,
@@ -58,6 +63,8 @@ import {
   ShellCollectionStatsResponse,
   StockId,
   StorageStatusResponse,
+  TestStripItemInput,
+  TestStripResponse,
 } from "./types/api";
 import { playMechanicalSound } from "./utils/mechanicalAudio";
 import {
@@ -955,9 +962,87 @@ export function App() {
   };
 
   const handleReproofFrame = async (frame: FrameRecord, params: DarkroomParams) => {
-    if (!isOnline) throw new Error("OFFLINE · LOCAL WASM PROOFING COMING IN M2");
     const targetId = activeRoll?.id ?? null;
     const epoch = navigationEpochRef.current;
+
+    // ADR-049 Milestone 2: Prefer local WebGPU/WASM rendering when Engine Pack + linear proxy exist.
+    if (!filmLabApi.isDemoMode && targetId) {
+      const engineManifest = await localDarkroomEngine.checkEnginePack();
+      if (engineManifest) {
+        const flpBuf = await readFrameLinearProxy(
+          targetId,
+          frame.id,
+          frame.linear_proxy_url,
+          isOnline
+        );
+        if (flpBuf) {
+          const rendered = await localDarkroomEngine.renderFrameFromFlp(
+            frame.id,
+            flpBuf,
+            params,
+            { maxDim: 1200, interactive: false, jpegQuality: 0.88 }
+          );
+          const localUrl = URL.createObjectURL(rendered.blob);
+          const nextGen = (frame.render_generation || 1) + 1;
+          const optimistic: FrameRecord = {
+            ...frame,
+            params,
+            contact_url: localUrl,
+            contact_thumb_url: localUrl,
+            render_generation: nextGen,
+            print_dirty: Boolean(frame.print_url),
+            status: frame.print_url ? "print_dirty" : "contact_ready",
+            last_compute_seconds: Number((rendered.elapsedMs / 1000).toFixed(3)),
+            last_error: null,
+          };
+          if (navigationEpochRef.current === epoch && activeRollIdRef.current === targetId) {
+            setActiveRoll((prev) => {
+              if (!prev || prev.id !== targetId) return prev;
+              const frames = prev.frames.map((f) => (f.id === optimistic.id ? optimistic : f));
+              const updated = { ...prev, frames };
+              void putSnapshot(`roll:${targetId}`, updated);
+              return updated;
+            });
+          }
+
+          const jpegB64 = await blobToBase64(rendered.blob);
+          const proofPayload = {
+            params,
+            contact_jpeg_base64: jpegB64,
+            engine_commit: engineManifest.negs_commit,
+            calibration_version: rendered.calibrationVersion,
+          };
+
+          if (isOnline) {
+            try {
+              await filmLabApi.syncOfflineBatch({
+                roll_renames: [],
+                frame_selections: [],
+                frame_proofs: [{ frame_id: frame.id, ...proofPayload }],
+                queue_24mp_frame_ids: [],
+              });
+              await refreshGlobals();
+              return;
+            } catch {
+              // Network hiccup: preserve local render in outbox for retry.
+            }
+          }
+
+          await upsertOutboxItem({
+            id: `proof:${frame.id}`,
+            kind: "proof",
+            rollId: targetId,
+            frameId: frame.id,
+            payload: proofPayload,
+            updatedAt: Date.now(),
+          });
+          setOutboxItems(await listOutboxItems());
+          return;
+        }
+      }
+    }
+
+    if (!isOnline) throw new Error("OFFLINE · LINEAR PROXY UNAVAILABLE");
     const updated = await filmLabApi.reproofFrame(frame.id, params);
     if (navigationEpochRef.current === epoch && activeRollIdRef.current === targetId) {
       setActiveRoll((prev) => {
@@ -969,8 +1054,108 @@ export function App() {
     await refreshGlobals();
   };
 
+  const handleLocalEvBracket = async (
+    frame: FrameRecord,
+    evStops: number[],
+    diffusion: DiffusionFilterId,
+    onProgress: (done: number, total: number) => void
+  ): Promise<EvBracketResponse | null> => {
+    if (filmLabApi.isDemoMode || !activeRoll) return null;
+    const engineManifest = await localDarkroomEngine.checkEnginePack();
+    if (!engineManifest) return null;
+    const flpBuf = await readFrameLinearProxy(
+      activeRoll.id,
+      frame.id,
+      frame.linear_proxy_url,
+      isOnline
+    );
+    if (!flpBuf) return null;
+
+    const allStops = Array.from(new Set([0.0, ...evStops])).sort((a, b) => a - b);
+    const baseParams: DarkroomParams = {
+      ...frame.params,
+      lens_filter: { ...frame.params.lens_filter, diffusion },
+    };
+    const rendered = await localDarkroomEngine.renderEvBracketFromFlp(
+      frame.id,
+      flpBuf,
+      baseParams,
+      allStops,
+      (done, total) => onProgress(done, total)
+    );
+    if (rendered.length === 0) return null;
+    return {
+      frame_id: frame.id,
+      frame_number: frame.frame_number,
+      stock: frame.params.stock,
+      diffusion,
+      width: rendered[0].width,
+      height: rendered[0].height,
+      variants: rendered.map((v) => ({
+        exposure_ev: v.exposure_ev,
+        diffusion,
+        is_baseline: Math.abs(v.exposure_ev) < 0.05,
+        variant_key: `local:ev:${v.exposure_ev.toFixed(1)}:${diffusion}`,
+        image_url: URL.createObjectURL(v.blob),
+        cached: true,
+        compute_seconds: Number((v.elapsedMs / 1000).toFixed(3)),
+      })),
+    };
+  };
+
+  const handleLocalTestStrip = async (
+    frame: FrameRecord,
+    items: TestStripItemInput[]
+  ): Promise<TestStripResponse | null> => {
+    if (filmLabApi.isDemoMode || !activeRoll) return null;
+    const engineManifest = await localDarkroomEngine.checkEnginePack();
+    if (!engineManifest) return null;
+    const flpBuf = await readFrameLinearProxy(
+      activeRoll.id,
+      frame.id,
+      frame.linear_proxy_url,
+      isOnline
+    );
+    if (!flpBuf) return null;
+
+    const rendered = await localDarkroomEngine.renderTestStripFromFlp(
+      frame.id,
+      flpBuf,
+      frame.params,
+      items.map((item) => ({
+        stock: item.stock,
+        exposure_rating: item.exposure_rating,
+        process_mode: item.process_mode,
+      }))
+    );
+    if (rendered.length === 0) return null;
+    return {
+      frame_id: frame.id,
+      frame_number: frame.frame_number,
+      width: rendered[0].width,
+      height: rendered[0].height,
+      variants: rendered.map((v, idx) => ({
+        tier: items[idx]?.tier ?? "primary",
+        stock: v.stock,
+        exposure_rating: v.exposure_rating,
+        process_mode: v.process_mode,
+        variant_key: `local:strip:${v.stock}:${v.exposure_rating}:${v.process_mode}`,
+        image_url: URL.createObjectURL(v.blob),
+        cached: true,
+        compute_seconds: Number((v.elapsedMs / 1000).toFixed(3)),
+      })),
+    };
+  };
+
   const handleApplyEvBracket = async (frame: FrameRecord, payload: EvBracketApplyInput) => {
-    if (!isOnline) throw new Error("OFFLINE · CONNECT TO APPLY EV BRACKET");
+    if (!isOnline || payload.variant_key?.startsWith("local:")) {
+      await handleReproofFrame(frame, {
+        ...frame.params,
+        exposure_ev: payload.exposure_ev,
+        lens_filter: { ...frame.params.lens_filter, diffusion: payload.diffusion },
+      });
+      return;
+    }
     const targetId = activeRoll?.id ?? null;
     const epoch = navigationEpochRef.current;
     const updated = await filmLabApi.applyEvBracket(frame.id, payload);
@@ -1002,7 +1187,25 @@ export function App() {
 
   const handlePrintRoll = async () => {
     if (!activeRoll) return;
-    if (!isOnline) throw new Error("OFFLINE · CONNECT TO ENLARGE 24M");
+    if (!isOnline) {
+      const pendingFrames = activeRoll.frames.filter(
+        (f) => f.selected_for_print && (f.status !== "print_ready" || f.print_dirty)
+      );
+      if (pendingFrames.length === 0) return;
+      for (const f of pendingFrames) {
+        await upsertOutboxItem({
+          id: `queue_24mp:${f.id}`,
+          kind: "queue_24mp",
+          rollId: activeRoll.id,
+          frameId: f.id,
+          payload: { frame_number: f.frame_number },
+          updatedAt: Date.now(),
+        });
+      }
+      setOutboxItems(await listOutboxItems());
+      setSyncDockOpen(true);
+      return;
+    }
     const targetId = activeRoll.id;
     const epoch = navigationEpochRef.current;
     const updated = await filmLabApi.printRoll(targetId);
@@ -1013,7 +1216,20 @@ export function App() {
   };
 
   const handlePrintFrame = async (frame: FrameRecord) => {
-    if (!isOnline) throw new Error("OFFLINE · CONNECT TO ENLARGE 24M");
+    if (!isOnline) {
+      if (!activeRoll) return;
+      await upsertOutboxItem({
+        id: `queue_24mp:${frame.id}`,
+        kind: "queue_24mp",
+        rollId: activeRoll.id,
+        frameId: frame.id,
+        payload: { frame_number: frame.frame_number },
+        updatedAt: Date.now(),
+      });
+      setOutboxItems(await listOutboxItems());
+      setSyncDockOpen(true);
+      return;
+    }
     const targetId = activeRoll?.id ?? null;
     const epoch = navigationEpochRef.current;
     const updated = await filmLabApi.printFrame(frame.id);
@@ -1097,6 +1313,7 @@ export function App() {
       onUnpackRoll: handleUnpackRoll,
       onPackAllRolls: handlePackAllRolls,
       onClearMediaCache: handleClearMediaCache,
+      isDemoMode: filmLabApi.isDemoMode,
     }),
     [
       basePackMeta,
@@ -1216,6 +1433,8 @@ export function App() {
             onDevelopRoll={handleDevelopRoll}
             onReproofFrame={handleReproofFrame}
             onApplyEvBracket={handleApplyEvBracket}
+            onLocalEvBracket={handleLocalEvBracket}
+            onLocalTestStrip={handleLocalTestStrip}
             onApplyRollStock={handleApplyRollStock}
             onPrintRoll={handlePrintRoll}
             onPrintFrame={handlePrintFrame}
