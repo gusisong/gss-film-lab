@@ -392,11 +392,11 @@
   width: 100%;
 }
 
-.breakdown-tab-switch .seg-btn {
+.breakdown-tab-switch .ui-seg-btn {
   font-size: 12px;
   letter-spacing: 0.1em;
   white-space: nowrap;
-  padding: 6px 4px;
+  padding: 0 4px;
 }
 
 .optics-card {

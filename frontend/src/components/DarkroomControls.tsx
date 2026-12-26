@@ -18,6 +18,7 @@ import {
   prefersReducedMotion,
   rubberBand,
 } from "../utils/motionPhysics";
+import { SegmentedSwitch } from "./ui";
 
 export function paramsEqual(a: DarkroomParams, b: DarkroomParams): boolean {
   const na = normalizeDarkroomParams(a);
@@ -48,33 +49,15 @@ export function SegmentedDetentControl<T extends string>({
   disabled?: boolean;
   onChange: (next: T) => void;
 }) {
-  const activeIdx = Math.max(
-    0,
-    options.findIndex((opt) => opt.id === value)
-  );
-  const style = {
-    "--seg-count": options.length,
-    "--seg-index": activeIdx,
-  } as CSSProperties;
-
   return (
-    <div className="segmented-row" style={style}>
-      <span className="seg-thumb" aria-hidden="true" />
-      {options.map((opt) => (
-        <button
-          key={opt.id}
-          type="button"
-          disabled={disabled}
-          className={`seg-btn mono ${value === opt.id ? "active" : ""}`}
-          onClick={() => {
-            if (opt.id !== value) playMechanicalSound("detent");
-            onChange(opt.id);
-          }}
-        >
-          {opt.label}
-        </button>
-      ))}
-    </div>
+    <SegmentedSwitch<T>
+      options={options}
+      value={value}
+      disabled={disabled}
+      onChange={onChange}
+      size="md"
+      fullWidth
+    />
   );
 }
 

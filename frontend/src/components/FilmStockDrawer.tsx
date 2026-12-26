@@ -1,5 +1,4 @@
 import {
-  CSSProperties,
   PointerEvent as ReactPointerEvent,
   useCallback,
   useEffect,
@@ -33,6 +32,7 @@ import {
   prefersReducedMotion,
   rubberBand,
 } from "../utils/motionPhysics";
+import { ChipStrip, DrawerHeader, SegmentedSwitch } from "./ui";
 
 interface FilmStockDrawerProps {
   open: boolean;
@@ -514,10 +514,6 @@ export function FilmStockDrawer({
 
   const meta = getStockMeta(selectedStock);
   const isE6Locked = !meta.supportsOverexposureRating && !meta.supportsPushProcess;
-  const activeProcessIdx = Math.max(
-    0,
-    PROCESS_GROUPS.findIndex((g) => g.key === activeProcess)
-  );
 
   const handleSelectStock = (stockId: StockId) => {
     playMechanicalSound("detent");
@@ -569,101 +565,71 @@ export function FilmStockDrawer({
       }}
     >
       <div ref={sheetRef} className="film-drawer-sheet">
-        <div className="drawer-handle-bar" aria-hidden="true" />
-
-        {/* 1. Unified Sticky Header (RAW LIBRARY darkroom hierarchy) */}
-        <div className="drawer-head-bar film-drawer-header">
-          <div className="drawer-title-stack mono">
-            <span className="drawer-title-row">
-              <span className="drawer-title-dot" aria-hidden="true" />
-              <span>{mode === "dev" ? "DEV" : "RE-ROLL"}</span>
-            </span>
-            <span className="drawer-subtitle">
-              {meta.shortName.toUpperCase()} · {meta.processLabel}
-            </span>
-          </div>
-
-          <button
-            type="button"
-            role="switch"
-            aria-checked={autoExposure}
-            aria-label="Auto Meter"
-            data-testid="film-drawer-auto-meter"
-            className={`film-drawer-ae-toggle mono ${autoExposure ? "is-on" : ""}`}
-            disabled={busy}
-            onClick={() => {
-              playMechanicalSound("detent");
-              setAutoExposure((v) => !v);
-            }}
-          >
-            <span className="film-drawer-ae-dot" aria-hidden="true" />
-            <span>AUTO METER</span>
-          </button>
-        </div>
+        <DrawerHeader
+          title={mode === "dev" ? "DEV" : "RE-ROLL"}
+          subtitle={`${meta.shortName.toUpperCase()} · ${meta.processLabel}`}
+          className="film-drawer-header"
+          actions={
+            <button
+              type="button"
+              role="switch"
+              aria-checked={autoExposure}
+              aria-label="Auto Meter"
+              data-testid="film-drawer-auto-meter"
+              className={`film-drawer-ae-toggle mono ${autoExposure ? "is-on" : ""}`}
+              disabled={busy}
+              onClick={() => {
+                playMechanicalSound("detent");
+                setAutoExposure((v) => !v);
+              }}
+            >
+              <span className="film-drawer-ae-dot" aria-hidden="true" />
+              <span>AUTO METER</span>
+            </button>
+          }
+        />
 
         {/* Filter Controls: Recessed Segmented Process Switch + Horizontal Brand Chips */}
         <div className="film-filter-deck">
-          <nav
-            className="film-process-seg"
-            aria-label="Film Process Filter"
-            style={
-              {
-                "--seg-count": PROCESS_GROUPS.length,
-                "--seg-index": activeProcessIdx,
-              } as CSSProperties
-            }
-          >
-            <span className="film-process-seg-thumb" aria-hidden="true" />
-            {PROCESS_GROUPS.map((grp) => {
-              const isActive = activeProcess === grp.key;
-              return (
-                <button
-                  key={grp.key}
-                  type="button"
-                  data-testid={`film-process-tab-${grp.key}`}
-                  className={`film-process-seg-btn mono ${isActive ? "is-active" : ""}`}
-                  onClick={() => handleProcessChange(grp.key)}
-                  aria-pressed={isActive}
-                >
-                  <span>{grp.label}</span>
-                  <span className="film-process-seg-count">{grp.stocks.length}</span>
-                </button>
-              );
-            })}
-          </nav>
+          <SegmentedSwitch<ProcessFilterKey>
+            ariaLabel="Film Process Filter"
+            role="group"
+            size="md"
+            fullWidth
+            brassActive
+            sound={false}
+            value={activeProcess}
+            onChange={handleProcessChange}
+            options={PROCESS_GROUPS.map((grp) => ({
+              id: grp.key,
+              label: grp.label,
+              count: grp.stocks.length,
+              testId: `film-process-tab-${grp.key}`,
+            }))}
+          />
 
           {brandChips.length >= 2 && (
-            <div
-              className="film-brand-strip"
+            <ChipStrip<string>
+              variant="rect"
+              ariaLabel="Film Brand Filter"
               role="group"
-              aria-label="Film Brand Filter"
-              data-no-drawer-drag="true"
-            >
-              <button
-                type="button"
-                className={`film-brand-chip mono ${activeBrand === "ALL" ? "is-active" : ""}`}
-                onClick={() => handleBrandChange("ALL")}
-                aria-pressed={activeBrand === "ALL"}
-              >
-                <span>ALL</span>
-                <span className="film-brand-count">{activeGroup.stocks.length}</span>
-              </button>
-              {brandChips.map(({ brand, count }) => {
-                const isActive = activeBrand === brand;
-                return (
-                  <button
-                    key={brand}
-                    type="button"
-                    className={`film-brand-chip mono ${isActive ? "is-active" : ""}`}
-                    onClick={() => handleBrandChange(brand)}
-                    aria-pressed={isActive}
-                  >
-                    <span>{brand}</span>
-                    <span className="film-brand-count">{count}</span>
-                  </button>
-                );
-              })}
-            </div>
+              className="film-brand-strip-pad"
+              items={[
+                {
+                  id: "ALL",
+                  label: "ALL",
+                  count: activeGroup.stocks.length,
+                  active: activeBrand === "ALL",
+                },
+                ...brandChips.map(({ brand, count }) => ({
+                  id: brand,
+                  label: brand,
+                  count,
+                  active: activeBrand === brand,
+                })),
+              ]}
+              onSelect={handleBrandChange}
+            />
           )}
         </div>
 

@@ -29,6 +29,13 @@ import {
   IconSelectBox,
   IconTimeline,
 } from "./icons/EtchedIcons";
+import {
+  ChipStrip,
+  DrawerHeader,
+  SegmentedSwitch,
+  StickySectionHeader,
+  TactileIconButton,
+} from "./ui";
 
 interface ServerVaultDrawerProps {
   open: boolean;
@@ -545,147 +552,95 @@ export function ServerVaultDrawer({
         className="film-drawer-sheet vault-drawer-sheet"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="drawer-handle-bar" aria-hidden="true">
-          <span className="drawer-handle-pill" />
-        </div>
-
-        {/* Sticky Header: Prominent RAW LIBRARY Title + Tactile Device Upload + Refresh */}
-        <header className="vault-header">
-          <div className="vault-header-top">
-            <h2 className="vault-title mono">
-              <span className="vault-title-dot" aria-hidden="true" />
-              <span>RAW LIBRARY</span>
-            </h2>
-
-            <div className="vault-header-actions">
-              <button
-                type="button"
-                className="vault-icon-btn"
-                aria-label="Refresh Library"
-                disabled={loading || !!busyLabel}
-                onClick={handleRefresh}
-              >
-                <IconRefresh size={15} />
-              </button>
-            </div>
-          </div>
-
+        <DrawerHeader
+          title="RAW LIBRARY"
+          className="vault-header-top"
+          titleClassName="vault-title"
+          actions={
+            <TactileIconButton
+              variant="surface"
+              aria-label="Refresh Library"
+              disabled={loading || !!busyLabel}
+              onClick={handleRefresh}
+            >
+              <IconRefresh size={15} />
+            </TactileIconButton>
+          }
+        >
           {/* Filter & View Mode Control Strip */}
           <div className="vault-controls-strip">
-            <div
-              className="vault-seg-group mono"
+            <SegmentedSwitch<FilterMode>
               role="tablist"
-              aria-label="Filter"
-              style={
-                {
-                  "--seg-count": 2,
-                  "--seg-index": filterMode === "all" ? 0 : 1,
-                } as React.CSSProperties
-              }
-            >
-              <span className="vault-seg-thumb" aria-hidden="true" />
-              <button
-                type="button"
-                role="tab"
-                aria-selected={filterMode === "all"}
-                className={`vault-seg-btn ${filterMode === "all" ? "is-active" : ""}`}
-                onClick={() => handleSwitchFilter("all")}
-              >
-                ALL
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={filterMode === "new"}
-                className={`vault-seg-btn ${filterMode === "new" ? "is-active" : ""}`}
-                onClick={() => handleSwitchFilter("new")}
-              >
-                NEW
-              </button>
-            </div>
+              ariaLabel="Filter"
+              sound={false}
+              value={filterMode}
+              onChange={handleSwitchFilter}
+              options={[
+                { id: "all", label: "ALL" },
+                { id: "new", label: "NEW" },
+              ]}
+            />
 
-            <div
-              className="vault-seg-group"
+            <SegmentedSwitch<ViewMode>
               role="tablist"
-              aria-label="View Mode"
-              style={
+              ariaLabel="View Mode"
+              variant="icon"
+              mono={false}
+              sound={false}
+              value={viewMode}
+              onChange={handleSwitchView}
+              options={[
                 {
-                  "--seg-count": 2,
-                  "--seg-index": viewMode === "timeline" ? 0 : 1,
-                } as React.CSSProperties
-              }
-            >
-              <span className="vault-seg-thumb" aria-hidden="true" />
-              <button
-                type="button"
-                role="tab"
-                aria-selected={viewMode === "timeline"}
-                aria-label="Timeline View"
-                title="TIMELINE"
-                className={`vault-seg-icon-btn ${viewMode === "timeline" ? "is-active" : ""}`}
-                onClick={() => handleSwitchView("timeline")}
-              >
-                <IconTimeline size={15} />
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={viewMode === "folders"}
-                aria-label="Folder View"
-                title="FOLDERS"
-                className={`vault-seg-icon-btn ${viewMode === "folders" ? "is-active" : ""}`}
-                onClick={() => handleSwitchView("folders")}
-              >
-                <IconFolder size={15} />
-              </button>
-            </div>
+                  id: "timeline",
+                  icon: <IconTimeline size={15} />,
+                  ariaLabel: "Timeline View",
+                  title: "TIMELINE",
+                },
+                {
+                  id: "folders",
+                  icon: <IconFolder size={15} />,
+                  ariaLabel: "Folder View",
+                  title: "FOLDERS",
+                },
+              ]}
+            />
           </div>
 
           {/* Horizontal Scrollable Camera Filter Strip (Multi-Camera Ready, Defaults to ALL) */}
           {cameras.length > 0 && (
-            <div className="vault-camera-strip mono" role="tablist" aria-label="Camera Filter" data-no-drawer-drag>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={selectedCamera === ""}
-                className={`vault-cam-chip ${selectedCamera === "" ? "is-active" : ""}`}
-                onClick={() => handleSwitchCamera("")}
-              >
-                ALL CAMS
-              </button>
-              {cameras.map((cam) => (
-                <button
-                  key={cam.id || "unknown"}
-                  type="button"
-                  role="tab"
-                  aria-selected={selectedCamera === cam.id}
-                  className={`vault-cam-chip ${selectedCamera === cam.id ? "is-active" : ""} ${
-                    cam.importable ? "is-importable" : ""
-                  }`}
-                  onClick={() => handleSwitchCamera(cam.id)}
-                >
-                  <span>{cam.label}</span>
-                  <span className="vault-cam-count">{cam.count}</span>
-                </button>
-              ))}
-            </div>
+            <ChipStrip<string>
+              variant="rect"
+              role="tablist"
+              ariaLabel="Camera Filter"
+              className="vault-camera-strip"
+              items={[
+                { id: "", label: "ALL CAMS", active: selectedCamera === "" },
+                ...cameras.map((cam) => ({
+                  id: cam.id,
+                  label: cam.label,
+                  count: cam.count,
+                  active: selectedCamera === cam.id,
+                  highlight: cam.importable,
+                })),
+              ]}
+              onSelect={handleSwitchCamera}
+            />
           )}
 
           {/* Timeline Day-Jump Pill Strip (>= 3 days, YY.MM.DD avoids cross-year ambiguity) */}
           {viewMode === "timeline" && displayedDays.length >= 3 && (
-            <div className="vault-day-pills mono" data-no-drawer-drag>
-              {displayedDays.map((day) => (
-                <button
-                  key={day.date_key}
-                  type="button"
-                  className="vault-day-pill"
-                  onClick={() => handleJumpToDay(day.date_key)}
-                >
-                  <span>{formatDayPillLabel(day.date_key)}</span>
-                  <span className="vault-day-pill-count">{day.files.length}</span>
-                </button>
-              ))}
-            </div>
+            <ChipStrip<string>
+              variant="pill"
+              role="group"
+              ariaLabel="Jump to Date"
+              className="vault-day-pills"
+              items={displayedDays.map((day) => ({
+                id: day.date_key,
+                label: formatDayPillLabel(day.date_key),
+                count: day.files.length,
+              }))}
+              onSelect={handleJumpToDay}
+            />
           )}
 
           {/* Folder Breadcrumbs */}
@@ -727,7 +682,7 @@ export function ServerVaultDrawer({
               ))}
             </div>
           )}
-        </header>
+        </DrawerHeader>
 
         {/* Scrollable Timeline or Folder Body */}
         <div ref={scrollRef} className="vault-body">
@@ -768,40 +723,34 @@ export function ServerVaultDrawer({
                       }}
                       className="vault-day-section"
                     >
-                      <div className="vault-day-header mono">
-                        <button
-                          type="button"
-                          className="vault-day-toggle"
-                          aria-expanded={!isCollapsed}
-                          onClick={() => {
-                            playMechanicalSound("detent");
-                            setCollapsedDays((prev) => ({
-                              ...prev,
-                              [day.date_key]: !prev[day.date_key],
-                            }));
-                          }}
-                        >
-                          <span className={`vault-day-caret ${isCollapsed ? "is-collapsed" : ""}`}>
-                            ▾
-                          </span>
-                          <span className="vault-day-label">
-                            {formatDayHeaderLabel(day.date_key)}
-                          </span>
-                          <span className="vault-day-count">{day.files.length}</span>
-                        </button>
-
-                        {selectable.length > 0 ? (
-                          <button
-                            type="button"
-                            className="vault-day-action"
-                            onClick={() => toggleDayAll(day.files)}
-                          >
-                            {allSelected ? "CLEAR" : "DAY ALL"}
-                          </button>
-                        ) : allDoneInRoll ? (
-                          <span className="vault-day-done">DONE</span>
-                        ) : null}
-                      </div>
+                      <StickySectionHeader
+                        variant="frosted"
+                        className="vault-day-header-offset"
+                        label={formatDayHeaderLabel(day.date_key)}
+                        count={day.files.length}
+                        collapsible
+                        collapsed={isCollapsed}
+                        onClick={() => {
+                          playMechanicalSound("detent");
+                          setCollapsedDays((prev) => ({
+                            ...prev,
+                            [day.date_key]: !prev[day.date_key],
+                          }));
+                        }}
+                        action={
+                          selectable.length > 0 ? (
+                            <button
+                              type="button"
+                              className="vault-day-action"
+                              onClick={() => toggleDayAll(day.files)}
+                            >
+                              {allSelected ? "CLEAR" : "DAY ALL"}
+                            </button>
+                          ) : allDoneInRoll ? (
+                            <span className="vault-day-done">DONE</span>
+                          ) : null
+                        }
+                      />
 
                       {!isCollapsed && (
                         <div className="vault-grid">{day.files.map(renderFileTile)}</div>

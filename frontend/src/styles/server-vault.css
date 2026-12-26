@@ -12,102 +12,20 @@
   flex-shrink: 0;
 }
 
-/* Tactile Anodized Dark-Chrome Hardware Upload Icon Button (zero text) */
-.vault-device-hardware-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 7px;
-  border: 1px solid rgba(194, 166, 121, 0.34);
-  background: linear-gradient(180deg, #2d2925 0%, #1a1815 100%);
-  color: var(--accent-brass);
-  box-shadow:
-    inset 0 1px 0 rgba(234, 227, 210, 0.14),
-    inset 0 -1px 2px rgba(0, 0, 0, 0.65),
-    0 2px 6px rgba(0, 0, 0, 0.45);
-  transition: transform 90ms ease, border-color 120ms ease, box-shadow 90ms ease;
-}
-
-.vault-device-hardware-btn:active {
-  transform: translate3d(0, 1.5px, 0);
-  box-shadow:
-    inset 0 1px 2px rgba(0, 0, 0, 0.72),
-    0 1px 2px rgba(0, 0, 0, 0.4);
-}
-
-.vault-device-hardware-btn:disabled {
-  opacity: 0.38;
-}
-
 /* RAW LIBRARY 88dvh Drawer */
 .vault-drawer-sheet {
   width: min(720px, 100vw);
   height: calc(var(--app-vh) * 0.88);
 }
 
-.vault-header {
-  flex-shrink: 0;
-  background: var(--bg-elevated);
-  border-bottom: 1px solid var(--border-subtle);
-}
-
 .vault-header-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
   padding: 4px 12px 10px 16px;
 }
 
 .vault-title {
-  margin: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
   font-size: 16px;
-  font-weight: 700;
   letter-spacing: 0.16em;
-  color: var(--text-primary);
   line-height: 1.1;
-}
-
-.vault-title-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent-brass);
-  box-shadow: 0 0 6px rgba(194, 166, 121, 0.45);
-  flex-shrink: 0;
-}
-
-.vault-header-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
-
-.vault-icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 7px;
-  background: var(--bg-surface);
-  color: var(--text-primary);
-  transition: transform var(--duration-press) var(--ease-detent), border-color var(--duration-fast) ease;
-}
-
-.vault-icon-btn:active:not(:disabled) {
-  transform: translate3d(0, 1.5px, 0) scale(0.95);
-}
-
-.vault-icon-btn:disabled {
-  opacity: 0.4;
 }
 
 .vault-text-chip {
@@ -135,169 +53,16 @@
   padding: 0 14px 8px;
 }
 
-.vault-seg-group {
-  position: relative;
-  display: inline-grid;
-  grid-template-columns: repeat(var(--seg-count, 2), minmax(0, 1fr));
-  padding: 2px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 6px;
-  background: var(--bg-input);
-}
-
-.vault-seg-thumb {
-  position: absolute;
-  top: 2px;
-  bottom: 2px;
-  left: 2px;
-  width: calc((100% - 4px) / var(--seg-count, 2));
-  border-radius: 4px;
-  background: var(--bg-hover);
-  box-shadow: inset 0 0 0 1px rgba(194, 166, 121, 0.2);
-  transform: translate3d(calc(var(--seg-index, 0) * 100%), 0, 0);
-  transition: transform var(--duration-detent) var(--ease-detent);
-  pointer-events: none;
-  z-index: 0;
-}
-
-.vault-seg-btn {
-  position: relative;
-  z-index: 1;
-  height: 24px;
-  padding: 0 11px;
-  border: none;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 12px;
-  letter-spacing: 0.1em;
-  transition: color var(--duration-detent) var(--ease-detent);
-}
-
-.vault-seg-btn.is-active {
-  color: var(--text-primary);
-}
-
-.vault-seg-icon-btn {
-  position: relative;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 24px;
-  border: none;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--text-secondary);
-  transition: color var(--duration-detent) var(--ease-detent);
-}
-
-.vault-seg-icon-btn.is-active {
-  color: var(--accent-brass);
-}
-
-/* Horizontal Multi-Camera Filter Strip (no dropdown, defaults to ALL CAMS) */
+/* Horizontal Multi-Camera Filter Strip (spacing override over .ui-chip-strip) */
 .vault-camera-strip {
-  display: flex;
-  align-items: center;
-  gap: 6px;
   padding: 6px 14px 6px;
   border-top: 1px solid rgba(194, 166, 121, 0.08);
-  overflow-x: auto;
-  white-space: nowrap;
-  scrollbar-width: none;
 }
 
-.vault-camera-strip::-webkit-scrollbar {
-  display: none;
-}
-
-.vault-cam-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 25px;
-  padding: 0 10px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 5px;
-  background: var(--bg-input);
-  color: var(--text-secondary);
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  flex-shrink: 0;
-  transition:
-    border-color 120ms ease,
-    color 120ms ease,
-    background 120ms ease,
-    transform var(--duration-press) var(--ease-detent);
-}
-
-.vault-cam-chip:active {
-  transform: scale(0.95);
-}
-
-.vault-cam-chip.is-importable:not(.is-active) {
-  border-color: rgba(194, 166, 121, 0.28);
-  color: var(--text-primary);
-}
-
-.vault-cam-chip.is-active {
-  border-color: var(--accent-brass);
-  background: linear-gradient(180deg, #2d2822 0%, #201c17 100%);
-  color: var(--accent-brass);
-  font-weight: 600;
-}
-
-.vault-cam-count {
-  font-size: 10px;
-  color: var(--text-muted);
-}
-
-.vault-cam-chip.is-active .vault-cam-count {
-  color: rgba(234, 227, 210, 0.65);
-}
-
-/* Timeline Day-Jump Pill Strip (YY.MM.DD) */
+/* Timeline Day-Jump Pill Strip (spacing override over .ui-chip-strip) */
 .vault-day-pills {
-  display: flex;
-  align-items: center;
-  gap: 6px;
   padding: 6px 14px 8px;
   border-top: 1px solid rgba(194, 166, 121, 0.08);
-  overflow-x: auto;
-  white-space: nowrap;
-  scrollbar-width: none;
-}
-
-.vault-day-pills::-webkit-scrollbar {
-  display: none;
-}
-
-.vault-day-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 23px;
-  padding: 0 9px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 12px;
-  background: var(--bg-surface);
-  color: var(--text-secondary);
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  flex-shrink: 0;
-  transition: transform var(--duration-press) var(--ease-detent), border-color 120ms ease;
-}
-
-.vault-day-pill:active {
-  transform: scale(0.95);
-  border-color: var(--border-medium);
-}
-
-.vault-day-pill-count {
-  font-size: 10px;
-  color: var(--text-muted);
 }
 
 .vault-breadcrumb-bar {
@@ -412,52 +177,8 @@
   scroll-margin-top: 0;
 }
 
-.vault-day-header {
-  position: sticky;
-  top: 0;
-  z-index: 4;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  height: 32px;
+.vault-day-header-offset {
   margin: 0 -12px 0;
-  padding: 0 12px;
-  background: rgba(26, 24, 22, 0.94);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  border-top: none;
-  border-bottom: 1px solid rgba(194, 166, 121, 0.14);
-}
-
-.vault-day-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: var(--text-primary);
-  font-size: 12px;
-  letter-spacing: 0.1em;
-}
-
-.vault-day-caret {
-  display: inline-block;
-  color: var(--accent-brass);
-  transition: transform 140ms ease;
-}
-
-.vault-day-caret.is-collapsed {
-  transform: rotate(-90deg);
-}
-
-.vault-day-label {
-  font-weight: 600;
-}
-
-.vault-day-count {
-  color: var(--text-muted);
 }
 
 .vault-day-action {

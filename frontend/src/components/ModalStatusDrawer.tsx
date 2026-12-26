@@ -4,6 +4,7 @@ import { useBottomDrawerDrag } from "../hooks/useBottomDrawerDrag";
 import { LabStatusPage } from "../pages/LabStatusPage";
 import { ModalStatusResponse, StorageStatusResponse } from "../types/api";
 import { blurActiveElement } from "../utils/dom";
+import { DrawerHeader } from "./ui";
 
 interface ModalStatusDrawerProps {
   open: boolean;
@@ -64,23 +65,21 @@ export function ModalStatusDrawer({
       }}
     >
       <aside ref={sheetRef} className="status-drawer-panel">
-        <div className="drawer-handle-bar" aria-hidden="true" />
-        <div className="drawer-head-bar">
-          <div className="drawer-title-row mono">
-            <span className="drawer-title-dot" aria-hidden="true" />
-            <span>MODAL CHANNEL & LEDGER</span>
-          </div>
-          <a
-            href={modalStatus?.billing_dashboard_url || "https://modal.com/settings/usage"}
-            target="_blank"
-            rel="noreferrer"
-            className="btn btn-sm"
-            style={{ height: "28px", padding: "0 10px", fontSize: "12px" }}
-          >
-            <span>Modal 账单</span>
-            <ExternalLink size={12} />
-          </a>
-        </div>
+        <DrawerHeader
+          title="MODAL CHANNEL & LEDGER"
+          actions={
+            <a
+              href={modalStatus?.billing_dashboard_url || "https://modal.com/settings/usage"}
+              target="_blank"
+              rel="noreferrer"
+              className="btn btn-sm"
+              style={{ height: "28px", padding: "0 10px", fontSize: "12px" }}
+            >
+              <span>Modal 账单</span>
+              <ExternalLink size={12} />
+            </a>
+          }
+        />
         <div ref={bodyRef} className="status-drawer-body">
           {modalStatus && storageStatus ? (
             <LabStatusPage

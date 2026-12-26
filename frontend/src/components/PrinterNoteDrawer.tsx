@@ -22,6 +22,7 @@ import { blurActiveElement } from "../utils/dom";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
 import { decayAt60Hz, prefersReducedMotion } from "../utils/motionPhysics";
 import { PilotLampState } from "../utils/taskIndicators";
+import { DrawerHeader, TactileIconButton } from "./ui";
 
 interface PrinterNoteDrawerProps {
   open: boolean;
@@ -460,51 +461,41 @@ export function PrinterNoteDrawer({
         aria-modal="true"
         aria-label="Printer's Note"
       >
-        <div className="drawer-handle-bar" aria-hidden="true" />
-
-        <div className="drawer-head-bar printer-note-head">
-          <div className="printer-note-title-wrap">
-            <IconPrinterNote size={15} />
-            <div className="drawer-title-stack">
-              <div className="drawer-title-row printer-note-title mono">
-                <span className="drawer-title-dot" aria-hidden="true" />
-                <span>PRINTER&apos;S NOTE</span>
-              </div>
-              <div className="drawer-subtitle printer-note-sub mono">
-                {rollTitle} · {frameCount} {frameCount === 1 ? "FRAME" : "FRAMES"}
-              </div>
-            </div>
-          </div>
-
-          {effectiveView === "journal" && journal ? (
-            <button
-              type="button"
-              className="hw-icon-btn printer-fold-icon-btn"
-              disabled={busy || journalPhase === "folding"}
-              onClick={handleFoldPrintLog}
-              aria-label="Fold archival letter"
-              title="收起暗房手记"
-            >
-              <IconFoldLetter size={15} />
-            </button>
-          ) : recommendation && !loading ? (
-            <button
-              type="button"
-              className="hw-icon-btn"
-              disabled={busy || loading}
-              onClick={() => {
-                playMechanicalSound("detent");
-                savePrinterNoteUiMemory(rollId, { scrollTop: 0 });
-                if (bodyRef.current) bodyRef.current.scrollTop = 0;
-                void onRequestRecommendation(true);
-              }}
-              aria-label="Re-examine roll"
-              title="重新阅卷"
-            >
-              <IconRefresh size={14} />
-            </button>
-          ) : null}
-        </div>
+        <DrawerHeader
+          title="PRINTER'S NOTE"
+          subtitle={`${rollTitle} · ${frameCount} ${frameCount === 1 ? "FRAME" : "FRAMES"}`}
+          leadingIcon={<IconPrinterNote size={15} />}
+          className="printer-note-head"
+          titleClassName="printer-note-title"
+          subtitleClassName="printer-note-sub"
+          actions={
+            effectiveView === "journal" && journal ? (
+              <TactileIconButton
+                className="printer-fold-icon-btn"
+                disabled={busy || journalPhase === "folding"}
+                onClick={handleFoldPrintLog}
+                aria-label="Fold archival letter"
+                title="收起暗房手记"
+              >
+                <IconFoldLetter size={15} />
+              </TactileIconButton>
+            ) : recommendation && !loading ? (
+              <TactileIconButton
+                disabled={busy || loading}
+                onClick={() => {
+                  playMechanicalSound("detent");
+                  savePrinterNoteUiMemory(rollId, { scrollTop: 0 });
+                  if (bodyRef.current) bodyRef.current.scrollTop = 0;
+                  void onRequestRecommendation(true);
+                }}
+                aria-label="Re-examine roll"
+                title="重新阅卷"
+              >
+                <IconRefresh size={14} />
+              </TactileIconButton>
+            ) : null
+          }
+        />
 
         <div ref={bodyWrapRef} className="printer-note-body-wrap">
           <div className="printer-journal-roll-shadow printer-journal-roll-shadow--top" aria-hidden="true" />

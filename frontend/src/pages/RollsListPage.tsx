@@ -18,6 +18,7 @@ import { blurActiveElement } from "../utils/dom";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
 import { decayAt60Hz, prefersReducedMotion } from "../utils/motionPhysics";
 import { RollTaskIndicators } from "../utils/taskIndicators";
+import { DrawerHeader, StickySectionHeader } from "../components/ui";
 
 interface RollsListPageProps {
   rolls: RollSummary[];
@@ -720,20 +721,19 @@ export function RollsListPage({
                       monthRefs.current[group.yearMonth] = el;
                     }}
                   >
-                    <button
-                      type="button"
-                      className="cabinet-month-sticky mono"
+                    <StickySectionHeader
+                      variant="cabinet"
+                      className="cabinet-month-sticky"
+                      label={group.label}
+                      labelClassName="month-label"
+                      count={`${group.rolls.length} ${rollWord}`}
+                      countClassName="month-count"
                       onClick={() => {
                         blurActiveElement();
                         setShowJumpOverlay(true);
                       }}
-                      aria-label={`${group.label}, ${group.rolls.length} ${rollWord}. Open timeline jump.`}
-                    >
-                      <span className="month-label">{group.label}</span>
-                      <span className="month-count">
-                        {group.rolls.length} {rollWord}
-                      </span>
-                    </button>
+                      ariaLabel={`${group.label}, ${group.rolls.length} ${rollWord}. Open timeline jump.`}
+                    />
 
                     <div className="cabinet-tiers">
                       {tiers.map((tierRolls, idx) => {
@@ -1109,13 +1109,7 @@ export function RollsListPage({
           }}
         >
           <div ref={jumpSheetRef} className="breakdown-sheet">
-            <div className="drawer-handle-bar" aria-hidden="true" />
-            <div className="drawer-head-bar">
-              <div className="drawer-title-row mono">
-                <span className="drawer-title-dot" aria-hidden="true" />
-                <span>TIMELINE INDEX</span>
-              </div>
-            </div>
+            <DrawerHeader title="TIMELINE INDEX" />
 
             <div ref={jumpListRef} className="timeline-jump-list">
               {monthGroups.map((g) => (

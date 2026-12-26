@@ -1,0 +1,328 @@
+/* ==========================================================================
+ * GSS Personal Film Lab — Shared Darkroom UI Primitives (Stage 3A)
+ * Anchored to RAW LIBRARY tactile anodized dark-chrome hardware aesthetics.
+ * ========================================================================== */
+
+/* 1. TactileIconButton — Anodized Dark-Chrome Hardware & Neutral Surface Keys */
+.ui-tactile-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 7px;
+  border: 1px solid rgba(194, 166, 121, 0.34);
+  background: linear-gradient(180deg, #2d2925 0%, #1a1815 100%);
+  color: var(--accent-brass);
+  box-shadow:
+    inset 0 1px 0 rgba(234, 227, 210, 0.14),
+    inset 0 -1px 2px rgba(0, 0, 0, 0.65),
+    0 2px 6px rgba(0, 0, 0, 0.45);
+  flex-shrink: 0;
+  transition:
+    transform var(--duration-press) var(--ease-detent),
+    border-color var(--duration-fast) var(--ease-detent),
+    color var(--duration-fast) var(--ease-detent),
+    box-shadow var(--duration-press) var(--ease-detent);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ui-tactile-btn:hover:not(:disabled) {
+  border-color: rgba(194, 166, 121, 0.56);
+  color: var(--text-primary);
+}
+
+.ui-tactile-btn:active:not(:disabled) {
+  transform: translate3d(0, 1.5px, 0);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.72),
+    0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+.ui-tactile-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.ui-tactile-btn.is-surface {
+  border-color: var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow:
+    inset 0 1px 0 rgba(234, 227, 210, 0.06),
+    0 1px 2px rgba(0, 0, 0, 0.32);
+}
+
+.ui-tactile-btn.is-surface:hover:not(:disabled) {
+  border-color: rgba(194, 166, 121, 0.4);
+  color: var(--accent-brass);
+}
+
+.ui-tactile-btn.is-surface:active:not(:disabled) {
+  transform: translate3d(0, 1.5px, 0) scale(0.95);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.55);
+}
+
+.ui-tactile-btn.is-active {
+  border-color: var(--accent-brass);
+  color: var(--accent-brass);
+  background: linear-gradient(180deg, #342e27 0%, #201c17 100%);
+}
+
+/* 2. SegmentedSwitch — Recessed #12110F Well + GPU Brass-Rimmed Sliding Thumb */
+.ui-seg {
+  position: relative;
+  display: inline-grid;
+  grid-template-columns: repeat(var(--seg-count, 2), minmax(0, 1fr));
+  padding: 2px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+  background: var(--bg-input);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.55);
+}
+
+.ui-seg.is-full {
+  display: grid;
+  width: 100%;
+}
+
+.ui-seg-thumb {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  width: calc((100% - 4px) / var(--seg-count, 2));
+  border-radius: 5px;
+  background: linear-gradient(180deg, #2d2924 0%, #23201c 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(234, 227, 210, 0.1),
+    inset 0 0 0 1px rgba(194, 166, 121, 0.24),
+    0 1px 3px rgba(0, 0, 0, 0.45);
+  transform: translate3d(calc(var(--seg-index, 0) * 100%), 0, 0);
+  transition: transform var(--duration-detent) var(--ease-detent);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.ui-seg-btn {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 11px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+  transition:
+    color var(--duration-detent) var(--ease-detent),
+    transform var(--duration-press) var(--ease-detent);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ui-seg.is-md .ui-seg-btn {
+  height: 28px;
+  padding: 0 8px;
+  font-size: 11px;
+  letter-spacing: 0.11em;
+}
+
+.ui-seg.is-icon .ui-seg-btn {
+  width: 30px;
+  padding: 0;
+}
+
+.ui-seg-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.ui-seg-btn.is-active {
+  color: var(--text-primary);
+}
+
+.ui-seg.is-brass-active .ui-seg-btn.is-active,
+.ui-seg.is-icon .ui-seg-btn.is-active {
+  color: var(--accent-brass);
+}
+
+.ui-seg-count {
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: rgba(180, 170, 154, 0.5);
+}
+
+.ui-seg-btn.is-active .ui-seg-count {
+  color: rgba(234, 227, 210, 0.72);
+}
+
+/* 3. ChipStrip — Horizontal No-Scrollbar Filter & Jump Chips */
+.ui-chip-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  white-space: nowrap;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.ui-chip-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.ui-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 25px;
+  padding: 0 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 5px;
+  background: var(--bg-input);
+  color: var(--text-secondary);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  flex-shrink: 0;
+  transition:
+    border-color 120ms ease,
+    color 120ms ease,
+    background 120ms ease,
+    transform var(--duration-press) var(--ease-detent);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ui-chip:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.ui-chip.is-pill {
+  height: 23px;
+  padding: 0 9px;
+  border-radius: 12px;
+  background: var(--bg-surface);
+  letter-spacing: 0.06em;
+}
+
+.ui-chip.is-pill:active:not(:disabled) {
+  border-color: var(--border-medium);
+}
+
+.ui-chip.is-highlight:not(.is-active) {
+  border-color: rgba(194, 166, 121, 0.28);
+  color: var(--text-primary);
+}
+
+.ui-chip.is-active {
+  border-color: var(--accent-brass);
+  background: linear-gradient(180deg, #2d2822 0%, #201c17 100%);
+  color: var(--accent-brass);
+  font-weight: 600;
+}
+
+.ui-chip-count {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.ui-chip.is-active .ui-chip-count {
+  color: rgba(234, 227, 210, 0.65);
+}
+
+/* 4. StickySectionHeader — Frosted Timeline & Dry Cabinet Sticky Bars */
+.ui-sticky-header {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 32px;
+  padding: 0 12px;
+  background: rgba(26, 24, 22, 0.94);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border-top: none;
+  border-bottom: 1px solid rgba(194, 166, 121, 0.14);
+}
+
+.ui-sticky-header.is-cabinet {
+  z-index: 20;
+  height: 30px;
+  width: 100%;
+  padding: 0 14px;
+  background: rgba(18, 16, 14, 0.96);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-bottom: 1px solid var(--hairline-brass);
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  color: var(--text-secondary);
+}
+
+.ui-sticky-header.is-cabinet:hover {
+  color: var(--text-primary);
+}
+
+.ui-sticky-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12px;
+  letter-spacing: 0.1em;
+}
+
+.ui-sticky-caret {
+  display: inline-block;
+  color: var(--accent-brass);
+  transition: transform 140ms ease;
+}
+
+.ui-sticky-caret.is-collapsed {
+  transform: rotate(-90deg);
+}
+
+.ui-sticky-label {
+  font-weight: 600;
+}
+
+.ui-sticky-header.is-cabinet .ui-sticky-label {
+  font-weight: 400;
+}
+
+.ui-sticky-count {
+  color: var(--text-muted);
+}
+
+/* 5. DrawerHeader Wrapper Slot (reuses canonical .drawer-handle-bar & .drawer-head-bar) */
+.ui-drawer-header-wrap {
+  flex-shrink: 0;
+  background: var(--bg-elevated);
+}
+
+.ui-drawer-header-lead {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  color: var(--accent-brass);
+}
+
+.ui-drawer-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}

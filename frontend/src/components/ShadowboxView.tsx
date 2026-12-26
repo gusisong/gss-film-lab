@@ -16,8 +16,8 @@ import { ShadowboxDisplayMode } from "./TopBar";
 import { formatRollDateFull } from "../utils/dateFormat";
 import { blurActiveElement } from "../utils/dom";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
-import { SegmentedDetentControl } from "./DarkroomControls";
 import { IconChevronUp } from "./icons/EtchedIcons";
+import { DrawerHeader, SegmentedSwitch } from "./ui";
 
 interface ShadowboxViewProps {
   rolls: RollSummary[];
@@ -587,38 +587,35 @@ export function ShadowboxView({
             }}
           >
             <div ref={breakdownSheetRef} className="breakdown-sheet">
-              <div className="drawer-handle-bar" aria-hidden="true" />
-              <div className="drawer-head-bar breakdown-header">
-                <div className="drawer-title-stack mono">
-                  <span className="drawer-title-row">
-                    <span className="drawer-title-dot" aria-hidden="true" />
-                    <span>
-                      {breakdownTab === "emulsions"
-                        ? "EMULSIONS"
-                        : breakdownTab === "optics"
-                          ? "OPTICS"
-                          : "SHELLS"}
-                    </span>
-                  </span>
-                  <span className="drawer-subtitle">
-                    {breakdownTab === "shells" && shellStats
-                      ? `${shellStats.unlocked_shell_count} / ${shellStats.total_available_shells} SHELLS · ${shellStats.total_peeled_count} PEELED${
-                          shellStats.non_dx_mix_count > 0
-                            ? ` · ${shellStats.non_dx_mix_count} MIX`
-                            : ""
-                        }`
-                      : `${dateSpan} · ${rollCountLabel} · ${frameCountLabel}${
-                          totalPrints > 0 ? ` · ${overallKeeperPct}% 24M` : ""
-                        }`}
-                  </span>
-                </div>
-              </div>
+              <DrawerHeader
+                title={
+                  breakdownTab === "emulsions"
+                    ? "EMULSIONS"
+                    : breakdownTab === "optics"
+                      ? "OPTICS"
+                      : "SHELLS"
+                }
+                subtitle={
+                  breakdownTab === "shells" && shellStats
+                    ? `${shellStats.unlocked_shell_count} / ${shellStats.total_available_shells} SHELLS · ${shellStats.total_peeled_count} PEELED${
+                        shellStats.non_dx_mix_count > 0
+                          ? ` · ${shellStats.non_dx_mix_count} MIX`
+                          : ""
+                      }`
+                    : `${dateSpan} · ${rollCountLabel} · ${frameCountLabel}${
+                        totalPrints > 0 ? ` · ${overallKeeperPct}% 24M` : ""
+                      }`
+                }
+                className="breakdown-header"
+              />
 
               <div className="breakdown-tab-bar">
                 <div className="breakdown-tab-switch">
-                  <SegmentedDetentControl<BreakdownTab>
+                  <SegmentedSwitch<BreakdownTab>
                     options={BREAKDOWN_TAB_OPTIONS}
                     value={breakdownTab}
+                    size="md"
+                    fullWidth
                     onChange={(tab) => {
                       setBreakdownTab(tab);
                       if (tab === "shells") onRequestShellStats?.();

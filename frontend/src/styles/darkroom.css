@@ -3,6 +3,7 @@
  * Preserves exact cascade order across domain stylesheets.
  * ========================================================================== */
 @import "./base.css";
+@import "./ui-primitives.css";
 @import "./dry-cabinet.css";
 @import "./workspace-printfile.css";
 @import "./film-stock-drawer.css";
