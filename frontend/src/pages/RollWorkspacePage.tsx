@@ -30,6 +30,7 @@ import { RollTaskIndicators } from "../utils/taskIndicators";
 function getProcessTelemetry(processLabel: string): string {
   const upper = processLabel.toUpperCase();
   if (upper.includes("E-6")) return "E-6 · 38.0°C";
+  if (upper.includes("K-14")) return "K-14 · ARCHIVAL";
   if (upper.includes("BW") || upper.includes("B&W")) return "B&W · 20.0°C";
   return `${upper} · 38.0°C`;
 }

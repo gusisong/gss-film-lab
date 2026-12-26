@@ -40,7 +40,14 @@ def test_v2_dual_layer_schema_and_physical_invariants() -> None:
         assert entry["calibration_anchor"], sid
 
     # Fuji E-6 slides: NO DX barcode, warm amber-orange text, 4-frame cycle
-    for e6 in ("fuji_provia_100f", "fuji_velvia_50", "fuji_velvia_100"):
+    for e6 in (
+        "fuji_provia_100f",
+        "fuji_provia_400x",
+        "fuji_velvia_50",
+        "fuji_velvia_100",
+        "fuji_velvia_100f",
+        "fuji_astia_100f",
+    ):
         spec = get_stock_rebate_spec(e6)
         assert spec["barcode_type"] == "none"
         assert spec["arrow_style"] == "fuji_pentagon"

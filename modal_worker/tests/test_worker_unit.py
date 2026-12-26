@@ -50,8 +50,8 @@ FORBIDDEN_CUSTOM_MATH_SYMBOLS = {
 }
 
 
-def test_locked_twenty_nine_stocks_and_physical_param_validation() -> None:
-    assert len(STOCK_CATALOG) == 29
+def test_locked_thirty_nine_stocks_and_physical_param_validation() -> None:
+    assert len(STOCK_CATALOG) == 39
     for stock_id in STOCK_CATALOG:
         p = RenderParams(stock=stock_id)  # type: ignore[arg-type]
         assert p.exposure_rating == "box"
@@ -78,9 +78,29 @@ def test_locked_twenty_nine_stocks_and_physical_param_validation() -> None:
     assert STOCK_CATALOG["fuji_acros_100_ii"].upstream_name == "fujifilm_acros_100_ii"
     assert STOCK_CATALOG["fuji_acros_100_ii"].is_bw is True
     assert STOCK_CATALOG["fuji_velvia_100"].upstream_name == "fujifilm_velvia_100"
+    assert STOCK_CATALOG["fuji_velvia_100f"].upstream_name == "fujifilm_velvia_100f"
+    assert STOCK_CATALOG["fuji_provia_400x"].upstream_name == "fujifilm_provia_400x"
+    assert STOCK_CATALOG["fuji_astia_100f"].upstream_name == "fujifilm_astia_100f"
+    assert STOCK_CATALOG["kodak_kodachrome_64"].upstream_name == "kodak_kodachrome_64"
+    assert STOCK_CATALOG["kodak_kodachrome_64"].process_group == "K-14"
+    assert STOCK_CATALOG["kodak_kodacolor_100"].upstream_name == "kodak_kodacolor_100"
+    assert STOCK_CATALOG["kodak_portra_400nc"].upstream_name == "kodak_portra_400nc"
+    assert STOCK_CATALOG["kodak_portra_400vc"].upstream_name == "kodak_portra_400vc"
+    assert STOCK_CATALOG["fuji_reala_ace"].upstream_name == "fujifilm_reala_ace"
+    assert STOCK_CATALOG["fuji_pro_160ns"].upstream_name == "fujifilm_pro_160ns"
+    assert STOCK_CATALOG["fuji_superia_1600"].upstream_name == "fujifilm_superia_1600"
 
-    # Reversal films are locked to box speed, normal E-6, and scan_film=True
-    for slide in ("fuji_provia_100f", "kodak_ektachrome_e100", "fuji_velvia_50", "fuji_velvia_100"):
+    # Reversal films are locked to box speed, normal E-6/K-14, and scan_film=True
+    for slide in (
+        "fuji_provia_100f",
+        "fuji_provia_400x",
+        "kodak_ektachrome_e100",
+        "kodak_kodachrome_64",
+        "fuji_velvia_50",
+        "fuji_velvia_100",
+        "fuji_velvia_100f",
+        "fuji_astia_100f",
+    ):
         p = RenderParams(
             stock=slide,  # type: ignore[arg-type]
             exposure_rating="over_1",
@@ -165,7 +185,7 @@ def test_authentic_velvia_50_profile_and_no_custom_builder() -> None:
 
 def test_house_calibration_negs_stage0_baseline() -> None:
     cal = load_calibration()
-    assert cal["version"] == "0.16.0-velvia100-cinestill50d"
+    assert cal["version"] == "0.17.0-stage3c-39stocks"
     assert cal["film_format_mm"] == 36.0
     assert cal["raw_decode"]["wb_mode"] == "as_shot"
     assert cal["raw_decode"]["lens_correction_enabled"] is False
@@ -174,8 +194,11 @@ def test_house_calibration_negs_stage0_baseline() -> None:
     assert cal["negative_defaults"]["prep_exposure_ev"] == 0.85
     assert cal["negative_defaults"]["ae_prep_exposure_ev"] == 0.45
     assert cal["stock_prep_exposure_offsets_ev"] == {
+        "fuji_pro_160ns": 0.15,
         "fuji_pro_400h": 0.15,
+        "fuji_reala_ace": 0.15,
         "fuji_superia_xtra_400": 0.15,
+        "fuji_superia_1600": 0.15,
         "fuji_c200": 0.15,
         "kodak_vision3_500t": 0.25,
         "kodak_vision3_200t": 0.25,
@@ -233,6 +256,16 @@ def test_house_calibration_negs_stage0_baseline() -> None:
     assert cal["stock_rms_granularity"]["cinestill_50d"] == [7.0, 7.0, 12.0]
     assert cal["stock_rms_granularity"]["cinestill_400d"] == [10.0, 11.0, 18.0]
     assert cal["stock_rms_granularity"]["fuji_velvia_100"] == [8.0, 8.0, 8.0]
+    assert cal["stock_rms_granularity"]["fuji_velvia_100f"] == [8.0, 8.0, 8.0]
+    assert cal["stock_rms_granularity"]["fuji_provia_400x"] == [11.0, 11.0, 11.0]
+    assert cal["stock_rms_granularity"]["fuji_astia_100f"] == [7.0, 7.0, 7.0]
+    assert cal["stock_rms_granularity"]["kodak_kodachrome_64"] == [10.0, 10.0, 10.0]
+    assert cal["stock_rms_granularity"]["kodak_kodacolor_100"] == [5.0, 5.0, 5.0]
+    assert cal["stock_rms_granularity"]["kodak_portra_400nc"] == [4.5, 4.5, 4.5]
+    assert cal["stock_rms_granularity"]["kodak_portra_400vc"] == [4.5, 4.5, 4.5]
+    assert cal["stock_rms_granularity"]["fuji_reala_ace"] == [4.0, 4.0, 4.0]
+    assert cal["stock_rms_granularity"]["fuji_pro_160ns"] == [3.0, 3.0, 3.0]
+    assert cal["stock_rms_granularity"]["fuji_superia_1600"] == [7.0, 7.0, 7.0]
     assert cal["process_mode_presets"]["push_2"]["gamma_factor"] == 1.30
     assert cal["process_mode_presets"]["push_2"]["rms_scale"] == 1.50
     assert set(cal["stock_film_render_overrides"].keys()) == {
@@ -245,6 +278,13 @@ def test_house_calibration_negs_stage0_baseline() -> None:
 
     # Per-stock and brand-matched paper resolution
     assert resolve_paper_name(RenderParams(stock="fuji_velvia_50"), cal) is None
+    assert resolve_paper_name(RenderParams(stock="kodak_kodachrome_64"), cal) is None
+    assert resolve_paper_name(RenderParams(stock="fuji_reala_ace"), cal) == "fujifilm_crystal_archive_typeii"
+    assert resolve_paper_name(RenderParams(stock="fuji_pro_160ns"), cal) == "fujifilm_crystal_archive_typeii"
+    assert resolve_paper_name(RenderParams(stock="fuji_superia_1600"), cal) == "fujifilm_crystal_archive_typeii"
+    assert resolve_paper_name(RenderParams(stock="kodak_kodacolor_100"), cal) == "kodak_portra_endura"
+    assert resolve_paper_name(RenderParams(stock="kodak_portra_400nc"), cal) == "kodak_portra_endura"
+    assert resolve_paper_name(RenderParams(stock="kodak_portra_400vc"), cal) == "kodak_portra_endura"
     assert resolve_paper_name(RenderParams(stock="kodak_portra_160"), cal) == "kodak_portra_endura"
     assert resolve_paper_name(RenderParams(stock="kodak_gold_200"), cal) == "kodak_portra_endura"
     assert resolve_paper_name(RenderParams(stock="kodak_portra_800"), cal) == "kodak_portra_endura"
@@ -512,8 +552,17 @@ def test_stage2f_all_27_stocks_push_granularity_and_halation_gatekeeping() -> No
 
 def test_stage2o_dye_cloud_clumping_usm_and_e6_lightbox_baseline() -> None:
     cal = load_calibration()
-    pos_stocks = {"fuji_provia_100f", "kodak_ektachrome_e100", "fuji_velvia_50", "fuji_velvia_100"}
-    assert len(STOCK_CATALOG) == 29
+    pos_stocks = {
+        "fuji_provia_100f",
+        "fuji_provia_400x",
+        "kodak_ektachrome_e100",
+        "kodak_kodachrome_64",
+        "fuji_velvia_50",
+        "fuji_velvia_100",
+        "fuji_velvia_100f",
+        "fuji_astia_100f",
+    }
+    assert len(STOCK_CATALOG) == 39
     for stock_id, meta in STOCK_CATALOG.items():
         rt = build_spektrafilm_runtime_params(
             RenderParams(stock=stock_id, output_mode="print"),  # type: ignore[arg-type]
@@ -796,7 +845,7 @@ def test_stage2g_prep_print_render_and_rating_lift_hooks() -> None:
 def test_stage2r_tungsten_wb_halation_bc_gamma_and_ae_compat() -> None:
     from modal_worker import WORKER_VERSION
 
-    assert WORKER_VERSION == "0.12.0"
+    assert WORKER_VERSION == "0.13.0"
     cal = load_calibration()
     cal_ae = load_calibration(
         overrides={

@@ -44,20 +44,19 @@
 
 ## Stage 3C — 胶卷/盲盒资产扩充与长周期运维能力
 
-### 1. 2020+ 在产缺失胶卷扩充（基于 `noahhaasis/negs` `91bf26d8`）
-> **素材规范**：所有新增暗盒均须遵循 **`ADR-040`**——**`~13.5°` 比例、纯白棚拍背景、无外露片头**，入库后通过 `scripts/normalize_canisters.py` 归一化并同步登记至 **`shared/stock_catalog.json`**、`house_calibration.json`、`scripts/specs/canister_palettes.json`、`rebateStyles.ts`、`demoRenderer.ts`，最后运行 `scripts/validate_catalog_sync.py` 守卫一致性。
+### 1. 胶卷库扩容（`29 → 39` 款高可信手册卷 · 已完成，`ADR-048`）
+> **完成状态（`ADR-048`，分支 `feat/stage-3c-stocks-and-shells`）**：已按用户确认口径将可渲染胶卷库扩展至 **39 款**（含 `2010+` 停产热门经典与 `Kodachrome 64`，全数采用官方手册/原生实测数据、`house_calibration.json = 0.17.0-stage3c-39stocks`、`WORKER_VERSION = 0.13.0`），并同步接入 `shared/film_rebate_specs.json` v2.0.0。
 
-* **待补主力在产卷（5 款 + 1 可选）**（`fuji_velvia_100` 已于 `ADR-043` 上线）：
-  - `kodak_kodacolor_100`（C-41 · 2025 柯达复产直发）
-  - `kodak_verita_200d`（ECN-2 · 2026 `5206`）
-  - `lomo_color_100`（C-41）
-  - `lomo_metropolis`（C-41）
-  - `lomo_turquoise`（C-41）
-  - *可选*：`fuji_pro_160ns`（2021 年底停产，仅 120）
+* **已新增 10 款可用胶卷**：
+  - Kodak C-41：`kodak_kodacolor_100`、`kodak_portra_400nc`、`kodak_portra_400vc`
+  - Fujifilm C-41：`fuji_reala_ace`、`fuji_pro_160ns`、`fuji_superia_1600`
+  - Fujifilm E-6：`fuji_astia_100f`、`fuji_provia_400x`、`fuji_velvia_100f`
+  - Kodak K-14：`kodak_kodachrome_64`（归入 `E-6` 抽屉显示 `K-14` 徽章与 `K-14 LOCK`）
+* **后续可选待补（暂未提供原图）**：`kodak_verita_200d`（ECN-2 · 2026 `5206`）。
 * 历史参考图与早期 Prompt 留存见 [`archive/NEW_CANISTERS_REF_2020_PLUS.md`](./archive/NEW_CANISTERS_REF_2020_PLUS.md)。
 
-### 2. 剩余 12 枚盲盒限定原壳收集
-* 现行可用原壳池：**`28 / 40`**（20 现役复用 + 8 枚已上线盲盒限定壳）；剩余 12 枚明细与入库命令见 [`DONOR_SHELL_CATALOG_SPEC.md`](./DONOR_SHELL_CATALOG_SPEC.md)。
+### 2. 盲盒回收原壳图鉴扩充（`28/40 → 49/50` · 已基本完成）
+* 现行可用原壳池：**`49 / 50`**（`30` 枚现役复用 + `19` 枚已上线盲盒限定壳，含新增 `lomo_color_100/400/800`）；仅剩 `konica_centuria_200` 1 枚休眠待补，明细见 [`DONOR_SHELL_CATALOG_SPEC.md`](./DONOR_SHELL_CATALOG_SPEC.md)。
 
 ### 3. 长周期演进（P2 预留）
 * **`archived` 冷热分层归档**：清理旧卷 `raw/` 保留画廊 `contact/`、`prints/` 与配方记录（当前已有单卷 `DELETE /raw` 熔断基础）。

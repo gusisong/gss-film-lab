@@ -97,6 +97,7 @@ def stock_process_label(stock_meta: StockMeta | None, stock_id: str) -> str:
 
 _ALL_PROCESS_TAGS: tuple[str, ...] = (
     "FilmLab/Process/E-6",
+    "FilmLab/Process/K-14",
     "FilmLab/Process/C-41",
     "FilmLab/Process/ECN-2",
     "FilmLab/Process/B&W",

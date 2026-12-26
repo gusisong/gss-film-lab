@@ -69,13 +69,24 @@ export const DONOR_SHELL_MAP: Readonly<Record<string, DonorShellStaticDef>> = Ob
 
 export const SHIPPED_BONUS_SHELL_IDS: ReadonlySet<string> = new Set<string>([
   "agfa_vista_plus_200",
-  "fuji_provia_400x",
+  "agfa_vista_plus_400",
+  "fomapan_400_action",
   "fuji_industrial_100",
   "fuji_natura_1600",
   "fuji_neopan_400_presto",
+  "fuji_superia_200",
   "fuji_superia_premium_400",
+  "fuji_superia_venus_800",
+  "ilford_pan_f_plus_50",
+  "ilford_xp2_super_400",
+  "kodak_bw400cn",
   "kodak_colorplus_200",
-  "kodak_kodachrome_64",
+  "kodak_ektachrome_e100vs",
+  "kodak_plus_x_125",
+  "kodak_proimage_100",
+  "lomo_color_100",
+  "lomo_color_400",
+  "lomo_color_800",
 ]);
 
 export function getActiveDemoShellDefs(): readonly DonorShellStaticDef[] {

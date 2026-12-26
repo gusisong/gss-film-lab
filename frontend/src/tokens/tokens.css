@@ -163,20 +163,30 @@
   --state-degraded: #e07a2f;
   --state-halted: #c93b2b;
 
-  /* 27 Locked Film Stock Canister Badges & Emulsion Spectrum Strip */
+  /* 39 Locked Film Stock Canister Badges & Emulsion Spectrum Strip */
   --stock-provia: #008b8b;
+  --stock-provia400x: #23346e;
   --stock-e100: #0055a4;
+  --stock-kodachrome64: #9e2626;
   --stock-velvia50: #b22266;
   --stock-velvia100: #9e245e;
+  --stock-velvia100f: #8e2a58;
+  --stock-astia100f: #6e4a68;
   --stock-portra160: #e5a93c;
   --stock-portra400: #d98a2b;
+  --stock-portra400nc: #c99346;
+  --stock-portra400vc: #cf6e2e;
   --stock-portra800: #c47628;
   --stock-ektar100: #c83e2b;
+  --stock-kodacolor100: #e8a824;
   --stock-gold200: #dda026;
   --stock-ultramax400: #c95f28;
   --stock-aerocolor100: #b5503a;
+  --stock-pro160ns: #6b4a6e;
   --stock-pro400h: #489680;
+  --stock-realaace: #2e8b6e;
   --stock-superia400: #2d8a56;
+  --stock-superia1600: #246e54;
   --stock-c200: #4fa348;
   --stock-phoenix200: #b84735;
   --stock-cinestill50d: #2a7ac4;

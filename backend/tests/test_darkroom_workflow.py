@@ -299,18 +299,28 @@ def test_roll_level_develop_and_apply_stock_params(client: TestClient) -> None:
         assert fr["params"]["process_mode"] == "normal"
 
 
-def test_twenty_nine_stock_catalog_capabilities() -> None:
+def test_thirty_nine_stock_catalog_capabilities() -> None:
     from app.schemas import STOCK_CATALOG, DarkroomParams, LensFilterParams
 
-    assert len(STOCK_CATALOG) == 29
+    assert len(STOCK_CATALOG) == 39
 
     slides = [s for s in STOCK_CATALOG.values() if s.category == "positive"]
     bw_stocks = [s for s in STOCK_CATALOG.values() if s.is_bw]
     color_negs = [s for s in STOCK_CATALOG.values() if s.category == "negative" and not s.is_bw]
 
-    assert len(slides) == 4
+    assert len(slides) == 8
     assert len(bw_stocks) == 7
-    assert len(color_negs) == 18
+    assert len(color_negs) == 24
+
+    kr64 = DarkroomParams(
+        stock="kodak_kodachrome_64",
+        exposure_rating="over_1",
+        process_mode="push_2",
+        lens_filter=LensFilterParams(diffusion="bpm_1_8", color_temp="80a"),
+    ).normalized()
+    assert kr64.exposure_rating == "box"
+    assert kr64.process_mode == "normal"
+    assert kr64.lens_filter.color_temp == "80a"
 
     v100 = DarkroomParams(
         stock="fuji_velvia_100",
