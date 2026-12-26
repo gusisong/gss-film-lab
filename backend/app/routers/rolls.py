@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.auth import get_settings, require_auth
 from app.config import Settings
 from app.db import get_db
+from app.deps import get_immich_sync, get_job_manager, get_render_queue
 from app.models import BackgroundJob, RenderJob, Roll, UploadSession
 from app.schemas import (
     AiRecommendRollRequest,
@@ -48,7 +49,6 @@ from app.services.ai_advisor import (
     collect_roll_scene_telemetry,
     recommend_roll_stocks,
 )
-from app.services.background_jobs import BackgroundJobManager
 from app.services.border import unlink_cached_borders
 from app.services.donor_shells import (
     DONOR_SHELL_CATALOG,
@@ -58,12 +58,10 @@ from app.services.donor_shells import (
     sync_roll_donor_shell,
 )
 from app.services.immich_client import ImmichLinkResolver
-from app.services.immich_sync import ImmichSyncService
-from app.services.render_queue import RenderQueue
 from app.services.storage import (
+    collect_active_immich_filenames,
     create_roll_dirs,
     delete_roll_directories,
-    expected_immich_filename,
     remove_immich_print_hardlink,
     sanitize_roll_slug,
 )
@@ -74,16 +72,9 @@ router = APIRouter(
 )
 
 
-def _get_queue(request: Request) -> RenderQueue:
-    return request.app.state.render_queue
-
-
-def _get_job_manager(request: Request) -> BackgroundJobManager:
-    return request.app.state.job_manager
-
-
-def _get_immich_sync(request: Request) -> ImmichSyncService | None:
-    return getattr(request.app.state, "immich_sync", None)
+_get_queue = get_render_queue
+_get_job_manager = get_job_manager
+_get_immich_sync = get_immich_sync
 
 
 def _load_roll_or_404(db: Session, roll_id: str) -> Roll:
@@ -236,19 +227,7 @@ def delete_roll(
     slug = roll.slug
     removed_immich_names: list[str] = []
     for f in roll.frames:
-        if not f.print_relpath:
-            continue
-        master_name = expected_immich_filename(f, "none")
-        if master_name:
-            removed_immich_names.append(master_name)
-        if f.immich_paper_enabled:
-            paper_name = expected_immich_filename(f, "paper")
-            if paper_name:
-                removed_immich_names.append(paper_name)
-        if f.immich_35mm_enabled:
-            b_name = expected_immich_filename(f, "35mm")
-            if b_name:
-                removed_immich_names.append(b_name)
+        removed_immich_names.extend(collect_active_immich_filenames(f))
     if frame_ids:
         db.execute(delete(RenderJob).where(RenderJob.frame_id.in_(frame_ids)))
     db.execute(

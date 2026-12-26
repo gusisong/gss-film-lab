@@ -14,7 +14,6 @@ import io
 import json
 import logging
 import statistics
-import struct
 import time
 from collections import Counter, defaultdict
 from datetime import UTC, datetime
@@ -36,7 +35,10 @@ from app.schemas import (
     StockId,
 )
 from app.serializers import parse_exif_datetime
-from app.services.dng_validator import extract_color_preview_image
+from app.services.dng_validator import (
+    estimate_as_shot_kelvin_from_file,
+    extract_color_preview_image,
+)
 
 logger = logging.getLogger("app.ai_advisor")
 
@@ -166,66 +168,7 @@ def _parse_shutter_seconds(raw: str) -> float | None:
         return None
 
 
-_TAG_AS_SHOT_NEUTRAL = 0xC628
-_TAG_AS_SHOT_WHITE_XY = 0xC629
-
-
-def _estimate_as_shot_kelvin_from_file(dng_path: Path) -> float | None:
-    """Estimate scene As-Shot Kelvin from TIFF IFD0 header tags (<= 64 KiB, zero RAW decode)."""
-    try:
-        with dng_path.open("rb") as fh:
-            head = fh.read(65536)
-    except OSError:
-        return None
-    if len(head) < 16:
-        return None
-    magic = head[:4]
-    if magic == b"II\x2a\x00":
-        endian = "<"
-    elif magic == b"MM\x00\x2a":
-        endian = ">"
-    else:
-        return None
-
-    ifd0_off = struct.unpack(f"{endian}I", head[4:8])[0]
-    if ifd0_off <= 0 or ifd0_off + 2 > len(head):
-        return None
-    num_entries = struct.unpack(f"{endian}H", head[ifd0_off : ifd0_off + 2])[0]
-    pos = ifd0_off + 2
-    for _ in range(num_entries):
-        if pos + 12 > len(head):
-            break
-        tag_id, tag_type, count, val_off = struct.unpack(
-            f"{endian}HHII", head[pos : pos + 12]
-        )
-        pos += 12
-        if (
-            tag_id == _TAG_AS_SHOT_NEUTRAL
-            and tag_type == 5
-            and count == 3
-            and val_off + 24 <= len(head)
-        ):
-            vals = struct.unpack(f"{endian}6I", head[val_off : val_off + 24])
-            r_n = vals[0] / vals[1] if vals[1] else 0.0
-            b_n = vals[4] / vals[5] if vals[5] else 0.0
-            if r_n > 0.0 and b_n > 0.0:
-                rb_ratio = b_n / r_n
-                est = 5500.0 * (rb_ratio**0.85)
-                return round(max(2200.0, min(12000.0, est)), 0)
-        elif (
-            tag_id == _TAG_AS_SHOT_WHITE_XY
-            and tag_type == 5
-            and count == 2
-            and val_off + 16 <= len(head)
-        ):
-            vals = struct.unpack(f"{endian}4I", head[val_off : val_off + 16])
-            x = vals[0] / vals[1] if vals[1] else 0.0
-            y = vals[2] / vals[3] if vals[3] else 0.0
-            if 0.15 < x < 0.65 and 0.15 < y < 0.65:
-                n = (x - 0.3320) / (0.1858 - y)
-                cct = 449.0 * (n**3) + 3525.0 * (n**2) + 6823.3 * n + 5520.33
-                return round(max(2200.0, min(12000.0, cct)), 0)
-    return None
+_estimate_as_shot_kelvin_from_file = estimate_as_shot_kelvin_from_file
 
 
 def collect_roll_scene_telemetry(frames: list[Frame], data_root: Path) -> dict[str, Any]:
@@ -371,11 +314,11 @@ def build_roll_exif_summary(
 
 def _process_label(stock_id: str) -> str:
     meta = STOCK_CATALOG[stock_id]
-    if meta.category == "positive":
+    if meta.process_group == "E-6":
         return "E-6 Slide"
-    if meta.is_bw:
+    if meta.process_group == "B&W":
         return "B&W Silver Negative"
-    if stock_id.startswith("kodak_vision3_") or stock_id.startswith("cinestill_"):
+    if meta.is_cinema:
         return "ECN-2 / Cine Color Negative"
     return "C-41 Color Negative"
 

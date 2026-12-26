@@ -15,7 +15,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import Settings
-from app.models import Frame, Roll, UploadSession
+from app.models import Frame, Roll
 from app.schemas import MAX_FRAMES_PER_ROLL, DarkroomParams
 from app.services.dng_validator import (
     DngMetadata,
@@ -83,16 +83,7 @@ def find_or_create_target_roll(db: Session, settings: Settings, origin_roll: Rol
             db.scalar(select(func.max(Frame.frame_index)).where(Frame.roll_id == candidate.id))
             or 0
         )
-        active_uploads = int(
-            db.scalar(
-                select(func.count(UploadSession.id)).where(
-                    UploadSession.target_roll_id == candidate.id,
-                    UploadSession.status == "uploading",
-                )
-            )
-            or 0
-        )
-        if max(frame_count, max_idx) + active_uploads < MAX_FRAMES_PER_ROLL:
+        if max(frame_count, max_idx) < MAX_FRAMES_PER_ROLL:
             return candidate
 
     new_title = f"{btitle} #{idx}"

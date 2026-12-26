@@ -4,6 +4,60 @@
 
 ---
 
+## ADR 状态总览索引（`ADR-001` – `ADR-045`）
+
+> 历史 ADR 正文保持不可变；后续版本对既有决策的覆写或演进，统一在此索引与对应 ADR 状态行标注 `Partially Superseded` / `Superseded by`。
+
+| ADR | 主题 | 状态 |
+| :--- | :--- | :--- |
+| ADR-001 | 零本地算力 + Modal Serverless + `RenderProvider` 抽象 | Active |
+| ADR-002 | Modal Proxy Auth 边缘鉴权 | Active |
+| ADR-003 | React/TS/Vite 解耦 + Tokens + 60s 西德图录基线 | Partially Superseded (`ADR-036/040/041/043/044`) |
+| ADR-004 | 统一 `sRGB` ICC Profile | Active |
+| ADR-005 | 反功能膨胀与引擎纯净（物理控制项收敛与胶卷库） | Partially Superseded (`ADR-036/038/043`) |
+| ADR-006 | 原生 `as_shot` WB 基线、36.0mm 锁定与 `ExifTool` 闭环 | Partially Superseded (`ADR-038` T 卷 2850K) |
+| ADR-007 | Modal Volume v2 两段式传图（零 GPU 空转） | Partially Superseded (`ADR-041` 退役前端分片上传) |
+| ADR-008 | 零定时探活、三层预算防线与防烧钱参数锁定 | Active |
+| ADR-009 | SQLite WAL + Alembic + `VACUUM INTO` 热备 | Active |
+| ADR-010 | `<20GB` 磁盘熔断、僵尸恢复、GC 与日志轮转 | Partially Superseded (`ADR-045` 去空转上传 GC) |
+| ADR-011 | 去单一机型命名（`gss-film-lab` / `Film Lab`）与多器材 Schema | Active |
+| ADR-012 | 语义化 Git Tag 发布（黄金样张与 72h 冻结退役） | Active |
+| ADR-013 | 36 帧物理上限、安全灯潜影、PrintFile 35-6B 与 `film35` | Partially Superseded (`ADR-041` 退役联系表/预合成) |
+| ADR-014 | 优先复用 `noahhaasis/negs` 生态、严禁重复造轮子 | Active |
+| ADR-015 | 暗盒 AI 生图 + Python 像素归一化管线 | Partially Superseded (`ADR-040` `~13.5°` 白底抠图) |
+| ADR-016 | 卷/帧生命周期闭环、空盒 GC 与 Immich 硬链接 | Partially Superseded (`ADR-041/042`) |
+| ADR-017 | 一室一职顶层减法、蚀刻图标与底部抽屉规范 | Partially Superseded (`ADR-041/043`) |
+| ADR-018 | 手势仲裁矩阵、120Hz 3D 干燥箱与硼硅玻璃显影缸 | Partially Superseded (`ADR-041/044`) |
+| ADR-019 | Level 2 ISO 1007 连续 SVG 齿孔轨与 `DELETE ROLL` | Active |
+| ADR-020 | Stage 2D-7 暗房光学融合、PrintFile 与 4× 观片器 | Partially Superseded (`ADR-036/040/041`) |
+| ADR-021 | 物理柜门锁、统一 120Hz 观片器、`CUT` 空槽与 `PAPER` 边框 | Partially Superseded (`ADR-041` 退役独立晾片室) |
+| ADR-022 | AI 阅卷盲测路由与 iPhone 实测 7 项修复 | Partially Superseded (`ADR-031/032/041`) |
+| ADR-023 | Stage 2F 27 卷横向标定、CNR 与 1:1 检视 | Partially Superseded (`ADR-034/035/037/038/041`) |
+| ADR-024 | Stage 2G M10 `prep.exposure_ev` 对齐与去灰雾 | Partially Superseded (`ADR-035/037`) |
+| ADR-025 | Immich 只读 External Library 与 `inotify` 自动入册 | Superseded by `ADR-042` |
+| ADR-026 | Stage 2I 单源 Prompt、`sha256` 缓存、三联试条与联系表导出 | Partially Superseded (`ADR-041` 退役联系表导出) |
+| ADR-027 | Stage 2J Portal 隔离、120Hz 棉纸手记与 PrintFile 解耦 | Partially Superseded (`ADR-041`) |
+| ADR-028 | Stage 2K 收藏柜 `OPTICS` 年鉴与 Immich 封面 | Partially Superseded (`ADR-041` 退役联系表封面) |
+| ADR-029 | Stage 2L 前端 CSS/组件拆分与 `390×844` Playwright E2E | Active（`test-strip-and-bracket.css` 见 `ADR-045`） |
+| ADR-030 | 统一权威 `RawFiles` 总库、`_Inbox` 自动归档与 SHA-256 去重 | Active（手机应急上传已由 `ADR-041` 退役） |
+| ADR-031 | AI 路由去除 DeepSeek 并启用结构化日志 | Partially Superseded (`ADR-032` 模型链与 `medium` 档) |
+| ADR-032 | AI `medium` 档提速、Modal `.aio()` 超时与返回防闪回 | Active |
+| ADR-033 | iOS PWA Web Push 锁屏推送与全链路后台异步化 | Active |
+| ADR-034 | Stage 2N 24MP MTF 修复与官方手册颗粒 / `CNR` 基线 | Active（叠加 `ADR-035/037/038/043`） |
+| ADR-035 | Stage 2O 染料云团形态、自然锐度与 E-6 `+0.95 EV` | Active（叠加 `ADR-037/038/043`） |
+| ADR-036 | Stage 2P 嵌入式 EV 控制台、7 档包围试条、`AUTO METER` 与 `--app-vh` | Active |
+| ADR-037 | Stage 2Q `AE=ON` 统一 `+0.45 EV` 与全局 `EI` 零放印提亮 | Active |
+| ADR-038 | Stage 2R 灯光电影卷纯红光晕、黑位保留与 2850K WB 分治 | Active |
+| ADR-039 | 分装电影卷回收暗盒开盲盒（Peel-to-Reveal）与 40 原壳图鉴 | Active（几何由 `ADR-040` 重标定） |
+| ADR-040 | 全套 38 枚 `~13.5°` 白底无损暗盒与 8 枚盲盒壳激活 | Active |
+| ADR-041 | 纯暗房管线、Z 轴空间过渡、观片器内嵌 1:1 监看与 `immich://` | Active |
+| ADR-042 | Immich `v3.3.6` 15 项权限联动、Stack、标签与 `.jpg.xmp` | Active（E-6 错标由 `ADR-045` 修复） |
+| ADR-043 | `FilmStockDrawer` 3D 暗盒标本托盘与 `Velvia 100` / `CineStill 50D` | Active |
+| ADR-044 | 120Hz WAAPI 速度继承弹簧、光学落焦与 24MP 3 槽连续轮播 | Active |
+| ADR-045 | 顶层设计对齐：`shared/` SSOT、5 层文档、Service 收口与残留清理 | Active |
+
+---
+
 ## ADR-001：彻底放弃本地 `mac-server` 算力，强制全链路 Modal Serverless + `RenderProvider` 抽象
 * **状态**：Accepted（2026-11-30）
 * **背景**：`mac-server` 为 2011 款 Intel i5-2415M（2C/4T、无独显、不支持 Vulkan、8GB 内存且需与 Immich/Jellyfin/qBittorrent 共存），直接运行 24MP 物理光谱渲染耗时久且极易 OOM 影响同机服务；实测其有线千兆上行带宽 `> 100 Mbps`（传一张 25MB DNG 仅约 2 秒）。
@@ -17,7 +71,7 @@
 * **影响**：非法请求在 Modal 边缘网关层直接返回 `401` 拦截，绝不唤醒后端容器，从根源防止额度盗刷。
 
 ## ADR-003：前端采用 React + TypeScript + Vite，与后端彻底解耦并独立抽离 Design Tokens
-* **状态**：Accepted（2026-11-30；2026-12-04 阶段 2 前端精雕与真机 QA 基线修订；2026-12-05 v3.3 德系精密光学暗房规格修订；2026-12-08 60s 西德图录复古视觉与机械物理反馈修订）
+* **状态**：Accepted（2026-11-30；2026-12-04 阶段 2 前端精雕与真机 QA 基线修订；2026-12-05 v3.3 德系精密光学暗房规格修订；2026-12-08 60s 西德图录复古视觉与机械物理反馈修订） — _Partially Superseded by ADR-036/040/041/043/044_
 * **背景**：用户对暗房视觉与旁轴机械手感品味要求高，需要在真机使用中持续收集灵感并渐进式微调前端细节，同时绝不希望前端改版波及稳定的渲染控制面。
 * **决策**：前端采用 React + TypeScript + Vite 构建独立 SPA/PWA，仅通过 RESTful JSON API（`/api/v1/*`）与后端通信；所有颜色、字体、间距、圆角、动效曲线集中抽离至 `frontend/src/tokens/tokens.css`。同时将**60s 西德图录视觉体系**、**有质量的德系机械阻尼手感**与**精密光学器材感**确立为一级基线：
   1. **60s 西德图录色板、全暗房「零汉字」与 Leica 字体双层栈**：基底采用暖硫化橡胶炭黑（`#12110F` / `#1A1816` / `#1C1A17` / `#221F1C`）、典藏象牙白（`#EAE3D2`）、暖香槟黄铜细线（`#C2A679`）与复古暗红（`#C93B2B`），全局叠加 `2.8%` 静态 SVG 微颗粒层并将主按钮统一为「黑铬机身实体机械键 + 左侧凹陷式琥珀指示点」。除「Modal 通道与账本」诊断抽屉及用户自定义卷名外，所有暗房前端界面严禁出现汉字 UI 文案或教学长句；`tokens.css` 预置私有官方字体 `LeicaSans` / `LG1050` 本地 `.gitignore` 插槽，默认内置开源 `D-DIN` / `DINish`（`tabular-nums`）。
@@ -33,7 +87,7 @@
 * **影响**：跨设备、跨浏览器、跨社交平台色彩一致性最高，零预览与存相册色差。
 
 ## ADR-005：反功能膨胀与引擎纯净红线——物理拍摄/送冲决策收敛与零自创算法
-* **状态**：Accepted（2026-11-30；2026-12-02 赛博胶片体验升级修订；2026-12-07 27 款常用胶卷库基线扩充）
+* **状态**：Accepted（2026-11-30；2026-12-02 赛博胶片体验升级修订；2026-12-07 27 款常用胶卷库基线扩充） — _Partially Superseded by ADR-036/038/043_
 * **背景**：工具若滑向全功能修图软件，或保留数码调色/自定义后处理滤镜，会毁掉与 Leica M 旁轴配合的专注胶片节奏，并破坏 `spektrafilm-rs` 物理光谱与银盐化学模拟的真实性。
 * **决策**：
   1. **锁定 27 款常用胶卷库（4 大工艺分组 + `unexposed_black` 共 28 枚暗盒）**：
@@ -55,7 +109,7 @@
 * **影响**：界面极度克制，完全对齐真实暗房与拍摄/送冲心流，同时确保物理光谱与银盐模拟 100% 源自官方 Datasheet 与原生底座。
 
 ## ADR-006：原生 `as_shot` 白平衡基线、全画幅 35mm（36.0mm）锁定与本地 `ExifTool` 闭环
-* **状态**：Accepted（2026-11-30；2026-12-03 阶段 0 实测修订）
+* **状态**：Accepted（2026-11-30；2026-12-03 阶段 0 实测修订） — _Partially Superseded by ADR-038_
 * **背景**：阶段 0 实测对比显示，强行关闭 `as_shot` 锁定 `daylight` 白平衡会在室内外复杂光源下导致严重的冷暖偏色及反转片整体偏黄，而 `noahhaasis/negs` 默认采用 `io.raw_white_balance.mode = "as_shot"` 以保障稳定成片率；同时若小样与终稿不锁死 135 物理画幅，或允许切换 120/Super 8 尺寸，会导致颗粒与光学散射尺度失真；且需完整保留徕卡 EXIF 元数据。
 * **决策**：
   1. **对齐 `negs` 默认 `as_shot` 白平衡基线**：解码 M10 DNG 时默认使用 `io.raw_white_balance.mode = "as_shot"` 以还原现场真实白平衡并确保高成片率；当用户显式挂载前置色温转换滤镜（`80A/80B`、`85/85B`）时，基于原图 `as_shot` 估算色温施加相对 Mired 偏移（`80A/80B` 必定变冷、`85/85B` 必定变暖），仅通过原生 `io.raw_white_balance`（`custom` 色温）传参，不引入自创 RGB 后处理。
@@ -64,7 +118,7 @@
 * **影响**：真实还原每款胶卷对现场光源的物理色温响应与 135 旁轴的光学/银盐尺度，成片具备完整可追溯性与多年后的精确复现能力。
 
 ## ADR-007：两段式零 GPU 空转云端暂存（Volume Staging）+ 原始二进制流直传 + 4MB 前端串行分片
-* **状态**：Accepted（2026-11-30；2026-12-01 阶段 0 实测修订；2026-12-08 阶段 2C 网络实测回归 Volume v2 默认通道）
+* **状态**：Accepted（2026-11-30；2026-12-01 阶段 0 实测修订；2026-12-08 阶段 2C 网络实测回归 Volume v2 默认通道） — _Partially Superseded by ADR-041_
 * **背景**：Base64 编码会使 30MB DNG 膨胀约 33% 并浪费服务端内存；iOS Safari 一次性把多张 30MB DNG 读入内存会触发标签页 OOM；海外弱网切后台极易断传。且阶段 0 实测显示，若直接通过 `@modal.fastapi_endpoint` 向 GPU 容器 `POST` 上传 25–33MB DNG，在跨境链路较慢时会触发 120s/150s HTTP 超时并在收包期间白白消耗 GPU 空转算力。同时 2026-12-08 阶段 2C 实机网络对比显示：`mac-server` 直连美东单路 HTTPS 下行（430–480ms RTT）实测仅约 `120 KB/s`（`return_inline=true` 回传 242 KB 耗时 `15.37s`、10.5 MB 超过 `180s` 停滞），而 Modal Volume v2 分片并发拉取实测可达 `~244 KB/s`（242 KB `7.63s`、10.5 MB `42.97s`）。
 * **决策**：
   1. 前端调用 Wake Lock 并严格按文件名自然递增排序，一张接一张串行读取单个 `4 MiB` 切片（内存同时只持有一块）；**严禁在前端计算整张 DNG 的 SHA-256**，`uploads/init` 阶段仅传 `filename` + `total_size` 做快速去重与断点续传匹配，分片合并落盘 `mac-server` 后由后端在磁盘流式计算真实 SHA-256 完成最终去重。
@@ -90,7 +144,7 @@
 * **影响**：历年胶卷、配方与账本记录可安全平滑跨年演进与异地恢复。
 
 ## ADR-010：宿主机 `< 20GB` 磁盘水位熔断、僵尸恢复、24h 分片 GC 与日志轮转
-* **状态**：Accepted（2026-11-30；2026-12-12 修订：移除冗余遥测采集脚本）
+* **状态**：Accepted（2026-11-30；2026-12-12 修订：移除冗余遥测采集脚本） — _Partially Superseded by ADR-045_
 * **背景**：`mac-server` 为 2011 款 i5-2415M / 8GB RAM，当前与 Immich、Jellyfin、qBittorrent 共用，一旦磁盘写满或残留分片堆积会影响同机相册与媒体库。
 * **决策**：每次初始化上传前强检可用磁盘 `>= 20 GiB`（不足即 `507` 拒绝）；启动自动重置中断的 `uploading`/`developing` 任务；后台定期清理超 24h 废弃分片；Docker Compose 强制 `json-file` 日志轮转（`10m` × `3`）。原阶段 2 引入的 `collect_host_telemetry.py` / `mac-server-telemetry.jsonl` 持续采样门禁对个人自托管单用户场景属于过度工程，予以退役移除（保留正常部署时人工排查即可）。
 * **影响**：聚焦轻量可靠的存储水位保护与自愈机制，消除冗余运维脚本维护负担。
@@ -108,7 +162,7 @@
 * **影响**：显著简化发布流程，避免与个人高频迭代冲突。
 
 ## ADR-013：36 张物理卷上限、安全灯潜影、PrintFile 无酸底片袋与解耦 `negs/film35` 齿孔边字合成
-* **状态**：Accepted（2026-12-02；2026-12-05 v3.3 交付默认值与单帧生命周期修订）
+* **状态**：Accepted（2026-12-02；2026-12-05 v3.3 交付默认值与单帧生命周期修订） — _Partially Superseded by ADR-041_
 * **背景**：旅行单天拍摄常超过 36 张，若全塞入单卷会丧失 135 胶卷的物理节律；导入 DNG 后直接展示数码预览会剧透原色并破坏暗房等待感；用户期望在接触印相阶段看到 **PrintFile 35-6B** 式的 6×6 无酸底片袋，24MP 终稿日常默认保留无齿孔纯净全画幅母版（同时支持对个别照片按需下载带真实 135 齿孔与动态帧号边字的版本），且支持任意活跃阶段补加单帧或物理剪除废帧而不破坏存留帧号。
 * **决策**：
   1. **单卷严格 `<= 36` 帧物理上限与帧号冻结（`MAX + 1` 递增、硬删除不重排）**：多选文件按文件名自然递增排序逐张串行上传，服务端按 `MAX(frame_index) + 1` 分配 `01A`–`36A`（满 36 帧才自动顺延新建溢出卷）；物理帧号一旦入库永久不可更改，红蜡笔划除或 Level 3 硬删除（`REMOVE`）中间帧时均**绝不重排存留帧号**（尾部删除自然回收，中间删除在底片袋中保留暗灰剪片空槽）；任意活跃阶段允许 `ADD DNG` 追加本地潜影并显式通过 `DEV +N` 补冲（绝不自动发起云端计费）。
@@ -132,7 +186,7 @@
 * **影响**：将工程精力 100% 聚焦于个人赛博胶片工作流与移动暗房体验，彻底杜绝底层重复造轮子与多上游碎片化维护。
 
 ## ADR-015（v4）：35mm 暗盒资产采用「AI 视觉锚点批量生图（60s 西德图录喷绘风） + Python 自动化像素对齐后处理」管线
-* **状态**：Accepted（2026-12-07 v4 修订；2026-12-13 全量 28/28 完结入库）
+* **状态**：Accepted（2026-12-07 v4 修订；2026-12-13 全量 28/28 完结入库） — _Partially Superseded by ADR-040_
 * **背景**：旧版 `Pillow` 圆柱投影与 `Blender`/`EXR` UV 贴图烘焙管线维护成本高且难以兼顾细腻复古商业美学；同时为避免后期频繁零星补卷，一次性将胶卷库从 12 款扩充至 27 + 1 款（共 28 枚暗盒）。现代 AI 图像模型在锁定单张视觉锚点与极简纯色块+大字构图红线的前提下，能够稳定产出高度统一的 **1960s 西德工业图录喷绘风（Mid-Century Leitz / Agfa Catalog Style）** 质感，而所有尺寸、透明抠底与 `Z = 0` 搁板 `0 px` 齐平误差则交由确定性 Python 脚本彻底消除。
 * **决策**：
   1. **正式废止 3D/UV 渲染路线并解除 AI 生图禁令**：清理/归档原 `Blender` 建模、EXR UV 烘焙与旧版 Pillow 3D 圆柱投影脚本，正式确立 **「实拍提炼核心配色 → 固定视觉锚点批量 AI 生图 → 人工目视质检 → Python 自动化像素对齐后处理」** 管线。
@@ -148,7 +202,7 @@
 * **影响**：彻底免除 Blender 重型依赖，同时以确定性代码硬约束保障全部 28 枚暗盒像素级齐平与统一图录质感，并彻底填满干燥箱、选卷抽屉 27 枚 `film-tabs/` 方块标与 `5×6` 收藏柜。
 
 ## ADR-016：卷/帧生命周期闭环、空盒 GC 与 `immich-prints/` 零空间 POSIX 硬链接单向导出
-* **状态**：Accepted（2026-12-05）
+* **状态**：Accepted（2026-12-05） — _Partially Superseded by ADR-041/042_
 * **背景**：用户需要完整闭环的胶片生命周期操作（已显影后整卷 `RE-ROLL` 换卷、任意活跃阶段补加 `ADD DNG` 显式 `DEV +N`、Level 3 永久移除单张废片 `REMOVE`、空暗盒 `DISCARD` 与自动化孤儿回收），同时希望同机运行的 Immich External Library 能零空间占用、只读访问 `Film Lab` 的 24MP 终稿而不耦合双向状态或产生额外磁盘拷贝。
 * **决策**：
   1. **整卷换卷（`RE-ROLL`）**：`POST /api/v1/rolls/{roll_id}/apply-stock` 强制 `scope = "all"`；清空并删除原有 24MP 终稿、35mm 齿孔版、recipe sidecar 与 `immich-prints/` 硬链接（`print_dirty = false`、`border_35mm_status = "none"`），使全卷彻底回退到新配方重洗流程；按 27 款卷能力位矩阵自动清洗不支持的滤镜（如切黑白时清 `color_temp`，保留 `diffusion` 与 `exposure_ev`）；全卷递增 `render_generation`；若 `raw_purged = true` 返回 `409 Conflict`。
@@ -158,7 +212,7 @@
 * **影响**：彻底打通真实暗房装卷、换卷、补片、剪片、空盒清理与家用长期只读媒体库归档闭环，零额外存储开销且与 Immich 完全解耦。
 
 ## ADR-017：Stage 2D-6A「一室一职」顶层减法、三层物理蚀刻图标与底部抽屉统一规范
-* **状态**：Accepted（2026-12-09）
+* **状态**：Accepted（2026-12-09） — _Partially Superseded by ADR-041/043_
 * **背景**：Stage 2D-5 实机检视中暴露出三类体验摩擦：(1) Level 3 放大镜顶栏与底栏控件过密，挤占画幅且存在跨职责按钮（切帧、缩放、`EXPORT`/`SAVE` 与调参出样混排）；(2) 多处辅助信息字号低于 `12px`（`9.5px–11px`）且 `--text-secondary` 在 `#12110F` 基底上对比度偏低；(3) `RENAME ROLL` 输入框样式失配导致 iOS 获焦出现白底蓝框，且打开底部抽屉时键盘 `^ v ✓` 辅助条残留。
 * **决策**：
   1. **「一室一职」职责边界收拢**：
@@ -177,7 +231,7 @@
 * **影响**：显著扩大 Level 3 观片画幅并降低误触风险，全暗房在 iPhone 17 实机上达到一致的 Leica 铭文可读性与德系物理按键秩序，同时为 Stage 2D-6B 手势交互预留静默 `A/B` 位与抽屉拉条结构。
 
 ## ADR-018：Stage 2D-6B 全站直觉手势仲裁矩阵、120Hz 3D 干燥箱与真圆柱硼硅玻璃显影缸
-* **状态**：Accepted（2026-12-09）
+* **状态**：Accepted（2026-12-09） — _Partially Superseded by ADR-041/044_
 * **背景**：在 Stage 2D-6A 完成视觉减法后，iPhone 17（`402×874 pt`）单手暗房操作需要一套零误触、零轴向打架的手势状态机，同时将干燥箱层板与显影缸由平面二维渲染升级为 120Hz GPU 加速的物理空间纵深体验；此外实机测出重复修改参数出样时 `render_generation` 提前自增会污染浏览器不可变缓存并失效 `A/B` 对比。
 * **决策**：
   1. **三项不可逾越手势红线**：一切云端计费或破坏性动作（`DEV` / `DEV +N` / `RE-ROLL` / `PROOF` / `24M` / `REMOVE` / `DISCARD` / `DELETE ROLL`）严禁直接绑定手势，必须保留实体机械键/确认弹窗；干燥箱 ↔ 收藏柜严禁全屏左右横滑；全程滚动与手势追踪走 `useRef` + 单 `rAF` 直写 GPU `transform`，严禁在 `touchmove` / `scroll` 触发 React `setState`。
@@ -200,7 +254,7 @@
 * **影响**：Level 2 达到真实 35mm 物理几何与胶卷乳剂特征精度，非空整卷删除兼具防误操作安全性与账本审计完整性，全线具备进入 `Stage 2C` 真机 QA Gate 与 `v1.0.0` 发版条件。
 
 ## ADR-020：Stage 2D-7 暗房光学融合、PrintFile 35-6B 物理质感、ISO 1007 几何纠偏与 4× 西德观片器
-* **状态**：Accepted（2026-12-10）
+* **状态**：Accepted（2026-12-10） — _Partially Superseded by ADR-036/040/041_
 * **背景**：`Stage 2D-6C` 真机验收中发现商业棚拍暗盒在 `#12110F` 暗房柜腔中光比偏亮略显悬浮、Level 1 底片袋缺少物理薄膜质感且微缩齿孔未与 ISO 1007 对齐、Level 2 齿孔存在暗色描边与 Fujifilm 半格号左右顺序倒置、横滑 `rAF` 每帧触发 `setState` 影响 120Hz 纯度，以及卷详情返回干燥箱 FLIP 时偶发其余暗盒空白/目标重影与 `RE-ROLL` 折行。
 * **决策**：
   1. **纯前端四层暗房光学融合**：干燥箱与收藏柜商用暗盒统一压光（`unexposed_black` 豁免），干燥箱叠加自遮罩顶亮底暗受光层及全列数最左/最右列柜壁侧暗角；`48px` 拉丝台面叠加前后进深（`#141210` → `#211E1A` → `#141210`）与中央顶灯漫反射，配合接触黑缝、扩散投影与轻量镜像彩影；收藏柜单元格 `::after` 压入木格顶檐阴影。
@@ -208,10 +262,10 @@
   3. **Level 1 ↔ Level 2「俯身放镜」FLIP 与固定 4× 西德观片器（`WestGermanLoupe4xOverlay.tsx`）**：基于单帧槽位 `DOMRect` 的 WAAPI FLIP 配合观片器 `scale(1.16) → 1.0` 阻尼落焦；观片器透光圆孔 $D = \min(\text{calc}(\text{var(--l2-frame-w)} \times 1.29),\ 94\text{vw},\ 62\text{dvh})$ 确保居中 `36×24` 四角零裁切且 100% 绝对通透，外环哑黑阳极氧化金属与纯 GPU 烟灰径向渐变裙边压暗相邻帧至 ~36%。
   4. **WAAPI 原子 FLIP 与快捷菜单防折行**：`App.tsx` 采用 `ghost.animate().onfinish` 原子恢复目标 `visibility` 并销毁飞行层（配合 `loading="eager"`），彻底清零返回干燥箱重影与空架闪烁；`.canister-quick-btn` 锁定单行 `white-space: nowrap`。
   5. **Stage 2D-7B 真机实测精修（2026-12-11）**：显影缸同心对齐 + 液压/微气泡动效与 `1200ms` 活跃轮询；Level 2 双层 `0.78× / 1.28×` 同步放大与 3D 外扩锥形镜身；PrintFile 35-6B 固定 `100dvh` 零竖滚 + 7 孔装订边距 + `Print File®` 备忘顶栏；干燥箱固定底座/左右内壁/`Kalam` 本地手写体/落地透视修正；移除 `LOADED` 提示条、修复未选卷误显边字，并前后端协同适度提亮潜影可见度。
-* **影响**：纯前端闭环（含 `dng_validator.py` 潜影温和提亮）解决所有光学拟真与实机交互瑕疵，详细规格见 [`docs/STAGE_2D7_SPEC.md`](./STAGE_2D7_SPEC.md)。
+* **影响**：纯前端闭环（含 `dng_validator.py` 潜影温和提亮）解决所有光学拟真与实机交互瑕疵，详细规格见 [`docs/STAGE_2D7_SPEC.md`](./archive/STAGE_2D7_SPEC.md)。
 
 ## ADR-021：Stage 2D-8 / 2D-9 物理防潮柜门锁、统一 120Hz 观片器、物理 `CUT` 空槽与 `PAPER` 光学白边
-* **状态**：Accepted（2026-12-12）
+* **状态**：Accepted（2026-12-12） — _Partially Superseded by ADR-041_
 * **背景**：此前 PIN 锁屏与暗房柜体视觉割裂、Level 2 与 Level 3 弹窗割裂带来额外切层、单帧删除后缺少底片袋物理空槽感，且 Print Box 需要与 `FULL` / `35MM` 并列的光学相纸白边交付选项。
 * **决策**：
   1. 以 `DryCabinetDoorOverlay` 3D 防潮柜门锁替代独立 PIN 锁屏（4 位 PIN 自动触发 880ms 3D 左开柜门物理动画）。
@@ -220,7 +274,7 @@
 * **影响**：交互路径大幅收束，暗房工作流从解锁、挑片、光学调参到晾片导出实现完整物理闭环。
 
 ## ADR-022：Stage 2E AI 暗房阅卷手记盲测路由与 iPhone 实测 7 项核心修复
-* **状态**：Accepted（2026-12-13）
+* **状态**：Accepted（2026-12-13） — _Partially Superseded by ADR-031/032/041_
 * **背景**：全卷 27 款胶卷选卷门槛较高，需要借助多模态 LLM 对整卷联系表与 EXIF 进行客观建议；同时首轮 iPhone 真机联调暴露出并发上传慢、WebKit `<picture>` 换图不重绘、`will-change: transform` 锁死低清纹理、缺失全分辨率 35mm 齿孔合成及旧版暗盒图标问题。
 * **决策**：
   1. **整卷盲测 AI 阅卷手记（`backend/app/services/ai_advisor.py` + Alembic `0004_stage2e_ai_advisor`）**：从本地嵌入式 DNG 预览直接拼装最多 4 张 `1260×840` 3×3 联系表（零 Modal 成本，叠加帧号与拍摄时间角标），使用完全中性、无诱导偏置的提示词经 `gemini-4-hydrogen` → `gemini-3.8-flash` → `deepseek-flash` 容灾生成 3 款推荐与长篇手记并落库缓存；前端 PrintFile 底部常驻 `PRINTER'S NOTE` 机械键，呈现三卡横向吸附牌组、自托管 `KingHwaOldSong` 395 分片 `240gsm` 三折痕棉纸手记与三态一键套用配方（`DEV RECIPE` / `RE-ROLL` / `APPLIED`）。
@@ -228,7 +282,7 @@
 * **影响**：Stage 2E 与首轮真机 QA 全部闭环并上线 `mac-server`；同步识别出 `house_calibration.json` 中 `halation` 与 `PUSH` 颗粒基线、Fuji Pro 400H 相纸反差等问题，转入 Stage 2F 专项标定（见 [`docs/FILM_STOCK_BASELINE_AUDIT.md`](./FILM_STOCK_BASELINE_AUDIT.md)）。
 
 ## ADR-023：Stage 2F 27 款 35mm 物理胶卷标定基线、Print 专属色噪收敛与 24MP 1:1 灯箱检视
-* **状态**：Accepted（2026-12-15）
+* **状态**：Accepted（2026-12-15） — _Partially Superseded by ADR-034/035/037/038/041_
 * **背景**：[`docs/FILM_STOCK_BASELINE_AUDIT.md`](./FILM_STOCK_BASELINE_AUDIT.md) 基线审计与 iPhone 真机实测揭示四项问题：（1）`fujifilm_crystal_archive_typeii` 纸基反差较 `kodak_portra_endura` 陡峭 16%–19%，导致富士 C-41 彩负偏冲；（2）`house_calibration.json` 将 `halation.active` 设为 `false` 会同时关闭真实的 2–9 µm 乳剂散射（MTF），而若全卷直接开启 Pass 2 背反射光晕又会给带 Remjet/强防光晕层的现代专业卷强加假红晕；（3）`negs` 静态 C-41 `grain.toml` 偏细且 `normal` 模式未读取标定颗粒表，加之带 RGB 高频散斑导致 24MP 成片缺少纯正的银盐亮度颗粒；（4）`PrintLightboxModal` 此前双击止于 `2.6×`（在 iPhone 17 的 `402 pt × 3 DPR` 物理屏上仍处于 ~2.1× 降采样），无法在手机上直接看到 24MP 1:1 原生银盐颗粒。
 * **决策**：
   1. **统一 C-41 RA-4 相纸基线**：将 `fuji_pro_400h`、`fuji_superia_xtra_400`、`fuji_c200` 与 `brand_default_papers.fuji` 统一切换至柔和反差的 `kodak_portra_endura`，保持全部 C-41 彩色负片风格统一可控；Vision3 保留 `kodak_2383`，黑白 7 卷使用 `ilford_mgrc_deluxe_grade2`，E-6 反转片维持 `SCAN_FILM`（`glare: false`、`white_correction: true`、`black_correction: false`、`black_level: 0.01`）以复刻观片台高对比高饱和质感。
@@ -239,7 +293,7 @@
 * **影响**：全部 27 款胶卷完成 Modal T4 横向矩阵（Matrix A–G）实测拍板与本地/云端双端固化，`WORKER_VERSION` 升级为 `0.4.0`。
 
 ## ADR-024：Stage 2G Leica M10 `prep.exposure_ev` 入口标定、负片 `print_render.glare` 与纸白修复及过曝清亮透传
-* **状态**：Accepted（2026-12-16）
+* **状态**：Accepted（2026-12-16） — _Partially Superseded by ADR-035/037_
 * **背景**：Stage 2F 上线后首轮用户真实 24MP `Portra 400 (+2/3 EV)` 与 `Provia 100F` 成片对比暴露三项真实物理问题：（1）Leica M10 线性 RAW（`BaselineExposure = 0.0`）天然比 `negs` 中灰基准 `0.184` 低约 `-1.0 EV`，直接输入引擎导致负片未进入过曝甜区、反转片观片台暗部死黑；（2）负片路径漏传 `print_render.glare = {"active": false}`（默认开启 `3%` 观看眩光灰雾）且未开启 `scanner.white_correction = true`，压低白场并导致暖砖与肤色低亮度区呈现发脏暗棕红；（3）`print_exposure_compensation: true` 全额拉回导致 `ISO 320 (+2/3)` / `ISO 200 (+1)` 缺乏实拍过曝冲扫的轻盈清亮感。此外通过 61 帧 Modal T4 横向实验（[`docs/references/STAGE2G_DAYLIGHT_CALIBRATION_H1_TO_H4.md`](./references/STAGE2G_DAYLIGHT_CALIBRATION_H1_TO_H4.md)）验证了 7 款日光卷与 `grain.blur` 物理形态。
 * **决策**：
   1. **Leica M10 原生入口暴露校准（`prep.exposure_ev`）**：在 `modal_worker/pipeline.py` 接入 `negs` 原生 `prep.exposure_ev`（豁免放大机补偿且单曝光 GPU 零开销），在 `house_calibration.json` v`0.9.0-stage2g-daylight-calibrated` 中锁定负片默认 `+0.85 EV`、E-6 反转片默认 `+0.65 EV`（横向对齐 Portra 400 / Portra 160 / Ektar 100 / Vision3 250D / Vision3 50D / Provia 100F / E100）。
@@ -250,7 +304,7 @@
 * **影响**：全部日光彩负与日光 E-6 反转片实现 M10 对齐、零灰雾、清透反差与真实过曝层级，`WORKER_VERSION` 升级至 `0.5.0`。
 
 ## ADR-025：`mac-server` Immich 只读 External Library、原生 `inotify` 实时监听与 `Film Lab` 自动相册工作流
-* **状态**：Accepted（2026-12-16）
+* **状态**：Accepted（2026-12-16） — _Superseded by ADR-042_
 * **背景**：用户希望在 iPhone 提交 24MP 精冲后，能直接在同机运行的 Immich 中自动浏览并集中查阅成片，同时必须严守 `ADR-016` 的只读解耦红线，且不增加老旧 `mac-server`（2C/4T、8GB RAM）的 CPU/IO 负担。
 * **决策**：
   1. **只读 External Library 挂载**：在 `mac-server` 的 `~/immich-server/docker-compose.yml` 为 `immich-server` 添加只读卷 `/home/gusisong/film-lab-data/immich-prints:/usr/src/app/external/film_lab_prints:ro`；在 Immich 中新建外部库 `Film Lab Prints`，排除模式包含系统默认项及 `**/.deleting_*`、`**/.deleting_*/**`（规避 `ADR-016` 删卷临时目录）。
@@ -259,7 +313,7 @@
 * **影响**：彻底打通「iPhone 暗房精冲 → `mac-server` 落盘 EXIF 与硬链接 → Immich 实时入库并自动归入 `Film Lab` 相册」零手工闭环，全程只读且不违背 `PRD §1.1` 与 `ADR-016` 的解耦红线。
 
 ## ADR-026：Stage 2I 暗房提效与试条闭环（单源标定 Prompt、`sha256` DNG 短缓存、整卷曝光复盘、三联试条与 D50 PrintFile 35-6B 联系表导出）
-* **状态**：Accepted（2026-12-18）
+* **状态**：Accepted（2026-12-18） — _Partially Superseded by ADR-041_
 * **背景**：Stage 2H 完成后，实际使用与代码评审暴露五项体验与效率断点：（1）`ai_advisor.py` 的系统提示词硬编码 Stage 2G 标定说明，已与 Stage 2H `house_calibration.json` 漂移；（2）同一张 30MB DNG 在 `DEV` → 调参 `PROOF` → `24M` 精冲期间被重复跨国上传至 Modal Volume；（3）单帧 AI 精修参数推荐在实战中与后台直方图/色调微调耦合不足，反而易误导过曝或偏色；（4）整卷显影前缺少真光谱试样对比，试错成本高；（5）PrintFile 35-6B 整卷联系表无法以真实 D50 透射质感导出存相册。
 * **决策**：
   1. **单源标定摘要驱动 AI 顾问（`ai_advisor.py` + `Dockerfile`）**：构建期将 `modal_worker/profiles/house_calibration.json` 随镜像打包至 `/app/house_calibration.json`，`build_calibration_prompt_summary()` 动态读取版本、相机 `prep.exposure_ev`、各卷相纸配对、光晕白名单与 `EI`/`PUSH` 规则注入 System Prompt（不改动 `modal_worker/`）。
@@ -270,7 +324,7 @@
 * **影响**：聚焦可靠的整卷测光与选片决策、修复竖拍试条与轻量提示动效，并让导出的 PrintFile 35-6B 联系表还原真暗房 D50 灯箱观片质感，同时零修改 `modal_worker/` 且严守全部红线。
 
 ## ADR-027：Stage 2J 真机 9 项缺陷清零、Portal 视口隔离与 120Hz 拟物手记交互（2026-12-19）
-* **状态**：Accepted（2026-12-19）
+* **状态**：Accepted（2026-12-19） — _Partially Superseded by ADR-041_
 * **背景**：iPhone 实机验收暴露多项细节断点：（1）`.workspace-enter` `fill-mode: both` 残留 `transform` 劫持可滚动 24MP 晾片室中的 `position: fixed` 灯箱，导致照片下沉与顶/底栏消失；（2）`PrinterNoteDrawer` 卡组返回同步滑动跳变、左右边卡在 iOS Safari 无法居中、文案偏短、底部 `TEST STRIP`/`RE-ROLL` 尺寸字体不齐、`PRINT LOG` 折叠按钮与展开/收回/卷动缺少物理质感；（3）PrintFile `···` 溢出菜单堆积高频入口，且干燥箱下拉建卷强迫输入 `ROLL LABEL`。
 * **决策**：
   1. **全屏/抽屉 Modal 统一 `createPortal(..., document.body)` + 移除残留 `transform`**：`.workspace-enter` / `.cabinet-enter` 改用 `backwards`；`PrintLightboxModal`、`FilmStripModal`、`PrinterNoteDrawer`、`TestStripModal`、`ContactSheetExportModal` 统一挂载至 `document.body`，并在 24MP 灯箱打开时锁定 `body` 滚动。
@@ -281,7 +335,7 @@
 * **影响**：彻底消除 24MP 灯箱错位与手记切换跳帧，建立统一且符合西德暗房美学的 120Hz 触控节奏；全程零修改 `modal_worker/`。
 
 ## ADR-028：Stage 2K 收藏柜镜头与乳剂年鉴 & PrintFile 联系表直通 Immich 相册封面（2026-12-19）
-* **状态**：Accepted（2026-12-19）
+* **状态**：Accepted（2026-12-19） — _Partially Superseded by ADR-041_
 * **背景**：M10 双定焦日常拍摄产生的 EXIF 数据已完整沉淀在 SQLite `frames` 表中但未形成统计洞察；同时每卷的 35-6B 联系表只能手工存 iOS 相册，无法作为 Immich 自动相册的卷首目录封面。
 * **决策**：
   1. **收藏柜双 Tab 档案年鉴（零库表迁移）**：扩展 `GET /api/v1/stats/archive`（`schemas.py` + `system.py`），在现有乳剂统计中补齐整体与分卷 **Keeper Rate（`24M / TOTAL`）**，并按镜头型号聚合拍摄帧数、出片率、6 档标准光圈直方条（`≤ f/1.4`、`f/2`、`f/2.8`、`f/4`、`f/5.6`、`≥ f/8`）及 Top 3 搭配胶卷；在 `ShadowboxView.tsx` 底部上拉抽屉内通过硬件拨片切换 `EMULSIONS` / `OPTICS`（含 `demoApi.ts` 同步）。
@@ -290,7 +344,7 @@
 
 ## ADR-029：Stage 2L 前端模块化拆分、构建卫生与 iPhone 390×844 Playwright 冒烟守卫（`v1.0.0-rc1`）
 * **状态**：Accepted（2026-12-19）
-* **背景**：进入 `v1.0.0-rc1` 封板前，[darkroom.css](file:///home/gusisong/.gemini/antigravity/worktrees/gss-film-lab/codebase_project_evaluation_ideas/frontend/src/styles/darkroom.css) 已增长至 7,399 行，[RollWorkspacePage.tsx](file:///home/gusisong/.gemini/antigravity/worktrees/gss-film-lab/codebase_project_evaluation_ideas/frontend/src/pages/RollWorkspacePage.tsx) 达 2,255 行，且工作区缺少本地无后端依赖的 iPhone 实机尺寸（`390×844`）端到端回归测试，同时构建上下文缺少根目录 `.dockerignore`。
+* **背景**：进入 `v1.0.0-rc1` 封板前，[darkroom.css](../frontend/src/styles/darkroom.css) 已增长至 7,399 行，[RollWorkspacePage.tsx](../frontend/src/pages/RollWorkspacePage.tsx) 达 2,255 行，且工作区缺少本地无后端依赖的 iPhone 实机尺寸（`390×844`）端到端回归测试，同时构建上下文缺少根目录 `.dockerignore`。
 * **决策**：
   1. **零级联漂移的 CSS 按域拆分**：保持 `darkroom.css` 作为严格保序的 `@import` 清单，无损拆分为 9 个领域样式表（`base.css`、`dry-cabinet.css`、`workspace-printfile.css`、`film-stock-drawer.css`、`loupe-level2.css`、`cabinet-door.css`、`shadowbox-archive.css`、`printer-note.css`、`test-strip-and-export.css`），并通过 SHA-256 逐字节拼接校验一致性。
   2. **`RollWorkspacePage` Hook 与子组件解耦**：抽离导出共享工具 `utils/printExport.ts`、水平手势仲裁 Hook `hooks/useWorkspaceSwipeGestures.ts`、晾片绳物理阻尼 Hook `hooks/useDryingLineSway.ts`，以及 `components/workspace/` 下的 `PrintFileSleeveView.tsx`、`DryingRoomPanel.tsx` 与 `RollDangerModals.tsx`；严格保留全部原有 DOM 结构、ARIA 标签、`data-testid` 与 CSS 类名。
@@ -298,18 +352,18 @@
 * **影响**：为合入 `main` 与后续在另一个 worktree 对齐夜光/黑白卷色彩参数奠定可维护的前端结构与自动化守卫；零修改 `modal_worker/` 且零数据库迁移。
 
 ## ADR-030：统一权威 `RawFiles` 总库、`_Inbox` 自动按 Lightroom 规范归档、全局 `SHA-256` 1:1 去重与时间轴选片
-* **状态**：Accepted（2026-12-19；同日整合修订）
+* **状态**：Accepted（2026-12-19；同日整合修订） — _Note: mobile emergency uploads retired by ADR-041_
 * **背景**：独立中转仓 `vault` 与原有 Lightroom 历史库 `~/RawFiles`（已接入 `immich_safeguard.sh` 每日 SanDisk SSD 备份）并存会导致备份范围割裂与重复文件隐患；且手机应急上传若不回写权威总库，易产生“同一张照片不同文件名重复识别”。
 * **决策**：
   1. **单一权威总库与自动按 `YYYY/YYYY-MM-DD/` 归档**：废弃独立 `~/film-lab-data/vault/`，将 `~/RawFiles` 以 `/raw_library:rw` 挂载进容器。SFTP 与 SMB 统一投递至 `~/RawFiles/_Inbox/`（Immich `RawFiles` 外部库追加 `**/_Inbox/**` 与 `**/_Inbox` 排除规则）。后台 60s 低功耗巡检与前端刷新时触发 `raw_library.py`：仅处理稳定超过 `15s` 的文件，以纯 Python `seek()` 读 EXIF 机身当地日期，同盘原子移入 `Image/YYYY/YYYY-MM-DD/`（与 Lightroom 规范 100% 一致，全量享 SanDisk 每日冷备）。
   2. **Alembic `0005_raw_library_index` 与全局 `SHA-256` 1:1 去重**：新增持久化索引表 `raw_library_assets`。归档时按内容 `SHA-256` 全局查重（对同字节大小历史文件惰性补算哈希）——重复件自动清理、撞名不同内容自动追加 `_<sha8>` 防覆盖；手机端应急直传完成时自动拷贝归档进 `Image/YYYY/YYYY-MM-DD/` 并入索引。
   3. **前端严格只读与时间轴直达**：移除 `LoadSourceSheet`、`NEW DIR`/`MANAGE`/`DELETE` 写删接口与 UI；点击空卷中央拟物 `+` 机械键 / 空槽 `+` 直达 `RAW LIBRARY`（默认 `TIMELINE` 按拍摄日期倒序零缝隙吸顶、`ALL`/`NEW` 过滤、横向多相机筛选条、`YY.MM.DD` 年月日速跳胶囊精确贴顶、`DAY ALL`/折叠，并保留 `FOLDERS` 目录树与 Portal 1200px 检焦灯箱）。同卷内严格按 `SHA-256` 禁重（`IN ROLL`）；跨卷标 `LOADED`（`NEW` 隐藏、`ALL` 允许重选另一款胶卷冲扫）。
   4. **低调拟物手机上传微键与空卷加载按钮精修**：移除全新空 6×6 底片袋右下角的手机上传按钮，统一收敛在 `RAW LIBRARY` 顶栏保留无文字的黑铬拉丝金属图标微键（`IconDeviceUpload`）；空卷中央加载键升级为无文字的 `62×62px` 阳极氧化暗铬拟物圆键（`+`）。
-  5. **多相机 EXIF 零解码对齐与 1200px 检焦灯箱重构**：在 `dng_validator.py` 补齐 Fujifilm `.RAF` 内嵌 JPEG `APP1 Exif` 纯 `seek()` 解析（提取完整 `FUJIFILM X100V`、`DateTimeOriginal`/`DateTimeDigitized`/`DateTime` 与 `Orientation`）；为 `VaultFileEntry` 增加 `camera_label` 归一化短机型名。放大预览灯箱改为两行紧凑顶栏（格式微标上移至文件名旁、修正 `HH:MM` 冒号分隔符、最大化预览面积），支持 `1:1` 横向跟手滑切（`rAF` + `translate3d` + `tanh` 边缘阻尼）、方向滑入动效与相邻帧预加载；底栏统一为三颗 `42px` 等高黑铬拟物按键（`<` / 空心方框 `□` → 香槟金 `☑` / `>`，不可选态居中内凹锁定框/锁图标）配合常驻超薄装卷计数眉栏（`0 SEL` 暗灰、`≥1 SEL` 主色、超卷琥珀 `· +N ROLL(S)`）。跨界面的 `RAW LIBRARY` 视觉语言复用沉淀于 [`docs/ROADMAP_DESIGN_SYSTEM.md`](./ROADMAP_DESIGN_SYSTEM.md)。
+  5. **多相机 EXIF 零解码对齐与 1200px 检焦灯箱重构**：在 `dng_validator.py` 补齐 Fujifilm `.RAF` 内嵌 JPEG `APP1 Exif` 纯 `seek()` 解析（提取完整 `FUJIFILM X100V`、`DateTimeOriginal`/`DateTimeDigitized`/`DateTime` 与 `Orientation`）；为 `VaultFileEntry` 增加 `camera_label` 归一化短机型名。放大预览灯箱改为两行紧凑顶栏（格式微标上移至文件名旁、修正 `HH:MM` 冒号分隔符、最大化预览面积），支持 `1:1` 横向跟手滑切（`rAF` + `translate3d` + `tanh` 边缘阻尼）、方向滑入动效与相邻帧预加载；底栏统一为三颗 `42px` 等高黑铬拟物按键（`<` / 空心方框 `□` → 香槟金 `☑` / `>`，不可选态居中内凹锁定框/锁图标）配合常驻超薄装卷计数眉栏（`0 SEL` 暗灰、`≥1 SEL` 主色、超卷琥珀 `· +N ROLL(S)`）。跨界面的 `RAW LIBRARY` 视觉语言复用沉淀于 [`docs/ROADMAP_DESIGN_SYSTEM.md`](./ROADMAP.md)。
 * **影响**：彻底实现全机唯一权威母带库、零范围差异、1:1 内容级去重与 Lightroom/Immich/SFTP/SMB 无缝协同；零新增常驻容器、零修改 `modal_worker/`。
 
 ## ADR-031：AI 阅卷路由升级（Helium → Hydrogen → 3.8 Flash）、彻底移除 DeepSeek、iPhone 首屏免滚动与瞬态重试日志加固
-* **状态**：Accepted（2026-12-19）
+* **状态**：Accepted（2026-12-19） — _Partially Superseded by ADR-032_
 * **背景**：实测反馈暴露三项问题：（1）`PRINTER'S NOTE` 推荐卡双语点评在 iPhone 17 上超出首屏高度需上下滑动；（2）线上频繁触发 Gemini 失败并降级 DeepSeek。经排查 `mac-server` 日志、`verge-mihomo` 代理记录与容器内对照探测确认：代理通路本身正常（`GET /models` `0.48s`、`gemini-2.5-flash` `1.05s`），根因在于 Google 新模型高峰期瞬态 `503 UNAVAILABLE`、长思考静默期（~46–65s）经 `AI[台湾 08]` 代理节点触发 `RemoteProtocolError` 断连，以及后端静默吞异常无日志、无瞬态重试且 `mac-server/.env` 使用了未生效的旧变量名 `GEMINI_PRIMARY_MODEL`/`GEMINI_SECONDARY_MODEL`；（3）全仓库虽无前端思维链投射逻辑，但后端未显式传递 `includeThoughts: false` 且未过滤 `thought` 分片。
 * **决策**：
   1. **移除 DeepSeek 兜底与清理密钥**：从 `config.py`、`ai_advisor.py`、`scripts/test_ai_advisor.py`、`.env.example` 及本机 / `mac-server` `.env` 彻底移除 DeepSeek 逻辑与 `DEEPSEEK_*` 密钥。
@@ -391,7 +445,7 @@
 * **影响**：`house_calibration.json` 升级至 `0.15.0-stage2r-tungsten-calibrated`，`WORKER_VERSION = 0.11.0`；完整保留 `ADR-037` `AUTO METER` 与零放印提亮规则，其余 24 款胶卷参数零改动；同步部署 `modal_worker` 与 `mac-server` 后端容器。
 
 ## ADR-039：分装电影卷回收暗盒开盲盒彩蛋（Peel-to-Reveal）与原壳图鉴收藏
-* **状态**：Accepted（2026-12-25）
+* **状态**：Accepted（2026-12-25） — _Note: peel geometry recalibrated by ADR-040_
 * **背景**：散装分装的 35mm 电影卷与航空卷（`Vision3 50D/200T/250D/500T`、`Double-X 5222`、`Aerocolor IV 2460`）现实中常灌装于回收商业暗盒外贴分装标；冲洗后撕除贴纸露出干净原暗盒具有极强的开盲盒收藏感。
 * **决策**：
   1. **零渲染计费、零残胶与动态限定壳池**：新增 Alembic `0009_cinema_donor_shells`（`rolls.donor_shell_*` 与无级联外键的永久收藏表 `shell_collection_records`）。预注册 **40 枚原壳图鉴**（复用现有 `19` 枚非分装商业暗盒 + `21` 枚限定绝版/经典暗盒，清单见 `docs/DONOR_SHELL_CATALOG_SPEC.md` 与 `scripts/specs/donor_shells.json`）。`discover_available_shell_ids()` 仅激活磁盘上已存在归一化文件的限定壳，确保未入库前零裂图、入库后零改代码自动激活。
@@ -428,7 +482,7 @@
 
 ### ADR-042：Immich v3.3.6 展墙深度联动（防抖扫库与退版清理、多版本自动堆叠、层级标签与受控暗房注记）
 * **日期**：2026-12-26
-* **状态**：已接受（已实现）
+* **状态**：已接受（已实现） — _Note: E-6 process tag bug fixed by ADR-045_
 * **背景**：经对 `mac-server` 线上 `immich_server:v3.3.6` 源码与数据库元数据实测，发现三大痛点：（1）新成片/装裱版落盘依赖外部库 `inotify` 或 6h 定时扫描，观片器直跳存在等待，且取消装裱/删帧/删卷后共享相册可能残留离线卡片；（2）同一帧同时开启 `PAPER` / `35MM` 装裱版后，本人时间轴出现 2~3 张并排刷屏；（3）仅靠 `ImageDescription` 无法在 Immich 侧边栏跨卷按胶片/工艺聚合浏览。用户同时明确当前不将 Immich 暴露至公网，因此暂不纳入外部免登录分享链接（原方案 #7）。
 * **决策**：
   1. **精确 15 项最小权限模型（零删库/删图风险）**：基于 `v3.3.6` 服务层校验实测，锁定最小权限集合：`asset.read`、`asset.update`、`asset.share`、`album.read`、`albumAsset.create`、`albumAsset.delete`、`library.read`、`library.update`、`stack.create`、`stack.read`、`stack.update`、`stack.delete`、`tag.create`、`tag.read`、`tag.asset`。所有写操作均位于 `ImmichSyncService` 异步后台队列中，遇 `403` 或网络抖动温和降级，绝不阻塞暗房主链路。
@@ -438,3 +492,43 @@
   5. **诊断与历史回填接口**：新增 `GET /api/v1/system/immich-status`（实时检测连通性与 15 项权限完备度）及 `POST /api/v1/system/immich-backfill`（幂等回填历史成片），并在 `LabStatusPage` 提供紧凑运维卡片（符合 `ADR-003`）。暗房主界面零额外角标或按钮污染。
   6. **实测补丁（`film_lab_prints` 可写挂载与 `.xmp` 伴随文件生命周期）**：线上实测发现 Immich `v3.3.6` 每次通过 API 修改标签或描述后都会无条件触发 `SidecarWrite` 写入 `<file>.jpg.xmp`，原 `:ro` 挂载会导致写入失败并触发 `unlockProperties` 回滚清空标签与描述（无关闭开关）。因此仅将 `~/immich-server/docker-compose.yml` 中的 `film_lab_prints` 挂载放开为可写（`RawFiles` 仍保持严格 `:ro`），并在 `storage.py` 中对同底片重印保留匹配的 `.jpg.xmp`，对换卷/退版/删帧联动清理对应 `.jpg.xmp` 防止孤儿残留。
 * **影响**：无数据库迁移、零修改 `modal_worker/`；`mac-server` 升级 API Key 权限并配置 `IMMICH_LIBRARY_ID` 后即可自动生效并执行历史 156 张成片回填。
+
+---
+
+### ADR-043：`FilmStockDrawer` 3D 暗盒标本托盘重构与新增 `Fujichrome Velvia 100` / `CineStill 50D`
+* **日期**：2026-12-26（对应 Commit `3855b12` / `6ecde1e`）
+* **状态**：Accepted（Active）
+* **背景**：原 2D `film-tabs/` 机背方块标墙无法直观展示新版暗盒质感与物理比例，且用户希望补齐两款高频实拍胶卷：`Fujichrome Velvia 100`（E-6）与 `CineStill 50D`（C-41 去碳层电影日光卷）。
+* **决策**：
+  1. **`FilmStockDrawer` 重构为 3D 暗盒标本托盘**：直接复用现役 `660×840` / `160×204` 暗盒 RGBA 资产呈现立体陈列托盘，**正式退役 `frontend/public/film-tabs/` 与 `scripts/generate_film_tabs.py`**（由 `ADR-045` 完成文件清理）。
+  2. **在编胶卷由 27 款扩充至 29 + 1 款**：新增 `fuji_velvia_100`（E-6 第 4 款，上游 `fujifilm_velvia_100`，并联动成为第 20 枚现役复用原壳）与 `cinestill_50d`（CINE 第 7 款，上游 `kodak_vision3_50d`，配 `kodak_portra_endura` 与红晕白名单）。
+  3. **版本推进**：`house_calibration.json` 升至 **`0.16.0-velvia100-cinestill50d`**，`WORKER_VERSION` 升至 **`0.12.0`**。
+* **影响**：`modal_worker`、`backend`、`frontend` 与 35mm 边框资产同步扩充至 29 款，选卷台视觉与干燥箱暗盒语言完全统一。
+
+---
+
+### ADR-044：120Hz WAAPI 速度继承弹簧物理引擎、零重排滚动与 24MP 3 槽连续轮播
+* **日期**：2026-12-25 – 2026-12-26（对应 Commit `cd55b93` / `f9a1c79` / `0f67882` / `52fd9e7`）
+* **状态**：Accepted（Active）
+* **背景**：此前手势切层与 24MP 轮播在高速甩动和相邻预览帧挂载时偶发速度断层、闪帧或轻微布局重排。
+* **决策**：
+  1. **120Hz WAAPI 速度继承弹簧与零重排滚动**：统一由 `frontend/src/utils/motionPhysics.ts` 驱动基于手势末速度的 WAAPI 弹簧动效与光学落焦过渡，严格避免滚动/手势帧内触发 layout thrash 或 React `setState`。
+  2. **24MP 3 槽连续轮播与持久 `L0/L1` 底图**：观片器与内嵌 1:1 监看层保持前/中/后 3 槽位连续挂载，`L0/L1` 低清底图在 peek 滑动槽位常驻不卸载，彻底消除滑动切图黑闪与白闪。
+* **影响**：iPhone 高刷屏下干燥箱、观片器与 24MP 1:1 监看层实现全程丝滑无闪切换。
+
+---
+
+### ADR-045：顶层设计阶段性对齐——`shared/` SSOT、5 层正交文档、Service 收口与退役残留清理
+* **日期**：2026-12-26
+* **状态**：Accepted（Active）
+* **背景**：多轮高频迭代后全面审查发现：29 款胶卷元数据在全仓手抄 10 处、40 枚盲盒壳双份手抄 1,810 行、同步与异步 `test-strip` 重复实现引发 `auto_exposure` 漂移、`immich_sync.py` 错写 `category == "slide"` 导致 4 款 E-6 反转片被静默错标为 `C-41`、`getStockMeta()` 默认回退下标漂移至 `fuji_velvia_100`；同时 `ADR-041` 退役功能在文档、后端空跑 GC、死 CSS 与历史静态资产中残留严重，多份文档口径冲突。
+* **决策**：
+  1. **建立 `shared/` 单一事实来源（SSOT）**：新增 `shared/stock_catalog.json`（29 款，含权威 `process_group`、`upstream_name`、`drawer_group`、`is_tungsten`、`is_respooled`）与 `shared/donor_shells_catalog.json`（40 枚原壳），由 `modal_worker`、`backend`（含 `Dockerfile` / `modal_worker/app.py` 打包）、`frontend`（Vite 直接 import）与 `FilmStockDrawer` 统一派生；新增 `scripts/validate_catalog_sync.py` 守卫 8 处一致性。
+  2. **修复 3 处 P0 实锤 Bug**：
+     * `immich_sync.py::stock_process_label` 改读 `stock_meta.process_group`，并在同步/回填时主动解绑冲突旧 `FilmLab/Process/*` 标签；
+     * `frontend/src/types/api.ts::getStockMeta()` 改用显式 `DEFAULT_STOCK_META`（`kodak_portra_160`）替代魔法下标 `STOCK_CATALOG[3]`；
+     * 抽离共享 `backend/app/services/test_strip.py`，同步路由与 `BackgroundJobManager` 共用 `plan_test_strip()`（强制透传 `roll.auto_exposure`）。
+  3. **后端解耦与死残留清理**：新增 `backend/app/deps.py`、`vault_import.py`（`natural_sort_key`），`RenderQueue` 暴露公开 `render_slot()` / `border_slot()`，统一 `storage.collect_active_immich_filenames()`、`dng_validator` 单套 `BinaryIO` TIFF 解析器 + `estimate_as_shot_kelvin_from_file()` 与 `immich_client.build_external_asset_path()`；保留 `upload_sessions` 历史表（遵 `ADR-009`）但停止启动建 `tmp_uploads/` 与每小时空跑 `cleanup_orphan_uploads`；删除 `frontend/public/film-tabs/`、`generate_film_tabs.py`、8 个未用 `rangefinder`/`loupe` PWA 图标、`LabStatusPage` 历史图标预览与 `base.css` 487 行确认零引用死 CSS，重命名 `test-strip-and-bracket.css`。
+  4. **5 层正交文档体系重构**：确立 `agent.md`（手册）→ `docs/PRD.md`（现行唯一规格/契约）→ `docs/DECISIONS.md`（不可变历史账本 + 状态索引）→ 专题活文档（含新建 `docs/ROADMAP.md` 承接 Stage 3A 前端大组件拆解蓝图）→ `docs/archive/`（只读归档 `SESSION_HANDOFF_STAGE2E`、`STAGE_2D7_SPEC`、`NEW_CANISTERS_REF_2020_PLUS`）。
+  5. **产品控制口径与 Git 纪律对齐**：顶层文档收敛为「4 项前端物理决策（胶卷 / EI / PUSH / EV）+ 卷级 `AUTO METER`」，将 `BPM`/`WB` 明确为引擎底层保留兼容能力；Git 统一为「验证后本地 Conventional Commits 提交，未经用户明确确认不自动 `git push`」。
+* **影响**：彻底消除 SSOT 漂移与静默错标 Bug，`donor_shells.py` 减至 389 行、`donorShells.ts` 减至 151 行、`base.css` 减 487 行，文档体系与现行代码 100% 对齐。

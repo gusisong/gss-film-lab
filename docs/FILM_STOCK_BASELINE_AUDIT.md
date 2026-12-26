@@ -1,13 +1,24 @@
-# GSS Film Lab — 27 款在编胶卷物理基线审计、官方手册交叉检验与 Stage 2F 标定基准
+# GSS Film Lab — 在编胶卷物理基线审计与标定归档（现行 **29 款** · `v0.16.0`）
 
-> **文档性质**：本项目胶片渲染基线核心技术资产（Stage 2F 及后续所有乳剂/相纸/颗粒/光晕标定的唯一基准）。  
-> **上游锁定版本**：`noahhaasis/negs` commit `91bf26d8420ce77f8a6cd957af82519fdc088b91`（含上游 `spektrafilm` experimental `28bf883` 与 `fotufilm-engine` `96623ba`）。  
-> **机器可读快照**：[`docs/references/negs_91bf26d8_baseline_snapshot.json`](./references/negs_91bf26d8_baseline_snapshot.json)（完整记录 27 款胶卷与 11 款相纸的实测密度斜率、Dmax、颗粒、DIR 偶联剂、中性滤镜与历史差异）。  
-> **审计日期**：2026-12-13
+> **现行生效基线（SSOT）**：**`house_calibration.json = 0.16.0-velvia100-cinestill50d`** · **`WORKER_VERSION = 0.12.0`** · **`shared/stock_catalog.json`（29 + 1 款）**。
+> **阅读提示**：以下 **§0 现行速查**反映当前生产真实参数；**§1–§14** 为从 Stage 2F 27 款起始审计到 Stage 2R 的完整不可变标定历史记录。
+> **上游锁定版本**：`noahhaasis/negs` commit `91bf26d8420ce77f8a6cd957af82519fdc088b91`（快照见 [`references/negs_91bf26d8_baseline_snapshot.json`](./references/negs_91bf26d8_baseline_snapshot.json)）。
 
 ---
 
-## 1. 上游依赖锁定与 27 款胶卷数据血统
+## 0. 现行 29 款生效参数速查（`v0.16.0`）
+
+* **入口曝光与 `EI` 规则（`ADR-037` / `ADR-038`）**：
+  * `AUTO METER = ON`（新卷默认）：全 29 卷统一 `ae_prep_exposure_ev = +0.45 EV`，跳过分卷 offset；
+  * `AUTO METER = OFF`（历史旧卷）：负片 `+0.85 EV`（富士 C-41 `+1.00 EV`，`500T/200T` `+1.10 EV`），E-6 `+0.95 EV`；
+  * 全局 `exposure_rating_print_lift_ev = 0.0`（纯暗部趾部/肩部高光柔压）。
+* **白平衡分治（`ADR-038`）**：仅 `cinestill_800t`、`kodak_vision3_500t`、`kodak_vision3_200t` 默认 `2850K tungsten`，其余 26 卷维持 `as_shot`。
+* **相纸配对**：E-6（4 卷）`SCAN_FILM`；富士 C-41（3 卷）`fujifilm_crystal_archive_typeii`；`Vision3 50D / 250D` `kodak_2383`；其余 C-41、`CineStill 50D/400D/800T`、`Vision3 200T/500T` 统一 `kodak_portra_endura`（三款 T 卷开启 `black_correction=true`）；B&W（7 卷）`ilford_mgrc_deluxe_grade2`。
+* **颗粒、散射与光晕**：全局 `scatter_amount = 0.30`、`grain.blur = 0.89`、`mult_usm_amount = 1.5`、`scanner.unsharp_mask = [0.7, 0.45]`；背反射光晕白名单：`cinestill_50d / 400d / 800t`、`harman_phoenix_200`、`kodak_aerocolor_iv_2460`（`800T` 采用 `red_rich` 纯红光晕）；`print` `CNR = 65.0` 仅对非对称电影卷开启，其余 22 卷 `0.0`（`contact` 全系 `0.0`）。
+
+---
+
+## 1. 上游依赖锁定与 27 款起始胶卷数据血统
 
 `gss-film-lab` 在编共计 **27 款胶卷**（E-6 反转片 3 款 + C-41 彩负 11 款 + 电影/去碳层电影卷 6 款 + 黑白银盐 7 款），底层全部调用 `noahhaasis/negs`（Rust 重写的物理光谱渲染管线 `spektrafilm-cli`）。经逐一核查 `data/profiles/*.json` 的 `metadata` 与 `data/CHANGELOG.txt`，27 款胶卷的真实数据来源分为三类：
 
@@ -291,3 +302,11 @@
   4. **`500T / 200T` 曝光与乘法反差（兼容 `ADR-037`）**：`AE=OFF` 下 `stock_prep_exposure_offsets_ev = 0.25`（总 `1.10 EV`），`AE=ON` 下统一 `ae_prep_exposure_ev = 0.45 EV`（跳过偏移防过曝）；新增 `stock_base_gamma_factors = 1.15`（与 `push_1 / push_2` 相乘：`1.15 / 1.3225 / 1.495`）；`800T` 维持 `prep = 0.85 EV`（`AE=OFF`）与 `base_gamma = 1.0`。
   5. **AI 选卷提示同步**：`ai_advisor.py` 动态注入 `Tungsten WB (2850K)` 说明，避免向包含多张傍晚/白天帧的混合卷推荐 `T` 卷。
 * **锁定配置版本**：`house_calibration.json` `0.15.0-stage2r-tungsten-calibrated` · `WORKER_VERSION = 0.11.0`。
+
+---
+
+## 15. Stage 2S 新增胶卷（`fuji_velvia_100` & `cinestill_50d`，`ADR-043`，2026-12-26）
+
+* **`fuji_velvia_100`（E-6 · 第 4 款反转片）**：上游 `fujifilm_velvia_100`，遵循 `SCAN_FILM` D50 灯箱与 `+0.95 EV`（AE=OFF）/ `+0.45 EV`（AE=ON）统一基线；同步作为第 20 枚现役复用原壳激活。
+* **`cinestill_50d`（CINE / C-41 · 第 7 款电影/去碳层卷）**：上游 `kodak_vision3_50d`，配对 `kodak_portra_endura`、`as_shot` 日光 WB，并加入背反射红光晕白名单（无 Remjet 碳层）。
+* **锁定配置版本**：`house_calibration.json` **`0.16.0-velvia100-cinestill50d`** · `WORKER_VERSION = 0.12.0`（SSOT 注册于 `shared/stock_catalog.json`）。

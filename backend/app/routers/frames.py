@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import json
 import re
 import shutil
@@ -12,12 +11,12 @@ from typing import Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from PIL import Image
 from sqlalchemy.orm import Session
 
 from app.auth import get_settings, require_auth
 from app.config import Settings
 from app.db import get_db
+from app.deps import get_immich_sync, get_job_manager, get_render_queue
 from app.models import Frame, Roll
 from app.schemas import (
     BackgroundJobRecord,
@@ -32,10 +31,9 @@ from app.schemas import (
     SelectionPatchRequest,
     TestStripRequest,
     TestStripResponse,
-    TestStripVariantResult,
 )
 from app.serializers import serialize_frame
-from app.services.background_jobs import BackgroundJobManager, test_strip_variant_key
+from app.services.background_jobs import test_strip_variant_key
 from app.services.border import (
     ensure_paper_border,
     resolve_border_35mm_assets_dir,
@@ -44,11 +42,11 @@ from app.services.border import (
 )
 from app.services.dng_validator import generate_thumb_jpeg
 from app.services.immich_client import ImmichLinkResolver
-from app.services.immich_sync import ImmichSyncService
-from app.services.ledger import estimate_job_cost_usd, record_ledger_entry, set_queue_halted
+from app.services.ledger import set_queue_halted
 from app.services.render_provider import RenderAuthError
-from app.services.render_queue import RenderQueue, ensure_frame_baseline_before_mutation
+from app.services.render_queue import ensure_frame_baseline_before_mutation
 from app.services.storage import (
+    collect_active_immich_filenames,
     expected_immich_filename,
     remove_immich_edition_hardlink,
     remove_immich_print_hardlink,
@@ -65,12 +63,9 @@ router = APIRouter(
 )
 
 
-def _get_queue(request: Request) -> RenderQueue:
-    return request.app.state.render_queue
-
-
-def _get_job_manager(request: Request) -> BackgroundJobManager:
-    return request.app.state.job_manager
+_get_queue = get_render_queue
+_get_job_manager = get_job_manager
+_get_immich_sync = get_immich_sync
 
 
 def _get_immich_resolver(request: Request) -> ImmichLinkResolver:
@@ -79,10 +74,6 @@ def _get_immich_resolver(request: Request) -> ImmichLinkResolver:
         resolver = ImmichLinkResolver()
         request.app.state.immich_resolver = resolver
     return resolver
-
-
-def _get_immich_sync(request: Request) -> ImmichSyncService | None:
-    return getattr(request.app.state, "immich_sync", None)
 
 
 def _get_frame_or_404(db: Session, frame_id: str) -> Frame:
@@ -427,53 +418,34 @@ async def render_frame_test_strip(
     queue = _get_queue(request)
     queue.ensure_dispatch_allowed(db)
 
+    from app.services.test_strip import (
+        persist_test_strip_results,
+        plan_test_strip,
+        render_missing_strip_variants,
+    )
+
     base_params = DarkroomParams.model_validate(json.loads(frame.params_json))
-    strip_dir = settings.rolls_dir / roll.slug / "test_strips" / frame.id
     frame_id_val = frame.id
     frame_number_val = frame.frame_number
     frame_sha256 = frame.sha256
 
-    seen_keys: set[str] = set()
-    plan: list[tuple[str, DarkroomParams, str, Path, bool]] = []
-    for item in payload.items:
-        norm = base_params.model_copy(
-            update={
-                "stock": item.stock,
-                "exposure_rating": item.exposure_rating,
-                "process_mode": item.process_mode,
-            }
-        ).normalized()
-        vkey = test_strip_variant_key(norm)
-        if vkey in seen_keys:
-            continue
-        seen_keys.add(vkey)
-        out_path = strip_dir / f"{vkey}.jpg"
-        is_cached = out_path.is_file() and out_path.stat().st_size > 0
-        plan.append((item.tier, norm, vkey, out_path, is_cached))
-
+    plan = plan_test_strip(
+        settings=settings,
+        roll=roll,
+        frame=frame,
+        base_params=base_params,
+        items=list(payload.items),
+    )
     missing = [entry for entry in plan if not entry[4]]
     rendered_results: dict[str, tuple[str, object]] = {}
 
     if missing:
-        sem = queue._semaphore or asyncio.Semaphore(max(1, settings.modal_max_concurrency))
-
-        async def _render_variant(
-            norm_params: DarkroomParams, vkey: str
-        ) -> tuple[str, str, object]:
-            job_id = f"strip-{uuid4().hex[:10]}"
-            async with sem:
-                res = await queue.provider.render(
-                    job_id=job_id,
-                    dng_path=raw_path,
-                    params=norm_params,
-                    output_mode="contact",
-                    dng_sha256=frame_sha256,
-                )
-            return vkey, job_id, res
-
         try:
-            outcomes = await asyncio.gather(
-                *[_render_variant(entry[1], entry[2]) for entry in missing]
+            rendered_results = await render_missing_strip_variants(
+                render_queue=queue,
+                raw_path=raw_path,
+                frame_sha256=frame_sha256,
+                missing=missing,
             )
         except RenderAuthError as exc:
             set_queue_halted(db, str(exc))
@@ -487,76 +459,16 @@ async def render_frame_test_strip(
                 detail=f"Test strip render failed: {exc}",
             ) from exc
 
-        for vkey, job_id, res in outcomes:
-            rendered_results[vkey] = (job_id, res)
-
-    batch_size = max(1, len(missing))
-    variants: list[TestStripVariantResult] = []
-    out_w, out_h = 1200, 800
-
-    for tier, norm, vkey, out_path, is_cached in plan:
-        compute_s = 0.0
-        if not is_cached:
-            job_id, res_obj = rendered_results[vkey]
-            # Write rendered JPEG atomically off event loop
-            def _write_strip_file(dest: Path = out_path, data: bytes = res_obj.jpeg_bytes) -> None:  # type: ignore[attr-defined]
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                tmp = dest.with_name(f".tmp_{dest.name}")
-                tmp.write_bytes(data)
-                tmp.replace(dest)
-
-            await asyncio.to_thread(_write_strip_file)
-            out_w = int(getattr(res_obj, "width", 1200)) or 1200
-            out_h = int(getattr(res_obj, "height", 800)) or 800
-            raw_compute_s = float(getattr(res_obj, "compute_seconds", 0.0))
-            compute_s = round(raw_compute_s, 3)
-            hw = str(getattr(res_obj, "hardware_profile", "gpu_t4_cuda"))
-            cold_s = float(getattr(res_obj, "cold_start_seconds", 0.0))
-            est_cost = estimate_job_cost_usd(
-                hw,
-                compute_seconds=raw_compute_s,
-                cold_start_seconds=cold_s,
-                scaledown_seconds=float(settings.modal_scaledown_window_seconds),
-                batch_size=batch_size,
-            )
-            record_ledger_entry(
-                db,
-                job_id=job_id,
-                frame_id=frame_id_val,
-                output_mode="contact",
-                hardware_profile=hw,
-                compute_seconds=raw_compute_s,
-                cold_start_seconds=cold_s,
-                estimated_cost_usd=est_cost,
-            )
-        else:
-            def _read_dims(path: Path = out_path) -> tuple[int, int]:
-                with Image.open(path) as im:
-                    return im.size
-
-            with contextlib.suppress(Exception):
-                out_w, out_h = await asyncio.to_thread(_read_dims)
-
-        variants.append(
-            TestStripVariantResult(
-                tier=tier,
-                stock=norm.stock,
-                exposure_rating=norm.exposure_rating,
-                process_mode=norm.process_mode,
-                variant_key=vkey,
-                image_url=f"/api/v1/frames/{frame_id_val}/test-strip/{vkey}",
-                cached=is_cached,
-                compute_seconds=compute_s,
-            )
-        )
-
-    return TestStripResponse(
+    output = await persist_test_strip_results(
+        db=db,
+        settings=settings,
         frame_id=frame_id_val,
         frame_number=frame_number_val,
-        width=out_w,
-        height=out_h,
-        variants=variants,
+        plan=plan,
+        rendered_results=rendered_results,
+        missing_count=len(missing),
     )
+    return output.response
 
 
 @router.get("/{frame_id}/test-strip/{variant_key}")
@@ -786,11 +698,10 @@ async def update_frame_immich_edition(
 
     queue = _get_queue(request)
     resolver = _get_immich_resolver(request)
-    sem = queue._border_semaphore or asyncio.Semaphore(1)
     edition = payload.edition
     immich_filename = expected_immich_filename(frame, edition)
 
-    async with sem:
+    async with queue.border_slot():
         if payload.enabled:
             if edition == "paper":
                 paper_path, status_tag = await asyncio.to_thread(
@@ -877,15 +788,11 @@ async def update_frame_immich_edition(
             immich_sync.schedule_frame_sync(frame.id)
         elif immich_filename:
             remaining_master = expected_immich_filename(frame, "none")
-            remaining_editions: list[str] = []
-            if frame.immich_paper_enabled:
-                p_name = expected_immich_filename(frame, "paper")
-                if p_name:
-                    remaining_editions.append(p_name)
-            if frame.immich_35mm_enabled:
-                b_name = expected_immich_filename(frame, "35mm")
-                if b_name:
-                    remaining_editions.append(b_name)
+            remaining_editions = [
+                name
+                for name in collect_active_immich_filenames(frame)
+                if name != remaining_master
+            ]
             immich_sync.schedule_edition_removal(
                 roll.slug,
                 [immich_filename],

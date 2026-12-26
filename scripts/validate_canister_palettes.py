@@ -109,20 +109,20 @@ class CanisterPalettesDocument(BaseModel):
 
         from modal_worker.schema import STOCK_CATALOG as WORKER_CATALOG
 
-        expected_27 = set(BACKEND_CATALOG.keys())
-        worker_27 = set(WORKER_CATALOG.keys())
-        if expected_27 != worker_27:
+        expected_stocks = set(BACKEND_CATALOG.keys())
+        worker_stocks = set(WORKER_CATALOG.keys())
+        if expected_stocks != worker_stocks:
             raise ValueError(
-                f"Backend and modal_worker STOCK_CATALOG mismatch: {expected_27 ^ worker_27}"
+                f"Backend and modal_worker STOCK_CATALOG mismatch: {expected_stocks ^ worker_stocks}"
             )
 
-        expected_28 = expected_27 | {"unexposed_black"}
-        actual_28 = set(ids)
-        if actual_28 != expected_28:
-            missing = sorted(expected_28 - actual_28)
-            extra = sorted(actual_28 - expected_28)
+        expected_canisters = expected_stocks | {"unexposed_black"}
+        actual_canisters = set(ids)
+        if actual_canisters != expected_canisters:
+            missing = sorted(expected_canisters - actual_canisters)
+            extra = sorted(actual_canisters - expected_canisters)
             raise ValueError(
-                f"canister_palettes.json must match {len(expected_27)} stocks + unexposed_black; missing={missing}, extra={extra}"
+                f"canister_palettes.json must match {len(expected_stocks)} stocks + unexposed_black; missing={missing}, extra={extra}"
             )
 
         for entry in self.stocks:

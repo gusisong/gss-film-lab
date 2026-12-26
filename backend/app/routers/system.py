@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.auth import get_settings, require_auth
 from app.config import Settings
 from app.db import get_db
+from app.deps import get_immich_sync, get_render_queue
 from app.models import Roll, ShellCollectionRecord
 from app.schemas import (
     STOCK_CATALOG,
@@ -30,7 +31,6 @@ from app.schemas import (
 )
 from app.serializers import parse_exif_datetime, serialize_donor_shell_meta, to_utc_iso_z
 from app.services.donor_shells import DONOR_SHELL_CATALOG, discover_available_shell_ids
-from app.services.immich_client import ImmichLinkResolver
 from app.services.immich_sync import ImmichSyncService
 from app.services.ledger import (
     calibrate_ledger,
@@ -38,28 +38,17 @@ from app.services.ledger import (
     record_probe_result,
     unlock_circuit_breaker,
 )
-from app.services.render_queue import RenderQueue
 from app.services.storage import get_storage_status
 
 router = APIRouter(prefix="/api/v1", tags=["system"])
 
 
-def _get_queue(request: Request) -> RenderQueue:
-    return request.app.state.render_queue
+_get_queue = get_render_queue
 
 
 def _get_immich_sync(request: Request, settings: Settings) -> ImmichSyncService:
-    svc: ImmichSyncService | None = getattr(request.app.state, "immich_sync", None)
-    if svc is None:
-        resolver: ImmichLinkResolver = getattr(
-            request.app.state, "immich_resolver", None
-        ) or ImmichLinkResolver()
-        svc = ImmichSyncService(
-            settings=settings,
-            session_factory=request.app.state.session_factory,
-            link_resolver=resolver,
-        )
-        request.app.state.immich_sync = svc
+    svc = get_immich_sync(request, settings, create_if_missing=True)
+    assert svc is not None
     return svc
 
 

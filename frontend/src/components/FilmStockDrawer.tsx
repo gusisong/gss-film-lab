@@ -13,6 +13,7 @@ import {
   ExposureRating,
   PROCESS_MODE_OPTIONS,
   ProcessMode,
+  STOCK_CATALOG,
   StockId,
   StockMeta,
   UNEXPOSED_CANISTER_THUMB,
@@ -58,62 +59,20 @@ interface StockGroup {
   stocks: readonly StockId[];
 }
 
-const PROCESS_GROUPS: readonly StockGroup[] = [
-  {
-    key: "C-41",
-    label: "C-41",
-    stocks: [
-      "kodak_portra_160",
-      "kodak_portra_400",
-      "kodak_portra_800",
-      "kodak_ektar_100",
-      "kodak_gold_200",
-      "kodak_ultramax_400",
-      "kodak_aerocolor_iv_2460",
-      "fuji_pro_400h",
-      "fuji_superia_xtra_400",
-      "fuji_c200",
-      "harman_phoenix_200",
-    ],
-  },
-  {
-    key: "E-6",
-    label: "E-6",
-    stocks: ["fuji_provia_100f", "fuji_velvia_50", "fuji_velvia_100", "kodak_ektachrome_e100"],
-  },
-  {
-    key: "CINE",
-    label: "CINE",
-    stocks: [
-      "kodak_vision3_50d",
-      "kodak_vision3_250d",
-      "kodak_vision3_200t",
-      "kodak_vision3_500t",
-      "cinestill_50d",
-      "cinestill_400d",
-      "cinestill_800t",
-    ],
-  },
-  {
-    key: "B&W",
-    label: "B&W",
-    stocks: [
-      "ilford_fp4_plus",
-      "ilford_hp5_plus",
-      "ilford_delta_3200",
-      "kodak_tmax_100",
-      "kodak_trix_400",
-      "kodak_double_x_5222",
-      "fuji_acros_100_ii",
-    ],
-  },
-];
+const PROCESS_GROUP_KEYS: readonly ProcessFilterKey[] = ["C-41", "E-6", "CINE", "B&W"];
 
-const TUNGSTEN_STOCK_IDS = new Set<string>([
-  "cinestill_800t",
-  "kodak_vision3_200t",
-  "kodak_vision3_500t",
-]);
+// Derived from shared/stock_catalog.json SSOT via STOCK_CATALOG (ADR-045).
+const PROCESS_GROUPS: readonly StockGroup[] = PROCESS_GROUP_KEYS.map((key) => ({
+  key,
+  label: key,
+  stocks: STOCK_CATALOG.filter((s) => s.drawerGroup === key)
+    .sort((a, b) => a.drawerOrder - b.drawerOrder)
+    .map((s) => s.id),
+}));
+
+const TUNGSTEN_STOCK_IDS = new Set<string>(
+  STOCK_CATALOG.filter((s) => s.isTungsten).map((s) => s.id)
+);
 
 function findProcessForStock(stockId: StockId): ProcessFilterKey {
   for (const grp of PROCESS_GROUPS) {

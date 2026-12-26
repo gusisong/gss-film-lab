@@ -29,7 +29,6 @@ from app.services.render_provider import RenderProvider, create_render_provider
 from app.services.render_queue import RenderQueue, reset_zombie_tasks_on_startup
 from app.services.storage import (
     cleanup_empty_rolls,
-    cleanup_orphan_uploads,
     cleanup_vault_cache,
     ensure_data_dirs,
 )
@@ -51,24 +50,22 @@ def _configure_app_logging() -> None:
         app_logger.setLevel(logging.INFO)
 
 
-async def _orphan_chunk_gc_loop(app: FastAPI) -> None:
-    """Periodic local-only GC for expired >24h upload chunks and abandoned empty rolls."""
+async def _storage_gc_loop(app: FastAPI) -> None:
+    """Periodic local-only GC for abandoned empty rolls and stale vault thumbnail cache."""
     while True:
         await asyncio.sleep(3600)
         try:
             with app.state.session_factory() as db:
-                cleaned = cleanup_orphan_uploads(db, app.state.settings)
                 cleaned_rolls = cleanup_empty_rolls(db, app.state.settings)
                 cleaned_vault = cleanup_vault_cache(app.state.settings)
-                if cleaned or cleaned_rolls or cleaned_vault:
+                if cleaned_rolls or cleaned_vault:
                     logger.info(
-                        "GC cleaned %d expired upload session(s), %d empty roll(s), %d vault cache/tmp item(s).",
-                        cleaned,
+                        "GC cleaned %d empty roll(s), %d vault cache item(s).",
                         cleaned_rolls,
                         cleaned_vault,
                     )
         except Exception as exc:
-            logger.warning("Orphan upload GC error: %s", exc)
+            logger.warning("Storage GC error: %s", exc)
 
 
 async def _raw_library_sweep_loop(app: FastAPI) -> None:
@@ -164,7 +161,6 @@ def create_app(
 
         with session_factory() as db:
             summary = reset_zombie_tasks_on_startup(db)
-            cleanup_orphan_uploads(db, cfg)
             cleanup_empty_rolls(db, cfg)
             cleanup_vault_cache(cfg)
             backfilled_shells = backfill_respooled_donor_shells(
@@ -177,7 +173,7 @@ def create_app(
                 )
             logger.info("Startup recovery complete: %s", summary)
 
-        gc_task = asyncio.create_task(_orphan_chunk_gc_loop(app))
+        gc_task = asyncio.create_task(_storage_gc_loop(app))
         sweep_task = (
             asyncio.create_task(_raw_library_sweep_loop(app)) if cfg.app_env != "test" else None
         )

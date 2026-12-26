@@ -1,6 +1,5 @@
 /**
- * FilmLabApi abstraction: HttpFilmLabApi (Stage 1/2 backend) & DemoFilmLabApi (interactive demo).
- * Zero frontend SHA-256 computation; serial 4 MiB chunk slicing sorted naturally by filename.
+ * FilmLabApi abstraction: HttpFilmLabApi (backend control plane) & DemoFilmLabApi (interactive demo).
  */
 
 import {
@@ -66,7 +65,7 @@ export interface FilmLabApi {
   applyRollStock(
     rollId: string,
     stock: StockId,
-    scope: "all" | "unprinted",
+    scope: "all",
     opts?: Omit<DevelopRollOptions, "stock">
   ): Promise<RollDetail>;
   printRoll(rollId: string): Promise<RollDetail>;
@@ -83,7 +82,6 @@ export interface FilmLabApi {
     enabled: boolean
   ): Promise<FrameRecord>;
   getFrameImmichLink(frameId: string, edition: BorderMode): Promise<ImmichLinkResponse>;
-  simulateUploadDng(rollId: string, rejectAsJpg?: boolean): Promise<RollDetail>;
   getArchiveStats(signal?: AbortSignal): Promise<ArchiveStatsResponse>;
   getShellCollectionStats(signal?: AbortSignal): Promise<ShellCollectionStatsResponse>;
   getRollDonorShell(rollId: string): Promise<RollDonorShellInspectResponse>;
@@ -163,15 +161,6 @@ export interface FilmLabApi {
     signal?: AbortSignal,
     options?: { includeRecent?: boolean }
   ): Promise<BackgroundJobRecord[]>;
-}
-
-const naturalCollator = new Intl.Collator(undefined, {
-  numeric: true,
-  sensitivity: "base",
-});
-
-export function sortFilesNaturally(files: File[]): File[] {
-  return [...files].sort((a, b) => naturalCollator.compare(a.name, b.name));
 }
 
 async function jsonFetch<T>(url: string, init?: RequestInit): Promise<T> {
@@ -263,7 +252,7 @@ export class HttpFilmLabApi implements FilmLabApi {
   applyRollStock(
     rollId: string,
     stock: StockId,
-    scope: "all" | "unprinted",
+    scope: "all",
     opts?: Omit<DevelopRollOptions, "stock">
   ): Promise<RollDetail> {
     return jsonFetch<RollDetail>(`/api/v1/rolls/${encodeURIComponent(rollId)}/apply-stock`, {
@@ -332,10 +321,6 @@ export class HttpFilmLabApi implements FilmLabApi {
     return jsonFetch<ImmichLinkResponse>(
       `/api/v1/frames/${encodeURIComponent(frameId)}/immich-link?edition=${encodeURIComponent(edition)}`
     );
-  }
-
-  async simulateUploadDng(): Promise<RollDetail> {
-    throw new Error("Live mode uses RAW Library import.");
   }
 
   getArchiveStats(signal?: AbortSignal): Promise<ArchiveStatsResponse> {

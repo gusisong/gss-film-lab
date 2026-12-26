@@ -7,8 +7,8 @@ from sqlalchemy.orm import Session
 
 from app.auth import require_auth
 from app.db import get_db
+from app.deps import get_job_manager
 from app.schemas import BackgroundJobKind, BackgroundJobRecord
-from app.services.background_jobs import BackgroundJobManager
 
 router = APIRouter(
     prefix="/api/v1/jobs",
@@ -17,8 +17,7 @@ router = APIRouter(
 )
 
 
-def _get_job_manager(request: Request) -> BackgroundJobManager:
-    return request.app.state.job_manager
+_get_job_manager = get_job_manager
 
 
 @router.get("/active", response_model=list[BackgroundJobRecord])

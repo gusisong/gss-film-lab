@@ -1,3 +1,8 @@
+> **[ARCHIVED / 历史归档 · 只读]** 本文件为 2026-12-10 Stage 2D-7 光学融合阶段规格，文中 `100dvh`、独立 Level 2/3 分离与旧 `20°` 暗盒参数已分别被 `ADR-036`（`--app-vh`）、`ADR-021`/`ADR-041`（统一观片器与内嵌 1:1 监看）及 `ADR-040`（`~13.5°` 白底暗盒）演进覆写。
+> 当前生效前端设计规范请查阅 [`../PWA_UX_AND_QA_GUIDE.md`](../PWA_UX_AND_QA_GUIDE.md) 与 [`../DECISIONS.md`](../DECISIONS.md)。
+
+---
+
 # Stage 2D-7：暗房光学融合、PrintFile 35-6B 物理质感、ISO 1007 几何纠偏与 4× 观片器规格说明书
 
 > **文档定位**：本文件为 `Stage 2D-6C` 实机验收后、`Stage 2C`（真机 QA Gate 与 `v1.0.0` 发布）前的最终光学拟真与实机缺陷清零规格。

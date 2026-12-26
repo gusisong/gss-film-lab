@@ -606,3 +606,56 @@ def test_storage_xmp_sidecar_preservation_and_cleanup(test_settings: Settings) -
     new_xmp.write_text("<xmp>gold</xmp>", encoding="utf-8")
     remove_immich_print_hardlink(test_settings, slug, "01A")
     assert not dest_dir.exists()
+
+
+def test_build_frame_tags_process_groups_and_e6_fix() -> None:
+    """Ensure all 4 E-6 slides map to FilmLab/Process/E-6 (regression for ADR-045 P0 Bug 1)."""
+    from app.services.immich_sync import build_frame_tags
+
+    for slide_id in (
+        "fuji_provia_100f",
+        "kodak_ektachrome_e100",
+        "fuji_velvia_50",
+        "fuji_velvia_100",
+    ):
+        tags = build_frame_tags("Kyoto Slide", slide_id, "none")
+        assert "FilmLab/Process/E-6" in tags, f"{slide_id} misclassified: {tags}"
+        assert "FilmLab/Process/C-41" not in tags
+
+    assert "FilmLab/Process/ECN-2" in build_frame_tags("Cine", "kodak_vision3_500t", "none")
+    assert "FilmLab/Process/C-41" in build_frame_tags("Cine", "cinestill_50d", "none")
+    assert "FilmLab/Process/C-41" in build_frame_tags("Neg", "kodak_portra_400", "none")
+    assert "FilmLab/Process/B&W" in build_frame_tags("Mono", "kodak_trix_400", "none")
+
+
+def test_plan_test_strip_preserves_auto_exposure(test_settings) -> None:
+    """Sync and async test strips share plan_test_strip and preserve roll.auto_exposure (P0 Bug 3)."""
+    from app.schemas import DarkroomParams, TestStripItemInput
+    from app.services.test_strip import plan_test_strip
+
+    base = DarkroomParams(stock="kodak_portra_400")
+    items = [TestStripItemInput(tier="best", stock="kodak_portra_400")]
+    roll_ae_on = Roll(id="r1", slug="r1", title="AE ON", auto_exposure=True)
+    roll_ae_off = Roll(id="r2", slug="r2", title="AE OFF", auto_exposure=False)
+    frame = Frame(
+        id="f1",
+        roll_id="r1",
+        frame_index=1,
+        frame_number="01A",
+        original_filename="L1000001.DNG",
+        sha256="a" * 64,
+        params_json=base.model_dump_json(),
+    )
+
+    plan_on = plan_test_strip(
+        settings=test_settings, roll=roll_ae_on, frame=frame, base_params=base, items=items
+    )
+    plan_off = plan_test_strip(
+        settings=test_settings, roll=roll_ae_off, frame=frame, base_params=base, items=items
+    )
+    assert plan_on[0][1].auto_exposure is True
+    assert plan_off[0][1].auto_exposure is False
+    assert plan_on[0][2].endswith("__ae2")
+    assert plan_off[0][2].endswith("__ae0")
+    assert plan_on[0][2] != plan_off[0][2]
+

@@ -46,6 +46,11 @@ staging_vol = modal.Volume.from_name(STAGING_VOLUME_NAME, create_if_missing=True
 probe_image = (
     modal.Image.debian_slim(python_version="3.12")
     .pip_install("fastapi[standard]>=0.115,<1", "pydantic>=2.7,<3")
+    .add_local_file(
+        str(_LOCAL_DIR.parent / "shared" / "stock_catalog.json"),
+        remote_path="/opt/spektrafilm/shared/stock_catalog.json",
+        copy=True,
+    )
     .add_local_python_source("modal_worker")
 )
 
@@ -84,6 +89,11 @@ render_image = (
     .add_local_file(
         str(_LOCAL_DIR / "profiles" / "house_calibration.json"),
         remote_path="/opt/spektrafilm/house_calibration.json",
+        copy=True,
+    )
+    .add_local_file(
+        str(_LOCAL_DIR.parent / "shared" / "stock_catalog.json"),
+        remote_path="/opt/spektrafilm/shared/stock_catalog.json",
         copy=True,
     )
     .add_local_python_source("modal_worker")

@@ -45,7 +45,6 @@ def ensure_data_dirs(settings: Settings) -> None:
         settings.db_dir,
         settings.db_dir / "backups",
         settings.rolls_dir,
-        settings.tmp_uploads_dir,
         settings.profiles_dir,
         settings.immich_prints_dir,
         settings.vault_cache_dir,
@@ -365,6 +364,25 @@ def cleanup_vault_cache(settings: Settings) -> int:
                     removed += 1
 
     return removed
+
+
+def collect_active_immich_filenames(frame: Frame) -> list[str]:
+    """Return active Immich export filenames (master, paper, 35mm) linked for a frame."""
+    names: list[str] = []
+    if not frame.print_relpath:
+        return names
+    master_name = expected_immich_filename(frame, "none")
+    if master_name:
+        names.append(master_name)
+    if getattr(frame, "immich_paper_enabled", False):
+        paper_name = expected_immich_filename(frame, "paper")
+        if paper_name:
+            names.append(paper_name)
+    if getattr(frame, "immich_35mm_enabled", False):
+        film35_name = expected_immich_filename(frame, "35mm")
+        if film35_name:
+            names.append(film35_name)
+    return names
 
 
 def safe_unlink(path: Path | None) -> None:

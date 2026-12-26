@@ -9,7 +9,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-from app.schemas import BorderMode
+from app.schemas import STOCK_CATALOG, BorderMode
 from app.services.exif import ExifRunner, copy_exif_and_icc_from_master
 
 logger = logging.getLogger(__name__)
@@ -22,29 +22,22 @@ _GATE_Y = 0.157143
 _GATE_W = 0.947368
 _GATE_H = 0.685714
 
-# Internal stock_id -> noahhaasis/negs film35 STOCKS identifier (when names differ).
+
+# Derived from shared/stock_catalog.json SSOT (zero manual duplication).
 STOCK_TO_UPSTREAM_FILM: dict[str, str] = {
-    "fuji_provia_100f": "fujifilm_provia_100f",
-    "kodak_ektachrome_e100": "kodak_ektachrome_100",
-    "fuji_velvia_50": "fujifilm_velvia_50",
-    "fuji_velvia_100": "fujifilm_velvia_100",
-    "kodak_aerocolor_iv_2460": "kodak_aerocolor_2460",
-    "fuji_pro_400h": "fujifilm_pro_400h",
-    "fuji_superia_xtra_400": "fujifilm_xtra_400",
-    "fuji_c200": "fujifilm_c200",
-    "kodak_trix_400": "kodak_trix400_d76_8min",
-    "kodak_double_x_5222": "kodak_doublex",
-    "cinestill_50d": "kodak_vision3_50d",
-    "fuji_acros_100_ii": "fujifilm_acros_100_ii",
+    sid: meta.upstream_name
+    for sid, meta in STOCK_CATALOG.items()
+    if meta.upstream_name != sid
 }
 
 
 def resolve_upstream_film_name(stock_id: str | None) -> str:
-    """Translate internal StockId into upstream negs film35 stock identifier."""
+    """Translate internal StockId into upstream negs film35 stock identifier (via SSOT)."""
     clean = (stock_id or "").strip()
     if not clean:
         return "generic"
-    return STOCK_TO_UPSTREAM_FILM.get(clean, clean)
+    meta = STOCK_CATALOG.get(clean)
+    return meta.upstream_name if meta is not None else clean
 
 BorderRunner = Callable[[list[str]], subprocess.CompletedProcess[str]]
 

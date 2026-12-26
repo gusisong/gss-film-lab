@@ -1,6 +1,7 @@
 import { TouchEvent as ReactTouchEvent, useCallback, useEffect, useRef, useState } from "react";
 import { IconBackspace } from "./icons/EtchedIcons";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
+import { prefersReducedMotion } from "../utils/motionPhysics";
 
 interface DryCabinetDoorOverlayProps {
   authenticated: boolean;
@@ -10,13 +11,6 @@ interface DryCabinetDoorOverlayProps {
 }
 
 const PIN_LENGTH = 4;
-
-function prefersReducedMotion(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches
-  );
-}
 
 export function DryCabinetDoorOverlay({
   authenticated,

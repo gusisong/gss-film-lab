@@ -16,6 +16,12 @@ _CACHE_TTL_SECONDS = 120.0
 _REQUEST_TIMEOUT_SECONDS = 3.0
 
 
+def build_external_asset_path(settings: Settings, roll_slug: str, filename: str) -> str:
+    """Build the canonical Immich external-library `originalPath` for a synced file."""
+    mount_prefix = settings.immich_external_mount_prefix.strip().rstrip("/")
+    return f"{mount_prefix}/{roll_slug}/{filename}" if mount_prefix else f"{roll_slug}/{filename}"
+
+
 class ImmichLinkResolver:
     """Resolve `immich://asset?id=...` via read-only Immich API, falling back to `immich://album?id=...`."""
 
@@ -105,8 +111,7 @@ class ImmichLinkResolver:
                 edition=edition,
             )
 
-        mount_prefix = settings.immich_external_mount_prefix.strip().rstrip("/")
-        original_path = f"{mount_prefix}/{roll_slug}/{filename}" if mount_prefix else f"{roll_slug}/{filename}"
+        original_path = build_external_asset_path(settings, roll_slug, filename)
         endpoint = f"{api_url}/api/search/metadata"
 
         try:

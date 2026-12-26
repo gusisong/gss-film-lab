@@ -51,6 +51,7 @@ from app.services.raw_library import (
     sync_raw_library_index,
 )
 from app.services.storage import ensure_min_free_disk
+from app.services.vault_import import natural_sort_key as _natural_sort_key
 
 router = APIRouter(
     prefix="/api/v1/vault",
@@ -130,10 +131,6 @@ def _build_camera_options(
     ]
     options.sort(key=lambda o: (0 if o.importable else 1, -o.count, o.label))
     return options
-
-
-def _natural_sort_key(text: str) -> list[int | str]:
-    return [int(tok) if tok.isdigit() else tok.lower() for tok in _NATURAL_TOKEN_RE.split(text)]
 
 
 def _get_root(settings: Settings, root_id: str) -> VaultRoot:
