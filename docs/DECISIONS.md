@@ -4,7 +4,7 @@
 
 ---
 
-## ADR 状态总览索引（`ADR-001` – `ADR-045`）
+## ADR 状态总览索引（`ADR-001` – `ADR-046`）
 
 > 历史 ADR 正文保持不可变；后续版本对既有决策的覆写或演进，统一在此索引与对应 ADR 状态行标注 `Partially Superseded` / `Superseded by`。
 
@@ -55,6 +55,7 @@
 | ADR-043 | `FilmStockDrawer` 3D 暗盒标本托盘与 `Velvia 100` / `CineStill 50D` | Active |
 | ADR-044 | 120Hz WAAPI 速度继承弹簧、光学落焦与 24MP 3 槽连续轮播 | Active |
 | ADR-045 | 顶层设计对齐：`shared/` SSOT、5 层文档、Service 收口与残留清理 | Active |
+| ADR-046 | Stage 3A 前端 5 个暗房拟物 UI 原语统一与 5 大单文件拆解 | Active |
 
 ---
 
@@ -532,3 +533,15 @@
   4. **5 层正交文档体系重构**：确立 `agent.md`（手册）→ `docs/PRD.md`（现行唯一规格/契约）→ `docs/DECISIONS.md`（不可变历史账本 + 状态索引）→ 专题活文档（含新建 `docs/ROADMAP.md` 承接 Stage 3A 前端大组件拆解蓝图）→ `docs/archive/`（只读归档 `SESSION_HANDOFF_STAGE2E`、`STAGE_2D7_SPEC`、`NEW_CANISTERS_REF_2020_PLUS`）。
   5. **产品控制口径与 Git 纪律对齐**：顶层文档收敛为「4 项前端物理决策（胶卷 / EI / PUSH / EV）+ 卷级 `AUTO METER`」，将 `BPM`/`WB` 明确为引擎底层保留兼容能力；Git 统一为「验证后本地 Conventional Commits 提交，未经用户明确确认不自动 `git push`」。
 * **影响**：彻底消除 SSOT 漂移与静默错标 Bug，`donor_shells.py` 减至 389 行、`donorShells.ts` 减至 151 行、`base.css` 减 487 行，文档体系与现行代码 100% 对齐。
+
+---
+
+### ADR-046：Stage 3A — 前端 5 个暗房拟物 UI 原语统一与 5 大单文件拆解
+* **日期**：2026-12-26
+* **状态**：Accepted（Active）
+* **背景**：经历多轮迭代后，前端抽屉顶栏、分段滑块开关与筛选药丸条在 `RAW LIBRARY`、`FilmStockDrawer`、`base.css` 等处存在 2–3 套平行实现；同时 `FilmStripModal.tsx`、`demoApi.ts`、`RollWorkspacePage.tsx`、`RollsListPage.tsx` 与 `ServerVaultDrawer.tsx` 膨胀至 1,027–2,144 行，维护与回归成本高。
+* **决策**：
+  1. **以 `RAW LIBRARY` 阳极氧化黑铬拟物语言为唯一基准，建立 `frontend/src/components/ui/` + `styles/ui-primitives.css`**：提炼 `TactileIconButton`、`SegmentedSwitch`（默认 `role="group"`，`ServerVaultDrawer` 显式传 `role="tablist"`）、`ChipStrip`（`data-no-drawer-drag`）、`DrawerHeader`（保留 `.drawer-handle-bar` 20px 胶囊与 `.drawer-head-bar`，零 `h1`）与 `StickySectionHeader`（`frosted` / `cabinet` 双变体），删除 `server-vault.css`、`film-stock-drawer.css`、`base.css` 中被取代的重复 CSS。
+  2. **按 `ADR-003` 保持干燥箱克制**：`ChipStrip` 仅收口 `ServerVaultDrawer` 与 `FilmStockDrawer` 现有筛选条，不在 `RollsListPage` 新增顶部年份/机型筛选条。
+  3. **分波次拆解 5 个超大单文件**（零改动 `backend/` 与 `modal_worker/`）：`demoApi.ts`（2,055 → 1,175 + `api/demo/*`）、`ServerVaultDrawer.tsx`（1,027 → 561 + `components/vault/*`）、`RollsListPage.tsx`（1,140 → 497 + `useDryCabinetParallax` + `components/cabinet/*`）、`RollWorkspacePage.tsx`（1,281 → 702 + `useRollBackgroundTasks` + `RollWorkspaceHeader` + `RollWorkspaceDrawers`）及 `FilmStripModal.tsx`（2,144 → 769 + `components/loupe/*`）；120Hz rAF 双层同步与远距条带虚拟化（`|sIdx - stripIndex| > 1` 零 `<img>`）100% 保留。
+* **影响**：前端重复 CSS 净减 400+ 行（打包 CSS `172.16 → 169.79 kB`），5 个核心大文件职责清晰且全部通过 `typecheck`、`build`、12/12 Playwright E2E 与 `402×874 @ 2×` 视觉回归检查。

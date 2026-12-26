@@ -14,7 +14,7 @@ import { formatExifSummary } from "../utils/dateFormat";
 import { isImageDecoded, markImageDecoded, preloadImage } from "../utils/imagePreload";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
 import { prefersReducedMotion } from "../utils/motionPhysics";
-import { SegmentedDetentControl } from "./DarkroomControls";
+import { SegmentedSwitch } from "./ui";
 import { HoldToEnlargeButton } from "./HoldToEnlargeButton";
 import { IconBack, IconBorder35mm, IconBorderPaper, IconImmichJump } from "./icons/EtchedIcons";
 
@@ -779,10 +779,12 @@ export function LoupeEnlargerInspectLayer({
         <div className="inspect-layer-dock-inner">
           <div className="inspect-edition-bar">
             <div className="inspect-border-switch">
-              <SegmentedDetentControl<BorderMode>
+              <SegmentedSwitch<BorderMode>
                 options={BORDER_MODE_OPTIONS}
                 value={currentBorder}
                 onChange={(mode) => setPreviewBorder(mode)}
+                size="md"
+                fullWidth
               />
               <div className="inspect-edition-pilots" aria-hidden="true">
                 <span className="inspect-pilot-slot" />
