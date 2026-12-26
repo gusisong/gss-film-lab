@@ -20,6 +20,8 @@ from app.schemas import (
     ArchiveStatsResponse,
     ArchiveStockStat,
     CalibrateLedgerRequest,
+    ImmichBackfillResponse,
+    ImmichStatusResponse,
     ModalStatusResponse,
     ShellCollectionEntryResponse,
     ShellCollectionRollRef,
@@ -28,6 +30,8 @@ from app.schemas import (
 )
 from app.serializers import parse_exif_datetime, serialize_donor_shell_meta, to_utc_iso_z
 from app.services.donor_shells import DONOR_SHELL_CATALOG, discover_available_shell_ids
+from app.services.immich_client import ImmichLinkResolver
+from app.services.immich_sync import ImmichSyncService
 from app.services.ledger import (
     calibrate_ledger,
     get_modal_status,
@@ -42,6 +46,21 @@ router = APIRouter(prefix="/api/v1", tags=["system"])
 
 def _get_queue(request: Request) -> RenderQueue:
     return request.app.state.render_queue
+
+
+def _get_immich_sync(request: Request, settings: Settings) -> ImmichSyncService:
+    svc: ImmichSyncService | None = getattr(request.app.state, "immich_sync", None)
+    if svc is None:
+        resolver: ImmichLinkResolver = getattr(
+            request.app.state, "immich_resolver", None
+        ) or ImmichLinkResolver()
+        svc = ImmichSyncService(
+            settings=settings,
+            session_factory=request.app.state.session_factory,
+            link_resolver=resolver,
+        )
+        request.app.state.immich_sync = svc
+    return svc
 
 
 @router.get("/system/ping")
@@ -375,3 +394,32 @@ def modal_circuit_breaker_unlock(
     settings: Settings = Depends(get_settings),
 ) -> ModalStatusResponse:
     return unlock_circuit_breaker(db, settings)
+
+
+@router.get(
+    "/system/immich-status",
+    response_model=ImmichStatusResponse,
+    dependencies=[Depends(require_auth)],
+)
+async def system_immich_status(
+    request: Request,
+    settings: Settings = Depends(get_settings),
+) -> ImmichStatusResponse:
+    """Report live Immich API reachability and exact 15-scope sync permission completeness."""
+    sync = _get_immich_sync(request, settings)
+    return await sync.get_status()
+
+
+@router.post(
+    "/system/immich-backfill",
+    response_model=ImmichBackfillResponse,
+    dependencies=[Depends(require_auth)],
+)
+async def system_immich_backfill(
+    request: Request,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> ImmichBackfillResponse:
+    """Idempotently backfill album membership, stacks, tags, and descriptions for existing prints."""
+    sync = _get_immich_sync(request, settings)
+    return await sync.backfill_all_prints(db)

@@ -44,6 +44,7 @@ from app.services.border import (
 )
 from app.services.dng_validator import generate_thumb_jpeg
 from app.services.immich_client import ImmichLinkResolver
+from app.services.immich_sync import ImmichSyncService
 from app.services.ledger import estimate_job_cost_usd, record_ledger_entry, set_queue_halted
 from app.services.render_provider import RenderAuthError
 from app.services.render_queue import RenderQueue, ensure_frame_baseline_before_mutation
@@ -78,6 +79,10 @@ def _get_immich_resolver(request: Request) -> ImmichLinkResolver:
         resolver = ImmichLinkResolver()
         request.app.state.immich_resolver = resolver
     return resolver
+
+
+def _get_immich_sync(request: Request) -> ImmichSyncService | None:
+    return getattr(request.app.state, "immich_sync", None)
 
 
 def _get_frame_or_404(db: Session, frame_id: str) -> Frame:
@@ -166,6 +171,9 @@ def remove_frame(
         resolver = _get_immich_resolver(request)
         for name in immich_names:
             resolver.invalidate(roll_slug, name)
+        immich_sync = _get_immich_sync(request)
+        if immich_sync is not None and immich_names:
+            immich_sync.schedule_edition_removal(roll_slug, immich_names)
         shutil.rmtree(settings.rolls_dir / roll_slug / "test_strips" / frame_id, ignore_errors=True)
         shutil.rmtree(settings.rolls_dir / roll_slug / "brackets" / frame_id, ignore_errors=True)
 
@@ -863,6 +871,27 @@ async def update_frame_immich_edition(
         resolver.invalidate(roll.slug, immich_filename)
     db.commit()
     db.refresh(frame)
+    immich_sync = _get_immich_sync(request)
+    if immich_sync is not None:
+        if payload.enabled:
+            immich_sync.schedule_frame_sync(frame.id)
+        elif immich_filename:
+            remaining_master = expected_immich_filename(frame, "none")
+            remaining_editions: list[str] = []
+            if frame.immich_paper_enabled:
+                p_name = expected_immich_filename(frame, "paper")
+                if p_name:
+                    remaining_editions.append(p_name)
+            if frame.immich_35mm_enabled:
+                b_name = expected_immich_filename(frame, "35mm")
+                if b_name:
+                    remaining_editions.append(b_name)
+            immich_sync.schedule_edition_removal(
+                roll.slug,
+                [immich_filename],
+                remaining_master_filename=remaining_master,
+                remaining_edition_filenames=remaining_editions,
+            )
     return serialize_frame(frame)
 
 

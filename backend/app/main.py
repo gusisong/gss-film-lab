@@ -22,6 +22,7 @@ from app.services.border import BorderRunner
 from app.services.donor_shells import backfill_respooled_donor_shells, discover_available_shell_ids
 from app.services.exif import ExifRunner
 from app.services.immich_client import ImmichLinkResolver
+from app.services.immich_sync import ImmichSyncService
 from app.services.push import MockPushSender, PushSender, PushService, WebPushSender
 from app.services.raw_library import ensure_raw_library_dirs, sync_raw_library_index
 from app.services.render_provider import RenderProvider, create_render_provider
@@ -124,6 +125,12 @@ def create_app(
             session_factory=session_factory,
             sender=active_push_sender,
         )
+        immich_resolver = ImmichLinkResolver()
+        immich_sync = ImmichSyncService(
+            settings=cfg,
+            session_factory=session_factory,
+            link_resolver=immich_resolver,
+        )
         queue = RenderQueue(
             settings=cfg,
             session_factory=session_factory,
@@ -131,6 +138,7 @@ def create_app(
             exif_runner=exif_runner,
             border_runner=border_runner,
             push_service=push_service,
+            immich_sync=immich_sync,
         )
         job_manager = BackgroundJobManager(
             settings=cfg,
@@ -140,6 +148,7 @@ def create_app(
         )
         running_loop = asyncio.get_running_loop()
         push_service.bind_loop(running_loop)
+        immich_sync.bind_loop(running_loop)
         queue.bind_loop(running_loop)
         job_manager.bind_loop(running_loop)
 
@@ -149,7 +158,8 @@ def create_app(
         app.state.push_service = push_service
         app.state.render_queue = queue
         app.state.job_manager = job_manager
-        app.state.immich_resolver = ImmichLinkResolver()
+        app.state.immich_resolver = immich_resolver
+        app.state.immich_sync = immich_sync
         app.state.raw_library_lock = asyncio.Lock()
 
         with session_factory() as db:
@@ -183,6 +193,7 @@ def create_app(
                     await sweep_task
             await job_manager.wait_idle()
             await queue.wait_idle()
+            await immich_sync.wait_idle()
             await push_service.wait_idle()
             engine.dispose()
 

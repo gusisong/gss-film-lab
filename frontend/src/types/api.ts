@@ -1201,3 +1201,23 @@ export interface BackgroundJobRecord<T = Record<string, unknown>> {
   created_at: string;
   updated_at: string;
 }
+
+export interface ImmichStatusResponse {
+  configured: boolean;
+  reachable: boolean;
+  server_version: string | null;
+  library_id: string | null;
+  album_configured: boolean;
+  sync_ready: boolean;
+  granted_permissions: string[];
+  missing_permissions: string[];
+  error: string | null;
+}
+
+export interface ImmichBackfillResponse {
+  total_frames: number;
+  synced_frames: number;
+  stacked_frames: number;
+  skipped_unindexed: number;
+  errors: number;
+}

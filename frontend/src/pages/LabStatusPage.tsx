@@ -5,6 +5,8 @@ import {
   Bell,
   BellOff,
   HardDrive,
+  Layers,
+  RefreshCw,
   Send,
   ShieldCheck,
   Unlock,
@@ -13,6 +15,7 @@ import {
 } from "lucide-react";
 import { filmLabApi } from "../api/client";
 import {
+  ImmichStatusResponse,
   ModalStatusResponse,
   PushEventKey,
   PushEventPreferences,
@@ -114,6 +117,43 @@ export function LabStatusPage({
     last_error: null,
   });
   const [pushNotice, setPushNotice] = useState<string | null>(null);
+  const [immichStatus, setImmichStatus] = useState<ImmichStatusResponse | null>(null);
+  const [immichLoading, setImmichLoading] = useState(false);
+  const [immichBackfilling, setImmichBackfilling] = useState(false);
+  const [immichNotice, setImmichNotice] = useState<string | null>(null);
+
+  const loadImmichStatus = useCallback(async () => {
+    setImmichLoading(true);
+    try {
+      const st = await filmLabApi.getImmichStatus();
+      setImmichStatus(st);
+    } catch (err) {
+      setImmichNotice(err instanceof Error ? err.message : "读取 Immich 状态失败");
+    } finally {
+      setImmichLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadImmichStatus();
+  }, [loadImmichStatus]);
+
+  const handleImmichBackfill = async () => {
+    if (immichBackfilling) return;
+    setImmichBackfilling(true);
+    setImmichNotice(null);
+    try {
+      const res = await filmLabApi.triggerImmichBackfill();
+      playMechanicalSound("timer_bell");
+      setImmichNotice(
+        `回填完成：共 ${res.total_frames} 张 · 已同步 ${res.synced_frames} · 堆叠 ${res.stacked_frames} · 未索引 ${res.skipped_unindexed}${res.errors > 0 ? ` · 异常 ${res.errors}` : ""}`
+      );
+    } catch (err) {
+      setImmichNotice(err instanceof Error ? err.message : "回填失败");
+    } finally {
+      setImmichBackfilling(false);
+    }
+  };
 
   const loadPushState = useCallback(async () => {
     setPushLoading(true);
@@ -464,6 +504,82 @@ export function LabStatusPage({
             </div>
           </div>
         </div>
+      </div>
+
+      {/* Immich Gallery Sync Status & Backfill */}
+      <div className="panel status-pref-row" style={{ marginTop: "var(--space-4)" }}>
+        <div className="status-card-head">
+          <div className="status-card-title">
+            <Layers size={15} />
+            <span>Immich 展墙联动</span>
+          </div>
+          <span
+            className={`mono status-budget-num ${
+              immichStatus?.sync_ready
+                ? ""
+                : immichStatus?.configured
+                  ? "warn"
+                  : ""
+            }`}
+          >
+            {immichLoading && !immichStatus
+              ? "检测中..."
+              : !immichStatus?.configured
+                ? "未配置"
+                : immichStatus.sync_ready
+                  ? `已就绪${immichStatus.server_version ? ` · ${immichStatus.server_version}` : ""}`
+                  : !immichStatus.reachable
+                    ? "不可达"
+                    : `待补权限 (${immichStatus.missing_permissions.length})`}
+          </span>
+        </div>
+
+        <div className="status-kv-list mono" style={{ marginTop: "8px" }}>
+          <div className="status-kv">
+            <span>外部库 ID</span>
+            <span>{immichStatus?.library_id ?? "未识别"}</span>
+          </div>
+          <div className="status-kv">
+            <span>共享相册绑定</span>
+            <span>{immichStatus?.album_configured ? "已绑定" : "未配置"}</span>
+          </div>
+          {immichStatus && immichStatus.missing_permissions.length > 0 && (
+            <div className="status-kv" style={{ alignItems: "flex-start", gap: "8px" }}>
+              <span style={{ flexShrink: 0 }}>缺失权限</span>
+              <span style={{ textAlign: "right", wordBreak: "break-word" }}>
+                {immichStatus.missing_permissions.join(", ")}
+              </span>
+            </div>
+          )}
+          {immichStatus?.error && (
+            <div className="status-kv">
+              <span>错误信息</span>
+              <span style={{ textAlign: "right" }}>{immichStatus.error}</span>
+            </div>
+          )}
+        </div>
+
+        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginTop: "10px" }}>
+          <button
+            type="button"
+            className="btn btn-sm mono"
+            disabled={immichLoading}
+            onClick={() => void loadImmichStatus()}
+          >
+            <RefreshCw size={13} />
+            <span>{immichLoading ? "检测中..." : "刷新状态"}</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm mono btn-primary"
+            disabled={immichBackfilling || !immichStatus?.configured || !immichStatus?.reachable}
+            onClick={() => void handleImmichBackfill()}
+          >
+            <span>{immichBackfilling ? "回填中..." : "回填历史成片"}</span>
+          </button>
+        </div>
+
+        {immichNotice && <div className="push-notice-line">{immichNotice}</div>}
       </div>
 
       {/* Mechanical Micro-Sound Preference */}

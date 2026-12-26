@@ -423,3 +423,17 @@
   5. **iOS Immich 原生应用直跳（Tier 1 + Tier 2）**：规避 iOS Standalone PWA 拦截 Universal Link 的问题，统一采用 `immich://` 自定义协议；后端新增 `ImmichLinkResolver`（Tier 1 `IMMICH_ALBUM_ID` 保底返回 `immich://album?id=...`，Tier 2 可选只读 `IMMICH_API_URL` / `IMMICH_API_KEY` 预解析精确 `immich://asset?id=...`，120s TTL 缓存与超时降级）；前端在 `useEffect` 中预取并在开启形态 6s 后静默复检一次以匹配 `inotify` 防抖，始终渲染零 `await` 同步 `<a href={assetUrl || albumUrl}>`。
   6. **零文字暗房物理状态编码**：移除 `.punch-24m`、`±` 及观片器状态文字；干燥箱暗盒采用 6 态物理层板金属嵌条（空 / 潜影微点 / 进行中无前缀比例条 / 已冲样 / 部分成片银条+脏帧琥珀尖点 / 全完成或已清底）；PrintFile 底片袋保留 4 角裁切准星、左下 3.5px 琥珀蜡点及右下几何形态微标；观片器镜筒 12 点钟位置嵌入微型光学宝石灯，6×6 缩略导航同步区分已成片与待重放大状态。
 * **影响**：涉及数据库迁移 `0010_frame_immich_editions`、后端路由/存储/队列/推送与前端视图/样式/E2E 全链路；零修改 `modal_worker/`；部署时需同步执行 Alembic 迁移并在 `.env` 中按需配置 `IMMICH_ALBUM_ID` 等可选只读变量。
+
+---
+
+### ADR-042：Immich v3.3.6 展墙深度联动（防抖扫库与退版清理、多版本自动堆叠、层级标签与受控暗房注记）
+* **日期**：2026-12-26
+* **状态**：已接受（已实现）
+* **背景**：经对 `mac-server` 线上 `immich_server:v3.3.6` 源码与数据库元数据实测，发现三大痛点：（1）新成片/装裱版落盘依赖外部库 `inotify` 或 6h 定时扫描，观片器直跳存在等待，且取消装裱/删帧/删卷后共享相册可能残留离线卡片；（2）同一帧同时开启 `PAPER` / `35MM` 装裱版后，本人时间轴出现 2~3 张并排刷屏；（3）仅靠 `ImageDescription` 无法在 Immich 侧边栏跨卷按胶片/工艺聚合浏览。用户同时明确当前不将 Immich 暴露至公网，因此暂不纳入外部免登录分享链接（原方案 #7）。
+* **决策**：
+  1. **精确 15 项最小权限模型（零删库/删图风险）**：基于 `v3.3.6` 服务层校验实测，锁定最小权限集合：`asset.read`、`asset.update`、`asset.share`、`album.read`、`albumAsset.create`、`albumAsset.delete`、`library.read`、`library.update`、`stack.create`、`stack.read`、`stack.update`、`stack.delete`、`tag.create`、`tag.read`、`tag.asset`。所有写操作均位于 `ImmichSyncService` 异步后台队列中，遇 `403` 或网络抖动温和降级，绝不阻塞暗房主链路。
+  2. **防抖增量扫库与无裂图相册同步**：`1.5s` 合并窗口触发 `POST /api/libraries/{id}/scan`（支持 `IMMICH_LIBRARY_ID` 或按 `IMMICH_EXTERNAL_MOUNT_PREFIX` 自动发现），退避轮询 `[1, 2, 3, 5, 8]s` 反查 `asset_id` 并立即回填 `ImmichLinkResolver` 共享缓存；前端开启装裱版后的静默复查提速为 `1.5s + 4.5s`。成片落盘幂等加入共享相册（`IMMICH_ALBUM_INCLUDE_EDITIONS=true`）；退版、换卷重印清理旧文件、删帧及删卷时先调用 `DELETE /api/albums/{id}/assets` 立即移除，再触发扫库。
+  3. **多版本自动堆叠与共享相册边界**：实测 `v3.3.6` `StackAccess.checkOwnerAccess` 仅允许 Stack 拥有者展开堆叠。当同帧存在 `>= 2` 个已索引版本且 `IMMICH_STACK_EDITIONS=true` 时，以全出血母版为 `assetIds[0]`（`primaryAssetId`）自动创建/维护 Stack，保持本人时间轴清爽折叠；而共享相册内家人仍可平铺看到并直接下载手动开启的精选装裱版。退版至单张时自动解散 Stack。
+  4. **层级标签体系与非破坏性暗房注记**：自动创建并挂载 `FilmLab/Stock/{胶片全称}`、`FilmLab/Process/{C-41|ECN-2|E-6|B&W}`、`FilmLab/Roll/{胶卷标题}`、`FilmLab/Edition/{Master|Paper|35mm}`；改卷名时自动解绑旧卷标并挂新标。暗房注记固定以 `Film Lab ·` 开头，写入前先读取 `GET /api/assets/{id}`，仅在原描述为空或以 `Film Lab ·` 开头时更新，**绝不覆盖用户手写故事文案**。
+  5. **诊断与历史回填接口**：新增 `GET /api/v1/system/immich-status`（实时检测连通性与 15 项权限完备度）及 `POST /api/v1/system/immich-backfill`（幂等回填历史成片），并在 `LabStatusPage` 提供紧凑运维卡片（符合 `ADR-003`）。暗房主界面零额外角标或按钮污染。
+* **影响**：无数据库迁移、零修改 `modal_worker/`；`mac-server` 升级 API Key 权限并配置 `IMMICH_LIBRARY_ID` 后即可自动生效并执行历史 156 张成片回填。

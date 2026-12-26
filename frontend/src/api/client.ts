@@ -14,8 +14,10 @@ import {
   EvBracketResponse,
   ExposureRating,
   FrameRecord,
+  ImmichBackfillResponse,
   ImmichEditionKind,
   ImmichLinkResponse,
+  ImmichStatusResponse,
   ModalStatusResponse,
   PeelDonorShellResponse,
   ProcessMode,
@@ -92,6 +94,8 @@ export interface FilmLabApi {
   unlockCircuitBreaker(): Promise<ModalStatusResponse>;
   simulateBudgetThreshold(ratio: 0.82 | 0.92): Promise<ModalStatusResponse>;
   getStorageStatus(signal?: AbortSignal): Promise<StorageStatusResponse>;
+  getImmichStatus(signal?: AbortSignal): Promise<ImmichStatusResponse>;
+  triggerImmichBackfill(): Promise<ImmichBackfillResponse>;
   getVaultRoots(): Promise<VaultRootRecord[]>;
   getVaultTimeline(
     rollId?: string,
@@ -382,6 +386,16 @@ export class HttpFilmLabApi implements FilmLabApi {
 
   getStorageStatus(signal?: AbortSignal): Promise<StorageStatusResponse> {
     return jsonFetch<StorageStatusResponse>("/api/v1/system/storage", { signal });
+  }
+
+  getImmichStatus(signal?: AbortSignal): Promise<ImmichStatusResponse> {
+    return jsonFetch<ImmichStatusResponse>("/api/v1/system/immich-status", { signal });
+  }
+
+  triggerImmichBackfill(): Promise<ImmichBackfillResponse> {
+    return jsonFetch<ImmichBackfillResponse>("/api/v1/system/immich-backfill", {
+      method: "POST",
+    });
   }
 
   recommendRollStocks(rollId: string, forceRefresh = false): Promise<AiRollRecommendation> {

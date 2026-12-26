@@ -10,6 +10,7 @@ import os
 import shutil
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from fastapi import HTTPException, status
@@ -48,9 +49,13 @@ from app.services.render_provider import (
     RenderTransientError,
 )
 from app.services.storage import (
+    expected_immich_filename,
     sync_immich_edition_hardlink,
     sync_immich_master_hardlink,
 )
+
+if TYPE_CHECKING:
+    from app.services.immich_sync import ImmichSyncService
 
 logger = logging.getLogger(__name__)
 
@@ -154,6 +159,7 @@ class RenderQueue:
         exif_runner: ExifRunner | None = None,
         border_runner: BorderRunner | None = None,
         push_service: PushService | None = None,
+        immich_sync: ImmichSyncService | None = None,
     ) -> None:
         self.settings = settings
         self.session_factory = session_factory
@@ -161,6 +167,7 @@ class RenderQueue:
         self.exif_runner = exif_runner
         self.border_runner = border_runner
         self.push_service = push_service
+        self.immich_sync = immich_sync
         self._semaphore: asyncio.Semaphore | None = None
         self._border_semaphore: asyncio.Semaphore | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -566,6 +573,7 @@ class RenderQueue:
 
         print_master_dest: Path | None = None
         schedule_border = False
+        stale_immich_names: list[str] = []
         t_post0 = time.perf_counter()
 
         with self.session_factory() as db:
@@ -686,6 +694,15 @@ class RenderQueue:
                     )
 
                 await asyncio.to_thread(_write_print_files)
+                old_immich_names = (
+                    [
+                        name
+                        for ed in ("none", "paper", "35mm")
+                        if (name := expected_immich_filename(frame, ed)) is not None  # type: ignore[arg-type]
+                    ]
+                    if frame.print_relpath
+                    else []
+                )
                 frame.print_relpath = str(out_path.relative_to(self.settings.data_root))
                 frame.print_paper_relpath = None
                 frame.print_35mm_relpath = None
@@ -698,6 +715,12 @@ class RenderQueue:
                 )
                 refresh_paper = bool(frame.immich_paper_enabled)
                 refresh_35mm = bool(frame.immich_35mm_enabled)
+                new_keep_names = {
+                    name
+                    for ed, active in (("none", True), ("paper", refresh_paper), ("35mm", refresh_35mm))
+                    if active and (name := expected_immich_filename(frame, ed)) is not None  # type: ignore[arg-type]
+                }
+                stale_immich_names = [n for n in old_immich_names if n not in new_keep_names]
                 print_master_dest = out_path
                 schedule_border = refresh_paper or refresh_35mm
 
@@ -748,7 +771,15 @@ class RenderQueue:
                     master_path=print_master_dest,
                     frame_number=frame_number,
                     stock_id=params.stock,
+                    stale_filenames=stale_immich_names,
+                    roll_slug=roll_slug,
                 )
+            )
+        elif output_mode == "print" and self.immich_sync is not None:
+            self.immich_sync.schedule_frame_sync(
+                frame_id,
+                stale_filenames=stale_immich_names or None,
+                roll_slug=roll_slug,
             )
 
     async def _refresh_enabled_immich_editions(
@@ -759,6 +790,8 @@ class RenderQueue:
         master_path: Path,
         frame_number: str,
         stock_id: str,
+        stale_filenames: list[str] | None = None,
+        roll_slug: str | None = None,
     ) -> None:
         if self._border_semaphore is None:
             self._border_semaphore = asyncio.Semaphore(1)
@@ -829,6 +862,13 @@ class RenderQueue:
                     else:
                         frame.border_35mm_status = "fallback"
                 db.commit()
+
+            if self.immich_sync is not None:
+                self.immich_sync.schedule_frame_sync(
+                    frame_id,
+                    stale_filenames=stale_filenames or None,
+                    roll_slug=roll_slug,
+                )
 
     def _mark_failed(
         self, db: Session, job_id: str, frame_id: str, generation: int, reason: str
