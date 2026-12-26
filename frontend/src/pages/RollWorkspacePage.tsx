@@ -1,20 +1,14 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { DevelopRollOptions } from "../api/client";
+import { StripSlot } from "../components/FilmStripModal";
+import { PrintFileSleeveView } from "../components/workspace/PrintFileSleeveView";
+import { RollWorkspaceDrawers } from "../components/workspace/RollWorkspaceDrawers";
+import { RollWorkspaceHeader } from "../components/workspace/RollWorkspaceHeader";
 import { usePinchHierarchy } from "../hooks/usePinchHierarchy";
+import { useRollBackgroundTasks } from "../hooks/useRollBackgroundTasks";
 import { useWorkspaceSwipeGestures } from "../hooks/useWorkspaceSwipeGestures";
 import {
-  IconBack,
-  IconMore,
-  IconPeelCorner,
-  IconPencil,
-  IconPlus,
-  IconShieldAlert,
-  IconTrash,
-} from "../components/icons/EtchedIcons";
-import { DevelopRollOptions, filmLabApi } from "../api/client";
-import {
-  AiRollRecommendation,
   BackgroundJobKind,
-  BackgroundJobRecord,
   DarkroomParams,
   EvBracketApplyInput,
   ExposureRating,
@@ -26,21 +20,12 @@ import {
   VaultImportResponse,
   getStockMeta,
 } from "../types/api";
-import { ParsedDeepLink } from "../utils/pushNotifications";
-import { RollTaskIndicators } from "../utils/taskIndicators";
-import { DarkroomToast } from "../components/DarkroomToast";
-import { FilmStockDrawer } from "../components/FilmStockDrawer";
-import { FilmStripModal, StripSlot } from "../components/FilmStripModal";
-import { PrinterNoteDrawer } from "../components/PrinterNoteDrawer";
-import { ServerVaultDrawer } from "../components/ServerVaultDrawer";
-import { TestStripModal } from "../components/TestStripModal";
-import { PrintFileSleeveView } from "../components/workspace/PrintFileSleeveView";
-import { RollDangerModals } from "../components/workspace/RollDangerModals";
-import { getDonorShellVisual } from "../config/donorShells";
 import { formatRollDateFull } from "../utils/dateFormat";
 import { blurActiveElement } from "../utils/dom";
 import { preloadImage, shouldConservativePreload } from "../utils/imagePreload";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
+import { ParsedDeepLink } from "../utils/pushNotifications";
+import { RollTaskIndicators } from "../utils/taskIndicators";
 
 function getProcessTelemetry(processLabel: string): string {
   const upper = processLabel.toUpperCase();
@@ -123,16 +108,7 @@ export function RollWorkspacePage({
   const [showPrinterNote, setShowPrinterNote] = useState(false);
   const [showTestStrip, setShowTestStrip] = useState(false);
   const [showServerVault, setShowServerVault] = useState(false);
-  const [aiRecommendation, setAiRecommendation] = useState<AiRollRecommendation | null>(
-    roll.ai_recommendation ?? null
-  );
-  const [aiLoading, setAiLoading] = useState(false);
-  const [aiError, setAiError] = useState<string | null>(null);
-  const [activeAiJobId, setActiveAiJobId] = useState<string | null>(null);
   const [testStripDeepLinkFrameId, setTestStripDeepLinkFrameId] = useState<string | null>(null);
-  const [activeImportJob, setActiveImportJob] =
-    useState<BackgroundJobRecord<VaultImportResponse> | null>(null);
-  const [activeImportJobId, setActiveImportJobId] = useState<string | null>(null);
   const [showRenameModal, setShowRenameModal] = useState(false);
   const [renameValue, setRenameValue] = useState(roll.title);
   const [showPurgeConfirm, setShowPurgeConfirm] = useState(false);
@@ -141,23 +117,36 @@ export function RollWorkspacePage({
   const [deleteConfirmInput, setDeleteConfirmInput] = useState("");
   const [deleteRollError, setDeleteRollError] = useState<string | null>(null);
   const [deleteSubmitting, setDeleteSubmitting] = useState(false);
-
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ kind: "warn" | "info"; text: string } | null>(null);
-  const [emergingIds, setEmergingIds] = useState<Record<string, boolean>>({});
-  const prevStatusRef = useRef<Record<string, string>>({});
+
   const lastStripPosRef = useRef<{
     stripIdx: number;
     frameId: string | null;
     slotNumber: number | null;
-  }>({
-    stripIdx: 0,
-    frameId: null,
-    slotNumber: null,
-  });
+  }>({ stripIdx: 0, frameId: null, slotNumber: null });
   const workspaceRef = useRef<HTMLElement | null>(null);
   const lightboxPlateRef = useRef<HTMLDivElement | null>(null);
-  const overflowWrapRef = useRef<HTMLDivElement | null>(null);
+
+  const setNoticeStable = useCallback(
+    (next: { kind: "warn" | "info"; text: string }) => setNotice(next),
+    []
+  );
+
+  const {
+    aiRecommendation,
+    aiLoading,
+    aiError,
+    activeImportJob,
+    emergingIds,
+    handleRequestAiRecommendation,
+    startImportJobTracking,
+  } = useRollBackgroundTasks({
+    roll,
+    showPrinterNote,
+    onVaultImported,
+    onNotice: setNoticeStable,
+  });
 
   const anyOverlayOpen =
     stripIndex !== null ||
@@ -170,26 +159,10 @@ export function RollWorkspacePage({
     showDiscardConfirm ||
     showDeleteRollModal;
 
-  useEffect(() => {
-    if (!showOverflow) return;
-    const onPointerDown = (e: PointerEvent) => {
-      const wrap = overflowWrapRef.current;
-      if (wrap && !wrap.contains(e.target as Node)) {
-        setShowOverflow(false);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !overlayOpenRef.current) {
-        setShowOverflow(false);
-      }
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [showOverflow]);
+  const overlayOpenRef = useRef(anyOverlayOpen);
+  overlayOpenRef.current = anyOverlayOpen;
+  const onBackRef = useRef(onBack);
+  onBackRef.current = onBack;
 
   useEffect(() => {
     const prevHtmlOverflow = document.documentElement.style.overflow;
@@ -205,11 +178,6 @@ export function RollWorkspacePage({
     };
   }, []);
 
-  const overlayOpenRef = useRef(anyOverlayOpen);
-  overlayOpenRef.current = anyOverlayOpen;
-  const onBackRef = useRef(onBack);
-  onBackRef.current = onBack;
-
   const getSleeveSlotRect = useCallback((slotNumber: number): DOMRect | null => {
     const el = lightboxPlateRef.current?.querySelector<HTMLElement>(
       `[data-sleeve-slot="${slotNumber}"]`
@@ -217,96 +185,6 @@ export function RollWorkspacePage({
     return el ? el.getBoundingClientRect() : null;
   }, []);
 
-  usePinchHierarchy({
-    targetRef: lightboxPlateRef,
-    feedbackRef: lightboxPlateRef,
-    enabled: !anyOverlayOpen,
-    onPinchIn: () => onBackRef.current(),
-    onPinchOut: () => {
-      if (populatedStrips.length === 0) return;
-      const targetStrip = Math.min(lastStripPosRef.current.stripIdx, populatedStrips.length - 1);
-      const targetSlot =
-        lastStripPosRef.current.slotNumber ??
-        populatedStrips[targetStrip]?.[0]?.slotNumber ??
-        null;
-      setStripOriginRect(targetSlot !== null ? getSleeveSlotRect(targetSlot) : null);
-      setStripFocusFrameId(lastStripPosRef.current.frameId);
-      setStripFocusSlotNumber(targetSlot);
-      setStripInitialInspect24m(false);
-      setStripIndex(targetStrip);
-    },
-  });
-
-  useWorkspaceSwipeGestures({
-    workspaceRef,
-    overlayOpenRef,
-    onBackRef,
-  });
-
-  useEffect(() => {
-    setRenameValue(roll.title);
-  }, [roll.id, roll.title]);
-
-  useEffect(() => {
-    lastStripPosRef.current = { stripIdx: 0, frameId: null, slotNumber: null };
-  }, [roll.id]);
-
-  // Speculative P2 preload of first 3 contact frames on Wi-Fi / fast connections while idle on PrintFile.
-  useEffect(() => {
-    if (anyOverlayOpen || shouldConservativePreload()) return;
-    let cancelled = false;
-    const urls = roll.frames
-      .filter((f) => f.status === "contact_ready" || f.status === "print_ready" || f.status === "print_dirty")
-      .map((f) => f.contact_url)
-      .filter((u): u is string => Boolean(u))
-      .slice(0, 3);
-    if (urls.length === 0) return;
-
-    const timer = window.setTimeout(() => {
-      void (async () => {
-        for (const u of urls) {
-          if (cancelled) return;
-          await preloadImage(u, "low");
-        }
-      })();
-    }, 1200);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [anyOverlayOpen, roll.frames, roll.id]);
-
-  useEffect(() => {
-    setAiRecommendation(roll.ai_recommendation ?? null);
-    setAiError(null);
-  }, [roll.ai_recommendation, roll.id]);
-
-  // Clear both contact & print pilot lamps when viewing the unified PrintFile workspace.
-  useEffect(() => {
-    onMarkContactSeen?.(roll.id, roll.contact_ready_count);
-    onMarkPrintsSeen?.(roll.id, roll.print_ready_count);
-  }, [
-    onMarkContactSeen,
-    onMarkPrintsSeen,
-    roll.contact_ready_count,
-    roll.id,
-    roll.print_ready_count,
-  ]);
-
-  useEffect(() => {
-    if (showPrinterNote) {
-      onMarkJobKindSeen?.(roll.id, "ai_recommend");
-    }
-  }, [onMarkJobKindSeen, roll.id, showPrinterNote]);
-
-  useEffect(() => {
-    if (showTestStrip) {
-      onMarkJobKindSeen?.(roll.id, "test_strip");
-    }
-  }, [onMarkJobKindSeen, roll.id, showTestStrip]);
-
-  // Build physical 6x6 sleeve slots preserving frozen frame_index positions (1..36)
   const { sleeveRows, populatedStrips, stripIndexMap, maxFrameIndex } = useMemo(() => {
     const byIndex = new Map<number, FrameRecord>();
     let maxIdx = 0;
@@ -347,7 +225,74 @@ export function RollWorkspacePage({
     };
   }, [roll.frames]);
 
-  // Apply push notification deep link (dismiss overlays, jump into Loupe 1:1 inspect or requested drawer).
+  usePinchHierarchy({
+    targetRef: lightboxPlateRef,
+    feedbackRef: lightboxPlateRef,
+    enabled: !anyOverlayOpen,
+    onPinchIn: () => onBackRef.current(),
+    onPinchOut: () => {
+      if (populatedStrips.length === 0) return;
+      const targetStrip = Math.min(lastStripPosRef.current.stripIdx, populatedStrips.length - 1);
+      const targetSlot =
+        lastStripPosRef.current.slotNumber ??
+        populatedStrips[targetStrip]?.[0]?.slotNumber ??
+        null;
+      setStripOriginRect(targetSlot !== null ? getSleeveSlotRect(targetSlot) : null);
+      setStripFocusFrameId(lastStripPosRef.current.frameId);
+      setStripFocusSlotNumber(targetSlot);
+      setStripInitialInspect24m(false);
+      setStripIndex(targetStrip);
+    },
+  });
+
+  useWorkspaceSwipeGestures({ workspaceRef, overlayOpenRef, onBackRef });
+
+  useEffect(() => {
+    setRenameValue(roll.title);
+  }, [roll.id, roll.title]);
+
+  useEffect(() => {
+    lastStripPosRef.current = { stripIdx: 0, frameId: null, slotNumber: null };
+  }, [roll.id]);
+
+  useEffect(() => {
+    if (anyOverlayOpen || shouldConservativePreload()) return;
+    let cancelled = false;
+    const urls = roll.frames
+      .filter((f) => f.status === "contact_ready" || f.status === "print_ready" || f.status === "print_dirty")
+      .map((f) => f.contact_url)
+      .filter((u): u is string => Boolean(u))
+      .slice(0, 3);
+    if (urls.length === 0) return;
+
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        for (const u of urls) {
+          if (cancelled) return;
+          await preloadImage(u, "low");
+        }
+      })();
+    }, 1200);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [anyOverlayOpen, roll.frames, roll.id]);
+
+  useEffect(() => {
+    onMarkContactSeen?.(roll.id, roll.contact_ready_count);
+    onMarkPrintsSeen?.(roll.id, roll.print_ready_count);
+  }, [onMarkContactSeen, onMarkPrintsSeen, roll.contact_ready_count, roll.id, roll.print_ready_count]);
+
+  useEffect(() => {
+    if (showPrinterNote) onMarkJobKindSeen?.(roll.id, "ai_recommend");
+  }, [onMarkJobKindSeen, roll.id, showPrinterNote]);
+
+  useEffect(() => {
+    if (showTestStrip) onMarkJobKindSeen?.(roll.id, "test_strip");
+  }, [onMarkJobKindSeen, roll.id, showTestStrip]);
+
   useEffect(() => {
     if (!deepLinkIntent || deepLinkIntent.rollId !== roll.id) return;
     setStockDrawerMode(null);
@@ -390,231 +335,6 @@ export function RollWorkspacePage({
     onConsumeDeepLink?.();
   }, [deepLinkIntent, onConsumeDeepLink, populatedStrips, roll.frames, roll.id]);
 
-  // Discover any active async jobs for this roll on mount or when returning from screen lock.
-  useEffect(() => {
-    let cancelled = false;
-    const discover = async () => {
-      try {
-        const active = await filmLabApi.listActiveJobs(roll.id);
-        if (cancelled) return;
-        const aiJob = active.find((j) => j.kind === "ai_recommend");
-        if (aiJob) {
-          setActiveAiJobId(aiJob.id);
-          setAiLoading(true);
-          setAiError(null);
-        }
-        const importJob = active.find((j) => j.kind === "vault_import") as
-          | BackgroundJobRecord<VaultImportResponse>
-          | undefined;
-        if (importJob) {
-          setActiveImportJob(importJob);
-          setActiveImportJobId(importJob.id);
-        }
-      } catch {
-        // Ignore transient discovery errors
-      }
-    };
-    void discover();
-    const onVis = () => {
-      if (document.visibilityState === "visible") void discover();
-    };
-    document.addEventListener("visibilitychange", onVis);
-    return () => {
-      cancelled = true;
-      document.removeEventListener("visibilitychange", onVis);
-    };
-  }, [roll.id]);
-
-  // Recover in-flight or just-completed AI note when opening Printer's Note drawer.
-  useEffect(() => {
-    if (!showPrinterNote || activeAiJobId || aiRecommendation) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const latest = await filmLabApi.getLatestAiRecommendJob(roll.id);
-        if (cancelled || !latest) return;
-        if (latest.status === "queued" || latest.status === "running") {
-          setActiveAiJobId(latest.id);
-          setAiLoading(true);
-          setAiError(null);
-        } else if (latest.status === "succeeded" && latest.result) {
-          setAiRecommendation(latest.result);
-        }
-      } catch {
-        // Ignore transient lookup errors
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [activeAiJobId, aiRecommendation, roll.id, showPrinterNote]);
-
-  // Poll active async AI Printer's Note job (continues safely even if user locks screen / closes drawer).
-  useEffect(() => {
-    if (!activeAiJobId) return;
-    let cancelled = false;
-    let timerId: number | null = null;
-    const controller = new AbortController();
-
-    const pollOnce = async () => {
-      try {
-        const job = await filmLabApi.getBackgroundJob<AiRollRecommendation>(
-          activeAiJobId,
-          controller.signal
-        );
-        if (cancelled || controller.signal.aborted) return;
-        if (job.status === "succeeded" && job.result) {
-          setAiRecommendation(job.result);
-          setAiLoading(false);
-          setActiveAiJobId(null);
-          return;
-        }
-        if (job.status === "failed") {
-          setAiError(job.error_message || "AI recommendation failed.");
-          setAiLoading(false);
-          setActiveAiJobId(null);
-          return;
-        }
-      } catch (err) {
-        if (cancelled || controller.signal.aborted) return;
-        if (err instanceof DOMException && err.name === "AbortError") return;
-      }
-      if (!cancelled && !controller.signal.aborted) {
-        timerId = window.setTimeout(() => void pollOnce(), 1500);
-      }
-    };
-
-    const onVis = () => {
-      if (document.visibilityState === "visible") {
-        if (timerId !== null) window.clearTimeout(timerId);
-        void pollOnce();
-      }
-    };
-    document.addEventListener("visibilitychange", onVis);
-    timerId = window.setTimeout(() => void pollOnce(), 1000);
-    return () => {
-      cancelled = true;
-      if (timerId !== null) window.clearTimeout(timerId);
-      controller.abort();
-      document.removeEventListener("visibilitychange", onVis);
-    };
-  }, [activeAiJobId]);
-
-  // Poll active async RAW Library batch import job and auto-refresh roll upon completion.
-  useEffect(() => {
-    if (!activeImportJobId) return;
-    let cancelled = false;
-    let timerId: number | null = null;
-    const controller = new AbortController();
-
-    const finishImport = async (job: BackgroundJobRecord<VaultImportResponse>) => {
-      setActiveImportJob(null);
-      setActiveImportJobId(null);
-      if (job.status === "succeeded" && job.result) {
-        const res = job.result;
-        await onVaultImported(res);
-        const parts = [`IMPORTED ${res.imported}`];
-        if (res.skipped_duplicates > 0) parts.push(`${res.skipped_duplicates} DUP`);
-        if (res.rejected > 0) parts.push(`${res.rejected} SKIP`);
-        if (res.overflow_created) parts.push("AUTO-SPLIT");
-        setNotice({
-          kind: res.rejected > 0 && res.imported === 0 ? "warn" : "info",
-          text: parts.join(" · "),
-        });
-      } else if (job.status === "failed") {
-        setNotice({
-          kind: "warn",
-          text: job.error_message || "RAW import failed.",
-        });
-      }
-    };
-
-    const pollOnce = async () => {
-      try {
-        const job = await filmLabApi.getBackgroundJob<VaultImportResponse>(
-          activeImportJobId,
-          controller.signal
-        );
-        if (cancelled || controller.signal.aborted) return;
-        if (job.status === "succeeded" || job.status === "failed") {
-          await finishImport(job);
-          return;
-        }
-        setActiveImportJob(job);
-      } catch (err) {
-        if (cancelled || controller.signal.aborted) return;
-        if (err instanceof DOMException && err.name === "AbortError") return;
-      }
-      if (!cancelled && !controller.signal.aborted) {
-        timerId = window.setTimeout(() => void pollOnce(), 1200);
-      }
-    };
-
-    const onVis = () => {
-      if (document.visibilityState === "visible") {
-        if (timerId !== null) window.clearTimeout(timerId);
-        void pollOnce();
-      }
-    };
-    document.addEventListener("visibilitychange", onVis);
-    timerId = window.setTimeout(() => void pollOnce(), 900);
-    return () => {
-      cancelled = true;
-      if (timerId !== null) window.clearTimeout(timerId);
-      controller.abort();
-      document.removeEventListener("visibilitychange", onVis);
-    };
-  }, [activeImportJobId, onVaultImported]);
-
-  useEffect(() => {
-    const newlyEmerged: string[] = [];
-    const nextStatuses: Record<string, string> = {};
-    for (const f of roll.frames) {
-      nextStatuses[f.id] = f.status;
-      const prev = prevStatusRef.current[f.id];
-      if (
-        (prev === "latent_ready" || prev === "contact_queued") &&
-        f.status === "contact_ready"
-      ) {
-        newlyEmerged.push(f.id);
-      }
-    }
-    prevStatusRef.current = nextStatuses;
-
-    if (newlyEmerged.length > 0) {
-      setEmergingIds((prev) => {
-        const next = { ...prev };
-        for (const id of newlyEmerged) next[id] = true;
-        return next;
-      });
-      const timer = window.setTimeout(() => {
-        setEmergingIds((prev) => {
-          const next = { ...prev };
-          for (const id of newlyEmerged) delete next[id];
-          return next;
-        });
-      }, 720);
-      return () => window.clearTimeout(timer);
-    }
-    return undefined;
-  }, [roll.frames]);
-
-  const isUnexposed = !roll.stock_locked || (roll.total_frames === 0 && !roll.raw_purged);
-  const defaultMeta = getStockMeta(roll.default_stock);
-
-  const selectedPendingPrintCount = roll.frames.filter(
-    (f) => f.selected_for_print && (f.status !== "print_ready" || f.print_dirty)
-  ).length;
-
-  const hasQueuedFrames = roll.frames.some(
-    (f) => f.status === "contact_queued" || f.status === "print_queued" || f.status === "uploading"
-  );
-
-  const nextLoadSlot =
-    !roll.raw_purged && !roll.is_full && roll.frames.length > 0 && maxFrameIndex < 36
-      ? maxFrameIndex + 1
-      : null;
-
   useEffect(() => {
     if (stripIndex !== null && populatedStrips.length === 0) {
       setStripIndex(null);
@@ -623,6 +343,19 @@ export function RollWorkspacePage({
       setStripIndex(populatedStrips.length - 1);
     }
   }, [populatedStrips.length, stripIndex]);
+
+  const isUnexposed = !roll.stock_locked || (roll.total_frames === 0 && !roll.raw_purged);
+  const defaultMeta = getStockMeta(roll.default_stock);
+  const selectedPendingPrintCount = roll.frames.filter(
+    (f) => f.selected_for_print && (f.status !== "print_ready" || f.print_dirty)
+  ).length;
+  const hasQueuedFrames = roll.frames.some(
+    (f) => f.status === "contact_queued" || f.status === "print_queued" || f.status === "uploading"
+  );
+  const nextLoadSlot =
+    !roll.raw_purged && !roll.is_full && roll.frames.length > 0 && maxFrameIndex < 36
+      ? maxFrameIndex + 1
+      : null;
 
   const rollRecipeSummary = useMemo(() => {
     const ratingLabel =
@@ -643,39 +376,14 @@ export function RollWorkspacePage({
     return `${defaultMeta.shortName} · ${defaultMeta.processLabel} · ${ratingLabel} · ${pushLabel}`;
   }, [defaultMeta, roll.exposure_rating, roll.process_mode]);
   const processTelemetry = getProcessTelemetry(defaultMeta.processLabel);
-
-  const handleRequestAiRecommendation = useCallback(
-    async (forceRefresh: boolean) => {
-      setAiLoading(true);
-      setAiError(null);
-      try {
-        const job = await filmLabApi.startAiRecommendJob(roll.id, forceRefresh);
-        if (job.status === "succeeded" && job.result) {
-          setAiRecommendation(job.result);
-          setAiLoading(false);
-          setActiveAiJobId(null);
-        } else if (job.status === "failed") {
-          setAiError(job.error_message || "AI recommendation failed.");
-          setAiLoading(false);
-          setActiveAiJobId(null);
-        } else {
-          setActiveAiJobId(job.id);
-        }
-      } catch (err) {
-        setAiError(err instanceof Error ? err.message : String(err));
-        setAiLoading(false);
-      }
-    },
-    [roll.id]
-  );
+  const rollDateStr = formatRollDateFull(roll.captured_at, roll.created_at);
 
   const handlePrinterNoteDevelop = async (payload: {
     stock: StockId;
     exposure_rating: ExposureRating;
     process_mode: ProcessMode;
   }) => {
-    const shortName = getStockMeta(payload.stock).shortName.toUpperCase();
-    const recipeParts = [shortName];
+    const recipeParts = [getStockMeta(payload.stock).shortName.toUpperCase()];
     if (payload.exposure_rating === "over_2_3") recipeParts.push("+⅔ EI");
     else if (payload.exposure_rating === "over_1") recipeParts.push("+1 EI");
     if (payload.process_mode === "push_1") recipeParts.push("PUSH +1");
@@ -685,10 +393,7 @@ export function RollWorkspacePage({
     setNotice(null);
     try {
       if (isUnexposed) {
-        await onDevelopRoll({
-          ...payload,
-          auto_exposure: roll.auto_exposure ?? false,
-        });
+        await onDevelopRoll({ ...payload, auto_exposure: roll.auto_exposure ?? false });
       } else {
         await onApplyRollStock(payload.stock, "all", {
           exposure_rating: payload.exposure_rating,
@@ -793,13 +498,6 @@ export function RollWorkspacePage({
     }
   };
 
-  const handleOpenDeleteRollModal = () => {
-    setShowOverflow(false);
-    setDeleteConfirmInput("");
-    setDeleteRollError(null);
-    setShowDeleteRollModal(true);
-  };
-
   const handleConfirmDeleteRoll = async (e: FormEvent) => {
     e.preventDefault();
     if (deleteConfirmInput !== roll.title || deleteSubmitting) return;
@@ -812,33 +510,6 @@ export function RollWorkspacePage({
     } finally {
       setDeleteSubmitting(false);
     }
-  };
-
-  const openStripAt = (
-    populatedIdx: number,
-    frameId: string | null,
-    slotNumber: number | null = null,
-    originEl: HTMLElement | null = null
-  ) => {
-    const resolvedSlot =
-      slotNumber ?? populatedStrips[populatedIdx]?.[0]?.slotNumber ?? null;
-    const originRect = originEl
-      ? originEl.getBoundingClientRect()
-      : resolvedSlot !== null
-        ? getSleeveSlotRect(resolvedSlot)
-        : null;
-    lastStripPosRef.current = { stripIdx: populatedIdx, frameId, slotNumber: resolvedSlot };
-    setStripOriginRect(originRect);
-    setStripFocusFrameId(frameId);
-    setStripFocusSlotNumber(resolvedSlot);
-    setStripInitialInspect24m(false);
-    setStripIndex(populatedIdx);
-  };
-
-  const handleOpenRenameModal = () => {
-    setRenameValue(roll.title);
-    setShowOverflow(false);
-    setShowRenameModal(true);
   };
 
   const handleRenameSubmit = async (e: FormEvent) => {
@@ -857,227 +528,64 @@ export function RollWorkspacePage({
     }
   };
 
-  const rollDateStr = formatRollDateFull(roll.captured_at, roll.created_at);
+  const openStripAt = (
+    populatedIdx: number,
+    frameId: string | null,
+    slotNumber: number | null = null,
+    originEl: HTMLElement | null = null
+  ) => {
+    const resolvedSlot = slotNumber ?? populatedStrips[populatedIdx]?.[0]?.slotNumber ?? null;
+    const originRect = originEl
+      ? originEl.getBoundingClientRect()
+      : resolvedSlot !== null
+        ? getSleeveSlotRect(resolvedSlot)
+        : null;
+    lastStripPosRef.current = { stripIdx: populatedIdx, frameId, slotNumber: resolvedSlot };
+    setStripOriginRect(originRect);
+    setStripFocusFrameId(frameId);
+    setStripFocusSlotNumber(resolvedSlot);
+    setStripInitialInspect24m(false);
+    setStripIndex(populatedIdx);
+  };
+
+  const closeStrip = () => {
+    setStripIndex(null);
+    setStripOriginRect(null);
+    setStripInitialInspect24m(false);
+  };
 
   return (
-    <section
-      ref={workspaceRef}
-      className="roll-workspace workspace-enter is-contact-locked"
-    >
-      {/* Sticky 48px TopBar + 60px Docked Canister Bar */}
-      <div className="ws-sticky-header">
-        <header className="ws-topbar">
-          <div className="ws-topbar-inner">
-            <div className="ws-topbar-left">
-              <button
-                type="button"
-                className="topbar-icon-btn"
-                onClick={onBack}
-                aria-label="Back to Dry Cabinet"
-              >
-                <IconBack size={20} />
-              </button>
-            </div>
-
-            <div className="ws-topbar-center mono" aria-hidden="true">
-              {roll.print_ready_count > 0 && (
-                <span className="ws-topbar-print-pip">
-                  <span className="ws-topbar-pip-dot" />
-                  <span>
-                    {roll.print_ready_count}/{roll.total_frames}
-                  </span>
-                </span>
-              )}
-            </div>
-
-            <div className="ws-topbar-right">
-              <div ref={overflowWrapRef} className="overflow-menu-wrap">
-                <button
-                  type="button"
-                  className="topbar-icon-btn"
-                  aria-label="Roll Danger Actions"
-                  aria-expanded={showOverflow}
-                  onClick={() => setShowOverflow((v) => !v)}
-                >
-                  <IconMore size={18} />
-                </button>
-
-                {showOverflow && (
-                  <div className="overflow-menu mono" role="menu">
-                    {!roll.raw_purged && (
-                      <button
-                        type="button"
-                        className="overflow-item"
-                        onClick={() => {
-                          setShowOverflow(false);
-                          blurActiveElement();
-                          playMechanicalSound("detent");
-                          setShowServerVault(true);
-                        }}
-                      >
-                        <IconPlus size={14} />
-                        <span>LOAD DNG</span>
-                      </button>
-                    )}
-                    {!roll.raw_purged && roll.total_frames > 0 && (
-                      <button
-                        type="button"
-                        className="overflow-item danger"
-                        onClick={() => {
-                          setShowOverflow(false);
-                          setShowPurgeConfirm(true);
-                        }}
-                      >
-                        <IconTrash size={14} />
-                        <span>PURGE RAW</span>
-                      </button>
-                    )}
-                    {roll.total_frames === 0 ? (
-                      <button
-                        type="button"
-                        className="overflow-item danger"
-                        onClick={() => {
-                          setShowOverflow(false);
-                          setShowDiscardConfirm(true);
-                        }}
-                      >
-                        <IconTrash size={14} />
-                        <span>DISCARD</span>
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="overflow-item danger"
-                        onClick={handleOpenDeleteRollModal}
-                      >
-                        <IconTrash size={14} />
-                        <span>DELETE ROLL</span>
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        </header>
-
-        {/* Darkroom Desk Header: Dual-Zone Handwritten Index Card (Row 1: Rename · Row 2: Recipe) */}
-        <div className="darkroom-desk-header">
-          <div
-            className={`handwritten-index-card ${isUnexposed ? "is-unexposed" : ""} ${
-              onOpenPeelRoll && (roll.donor_shell?.peel_available || roll.donor_shell?.peeled)
-                ? "has-shell-btn"
-                : ""
-            }`}
-          >
-            <span className="index-card-pin" aria-hidden="true" />
-            {onOpenPeelRoll &&
-              (roll.donor_shell?.peel_available || roll.donor_shell?.peeled) && (
-                <button
-                  type="button"
-                  className={`index-card-shell-btn mono ${
-                    roll.donor_shell.peel_available ? "is-peel-ready" : ""
-                  }`}
-                  onClick={() => {
-                    blurActiveElement();
-                    playMechanicalSound("detent");
-                    onOpenPeelRoll();
-                  }}
-                  aria-label={
-                    roll.donor_shell.peel_available
-                      ? "Peel cinema sticker to reveal donor shell"
-                      : "Inspect peeled donor shell"
-                  }
-                  title={roll.donor_shell.peel_available ? "PEEL" : "SHELL"}
-                >
-                  <IconPeelCorner size={11} />
-                  <span>
-                    {roll.donor_shell.peel_available
-                      ? "PEEL"
-                      : roll.donor_shell.shell_id
-                        ? getDonorShellVisual(roll.donor_shell.shell_id).shortName.toUpperCase()
-                        : "SHELL"}
-                  </span>
-                </button>
-              )}
-            <button
-              type="button"
-              className="index-card-title-btn"
-              disabled={!!busyLabel}
-              onClick={() => {
-                blurActiveElement();
-                playMechanicalSound("detent");
-                handleOpenRenameModal();
-              }}
-              aria-label="Rename Roll"
-              title="RENAME ROLL"
-            >
-              <span className="index-card-title-main">
-                <span className="index-card-title" title={roll.title}>
-                  {roll.title}
-                </span>
-                <IconPencil size={11} className="index-card-edit-cue" />
-              </span>
-              <span className="index-card-date">
-                {rollDateStr} · {roll.total_frames}/{roll.max_frames}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              className="index-card-recipe-btn"
-              disabled={roll.raw_purged || !!busyLabel || hasQueuedFrames}
-              onClick={() => {
-                blurActiveElement();
-                playMechanicalSound("detent");
-                setStockDrawerMode(isUnexposed ? "dev" : "reroll");
-              }}
-              aria-label={isUnexposed ? "Select Film Stock & Recipe" : "Change Film Stock Recipe"}
-            >
-              {busyLabel || hasQueuedFrames ? (
-                <span className="index-card-telemetry mono">
-                  <span className="docked-pulse-dot" aria-hidden="true" />
-                  <span>{busyLabel ?? processTelemetry}</span>
-                </span>
-              ) : (
-                <span className="index-card-formula">
-                  {isUnexposed ? "UNEXPOSED · TAP TO LOAD" : rollRecipeSummary}
-                  {!isUnexposed && roll.auto_exposure && (
-                    <span
-                      className="roll-ae-tag mono"
-                      data-testid="roll-ae-badge"
-                      title="AUTO METER Active"
-                      style={{
-                        marginLeft: 6,
-                        padding: "1px 4px",
-                        borderRadius: 3,
-                        fontSize: "9.5px",
-                        fontWeight: 700,
-                        letterSpacing: "0.08em",
-                        color: "var(--accent-safelight-bright)",
-                        border: "1px solid rgba(217, 138, 43, 0.55)",
-                        background: "rgba(217, 138, 43, 0.14)",
-                        verticalAlign: "middle",
-                      }}
-                    >
-                      AE
-                    </span>
-                  )}
-                </span>
-              )}
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {roll.raw_purged && (
-        <div className="alert-banner warn mono" role="status" style={{ marginBottom: 0 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "12px" }}>
-            <IconShieldAlert size={15} />
-            <span>RAW PURGED · ARCHIVE READ-ONLY</span>
-          </div>
-        </div>
-      )}
+    <section ref={workspaceRef} className="roll-workspace workspace-enter is-contact-locked">
+      <RollWorkspaceHeader
+        roll={roll}
+        rollDateStr={rollDateStr}
+        isUnexposed={isUnexposed}
+        busyLabel={busyLabel}
+        hasQueuedFrames={hasQueuedFrames}
+        rollRecipeSummary={rollRecipeSummary}
+        processTelemetry={processTelemetry}
+        showOverflow={showOverflow}
+        overlayOpenRef={overlayOpenRef}
+        onToggleOverflow={() => setShowOverflow((v) => !v)}
+        onCloseOverflow={() => setShowOverflow(false)}
+        onBack={onBack}
+        onOpenVault={() => setShowServerVault(true)}
+        onOpenPurgeConfirm={() => setShowPurgeConfirm(true)}
+        onOpenDiscardConfirm={() => setShowDiscardConfirm(true)}
+        onOpenDeleteRoll={() => {
+          setShowOverflow(false);
+          setDeleteConfirmInput("");
+          setDeleteRollError(null);
+          setShowDeleteRollModal(true);
+        }}
+        onOpenRename={() => {
+          setRenameValue(roll.title);
+          setShowOverflow(false);
+          setShowRenameModal(true);
+        }}
+        onOpenStockDrawer={() => setStockDrawerMode(isUnexposed ? "dev" : "reroll")}
+        onOpenPeelRoll={onOpenPeelRoll}
+      />
 
       <PrintFileSleeveView
         roll={roll}
@@ -1109,120 +617,58 @@ export function RollWorkspacePage({
         onPrintRoll={() => void handlePrintRoll()}
       />
 
-      {/* AI Darkroom Printer's Note Drawer */}
-      <PrinterNoteDrawer
-        open={showPrinterNote}
-        rollId={roll.id}
-        mode={isUnexposed ? "dev" : "reroll"}
-        rawPurged={roll.raw_purged}
-        rollTitle={roll.title}
-        frameCount={roll.total_frames}
-        frames={roll.frames}
-        currentStock={roll.default_stock}
-        currentExposureRating={roll.exposure_rating}
-        currentProcessMode={roll.process_mode}
-        recommendation={aiRecommendation}
-        loading={aiLoading}
-        error={aiError}
-        busy={!!busyLabel}
-        testStripLamp={indicators?.testStrip ?? null}
-        onRequestRecommendation={handleRequestAiRecommendation}
-        onOpenTestStrip={() => {
+      <RollWorkspaceDrawers
+        roll={roll}
+        isDemoMode={isDemoMode}
+        isUnexposed={isUnexposed}
+        indicators={indicators}
+        busyLabel={busyLabel}
+        maxFrameIndex={maxFrameIndex}
+        populatedStrips={populatedStrips}
+        stripIndex={stripIndex}
+        stripFocusFrameId={stripFocusFrameId}
+        stripFocusSlotNumber={stripFocusSlotNumber}
+        stripInitialInspect24m={stripInitialInspect24m}
+        stripOriginRect={stripOriginRect}
+        lastStripPosRef={lastStripPosRef}
+        getSleeveSlotRect={getSleeveSlotRect}
+        onSelectStrip={(nextIdx) => {
+          setStripFocusFrameId(null);
+          setStripFocusSlotNumber(null);
+          setStripInitialInspect24m(false);
+          setStripIndex(nextIdx);
+        }}
+        onCloseStrip={closeStrip}
+        showPrinterNote={showPrinterNote}
+        onClosePrinterNote={() => setShowPrinterNote(false)}
+        aiRecommendation={aiRecommendation}
+        aiLoading={aiLoading}
+        aiError={aiError}
+        onRequestAiRecommendation={handleRequestAiRecommendation}
+        onOpenTestStripFromNote={() => {
           setShowPrinterNote(false);
           setShowTestStrip(true);
         }}
-        onDevelop={handlePrinterNoteDevelop}
-        onClose={() => setShowPrinterNote(false)}
-      />
-
-      {/* Single-Frame 3-Stock Darkroom Test Strip Comparator */}
-      <TestStripModal
-        open={showTestStrip}
-        frames={roll.frames}
-        recipes={aiRecommendation?.recommendations ?? []}
-        mode={isUnexposed ? "dev" : "reroll"}
-        currentStock={roll.default_stock}
-        currentExposureRating={roll.exposure_rating}
-        currentProcessMode={roll.process_mode}
-        rawPurged={roll.raw_purged}
-        busy={!!busyLabel}
-        initialFrameId={testStripDeepLinkFrameId}
-        onStartTestStripJob={(frameId, items) => filmLabApi.startTestStripJob(frameId, items)}
-        onGetLatestTestStripJob={(frameId) => filmLabApi.getLatestTestStripJob(frameId)}
-        onGetBackgroundJob={(jobId, signal) => filmLabApi.getBackgroundJob(jobId, signal)}
-        onApplyRecipe={handlePrinterNoteDevelop}
-        onClose={() => {
+        onPrinterNoteDevelop={handlePrinterNoteDevelop}
+        showTestStrip={showTestStrip}
+        testStripDeepLinkFrameId={testStripDeepLinkFrameId}
+        onCloseTestStrip={() => {
           setTestStripDeepLinkFrameId(null);
           setShowTestStrip(false);
         }}
-      />
-
-      {/* 3-Part Fixed Film Stock Drawer (DEV / RE-ROLL) */}
-      <FilmStockDrawer
-        open={stockDrawerMode !== null}
-        mode={stockDrawerMode ?? "dev"}
-        initialStock={stockDrawerPrefill?.stock ?? roll.default_stock}
-        initialRating={stockDrawerPrefill?.exposure_rating ?? roll.exposure_rating}
-        initialProcess={stockDrawerPrefill?.process_mode ?? roll.process_mode}
-        initialAutoExposure={roll.auto_exposure ?? false}
-        busy={!!busyLabel}
-        onClose={() => {
+        stockDrawerMode={stockDrawerMode}
+        stockDrawerPrefill={stockDrawerPrefill}
+        onCloseStockDrawer={() => {
           setStockDrawerMode(null);
           setStockDrawerPrefill(null);
         }}
-        onSubmit={handleStockDrawerSubmit}
-      />
-
-      {/* Level 2: Unified Optical Loupe + Collapsible Darkroom Controls Drawer */}
-      {stripIndex !== null && populatedStrips[stripIndex] && (
-        <FilmStripModal
-          frames={roll.frames}
-          strips={populatedStrips}
-          stripIndex={stripIndex}
-          isDemoMode={isDemoMode}
-          isUnexposed={isUnexposed}
-          rawPurged={roll.raw_purged}
-          initialFrameId={stripFocusFrameId}
-          initialSlotNumber={stripFocusSlotNumber}
-          initialInspect24m={stripInitialInspect24m}
-          onFocusChange={(sIdx, frameId, slotNumber) => {
-            lastStripPosRef.current = { stripIdx: sIdx, frameId, slotNumber };
-          }}
-          onSelectStrip={(nextIdx) => {
-            setStripFocusFrameId(null);
-            setStripFocusSlotNumber(null);
-            setStripInitialInspect24m(false);
-            setStripIndex(nextIdx);
-          }}
-          onToggleSelection={onToggleSelection}
-          onReproof={onReproofFrame}
-          onPrintFrame={onPrintFrame}
-          onSetFrameImmichEdition={onSetFrameImmichEdition}
-          onStartEvBracketJob={(frameId, opts) => filmLabApi.startEvBracketJob(frameId, opts)}
-          onGetLatestEvBracketJob={(frameId) => filmLabApi.getLatestEvBracketJob(frameId)}
-          onGetBackgroundJob={(jobId, signal) => filmLabApi.getBackgroundJob(jobId, signal)}
-          onApplyEvBracket={onApplyEvBracket}
-          onDeleteFrame={async (frame) => {
-            await onDeleteFrame(frame);
-            if (roll.frames.length <= 1) {
-              setStripIndex(null);
-              setStripOriginRect(null);
-              setStripInitialInspect24m(false);
-            }
-          }}
-          originRect={stripOriginRect}
-          getSlotRect={getSleeveSlotRect}
-          onClose={() => {
-            setStripIndex(null);
-            setStripOriginRect(null);
-            setStripInitialInspect24m(false);
-          }}
-        />
-      )}
-
-      <RollDangerModals
-        roll={roll}
-        busyLabel={busyLabel}
+        onSubmitStockDrawer={handleStockDrawerSubmit}
+        onToggleSelection={onToggleSelection}
+        onReproofFrame={onReproofFrame}
+        onPrintFrame={onPrintFrame}
+        onSetFrameImmichEdition={onSetFrameImmichEdition}
+        onApplyEvBracket={onApplyEvBracket}
+        onDeleteFrame={onDeleteFrame}
         showRenameModal={showRenameModal}
         renameValue={renameValue}
         onChangeRenameValue={setRenameValue}
@@ -1244,37 +690,12 @@ export function RollWorkspacePage({
         }}
         onSubmitDeleteRoll={(e) => void handleConfirmDeleteRoll(e)}
         onCloseDeleteRollModal={() => setShowDeleteRollModal(false)}
-      />
-
-      <ServerVaultDrawer
-        open={showServerVault}
-        rollId={roll.id}
-        rollTitle={roll.title}
-        remainingSlots={Math.max(0, roll.max_frames - maxFrameIndex)}
+        showServerVault={showServerVault}
         activeImportJob={activeImportJob}
-        onStartImportJob={(job) => {
-          setActiveImportJob(job);
-          setActiveImportJobId(job.id);
-          setNotice({
-            kind: "info",
-            text: `IMPORTING ${job.progress_done}/${job.progress_total}`,
-          });
-        }}
-        onClose={() => setShowServerVault(false)}
-      />
-
-      <DarkroomToast
-        message={
-          activeImportJob &&
-          (activeImportJob.status === "queued" || activeImportJob.status === "running")
-            ? {
-                kind: "info",
-                text: `IMPORTING ${activeImportJob.progress_done}/${activeImportJob.progress_total}`,
-              }
-            : notice
-        }
-        bottomOffset="calc(78px + var(--safe-bottom))"
-        onDismiss={() => setNotice(null)}
+        onStartImportJob={startImportJobTracking}
+        onCloseServerVault={() => setShowServerVault(false)}
+        notice={notice}
+        onDismissNotice={() => setNotice(null)}
       />
     </section>
   );

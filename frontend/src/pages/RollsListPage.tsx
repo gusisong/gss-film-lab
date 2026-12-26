@@ -1,9 +1,14 @@
-import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, useCallback, useMemo, useRef, useState } from "react";
 import { CreateRollInput, DevelopRollOptions } from "../api/client";
-import { CanisterCard, isRollUndeveloped } from "../components/CanisterCard";
-import { FilmStockDrawer } from "../components/FilmStockDrawer";
-import { IconDevTank, IconPeelCorner, IconPencil, IconReRoll, IconTrash } from "../components/icons/EtchedIcons";
-import { useBottomDrawerDrag } from "../hooks/useBottomDrawerDrag";
+import { CanisterCard } from "../components/CanisterCard";
+import {
+  CanisterQuickActions,
+  QuickMenuState,
+} from "../components/cabinet/CanisterQuickActions";
+import { RollCreateModal, getTodayRollTitle } from "../components/cabinet/RollCreateModal";
+import { MonthGroup, TimelineJumpDrawer } from "../components/cabinet/TimelineJumpDrawer";
+import { StickySectionHeader } from "../components/ui";
+import { clampNumber, useDryCabinetParallax } from "../hooks/useDryCabinetParallax";
 import { usePinchHierarchy } from "../hooks/usePinchHierarchy";
 import {
   ExposureRating,
@@ -16,9 +21,7 @@ import {
 import { getRollYearMonth } from "../utils/dateFormat";
 import { blurActiveElement } from "../utils/dom";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
-import { decayAt60Hz, prefersReducedMotion } from "../utils/motionPhysics";
 import { RollTaskIndicators } from "../utils/taskIndicators";
-import { DrawerHeader, StickySectionHeader } from "../components/ui";
 
 interface RollsListPageProps {
   rolls: RollSummary[];
@@ -42,56 +45,10 @@ interface RollsListPageProps {
   ) => Promise<void>;
 }
 
-const PULL_THRESHOLD = 68;
-const PULL_LIMIT = 96;
-const PULL_DAMPING_K = 140;
-const BOTTOM_FELT_LIMIT = 56;
-const BOTTOM_FELT_K = 120;
-const BACKPLATE_TILE_PX = 280;
-
-function clamp(v: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, v));
-}
-
-function getShelfColumns(): number {
-  if (typeof window === "undefined") return 6;
-  const w = window.innerWidth;
-  const h = window.innerHeight;
-  const isPortrait = h >= w;
-  if (isPortrait) {
-    if (w <= 599) return 3;
-    if (w <= 1024) return w >= 820 ? 5 : 4;
-    return 6;
-  }
-  if (h <= 500) return 5;
-  if (w <= 1024) return 5;
-  return 6;
-}
-
-function getTodayRollTitle(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${y}.${m}.${d} NEW ROLL`;
-}
-
 function formatYearMonthDisplay(ym: string): string {
   const parts = ym.split("-");
   if (parts.length === 2) return `${parts[0]} · ${parts[1]}`;
   return ym;
-}
-
-interface MonthGroup {
-  yearMonth: string;
-  label: string;
-  rolls: RollSummary[];
-}
-
-interface QuickMenuState {
-  roll: RollSummary;
-  left: number;
-  top: number;
 }
 
 export function RollsListPage({
@@ -114,8 +71,6 @@ export function RollsListPage({
   const [showJumpOverlay, setShowJumpOverlay] = useState(false);
   const [title, setTitle] = useState<string>(() => getTodayRollTitle());
   const [submitting, setSubmitting] = useState(false);
-  const [cols, setCols] = useState<number>(() => getShelfColumns());
-  const [pullReady, setPullReady] = useState(false);
 
   const [quickMenu, setQuickMenu] = useState<QuickMenuState | null>(null);
   const [quickStockModal, setQuickStockModal] = useState<{
@@ -138,9 +93,6 @@ export function RollsListPage({
   const plankRefs = useRef<Array<HTMLDivElement | null>>([]);
   const gridRefs = useRef<Array<HTMLDivElement | null>>([]);
   const shadeRefs = useRef<Array<HTMLDivElement | null>>([]);
-  const jumpBackdropRef = useRef<HTMLDivElement | null>(null);
-  const jumpSheetRef = useRef<HTMLDivElement | null>(null);
-  const jumpListRef = useRef<HTMLDivElement | null>(null);
   const plinthTouchRef = useRef<{ x: number; y: number } | null>(null);
   const suppressPlinthClickRef = useRef(false);
 
@@ -165,27 +117,6 @@ export function RollsListPage({
   const modalOpenRef = useRef(false);
   modalOpenRef.current = anyModalOpen;
 
-  const { dismissAnimated: dismissJumpAnimated } = useBottomDrawerDrag({
-    open: showJumpOverlay,
-    sheetRef: jumpSheetRef,
-    backdropRef: jumpBackdropRef,
-    scrollRef: jumpListRef,
-    onClose: () => setShowJumpOverlay(false),
-  });
-
-  usePinchHierarchy({
-    targetRef: scrollRef,
-    feedbackRef: contentWrapRef,
-    enabled: isActive && !anyModalOpen && Boolean(onSwitchToShadowbox),
-    onPinchIn: onSwitchToShadowbox,
-  });
-
-  useEffect(() => {
-    const onResize = () => setCols(getShelfColumns());
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
-
   const monthGroups = useMemo<MonthGroup[]>(() => {
     const map = new Map<string, RollSummary[]>();
     for (const r of rolls) {
@@ -203,336 +134,38 @@ export function RollsListPage({
       }));
   }, [rolls]);
 
+  const groupKey = useMemo(
+    () => monthGroups.map((g) => `${g.yearMonth}:${g.rolls.length}`).join(","),
+    [monthGroups]
+  );
+
   const openCreateModal = useCallback(() => {
     setTitle(getTodayRollTitle());
     setShowCreate(true);
   }, []);
 
-  // 120Hz GPU pure rAF 2.5D diorama shelf parallax (0.65x backplate + leaf-node deck breathing)
-  useEffect(() => {
-    const scrollEl = scrollRef.current;
-    if (!scrollEl) return;
+  const { cols, pullReady } = useDryCabinetParallax({
+    rootRef,
+    scrollRef,
+    backplateRef,
+    contentWrapRef,
+    slotRef,
+    slotInnerRef,
+    tierRefs,
+    plankRefs,
+    gridRefs,
+    shadeRefs,
+    modalOpenRef,
+    groupKey,
+    onPullTrigger: openCreateModal,
+  });
 
-    let rafId: number | null = null;
-    let prevScrollTop = scrollEl.scrollTop;
-    let lastFrameTime = performance.now();
-    let vel = 0;
-    let vpHeight = Math.max(1, scrollEl.clientHeight || window.innerHeight || 844);
-    let tierMetrics: Array<{ top: number; height: number } | null> = [];
-
-    const measureTiers = () => {
-      const vpEl = rootRef.current ?? scrollEl;
-      const vpRect = vpEl.getBoundingClientRect();
-      const winH = typeof window !== "undefined" ? window.innerHeight : vpRect.height;
-      vpHeight = Math.max(1, Math.min(vpRect.height || winH, winH || vpRect.height));
-      const baseTop = vpRect.top - scrollEl.scrollTop;
-      tierMetrics = tierRefs.current.map((el) => {
-        if (!el) return null;
-        const rect = el.getBoundingClientRect();
-        return {
-          top: rect.top - baseTop,
-          height: Math.max(120, rect.height || 160),
-        };
-      });
-    };
-
-    const clearTierVisuals = (idx: number) => {
-      const plank = plankRefs.current[idx];
-      if (plank) {
-        plank.style.removeProperty("--shelf-deck-tilt");
-        plank.style.removeProperty("--shelf-deck-scale");
-      }
-      const grid = gridRefs.current[idx];
-      if (grid && grid.style.transform !== "") {
-        grid.style.transform = "";
-      }
-      const shade = shadeRefs.current[idx];
-      if (shade && shade.style.opacity !== "") {
-        shade.style.opacity = "";
-      }
-    };
-
-    const tick = (now: number) => {
-      rafId = null;
-      const scroller = scrollRef.current;
-      if (!scroller) return;
-
-      const dtMs = Math.min(48, Math.max(1, now - lastFrameTime));
-      lastFrameTime = now;
-
-      const scrollTop = scroller.scrollTop;
-      const dyScroll = scrollTop - prevScrollTop;
-      prevScrollTop = scrollTop;
-
-      const reduced = prefersReducedMotion();
-      if (reduced) {
-        vel = 0;
-      } else if (Math.abs(dyScroll) > 0.1) {
-        vel = clamp(dyScroll * 0.22 * (16.6667 / dtMs), -6, 6);
-      } else {
-        vel = decayAt60Hz(vel, 0.85, dtMs);
-        if (Math.abs(vel) < 0.015) vel = 0;
-      }
-
-      const backplate = backplateRef.current;
-      if (backplate) {
-        const offset = -((scrollTop * 0.65) % BACKPLATE_TILE_PX);
-        backplate.style.transform = `translate3d(0, ${offset.toFixed(2)}px, 0)`;
-      }
-
-      // Pure arithmetic parallax using cached tier metrics (zero forced layout reads in rAF)
-      const y0 = 0.34 * vpHeight;
-      const halfVp = 0.5 * vpHeight;
-
-      for (let i = 0; i < tierMetrics.length; i += 1) {
-        const m = tierMetrics[i];
-        if (!m) continue;
-        const rowH = m.height;
-        const relTop = m.top - scrollTop;
-        const relBottom = relTop + rowH;
-
-        if (relBottom < -rowH || relTop > vpHeight + rowH) {
-          clearTierVisuals(i);
-          continue;
-        }
-
-        const yCenter = (relTop + relBottom) * 0.5;
-        const d = clamp((yCenter - y0) / halfVp, -1, 1);
-        const normY = clamp(yCenter / Math.max(1, vpHeight), 0, 1);
-
-        const deckTilt = clamp(63 - d * 5 - vel * 0.25, 56, 69);
-        const deckScale = clamp(1.0 + d * 0.14 + vel * 0.008, 0.84, 1.16);
-        const canisterParallaxY = clamp(d * -2.2 + vel * 0.18, -3.5, 3.5);
-        const tierShade = clamp(normY * 0.36, 0, 0.38);
-
-        // Write ONLY to leaf nodes so scrolling never triggers subtree CSS variable cascades
-        const plank = plankRefs.current[i];
-        if (plank) {
-          plank.style.setProperty("--shelf-deck-tilt", `${deckTilt.toFixed(2)}deg`);
-          plank.style.setProperty("--shelf-deck-scale", deckScale.toFixed(3));
-        }
-        const grid = gridRefs.current[i];
-        if (grid) {
-          grid.style.transform = `translate3d(0, ${canisterParallaxY.toFixed(2)}px, 0)`;
-        }
-        const shade = shadeRefs.current[i];
-        if (shade) {
-          shade.style.opacity = tierShade.toFixed(3);
-        }
-      }
-
-      if (vel !== 0 || Math.abs(dyScroll) > 0.1) {
-        rafId = requestAnimationFrame(tick);
-      }
-    };
-
-    const schedule = () => {
-      if (rafId === null) {
-        lastFrameTime = performance.now();
-        rafId = requestAnimationFrame(tick);
-      }
-    };
-
-    const onResize = () => {
-      measureTiers();
-      schedule();
-    };
-
-    measureTiers();
-    const ro =
-      typeof ResizeObserver !== "undefined"
-        ? new ResizeObserver(() => {
-            measureTiers();
-            schedule();
-          })
-        : null;
-    ro?.observe(scrollEl);
-    if (contentWrapRef.current) ro?.observe(contentWrapRef.current);
-
-    schedule();
-    scrollEl.addEventListener("scroll", schedule, { passive: true });
-    window.addEventListener("resize", onResize);
-
-    return () => {
-      if (rafId !== null) cancelAnimationFrame(rafId);
-      ro?.disconnect();
-      scrollEl.removeEventListener("scroll", schedule);
-      window.removeEventListener("resize", onResize);
-    };
-  }, [monthGroups, cols]);
-
-  // Unified 120fps Pull-to-Load + Bottom Felt Stop (zero layout reflow, zero per-frame setState)
-  useEffect(() => {
-    const scroller = scrollRef.current;
-    if (!scroller) return;
-
-    let startX = 0;
-    let startY = 0;
-    let lock: "none" | "pull_top" | "pull_bottom" | "ignore" = "none";
-    let crossed = false;
-    let latestVisualY = 0;
-    let rafId: number | null = null;
-    let settleTimer: number | null = null;
-
-    const clearSettleTimer = () => {
-      if (settleTimer !== null) {
-        window.clearTimeout(settleTimer);
-        settleTimer = null;
-      }
-    };
-
-    const applyVisualTransform = () => {
-      rafId = null;
-      const wrap = contentWrapRef.current;
-      const slot = slotRef.current;
-      const inner = slotInnerRef.current;
-      if (wrap) {
-        wrap.style.transform = `translate3d(0, ${latestVisualY.toFixed(2)}px, 0)`;
-      }
-      if (latestVisualY > 0) {
-        const progress = Math.min(1, latestVisualY / PULL_THRESHOLD);
-        if (slot) {
-          slot.style.opacity = latestVisualY > 1 ? String(Math.min(1, progress * 1.15)) : "0";
-        }
-        if (inner) {
-          const scale = 0.94 + progress * 0.06;
-          inner.style.transform = `scale(${scale.toFixed(3)})`;
-        }
-      } else {
-        if (slot) slot.style.opacity = "0";
-        if (inner) inner.style.transform = "";
-      }
-    };
-
-    const onTouchStart = (e: TouchEvent) => {
-      if (modalOpenRef.current || e.touches.length !== 1) {
-        lock = "ignore";
-        return;
-      }
-      clearSettleTimer();
-      startX = e.touches[0].clientX;
-      startY = e.touches[0].clientY;
-      lock = "none";
-      crossed = false;
-      latestVisualY = 0;
-
-      const wrap = contentWrapRef.current;
-      if (wrap) {
-        wrap.style.transition = "none";
-        wrap.style.willChange = "transform";
-      }
-    };
-
-    const onTouchMove = (e: TouchEvent) => {
-      if (lock === "ignore" || modalOpenRef.current) return;
-      if (e.touches.length !== 1) {
-        if (lock === "pull_top" || lock === "pull_bottom") finishPull();
-        lock = "ignore";
-        return;
-      }
-
-      const dx = e.touches[0].clientX - startX;
-      const dy = e.touches[0].clientY - startY;
-
-      if (lock === "none") {
-        if (Math.hypot(dx, dy) < 6) return;
-        const st = scroller.scrollTop;
-        const maxScroll = scroller.scrollHeight - scroller.clientHeight;
-        const atTop = st <= 1;
-        const atBottom = maxScroll > 2 && st >= maxScroll - 2;
-        if (atTop && dy > 0 && Math.abs(dy) > Math.abs(dx) * 1.15) {
-          lock = "pull_top";
-        } else if (atBottom && dy < 0 && Math.abs(dy) > Math.abs(dx) * 1.15) {
-          lock = "pull_bottom";
-        } else {
-          lock = "ignore";
-          return;
-        }
-      }
-
-      if (lock === "pull_top") {
-        if (e.cancelable) e.preventDefault();
-        const clampedTouch = Math.max(0, dy);
-        latestVisualY = PULL_LIMIT * Math.tanh(clampedTouch / PULL_DAMPING_K);
-
-        const isOver = latestVisualY >= PULL_THRESHOLD;
-        if (isOver !== crossed) {
-          crossed = isOver;
-          setPullReady(isOver);
-          if (isOver) {
-            playMechanicalSound("latch");
-            if (typeof navigator !== "undefined" && navigator.vibrate) {
-              navigator.vibrate(10);
-            }
-          }
-        }
-
-        if (rafId === null) {
-          rafId = requestAnimationFrame(applyVisualTransform);
-        }
-      } else if (lock === "pull_bottom") {
-        if (e.cancelable) e.preventDefault();
-        const clampedPullUp = Math.max(0, -dy);
-        latestVisualY = -BOTTOM_FELT_LIMIT * Math.tanh(clampedPullUp / BOTTOM_FELT_K);
-        if (rafId === null) {
-          rafId = requestAnimationFrame(applyVisualTransform);
-        }
-      }
-    };
-
-    const finishPull = () => {
-      if (rafId !== null) {
-        cancelAnimationFrame(rafId);
-        rafId = null;
-      }
-      const wasTopPull = lock === "pull_top";
-      const shouldTrigger = wasTopPull && crossed;
-      lock = "none";
-      crossed = false;
-      latestVisualY = 0;
-      setPullReady(false);
-
-      const wrap = contentWrapRef.current;
-      const slot = slotRef.current;
-      const inner = slotInnerRef.current;
-      const reduced = prefersReducedMotion();
-
-      if (wrap) {
-        wrap.style.transition = reduced
-          ? "none"
-          : "transform 360ms cubic-bezier(0.22, 1.04, 0.36, 1)";
-        wrap.style.transform = "translate3d(0, 0, 0)";
-        clearSettleTimer();
-        settleTimer = window.setTimeout(() => {
-          if (contentWrapRef.current) {
-            contentWrapRef.current.style.transform = "";
-            contentWrapRef.current.style.transition = "";
-            contentWrapRef.current.style.willChange = "";
-          }
-        }, reduced ? 20 : 380);
-      }
-      if (slot) slot.style.opacity = "0";
-      if (inner) inner.style.transform = "";
-
-      if (shouldTrigger) {
-        openCreateModal();
-      }
-    };
-
-    scroller.addEventListener("touchstart", onTouchStart, { passive: true });
-    scroller.addEventListener("touchmove", onTouchMove, { passive: false });
-    scroller.addEventListener("touchend", finishPull, { passive: true });
-    scroller.addEventListener("touchcancel", finishPull, { passive: true });
-
-    return () => {
-      if (rafId !== null) cancelAnimationFrame(rafId);
-      clearSettleTimer();
-      scroller.removeEventListener("touchstart", onTouchStart);
-      scroller.removeEventListener("touchmove", onTouchMove);
-      scroller.removeEventListener("touchend", finishPull);
-      scroller.removeEventListener("touchcancel", finishPull);
-    };
-  }, [openCreateModal]);
+  usePinchHierarchy({
+    targetRef: scrollRef,
+    feedbackRef: contentWrapRef,
+    enabled: isActive && !anyModalOpen && Boolean(onSwitchToShadowbox),
+    onPinchIn: onSwitchToShadowbox,
+  });
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -540,9 +173,7 @@ export function RollsListPage({
     playMechanicalSound("switch");
     setSubmitting(true);
     try {
-      await onCreateRoll({
-        title: title.trim() || getTodayRollTitle(),
-      });
+      await onCreateRoll({ title: title.trim() || getTodayRollTitle() });
       setShowCreate(false);
       scrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
     } finally {
@@ -553,9 +184,7 @@ export function RollsListPage({
   const handleJumpToMonth = (ym: string) => {
     setShowJumpOverlay(false);
     const el = monthRefs.current[ym];
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
   const handleCardLongPress = useCallback((roll: RollSummary, anchorEl: HTMLElement) => {
@@ -563,7 +192,7 @@ export function RollsListPage({
     const vw = window.innerWidth;
     const vh = window.innerHeight;
     const barW = 224;
-    const left = clamp(rect.left + rect.width / 2 - barW / 2, 12, Math.max(12, vw - barW - 12));
+    const left = clampNumber(rect.left + rect.width / 2 - barW / 2, 12, Math.max(12, vw - barW - 12));
     const preferTop = rect.top > 130 ? rect.top - 52 : Math.min(vh - 64, rect.bottom + 8);
     setQuickMenu({ roll, left, top: preferTop });
   }, []);
@@ -623,38 +252,20 @@ export function RollsListPage({
 
   return (
     <section ref={rootRef} className="dry-cabinet-root cabinet-enter">
-      {/* 0.65x Parallax Grain Backplate */}
       <div ref={backplateRef} className="dry-cabinet-backplate" aria-hidden="true" />
-
-      {/* Fixed Inner Cabinet Side Walls (Depth Framing) */}
       <div className="dry-cabinet-wall dry-cabinet-wall-left" aria-hidden="true" />
       <div className="dry-cabinet-wall dry-cabinet-wall-right" aria-hidden="true" />
 
       <div ref={scrollRef} className="dry-cabinet-scroll">
         <div ref={contentWrapRef} className="dry-cabinet-pull-wrap">
-          {/* Zero-footprint Pull-to-Load recessed slot (fixed 76px above wrapper, zero reflow) */}
           <div
             ref={slotRef}
             className={`pull-to-load-slot ${pullReady ? "is-ready" : ""}`}
             aria-hidden="true"
           >
             <div ref={slotInnerRef} className="pull-to-load-inner">
-              <svg
-                className="pull-load-icon"
-                width="20"
-                height="16"
-                viewBox="0 0 20 16"
-                fill="none"
-              >
-                <rect
-                  x="1.5"
-                  y="2.5"
-                  width="7"
-                  height="11"
-                  rx="1"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                />
+              <svg className="pull-load-icon" width="20" height="16" viewBox="0 0 20 16" fill="none">
+                <rect x="1.5" y="2.5" width="7" height="11" rx="1" stroke="currentColor" strokeWidth="1.5" />
                 <path
                   d="M8.5 5H17.5C18.05 5 18.5 5.45 18.5 6V10C18.5 10.55 18.05 11 17.5 11H8.5"
                   stroke="currentColor"
@@ -670,11 +281,7 @@ export function RollsListPage({
 
           {rolls.length === 0 ? (
             <div className="dry-cabinet-empty-stage">
-              <button
-                type="button"
-                className="empty-load-trigger"
-                onClick={openCreateModal}
-              >
+              <button type="button" className="empty-load-trigger" onClick={openCreateModal}>
                 <svg
                   className="empty-ghost-canister"
                   width="66"
@@ -693,11 +300,7 @@ export function RollsListPage({
                     strokeWidth="1.5"
                     strokeDasharray="3 3"
                   />
-                  <path
-                    d="M14 24H8.5V62H14"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                  />
+                  <path d="M14 24H8.5V62H14" stroke="currentColor" strokeWidth="1.5" />
                   <rect x="27" y="6" width="12" height="6" rx="1" stroke="currentColor" strokeWidth="1.5" />
                   <line x1="33" y1="36" x2="33" y2="50" stroke="currentColor" strokeWidth="1.5" />
                   <line x1="26" y1="43" x2="40" y2="43" stroke="currentColor" strokeWidth="1.5" />
@@ -809,10 +412,8 @@ export function RollsListPage({
         </div>
       </div>
 
-      {/* Viewport-Locked Overhead Warm-White Light Cone + Side Vignette */}
       <div className="dry-cabinet-light-cone" aria-hidden="true" />
 
-      {/* Fixed Interactive Dry Cabinet Dehumidifier Base Plinth */}
       <button
         type="button"
         className="dry-cabinet-plinth is-interactive"
@@ -853,282 +454,44 @@ export function RollsListPage({
         <span className="dry-cabinet-plinth-grille" aria-hidden="true" />
       </button>
 
-      {/* Long-Press In-Place Canister Quick Action Bar */}
-      {quickMenu && (
-        <div
-          className="canister-quick-backdrop"
-          onClick={() => setQuickMenu(null)}
-        >
-          <div
-            className="canister-quick-bar mono"
-            role="menu"
-            aria-label={quickMenu.roll.title}
-            style={{ left: `${quickMenu.left}px`, top: `${quickMenu.top}px` }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button
-              type="button"
-              className="canister-quick-btn"
-              onClick={() => {
-                const target = quickMenu.roll;
-                setQuickMenu(null);
-                blurActiveElement();
-                setQuickRenameValue(target.title);
-                setQuickRenameRoll(target);
-              }}
-            >
-              <IconPencil size={13} />
-              <span>RENAME</span>
-            </button>
-
-            {quickMenu.roll.total_frames === 0 ? (
-              <button
-                type="button"
-                className="canister-quick-btn is-danger"
-                onClick={() => {
-                  const target = quickMenu.roll;
-                  setQuickMenu(null);
-                  blurActiveElement();
-                  setQuickDiscardRoll(target);
-                }}
-              >
-                <IconTrash size={13} />
-                <span>DISCARD</span>
-              </button>
-            ) : isRollUndeveloped(quickMenu.roll) ? (
-              <button
-                type="button"
-                className="canister-quick-btn is-accent"
-                disabled={quickMenu.roll.raw_purged}
-                onClick={() => {
-                  const target = quickMenu.roll;
-                  setQuickMenu(null);
-                  blurActiveElement();
-                  setQuickStockModal({ roll: target, mode: "dev" });
-                }}
-              >
-                <IconDevTank size={13} />
-                <span>DEV</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="canister-quick-btn is-accent"
-                disabled={quickMenu.roll.raw_purged}
-                onClick={() => {
-                  const target = quickMenu.roll;
-                  setQuickMenu(null);
-                  blurActiveElement();
-                  setQuickStockModal({ roll: target, mode: "reroll" });
-                }}
-              >
-                <IconReRoll size={13} />
-                <span>RE-ROLL</span>
-              </button>
-            )}
-
-            {onOpenPeelRoll &&
-              (quickMenu.roll.donor_shell?.peel_available ||
-                quickMenu.roll.donor_shell?.peeled) && (
-                <button
-                  type="button"
-                  className={`canister-quick-btn ${
-                    quickMenu.roll.donor_shell.peel_available ? "is-accent" : ""
-                  }`}
-                  onClick={() => {
-                    const target = quickMenu.roll;
-                    setQuickMenu(null);
-                    blurActiveElement();
-                    playMechanicalSound("detent");
-                    onOpenPeelRoll(target);
-                  }}
-                >
-                  <IconPeelCorner size={13} />
-                  <span>{quickMenu.roll.donor_shell.peel_available ? "PEEL" : "SHELL"}</span>
-                </button>
-              )}
-          </div>
-        </div>
-      )}
-
-      {/* Minimalist 1-Step Create Roll Confirmation Modal */}
-      {showCreate && (
-        <div
-          className="modal-overlay"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Load New Roll"
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !submitting) setShowCreate(false);
-          }}
-        >
-          <form className="modal-card modal-card-compact" onSubmit={(e) => void handleSubmit(e)}>
-            <div className="modal-head-row">
-              <span className="modal-code-title mono">LOAD NEW ROLL</span>
-            </div>
-
-            <div className="create-roll-preview">
-              <span className="create-roll-title mono">{title}</span>
-              <span className="create-roll-hint mono">TAP LABEL INSIDE SLEEVE TO RENAME</span>
-            </div>
-
-            <div className="modal-actions-row">
-              <button
-                type="button"
-                className="btn mono"
-                onClick={() => setShowCreate(false)}
-                disabled={submitting}
-              >
-                CANCEL
-              </button>
-              <button type="submit" className="btn btn-primary mono" disabled={submitting} autoFocus>
-                {submitting ? "LOADING..." : "LOAD"}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Quick Rename Roll Modal */}
-      {quickRenameRoll && (
-        <div
-          className="modal-overlay"
-          role="dialog"
-          aria-modal="true"
-          aria-label="RENAME ROLL"
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !quickBusy) setQuickRenameRoll(null);
-          }}
-        >
-          <form
-            className="modal-card modal-card-compact"
-            onSubmit={(e) => void handleQuickRenameSubmit(e)}
-          >
-            <div className="modal-head-row">
-              <span className="modal-code-title mono">RENAME ROLL</span>
-            </div>
-            <input
-              type="text"
-              className="text-input mono"
-              maxLength={120}
-              value={quickRenameValue}
-              onChange={(e) => setQuickRenameValue(e.target.value)}
-              placeholder="ROLL LABEL"
-              autoFocus
-            />
-            <div className="modal-actions-row">
-              <button
-                type="button"
-                className="btn mono"
-                disabled={quickBusy}
-                onClick={() => setQuickRenameRoll(null)}
-              >
-                CANCEL
-              </button>
-              <button
-                type="submit"
-                className="btn btn-primary mono"
-                disabled={quickBusy || !quickRenameValue.trim()}
-              >
-                SAVE
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Quick Discard Empty Roll Confirmation Modal */}
-      {quickDiscardRoll && (
-        <div
-          className="modal-overlay"
-          role="dialog"
-          aria-modal="true"
-          aria-label="DISCARD ROLL"
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !quickBusy) setQuickDiscardRoll(null);
-          }}
-        >
-          <div className="modal-card modal-card-compact">
-            <div className="modal-head-row">
-              <span className="modal-code-title mono" style={{ color: "var(--accent-china-red)" }}>
-                DISCARD EMPTY ROLL
-              </span>
-            </div>
-            <p
-              className="mono"
-              style={{ margin: 0, fontSize: "12px", color: "var(--text-secondary)", lineHeight: 1.6 }}
-            >
-              REMOVE EMPTY CANISTER {quickDiscardRoll.title}
-            </p>
-            <div className="modal-actions-row">
-              <button
-                type="button"
-                className="btn mono"
-                disabled={quickBusy}
-                onClick={() => setQuickDiscardRoll(null)}
-              >
-                CANCEL
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger mono"
-                disabled={quickBusy}
-                onClick={() => void handleQuickDiscardConfirm()}
-              >
-                <IconTrash size={14} />
-                <span>DISCARD</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* In-Place Film Stock Drawer for Long-Press DEV / RE-ROLL */}
-      <FilmStockDrawer
-        open={quickStockModal !== null}
-        mode={quickStockModal?.mode ?? "dev"}
-        initialStock={quickStockModal?.roll.default_stock ?? "kodak_portra_400"}
-        initialRating={quickStockModal?.roll.exposure_rating ?? "box"}
-        initialProcess={quickStockModal?.roll.process_mode ?? "normal"}
-        initialAutoExposure={quickStockModal?.roll.auto_exposure ?? true}
-        busy={quickBusy}
-        onClose={() => setQuickStockModal(null)}
-        onSubmit={handleQuickStockSubmit}
+      <CanisterQuickActions
+        quickMenu={quickMenu}
+        quickStockModal={quickStockModal}
+        quickRenameRoll={quickRenameRoll}
+        quickRenameValue={quickRenameValue}
+        quickDiscardRoll={quickDiscardRoll}
+        quickBusy={quickBusy}
+        onCloseMenu={() => setQuickMenu(null)}
+        onOpenRename={(roll) => {
+          setQuickRenameValue(roll.title);
+          setQuickRenameRoll(roll);
+        }}
+        onChangeRenameValue={setQuickRenameValue}
+        onSubmitRename={(e) => void handleQuickRenameSubmit(e)}
+        onCloseRename={() => setQuickRenameRoll(null)}
+        onOpenDiscard={setQuickDiscardRoll}
+        onConfirmDiscard={() => void handleQuickDiscardConfirm()}
+        onCloseDiscard={() => setQuickDiscardRoll(null)}
+        onOpenStock={(roll, mode) => setQuickStockModal({ roll, mode })}
+        onSubmitStock={handleQuickStockSubmit}
+        onCloseStock={() => setQuickStockModal(null)}
+        onOpenPeelRoll={onOpenPeelRoll}
       />
 
-      {/* Year/Month Quick-Jump Bottom Sheet */}
-      {showJumpOverlay && (
-        <div
-          ref={jumpBackdropRef}
-          className="breakdown-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Timeline Index"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) dismissJumpAnimated();
-          }}
-        >
-          <div ref={jumpSheetRef} className="breakdown-sheet">
-            <DrawerHeader title="TIMELINE INDEX" />
+      <RollCreateModal
+        open={showCreate}
+        title={title}
+        submitting={submitting}
+        onClose={() => setShowCreate(false)}
+        onSubmit={(e) => void handleSubmit(e)}
+      />
 
-            <div ref={jumpListRef} className="timeline-jump-list">
-              {monthGroups.map((g) => (
-                <button
-                  key={g.yearMonth}
-                  type="button"
-                  className="timeline-jump-item mono"
-                  onClick={() => handleJumpToMonth(g.yearMonth)}
-                >
-                  <span>{g.label}</span>
-                  <span className="timeline-jump-count">
-                    {g.rolls.length} {g.rolls.length === 1 ? "ROLL" : "ROLLS"}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
+      <TimelineJumpDrawer
+        open={showJumpOverlay}
+        monthGroups={monthGroups}
+        onJump={handleJumpToMonth}
+        onClose={() => setShowJumpOverlay(false)}
+      />
     </section>
   );
 }
