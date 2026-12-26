@@ -21,8 +21,8 @@ Most film emulation tools fail in one of two ways: either they apply flat Instag
    - **Enlarger / Print EV** (`-2.0` to `+2.0 EV` in `0.1 EV` clicks)
    *(E-6 slide stocks physically lock out EI/Push; B&W silver stocks lock out color-temp conversion filters.)*
 
-2. **"One Room, One Job" Optical Minimalism**
-   Every darkroom surface has a single job—Dry Cabinet shelf for browsing, Archive Cabinet for zero-scroll stock telemetry, 6×6 Acid-Free Sleeve for overview & culling, Level 2 35mm Strip for frame-by-frame inspection, Level 3 10× Loupe for optical proofing, and 24M Print Box for iOS Photos export. Destructive or billable actions never fire on accidental swipes.
+2. **"One Room, One Job" Pure Darkroom Pipeline (`ADR-041`)**
+   Film Lab focuses strictly on darkroom selection, spectral rendering, and inspection—device uploads, ZIP downloads, PrintFile Contact Sheet exports, and the separate 24MP Drying Room have all been retired in favor of SFTP → `RAW LIBRARY` → Film Lab → Immich. Continuous Z-axis transitions connect the Dry Cabinet (status LED & dehumidifier plinth live here only) and the Collector's Shadowbox, while the 4× Optical Loupe dives straight into an embedded 1:1 24MP inspection layer with zero-text physical/optical cues. Destructive or billable actions never fire on accidental swipes.
 
 3. **Tactile 1960s West German Optical Catalog Aesthetic**
    Warm darkroom charcoal (`#12110F`, `#1A1816`, `#1C1A17`), champagne brass accents (`#C2A679`), black-chrome mechanical keys, subtle 2.8% film grain, `D-DIN` / `LeicaSans` typography, and optional Web Audio mechanical micro-detents—with a zero-clutter darkroom UI designed for late-night iPhone portrait one-handed operation and iPad landscape light-table review.
@@ -85,33 +85,40 @@ Most film emulation tools fail in one of two ways: either they apply flat Instag
 
 ## Core Highlights
 
-### Spectral Film Physics (`noahhaasis/negs`) — 27 + 1 Stocks (`v0.14.0-stage2q` / `WORKER 0.10.0`)
+### Spectral Film Physics (`noahhaasis/negs`) — 29 + 1 Stocks (`v0.15.0-stage2r` / `WORKER 0.11.0`)
 Powered by [`noahhaasis/negs`](https://github.com/noahhaasis/negs) (`spektrafilm-rs`) 16-bit linear LibRaw decoding and measured film + paper characteristic curves, calibrated across a 78-frame Leica M10 Matrix A–G evaluation:
 - **E-6 · SLIDE (3)**: Fujifilm Provia 100F, Fujifilm Velvia 50, Kodak Ektachrome E100 *(direct transmission `SCAN_FILM` D50 light-table curve)*
 - **C-41 · NEG (11)**: Kodak Portra 160 / 400 / 800, Ektar 100, Gold 200, Ultramax 400, Aerocolor 2460, Fujifilm Pro 400H, Superia X-Tra 400, Fuji C200, Harman Phoenix 200 *(all C-41 color negatives unified on soft-contrast `kodak_portra_endura` RA-4 paper)*
 - **CINE · MOTION (6)**: CineStill 400D / 800T *(paired with `kodak_portra_endura`)*, Kodak Vision3 50D (5203) / 250D (5207) / 200T (5213) / 500T (5219) *(ECN-2 paired with `kodak_2383`)*
 - **B&W · SILVER (7)**: Ilford FP4 Plus / HP5 Plus / Delta 3200, Kodak T-MAX 100 / Tri-X 400 / Double-X 5222, Fujifilm Acros 100 II *(paired with `ilford_mgrc_deluxe_grade2`)*
-- **Stage 2N–2Q Calibration Discipline**: Global emulsion scatter locked to `scatter_amount=0.30 @ 1.0` (restoring 24MP distant-text MTF `0.516 → 1.058`); back-reflection red halation enabled exclusively on un-remjet / weak-AHU stocks (`CineStill 400D/800T`, `Harman Phoenix 200`, `Kodak Aerocolor 2460`); all 27 stocks calibrated strictly to official 35mm datasheet RMS (`normal`, `push_1` `1.25×`, `push_2` `1.50×`, with `CineStill 400D` aligned to `250D`); native `CNR = 0.0` on 21 non-cinema stocks (`CNR = 65.0` only on 6 asymmetric cinema stocks for ~3.5× faster/cheaper renders); active dye-cloud clumping (`micro_structure [8.0, 350.0]` on 24 negatives, `[8.0, 600.0]` on 3 E-6 slides, native `mult_usm_amount = 1.5`, `scanner.unsharp_mask = [0.7, 0.45]`); E-6 manual lightbox baseline `prep_exposure_ev = +0.95 EV` with `white_correction = true` (`0.0%` highlight clipping); **Stage 2Q** unifies `AE = ON` `ae_prep_exposure_ev = +0.45 EV` across all 27 stocks (zero per-stock prep offsets; `AE = OFF` retains Stage 2O baselines) and globally zeroes `exposure_rating_print_lift_ev = 0.0` so `+2/3` / `+1` EI purely shapes shadow toe lift and highlight shoulder rolloff without shifting exposure level.
+- **Stage 2R Tungsten Cinema Calibration (`ADR-038`)**: Selective `tungsten` (`2850K`) default white balance for `CineStill 800T`, `Vision3 500T`, and `Vision3 200T` (`as_shot` preserved on the other 26 stocks); pure red-rich halation on `800T` (carbon-backed `500T`/`200T` kept halation-free); unified `kodak_portra_endura` + `black_correction=true` with `base_gamma=1.15` on `500T`/`200T`.
 
 ### AI Darkroom Printer's Note (`PRINTER'S NOTE` · Stage 2E)
 - **Zero-GPU Whole-Roll Visual Inspection**: Extracts embedded DNG previews locally into up to four `1260×840` 3×3 color contact sheets stamped with frame numbers and `MM-DD HH:MM` timestamps—zero Modal GPU spend.
 - **Unbiased Multi-Model Failover & Cache**: Uses compact, zero-bias darkroom prompts with fast Gemini failover (`gemini-4-hydrogen` → `gemini-4-helium` → `gemini-3.8-flash` → `gemini-3-flash-preview`, `thinkingLevel=medium`, `includeThoughts=false`, `55s` per-model timeout), cached in SQLite (`Alembic 0004_stage2e_ai_advisor`).
 - **Tactile Card Deck & Tri-Fold Cotton Log**: Presents a snap deck (`CHARACTER` | `★ BEST MATCH` | `CONTRAST`), an unfoldable `240gsm` cotton-paper `DARKROOM PRINT LOG` (self-hosted 395-subset `KingHwaOldSong` with tri-fold crease lighting and per-frame EV/filter notes), and a three-state one-tap recipe apply bar (`DEV RECIPE` / `RE-ROLL` / `APPLIED`).
 
-### PrintFile 35-6B Progressive Darkroom Workflow & Physical Cabinet Lock
+### PrintFile 35-6B Progressive Darkroom Workflow, Z-Axis Spatial Stage & Embedded 24MP Inspect (`ADR-041`)
 - **Physical Dry Cabinet Door Lock (`DryCabinetDoorOverlay`)**: 4-digit auto-submit PIN unlock triggers an 880ms 3D swing-open door animation into the 2.5D dry cabinet.
-- **Level 1 — 6×6 Acid-Free Contact Sleeve & 24MP Drying Line**: Physical 36-frame (`01A`–`36A`) layout with immutable frame numbers (`REMOVE` leaves an interactive physical `CUT` gap without renumbering remaining frames). Three-tier visual hierarchy: China-red crayon cull (`opacity: 0.35` + `180ms` slash) → `82%` contact proof → `100%` D50 bright 24MP print with silver corner crop reticles and `24M` punch mark, plus press-and-hold `HoldToEnlargeButton` enlargement. Print Box features a 24MP drying line and Retina layout-resampled lightbox (`PrintLightboxModal`) supporting `8×` pinch zoom, `1× → 2.6× → 5.5×` (`~1:1` native iPhone pixel) grain inspection, and `FULL`, `35MM`, and `PAPER` exports.
-- **Unified 120Hz Optical Loupe (ISO 1007 35mm Strip + `DarkroomControls`)**: Strip-level continuous SVG `<mask>` KS sprocket track (`38:35` slot pitch, `36:2 = 18:1` gate-to-gap ratio, `8` perforations per frame / `48` per 6-frame strip with zero drift across frame gaps), `1.7×` pacing, `rAF`-linked `6×6` minimap, and **5 brand-authentic edge rebate templates** (`rebateStyles.ts`) dynamically bound to `frame.frame_number` with subtle optical latent halation (vertical frames preserve 90° horizontal orientation inside the 35mm gate). Integrated `EV` vernier ruler (`-2.0` to `+2.0`), `BPM` / `WB` detent switches, `300ms` stationary press `A/B` comparison (`BEFORE`), and four-state context-aware black-chrome shutter button.
+- **Continuous Z-Axis Dry Cabinet ↔ Collector Shadowbox (`.home-spatial-stage`)**: Switch smoothly via pinch, centered topbar depth micro-track, bottom dehumidifier plinth swipe-up, or shadowbox top-bezel swipe-down. System status LED & dehumidifier plinth live exclusively in the Dry Cabinet (stripped from the Shadowbox). Zero-text physical state indicators replace text badges (`24M` / `±`) across all views: 6-state canister shelf metal inlays, 4-corner crop reticles + `3.5px` amber wax dot + geometric edition marks on the PrintFile sleeve, and a 12-o'clock optical jewel on the Loupe barrel.
+- **Unified 4× Optical Loupe → Embedded Z-4 1:1 24MP Inspect (`LoupeEnlargerInspectLayer`)**: The separate Drying Room and `PrintLightboxModal` have been retired. Double-tap or pinch open inside the 4× ISO 1007 Loupe to dive straight into 1:1 24MP grain inspection (`L0→L1→L2` decode, 3-slot carousel, `settledZoom` resampling with zero `will-change: transform`, Clean Mode). Toggle `FULL | PAPER | 35MM` live previews, latch independent `PAPER`/`35MM` Immich sync hardlinks on demand (`$0` Modal spend), trigger single-frame `HoldToEnlargeButton` enlargement, and jump straight into the iOS Immich app via synchronous `<a href="immich://asset?id=...">` links (`1.5s + 4.5s` progressive re-poll after enabling editions).
+
+### Immich `v3.3.6` Gallery Sync & Zero-Space Export (`ADR-042`)
+- **Coexisting Zero-Space Hardlinks**: 24MP enlargement automatically links only the full-bleed master (`FULL`) into `~/film-lab-data/immich-prints/<roll_slug>/`. Specialty `PAPER` and `35MM` editions generate independent `_paper.jpg` / `_35mm.jpg` hardlinks only when explicitly toggled on inside the Loupe.
+- **15-Scope Minimal API Sync (`ImmichSyncService`)**: Non-blocking async queue (zero delete permissions, no public shared links) delivering:
+  1. **Debounced Library Scan & Ghost-Free Shared Album**: `1.5s` coalesced `POST /api/libraries/{id}/scan` for near-instant indexing and idempotent addition to the shared family `Film Lab` album; turning editions off or deleting frames/rolls removes assets from the album before re-scanning so family devices never see offline placeholders.
+  2. **Multi-Edition Auto-Stacking**: Stacks `[Master, Paper, 35mm]` with `Master` as `primaryAssetId` to keep the owner's timeline clean (while shared album members still view/download enabled editions flat). Automatically dissolves solo stacks.
+  3. **Hierarchical Tags, Non-Destructive Notes & `.jpg.xmp` Persistence**: Applies `FilmLab/Stock/*`, `FilmLab/Process/*`, `FilmLab/Roll/*`, and `FilmLab/Edition/*` tags (auto-updated on roll rename) and writes `Film Lab · ...` darkroom recipes without ever overwriting user-authored stories. Writable `film_lab_prints` mount (while `RawFiles` stays strictly `:ro`) ensures Immich `SidecarWrite` persists `.jpg.xmp` sidecars cleanly, with matching cleanup/preservation in `storage.py`.
+  4. **Ops Card & Historical Backfill**: `LabStatusPage` displays live reachability, exact 15-scope permission completeness (`GET /api/v1/system/immich-status`), and one-tap historical backfill (`POST /api/v1/system/immich-backfill`). All 153 historical prints are live-synced with zero orphan contact sheets.
 
 ### 120Hz Tactile Ergonomics & Borosilicate Developing Tank
 - **120Hz GPU-Accelerated 2.5D Diorama Dry Cabinet & Zero-Scroll Archive**: `Pull-to-Load` with `tanh` progressive damping, 4-plane 2.5D parallax (`0.65×` grain backplate, 20°-matched `48px` receding brushed-aluminum shelf decks with `perspective(460px)` breathing, upright canisters with 3-layer grounded shadows & `drop-shadow`, plus viewport-locked overhead lamp cone and subtle glass-door reflection), `360ms` FLIP canister flight from shelf to the `60px` docked workspace bar, `400ms` long-press shelf shortcuts, and zero-scroll fingertip scrubbing in the Archive Cabinet with an etched global telemetry plaque.
 - **20° Cylindrical Borosilicate Tank (`BorosilicateTankOverlay`)**: Pure SVG double-rim glass walls, refractive light pillars, and elliptical meniscus liquid level rising during development.
 - **Knurled `EI` / `PUSH` Drum Dials**: Pointer-captured `0.90` hydraulic inertia, ball-detent snap, champagne specular parallax, and mechanical `E-6 LOCK` shutter plate for reversal films.
 
-### Mobile-First Standalone PWA, Lossless Provenance & Zero-Space Immich Export
-- **iPhone / iPad Standalone PWA**: Flat-view 35mm black-chrome canister app icons (`canister-{180,192,512}.png?v=2`), 4-digit auto-unlock PIN (90-day `HttpOnly` cookie), 3-chunk parallel 4 MiB streaming DNG uploader (zero client-side SHA-256, live `MB/s` speed, disk `.part` scan, Screen Wake Lock, and automatic 36-frame roll splitting), plus Tailscale Serve automatic HTTPS.
+### Mobile-First Standalone PWA & Lossless Provenance
+- **iPhone / iPad Standalone PWA**: Flat-view 35mm black-chrome canister app icons (`canister-{180,192,512}.png?v=2`), 4-digit auto-unlock PIN (90-day `HttpOnly` cookie), Tailscale Serve automatic HTTPS, and native `immich://` deep-link handoff straight into the iOS Immich app.
 - **Lossless EXIF & `recipe.json` Provenance**: 24MP `sRGB` ICC JPEGs inherit complete camera/lens EXIF via `ExifTool` alongside a human-readable `.recipe.json` sidecar recording exact `engine_commit` and `profile_hash`.
-- **On-Demand `35MM` / `PAPER` Borders & Zero-Space Immich Export**: Print Box defaults to `FULL` borderless 24MP delivery straight to Apple Photos via `navigator.share`, with per-frame `35MM` ISO 1007 perforation (Pillow full-res compositing matching live preview 1:1) and `PAPER` optical border toggles pre-composited in the background (`nice -n 15`, `Semaphore(1)`). `~/film-lab-data/immich-prints/<roll_slug>/` maintains zero-copy POSIX hardlinks for read-only Immich External Library indexing.
 
 ### Unified `RawFiles` RAW Library & Zero-Traffic Travel Import (`ADR-030`)
 - **Single Authoritative Master Library (`~/RawFiles`)**: Travel SD card transfers (SFTP / SMB via Tailscale) land in `~/RawFiles/_Inbox/` (excluded from Immich External Library via `**/_Inbox` / `**/_Inbox/**`). A low-power 60s sweeper and on-refresh sync (`raw_library.py`) atomically archive settled files into Lightroom-compatible `Image/YYYY/YYYY-MM-DD/` folders with global `SHA-256` 1:1 content dedup and `_<sha8>` collision disambiguation. Phone emergency uploads auto-archive into the exact same hierarchy.
@@ -136,17 +143,16 @@ Powered by [`noahhaasis/negs`](https://github.com/noahhaasis/negs) (`spektrafilm
 ```text
 ┌───────────────────────────┐      HTTPS (Tailscale Serve)      ┌──────────────────────────────────────┐
 │  iPhone / iPad PWA        │ ◄───────────────────────────────► │  mac-server (Docker Compose)         │
-│  React + TypeScript       │    3×4 MiB parallel chunks/JSON │  FastAPI (--workers 1) + SQLite WAL  │
-│  PrintFile 35-6B / Loupe  │                                   │  ExifTool · Latent/Thumb · Hardlinks │
-└───────────────────────────┘                                   └──────────────┬───────────────────────┘
-                                                                               │ Two-Stage Volume v2
-                                                                               │ + Proxy Auth + Inline JPEG
-                                                                               ▼
-                                                                ┌──────────────────────────────────────┐
-                                                                │  Modal Serverless (T4 GPU / 20s idle)│
-                                                                │  LibRaw 16-bit + spektrafilm-rs      │
-                                                                │  27 Official Profiles + sRGB ICC     │
-                                                                └──────────────────────────────────────┘
+│  Dry Cabinet · Shadowbox  │      REST JSON · immich:// links  │  FastAPI (--workers 1) + SQLite WAL  │
+│  PrintFile · 4× Loupe/1:1 │                                   │  RawFiles/_Inbox · ExifTool · Links  │
+└─────────────┬─────────────┘                                   └───────┬──────────────────────┬───────┘
+              │ immich://asset?id=...                                   │ Two-Stage Volume v2  │ Hardlinks +
+              ▼                                                         ▼                      │ 15-Scope API
+┌───────────────────────────┐                          ┌───────────────────────────────┐       ▼
+│  Immich iOS App (Family)  │ ◄─────────────────────── │  Modal Serverless (T4 GPU)    │  ┌────────────────────┐
+│  Shared Album · Stacks    │   Instant scan + XMP     │  LibRaw 16-bit + negs         │  │ Immich v3.3.6      │
+│  FilmLab/* Hierarchical   │                          │  29 Profiles + sRGB ICC       │  │ External Library   │
+└───────────────────────────┘                          └───────────────────────────────┘  └────────────────────┘
 ```
 
 * **`frontend/`**: React + TypeScript + Vite SPA, CSS custom-property design tokens (`tokens.css`), `EtchedIcons`, ISO 1007 SVG film strip (`rebateStyles.ts`), and interactive Demo Mode (`VITE_DEMO_MODE=true`).
@@ -183,7 +189,7 @@ PYTHONPATH=. .venv/bin/pytest modal_worker/tests/ -q
 ## Governance & Documentation
 
 * [`docs/PRD.md`](./docs/PRD.md) — Product requirements, scope boundaries, REST v1 contracts & acceptance criteria
-* [`docs/DECISIONS.md`](./docs/DECISIONS.md) — Architecture Decision Records (`ADR-001` through `ADR-035`)
+* [`docs/DECISIONS.md`](./docs/DECISIONS.md) — Architecture Decision Records (`ADR-001` through `ADR-042`)
 * [`docs/ROADMAP_DESIGN_SYSTEM.md`](./docs/ROADMAP_DESIGN_SYSTEM.md) — Stage 3 backlog for reusing `RAW LIBRARY` tactile design primitives across Film Lab
 * [`docs/PWA_UX_AND_QA_GUIDE.md`](./docs/PWA_UX_AND_QA_GUIDE.md) — Optical UI aesthetics, gesture matrix & QA gate checklist
 * [`docs/STAGE_2D7_SPEC.md`](./docs/STAGE_2D7_SPEC.md) — Stage 2D-7 optical fusion, PrintFile 35-6B, ISO 1007 & 4× West German loupe spec
@@ -206,5 +212,9 @@ PYTHONPATH=. .venv/bin/pytest modal_worker/tests/ -q
 | **Stage 2P (Loupe EV Deck, Bracket Strip & `AUTO METER`)** | Embedded 2-row Loupe control deck (`KnurledEvWheel` + `1:2` `CULL / PROOF`, 2-line Leica header, `±` sleeve badges), persistent A/B baseline (`Alembic 0007`), vertical 7-stop EV bracket strip (`STRIP \| 1×`, default `0.0 EV · BASE`, vernier rail, `$0` apply), and roll-level `AUTO METER` (`Alembic 0008`, Condition C via live Modal `calibration_overrides` with zero worker rebuild) | **Completed** |
 | **Stage 2Q (AE Unified Calibration & Pure Optical EI)** | Locked `v0.14.0-stage2q-ae-calibrated-zero-lift` (`WORKER_VERSION 0.10.0`, `ADR-037`): 58-frame Modal T4 calibration on 5 M10 DNGs; unified `AE = ON` `ae_prep_exposure_ev = +0.45 EV` across all 27 stocks (zero per-stock prep offsets; `AE = OFF` preserves Stage 2O baselines), global `exposure_rating_print_lift_ev = 0.0` (pure shadow-lift / highlight-shoulder rolloff), `__ae2` strip/bracket cache isolation, and synced `ai_advisor.py` prompts | **Completed** |
 | **Unified `RAW LIBRARY` (`ADR-030`)** | Tailscale SFTP/SMB `~/RawFiles/_Inbox/` auto-archiving (`Image/YYYY/YYYY-MM-DD/`), `Alembic 0005` `SHA-256` 1:1 dedup index, fast-seek DNG/ARW/RAF (`APP1 Exif`) parsing, multi-camera timeline & 1200px swipe focus-check lightbox, plus Immich `_Inbox` exclusion | **Completed (Live)** |
-| **Stage 2C** | `mac-server` sync, SQLite backup & `immich-prints/` hardlink checks complete; awaiting final iPhone/iPad real-device QA → **`v1.0.0` Tag** | **In Progress (QA Ready)** |
+| **Stage 2R (Tungsten Cinema Cal.)** | Locked `v0.15.0-stage2r-tungsten-calibrated` (`WORKER_VERSION 0.11.0`, `ADR-038`): `2850K` tungsten WB on `800T`/`500T`/`200T`, pure red halation on `800T`, `Endura + black_correction=true` & `base_gamma=1.15` on `500T`/`200T` | **Completed** |
+| **Peel-to-Reveal & 38 Canisters** | `ADR-039` / `ADR-040` (`Alembic 0009`): white-studio matte-cut 38-canister set (`?v=2`, `51.4%` axis), cinema donor-shell peel animation, `28/40` active blind-box shells | **Completed (Live)** |
+| **Pure Darkroom UX Redesign (`ADR-041`)** | `Alembic 0010`: retired device uploads, ZIP download, Contact Sheet export & separate Drying Room; continuous Z-axis Dry Cabinet ↔ Shadowbox, zero-text optical state cues, unified Loupe → Z-4 1:1 24MP inspect (`FULL\|PAPER\|35MM` coexisting hardlinks), synchronous `immich://` deep links | **Completed (Live)** |
+| **Immich `v3.3.6` Sync (`ADR-042`)** | 15-scope minimal API sync (debounced scan, ghost-free family shared album, multi-edition stacks, `FilmLab/*` hierarchical tags, non-destructive `Film Lab ·` notes, writable `film_lab_prints` `.jpg.xmp` persistence & cleanup), `LabStatusPage` ops card, 153/153 historical backfill & legacy contact-sheet cleanup | **Completed (Live)** |
+| **Stage 2C** | `mac-server` deployed & live-verified (`healthy`); awaiting final iPhone/iPad real-device QA → **`v1.0.0` Tag** | **In Progress (QA Ready)** |
 | **Stage 3** | Darkroom design system unification ([`docs/ROADMAP_DESIGN_SYSTEM.md`](./docs/ROADMAP_DESIGN_SYSTEM.md)), multi-camera RAW calibration (`Sony A7R3 / A7M2 / Fujifilm X100V`), long-term cold archiving, push notifications & multi-lens calibration | Planned |

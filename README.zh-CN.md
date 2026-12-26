@@ -21,8 +21,8 @@
    - **放大曝光补偿（Enlarger / Print EV）**：`-2.0` 至 `+2.0 EV`（`0.1 EV` 机械步进）
    *（反转片物理锁死 `EI`/`PUSH`，黑白银盐负片自动关闭色温滤镜。）*
 
-2. **「一室一职」光学极简秩序**
-   每个暗房空间只承担单一职责——干燥箱搁板负责浏览与装卷、收藏柜负责零滚动统计、6×6 无酸底片袋负责全局览片与划片、Level 2 35mm 胶片带负责逐格审片、Level 3 10× 放大镜专注光学调参出样、Print Box 负责 `24M` 交付存入相册。任何计费或破坏性操作绝不直接绑定滑动手势。
+2. **「一室一职」纯净暗房管线（`ADR-041`）**
+   Film Lab 专注于暗房选片、物理渲染与细节监看——设备端直传、RAW ZIP 下载、联系表导出以及独立 24MP 晾片室已全部退役，统一形成 `SFTP → RAW LIBRARY → Film Lab → Immich` 纯粹管线。干燥箱（独享算力状态灯与除湿底座）与收藏盒之间采用连续 Z 轴空间过渡；4× 光学观片器双击/双指张开直潜内嵌 1:1 24MP 监看层，全界面以零文字物理/光学特征传达状态，绝无误触计费或删片风险。
 
 3. **60s 西德图录复古美学与单手暗房手感**
    暖炭黑基底（`#12110F` / `#1A1816` / `#1C1A17`）、暖香槟黄铜刻度（`#C2A679`）、黑铬机械按键、`2.8%` 微颗粒质感、`D-DIN` / `LeicaSans` 双层字体栈与可选 Web Audio 机械微声——专为深夜 iPhone 单手暗房挑片与 iPad 横屏灯箱审片打磨。
@@ -85,33 +85,40 @@
 
 ## 核心亮点
 
-### 物理光谱引擎（`noahhaasis/negs`）—— 27 + 1 款真实胶卷（`v0.14.0-stage2q` / `WORKER 0.10.0`）
+### 物理光谱引擎（`noahhaasis/negs`）—— 29 + 1 款真实胶卷（`v0.15.0-stage2r` / `WORKER 0.11.0`）
 基于 [`noahhaasis/negs`](https://github.com/noahhaasis/negs)（`spektrafilm-rs`）实现 16-bit LibRaw 线性解码与实测胶卷/相纸特性曲线拟合，并完成 78 帧 Leica M10 Matrix A–G 全库横向定标：
 - **E-6 · 反转片（3 款）**：Fujifilm Provia 100F、Fujifilm Velvia 50、Kodak Ektachrome E100（透射正片 `SCAN_FILM` D50 灯箱质感）
 - **C-41 · 彩负（11 款）**：Kodak Portra 160 / 400 / 800、Ektar 100、Gold 200、Ultramax 400、Aerocolor 2460、Fujifilm Pro 400H、Superia X-Tra 400、Fuji C200、Harman Phoenix 200（全系 C-41 彩负统一配对柔和反差 `kodak_portra_endura` 相纸）
 - **CINE · 电影卷（6 款）**：CineStill 400D / 800T（配 `kodak_portra_endura`）、Kodak Vision3 50D (5203) / 250D (5207) / 200T (5213) / 500T (5219)（ECN-2 配 `kodak_2383`）
 - **B&W · 黑白银盐（7 款）**：Ilford FP4 Plus / HP5 Plus / Delta 3200、Kodak T-MAX 100 / Tri-X 400 / Double-X 5222、Fujifilm Acros 100 II（配 `ilford_mgrc_deluxe_grade2`）
-- **Stage 2N–2Q 标定纪律**：全局乳剂散射锁定 `scatter_amount=0.30 @ 1.0`（24MP 远景文字 MTF 由 `0.516` 恢复至 `1.058`）；Pass 2 背反射红光晕严格限于无碳层 / 弱防光晕白名单（`CineStill 400D/800T`、`Harman Phoenix 200`、`Kodak Aerocolor 2460`）；全库 27 卷严格回归官方 35mm 手册 RMS（`normal`/`push_1 1.25×`/`push_2 1.50×`，`CineStill 400D` 对齐 `250D`）；21 款非电影卷回归原生 `CNR = 0.0`（仅 6 款非对称电影卷保留 `CNR = 65.0`，提速降本约 `3.5×`）；启用真实染料云团（24 款负片 `micro_structure [8.0, 350.0]`、3 款 E-6 `[8.0, 600.0]`、保留原生 `mult_usm_amount = 1.5`、`scanner.unsharp_mask = [0.7, 0.45]`）；E-6 手动模式灯箱曝光基线为 `prep_exposure_ev = +0.95 EV`（保留 `white_correction = true`，`0.0%` 死白溢出）；**Stage 2Q** 在 `AE = ON` 下统一 27 卷 `ae_prep_exposure_ev = +0.45 EV`（清零分卷 offset，`AE = OFF` 保留 Stage 2O 基准），并全局归零 `exposure_rating_print_lift_ev = 0.0`，使 `+2/3` / `+1` 档位纯粹模拟暗部提升与肩部高光柔压，不改变曝光水平。
+- **Stage 2R 钨丝灯电影卷标定（`ADR-038`）**：仅对 `CineStill 800T`、`Vision3 500T`、`Vision3 200T` 默认采用 `2850K` 钨丝白平衡（其余 26 款维持 `as_shot`）；`800T` 开启纯红光晕（保留碳层的 `500T`/`200T` 维持零光晕）；`500T`/`200T` 统一 `kodak_portra_endura` + `black_correction=true` 与 `base_gamma=1.15`。
 
 ### AI 暗房阅卷手记（`PRINTER'S NOTE` · Stage 2E）
 - **零 GPU 成本整卷视觉巡检**：直接由本地嵌入式 DNG 预览拼接最多 4 张 `1260×840` 3×3 彩色联系表（叠加帧号与 `MM-DD HH:MM` 拍摄时间角标），零 Modal 算力消耗。
 - **中性盲测多模型容灾与落库缓存**：采用精简无诱导偏置的客观暗房提示词，通过 Gemini 快速容灾链（`gemini-4-hydrogen` → `gemini-4-helium` → `gemini-3.8-flash` → `gemini-3-flash-preview`，统一 `medium` 思考强度、`includeThoughts=false`、单模型 `55s` 超时且 `429/503` 秒切）并缓存于 SQLite（`Alembic 0004_stage2e_ai_advisor`）。
 - **三卡牌组与三折痕棉纸手记**：PrintFile 底部常驻 `PRINTER'S NOTE` 机械键，呈现三张横向吸附推荐卡（`CHARACTER` | `★ BEST MATCH` | `CONTRAST`）、可展开 `240gsm` 温润棉纸 `DARKROOM PRINT LOG`（自托管 395 分片 `KingHwaOldSong` 宋体 + 三折痕顶灯光影与单帧精修建议）及三态一键套用配方（`DEV RECIPE` / `RE-ROLL` / `APPLIED`）。
 
-### PrintFile 35-6B 渐进式暗房工作流与物理门锁
+### PrintFile 35-6B 渐进式暗房工作流、Z 轴空间舞台与内嵌 24MP 监看（`ADR-041`）
 - **物理防潮柜门锁（`DryCabinetDoorOverlay`）**：4 位数字 PIN 自动解锁后触发 880ms 3D 柜门左开物理动画，进入 2.5D 陈列龛干燥箱。
-- **Level 1（6×6 无酸底片袋 + 24MP 晾片绳）**：物理 36 格槽位（`01A`–`36A`），`REMOVE` 硬删除绝不重排存留帧号（中间保留可交互物理 `CUT` 剪片空槽）。以三阶介质视觉反差取代冗余角标：红蜡笔划除（`0.35` 透明度 + `180ms` 中国红斜杠）→ `82%` 接触小样 → `100%` D50 全亮 24MP 终稿 + 银色四角裁切准星与 `24M` 冲孔标；长按底部 `HoldToEnlargeButton` 触发 24MP 放大精冲。Print Box 呈现 24MP 晾片绳与 Retina 布局重采样单帧灯箱（`PrintLightboxModal`），支持 `8×` 捏合与 `1× → 2.6× → 5.5×`（iPhone 1:1 原生像素）颗粒检视，以及 `FULL` / `35MM` / `PAPER` 相纸白边三种光学交付格式。
-- **统一 120Hz 光学观片器（ISO 1007 连续 35mm 底片带 + `DarkroomControls`）**：整条底片带采用单张连续 SVG `<mask>` KS 齿孔轨道（`38:35` 槽步距、`36:2 = 18:1` 画幅比、每槽 `8` 孔 / 满 6 格 `48` 孔在帧间黑缝零亚像素漂移），支持 1.7× 恒定步调切帧、`rAF` 联动 `6×6` 缩图琥珀点，以及 `rebateStyles.ts` 驱动的 **5 大品牌边字模板**（动态绑定 `frame_number` 并叠加柔和光学潜影微光晕；竖拍保持 90° 横躺）。底部一体集成 `EV` 惯性游标（`-2.0` 至 `+2.0`）、`BPM` / `WB` 档位、静止长按 `300ms` 原样 `A/B` 对比与上下文感知四态主机械键。
+- **干燥箱 ↔ 收藏盒连续 Z 轴过渡（`.home-spatial-stage`）**：支持双指缩放、顶栏居中微轨横滑/点击、干燥箱底部除湿底座上滑与收藏盒顶框下拉平滑切换；状态灯与除湿底座仅归属干燥箱，收藏盒彻底移除状态灯。全界面采用零文字物理/光学状态编码（废除 `24M` / `±` 文字角标）：干燥箱 6 态层板金属嵌条、PrintFile 底片袋四角裁切准星 + `3.5px` 琥珀蜡点 + 右下几何形态微标，以及观片器镜筒 12 点钟光学宝石灯。
+- **统一 4× 光学观片器 → 内嵌 Z-4 1:1 24MP 监看层（`LoupeEnlargerInspectLayer`）**：砍掉独立 24MP 晾片室与 `PrintLightboxModal`，在 4× ISO 1007 观片器内双击或双指张开直潜 1:1 24MP 颗粒检视（保留 `L0→L1→L2` 渐进解码、3 槽轮播、`settledZoom` 重采样与 Clean Mode，禁用 `will-change: transform`）。集成 `FULL | PAPER | 35MM` 实时预览、独立同步锁存开关、单张按住放大 `HoldToEnlargeButton`，以及零 `await` 同步 `<a href="immich://asset?id=...">` 直跳 iOS Immich 应用（开启装裱后 `1.5s + 4.5s` 快速复检）。
+
+### Immich `v3.3.6` 展墙深度联动与零空间硬链接（`ADR-042`）
+- **独立并存硬链接**：24MP 放大完成后仅自动为全出血母版（`FULL`）建立 `~/film-lab-data/immich-prints/<roll_slug>/` 零空间硬链接；`PAPER` / `35MM` 装裱版仅在观片器手动拨动开关后按需生成独立 `_paper.jpg` / `_35mm.jpg` 硬链接（`$0` Modal 消耗）。
+- **15 项最小权限自动同步（`ImmichSyncService`）**：纯异步非阻塞队列（零删除权限、不暴露公网分享链接）：
+  1. **防抖增量扫库与无裂图共享相册**：`1.5s` 合并窗口触发 `POST /api/libraries/{id}/scan` 实现秒级索引并幂等加入家人共享 `Film Lab` 相册；关闭装裱版、删帧或删卷前先从共享相册移除再重扫，避免家人端出现离线裂图。
+  2. **多版本自动堆叠（Stacks）**：自动将 `[Master, Paper, 35mm]` 堆叠（母版为主封面），本人时间轴清爽折叠，家人共享相册仍平铺展示精选装裱版供下载；退版至单张时自动解散。
+  3. **层级标签、受控暗房注记与 `.jpg.xmp` 持久化**：自动挂载 `FilmLab/Stock/*`、`FilmLab/Process/*`、`FilmLab/Roll/*`、`FilmLab/Edition/*`（改卷名同步解绑旧卷标挂新标），写入 `Film Lab · ...` 冲印配方且**绝不覆盖手写故事**；`film_lab_prints` 挂载为可写（`RawFiles` 仍保持严格 `:ro`）确保 Immich `SidecarWrite` 持久落盘 `.jpg.xmp`，`storage.py` 联动保留/清理对应 `.jpg.xmp`。
+  4. **运维卡片与历史回填**：`LabStatusPage` 提供连通性与 15 项权限诊断（`GET /api/v1/system/immich-status`）及一键回填（`POST /api/v1/system/immich-backfill`）；线上 **153 / 153** 张历史成片已全部回填落盘且旧版联系表遗留已清空。
 
 ### 120Hz 触控物理引擎与真圆柱硼硅玻璃显影缸
 - **120Hz GPU 2.5D 立体陈列龛干燥箱与零滚动收藏柜**：`Pull-to-Load` 下拉装卷（`tanh` 阻尼）、4 平面 2.5D 视差（`0.65×` 颗粒背板、20° 匹配 `48px` 拉丝暗炭铝纵深台面 `perspective(460px)` 呼吸、正立放大暗盒与 3 层接地影/轮廓阴影、视口锁定顶置暖白光锥及微弱玻璃门反光）、暗盒到 `60px` 停泊栏的 `360ms` FLIP 飞入动效、干燥箱长按 `400ms` 原位快捷条，以及收藏柜零滚动指尖掠过查卷与底部蚀刻档案铭牌。
 - **20° 真圆柱硼硅玻璃显影缸（`BorosilicateTankOverlay`）**：纯 SVG 绘制双层玻璃口沿、对称壁厚折射光柱与随进度上升的椭圆弯月面液位。
 - **可拖拽 `EI` / `PUSH` 滚花拨轮**：`0.90` 油压惯性衰减、滚珠落槽回吸、动态香槟斜向高光与反转片 `E-6 LOCK` 机械锁片。
 
-### 移动端 Standalone PWA、无损溯源与 Immich 零空间硬链接
-- **iPhone / iPad 独立 PWA**：平视视角 35mm 黑铬暗盒桌面图标（`canister-{180,192,512}.png?v=2`）、4 位数字自动解锁 PIN（90 天 `HttpOnly` Cookie）、零前端 SHA-256 的 3 分片并发 `4 MiB` 断点续传（含实时 `MB/s` 速率、磁盘 `.part` 扫描防竞态、Screen Wake Lock 与满 36 张自动拆卷），结合 Tailscale Serve 自动 HTTPS。
+### 移动端 Standalone PWA 与无损溯源
+- **iPhone / iPad 独立 PWA**：平视视角 35mm 黑铬暗盒桌面图标（`canister-{180,192,512}.png?v=2`）、4 位数字自动解锁 PIN（90 天 `HttpOnly` Cookie）、Tailscale Serve 自动 HTTPS，以及零 `await` 同步 `immich://` 原生直跳 iOS Immich 应用。
 - **EXIF 与 `recipe.json` 完整溯源**：24MP `sRGB` ICC 终稿经 `ExifTool` 完整继承机身/镜头 EXIF，并落盘伴生 `.recipe.json`（含 `engine_commit` 与 `profile_hash`）。
-- **按需 `35MM` / `PAPER` 交付与 Immich 零空间导出**：Print Box 默认直存 `FULL` 无齿孔纯净母版至 Apple 相册，支持单张按需切换后台低优先级预合成的 `35MM` 齿孔版（Pillow 全分辨率合成与实时预览 1:1 一致）与 `PAPER` 相纸白边版；`~/film-lab-data/immich-prints/<roll_slug>/` 通过同盘 POSIX 硬链接单向对接 Immich External Library。
 
 ### 统一 `RawFiles` 总库与旅行 SD 卡零流量入库（`ADR-030`）
 - **单一权威母带库（`~/RawFiles`）**：旅行途中通过 Tailscale SFTP / SMB 传回的原片统一落地 `~/RawFiles/_Inbox/`（Immich 外部库已配置 `**/_Inbox` / `**/_Inbox/**` 排除规则）。后台 60s 低功耗巡检与刷新同步（`raw_library.py`）将传输稳定文件原子归档至符合 Lightroom 规范的 `Image/YYYY/YYYY-MM-DD/` 目录，并执行全局 `SHA-256` 1:1 内容级去重与撞名 `_<sha8>` 防覆盖；手机端应急直传自动归档至同一目录体系。
@@ -136,17 +143,16 @@
 ```text
 ┌───────────────────────────┐      HTTPS (Tailscale Serve)      ┌──────────────────────────────────────┐
 │  iPhone / iPad PWA        │ ◄───────────────────────────────► │  mac-server (Docker Compose)         │
-│  React + TypeScript       │     3×4 MiB 并发分片 & JSON     │  FastAPI (--workers 1) + SQLite WAL  │
-│  PrintFile 35-6B / Loupe  │                                   │  ExifTool · 潜影缩图 · 硬链接导出       │
-└───────────────────────────┘                                   └──────────────┬───────────────────────┘
-                                                                               │ Volume v2 两段式传输
-                                                                               │ + Proxy Auth + Inline JPEG
-                                                                               ▼
-                                                                ┌──────────────────────────────────────┐
-                                                                │  Modal Serverless (T4 GPU / 20s 缩容) │
-                                                                │  LibRaw 16-bit + spektrafilm-rs      │
-                                                                │  27 款官方 Profile + sRGB ICC         │
-                                                                └──────────────────────────────────────┘
+│  干燥箱 · 收藏盒            │      REST JSON · immich:// 直跳   │  FastAPI (--workers 1) + SQLite WAL  │
+│  底片袋 · 4×/1:1 观片器     │                                   │  RawFiles/_Inbox · ExifTool · 硬链接  │
+└─────────────┬─────────────┘                                   └───────┬──────────────────────┬───────┘
+              │ immich://asset?id=...                                   │ Volume v2 两段式传输  │ 硬链接 +
+              ▼                                                         ▼                      │ 15 权限 API
+┌───────────────────────────┐                          ┌───────────────────────────────┐       ▼
+│  Immich iOS 应用（家人共享）│ ◄─────────────────────── │  Modal Serverless (T4 GPU)    │  ┌────────────────────┐
+│  共享相册 · 多版本堆叠      │   秒级扫库 + XMP 持久化    │  LibRaw 16-bit + negs         │  │ Immich v3.3.6      │
+│  FilmLab/* 层级标签       │                          │  29 款官方 Profile + sRGB ICC  │  │ 外部库 (可写 XMP)   │
+└───────────────────────────┘                          └───────────────────────────────┘  └────────────────────┘
 ```
 
 * **`frontend/`**：React + TypeScript + Vite SPA、独立 `tokens.css` 视觉令牌、`EtchedIcons` 三层物理蚀刻图标、ISO 1007 SVG 胶片带（`rebateStyles.ts`）与离线交互演示模式（`VITE_DEMO_MODE=true`）。
@@ -183,7 +189,7 @@ PYTHONPATH=. .venv/bin/pytest modal_worker/tests/ -q
 ## 治理文档导航
 
 * [`docs/PRD.md`](./docs/PRD.md) — 产品需求规格、严格裁剪边界、REST v1 契约与验收标准
-* [`docs/DECISIONS.md`](./docs/DECISIONS.md) — 关键架构决策记录（`ADR-001` 至 `ADR-035`）
+* [`docs/DECISIONS.md`](./docs/DECISIONS.md) — 关键架构决策记录（`ADR-001` 至 `ADR-042`）
 * [`docs/ROADMAP_DESIGN_SYSTEM.md`](./docs/ROADMAP_DESIGN_SYSTEM.md) — Stage 3 待办：将 `RAW LIBRARY` 拟物设计语言与交互原语复用到全站界面
 * [`docs/PWA_UX_AND_QA_GUIDE.md`](./docs/PWA_UX_AND_QA_GUIDE.md) — PWA 零汉字光学器材美学、手势交互规范与 QA Gate 清单
 * [`docs/STAGE_2D7_SPEC.md`](./docs/STAGE_2D7_SPEC.md) — Stage 2D-7 暗房光学融合、PrintFile 35-6B、ISO 1007 纠偏与 4× 观片器规格说明书
@@ -206,5 +212,9 @@ PYTHONPATH=. .venv/bin/pytest modal_worker/tests/ -q
 | **阶段 2P（Loupe 双行控制台、纵向包围试条与 `AUTO METER`）** | 嵌入式双行黑铬 Loupe 控制台（`KnurledEvWheel` + `1:2` `CULL / PROOF`、两行徕卡顶栏、`±` 底片袋角标）、持久化 A/B 基准（`Alembic 0007`）、纵向 7 档 EV 包围试条（`STRIP \| 1×`、默认居中 `0.0 EV · BASE`、右侧游标标尺与 `$0` 秒级应用），以及整卷级 `AUTO METER`（`Alembic 0008`，零重建透传 Condition C `calibration_overrides`） | **已完成** |
 | **阶段 2Q（AE 统一标定与纯物理 EI 曲线）** | 固化 `v0.14.0-stage2q-ae-calibrated-zero-lift`（`WORKER_VERSION 0.10.0`、`ADR-037`）：基于 5 张 M10 DNG 共 58 帧 Modal T4 实测；`AE = ON` 全 27 卷统一 `ae_prep_exposure_ev = +0.45 EV` 并清零分卷 offset（`AE = OFF` 保留 Stage 2O 基准），全局归零 `exposure_rating_print_lift_ev = 0.0`（纯暗部/肩部曲线模拟），试条/包围缓存后缀升至 `__ae2` 并同步更新 `ai_advisor.py` | **已完成** |
 | **统一 `RAW LIBRARY`（`ADR-030`）** | 打通 Tailscale SFTP/SMB `~/RawFiles/_Inbox/` 自动归档（`Image/YYYY/YYYY-MM-DD/`）、`Alembic 0005` `SHA-256` 1:1 去重索引、DNG/ARW/RAF（`APP1 Exif`）纯 Seek EXIF 解析、多相机时间轴与 1200px 滑切检焦灯箱，并配置 Immich `_Inbox` 排除规则 | **已完成（已上线）** |
-| **阶段 2C** | `mac-server` 同步部署、SQLite 热备、`mock` 清理与 `immich-prints/` 硬链接核验已完成；待最终 iPhone / iPad 真机验收 → 发布 **`v1.0.0`** Tag | **进行中（待真机 QA）** |
+| **阶段 2R（钨丝灯电影卷标定）** | 固化 `v0.15.0-stage2r-tungsten-calibrated`（`WORKER_VERSION 0.11.0`、`ADR-038`）：`800T`/`500T`/`200T` 默认 `2850K` 钨丝 WB、`800T` 纯红光晕、`500T`/`200T` 统一 `Endura + black_correction=true` 与 `base_gamma=1.15` | **已完成** |
+| **开盲盒撕标与 38 枚新暗盒** | `ADR-039` / `ADR-040`（`Alembic 0009`）：白底无损抠图 38 枚新版暗盒（`?v=2`、`51.4%` 光轴）、分装电影卷撕标揭壳动效与 `28/40` 已激活限定壳 | **已完成（已上线）** |
+| **纯暗房管线重构（`ADR-041`）** | `Alembic 0010`：退役设备直传、ZIP 下载、联系表导出与独立晾片室；干燥箱 ↔ 收藏盒连续 Z 轴过渡、零文字光学状态编码、观片器内嵌 Z-4 1:1 24MP 监看（`FULL\|PAPER\|35MM` 独立共存硬链接）与同步 `immich://` 原生直跳 | **已完成（已上线）** |
+| **Immich `v3.3.6` 深度联动（`ADR-042`）** | 15 项最小权限自动同步（防抖扫库、无裂图家人共享相册、多版本 Stack、`FilmLab/*` 层级标签、非破坏性 `Film Lab ·` 暗房注记、可写 `film_lab_prints` `.jpg.xmp` 持久化与清理）、`LabStatusPage` 诊断卡、153/153 历史回填与旧联系表清理 | **已完成（已上线）** |
+| **阶段 2C** | `mac-server` 已部署并实测 `healthy`；待最终 iPhone / iPad 真机验收 → 发布 **`v1.0.0`** Tag | **进行中（待真机 QA）** |
 | **阶段 3** | 全站拟物设计语言统一（[`docs/ROADMAP_DESIGN_SYSTEM.md`](./docs/ROADMAP_DESIGN_SYSTEM.md)）、多机身 RAW 适应性标定（`Sony A7R3 / A7M2 / Fujifilm X100V`）、长周期冷热归档、推送通知与多镜头标定 | 规划预留 |
