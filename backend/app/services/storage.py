@@ -104,8 +104,13 @@ def expected_immich_filename(frame: Frame, edition: BorderMode = "none") -> str 
     return f"{prefix}{master_path.name}"
 
 
+def _base_media_name(name: str) -> str:
+    """Strip trailing `.xmp` sidecar extension (case-insensitive) to match its owning media file."""
+    return name[:-4] if name.lower().endswith(".xmp") else name
+
+
 def _is_edition_filename(name: str, edition: Literal["paper", "35mm"]) -> bool:
-    stem = Path(name).stem
+    stem = Path(_base_media_name(name)).stem
     return stem.endswith(f"_{edition}")
 
 
@@ -121,6 +126,10 @@ def sync_immich_master_hardlink(
     if not source_path.exists():
         return None
 
+    filename = expected_immich_filename(frame, "none")
+    if filename is None:
+        return None
+
     dest_dir = settings.immich_prints_dir / roll_slug
     dest_dir.mkdir(parents=True, exist_ok=True)
 
@@ -132,12 +141,15 @@ def sync_immich_master_hardlink(
             existing.name, "35mm"
         ):
             continue
+        if (
+            existing.name.lower().endswith(".xmp")
+            and _base_media_name(existing.name) == filename
+        ):
+            # Preserve Immich `.jpg.xmp` sidecar (tags & user-authored stories) on same-stock re-enlarge.
+            continue
         with contextlib.suppress(FileNotFoundError):
             existing.unlink()
 
-    filename = expected_immich_filename(frame, "none")
-    if filename is None:
-        return None
     dest_path = dest_dir / filename
     os.link(source_path, dest_path)
     return dest_path
@@ -163,20 +175,27 @@ def sync_immich_edition_hardlink(
     if not source_path.is_file():
         raise FileNotFoundError(f"Edition source file missing: {source_path}")
 
+    filename = expected_immich_filename(frame, edition)
+    if filename is None:
+        raise ValueError("Frame has no print master filename.")
+
     dest_dir = settings.immich_prints_dir / roll_slug
     dest_dir.mkdir(parents=True, exist_ok=True)
 
     prefix = f"{frame.frame_number}_"
     for existing in dest_dir.iterdir():
-        if existing.is_file() and existing.name.startswith(prefix) and _is_edition_filename(
-            existing.name, edition
+        if not existing.is_file() or not existing.name.startswith(prefix):
+            continue
+        if not _is_edition_filename(existing.name, edition):
+            continue
+        if (
+            existing.name.lower().endswith(".xmp")
+            and _base_media_name(existing.name) == filename
         ):
-            with contextlib.suppress(FileNotFoundError):
-                existing.unlink()
+            continue
+        with contextlib.suppress(FileNotFoundError):
+            existing.unlink()
 
-    filename = expected_immich_filename(frame, edition)
-    if filename is None:
-        raise ValueError("Frame has no print master filename.")
     dest_path = dest_dir / filename
     os.link(source_path, dest_path)
     return dest_path
