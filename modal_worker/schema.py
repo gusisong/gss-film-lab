@@ -1,4 +1,4 @@
-"""Strict schemas, locked 6-stock/5-control catalogs, and Modal rate estimators."""
+"""Strict schemas, locked 29-stock catalogs (SSOT: shared/stock_catalog.json), and Modal rate estimators."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -19,12 +20,16 @@ OUTPUT_KEY_RE = re.compile(
 )
 
 
+ProcessGroup = Literal["E-6", "C-41", "ECN-2", "B&W"]
+
+
 @dataclass(frozen=True)
 class StockMeta:
     stock_id: str
     upstream_name: str
     display_name: str
     is_positive: bool
+    process_group: ProcessGroup
     badge_color: str
     brand: str
     is_bw: bool = False
@@ -33,285 +38,38 @@ class StockMeta:
     supports_color_temp_filter: bool = True
 
 
-# Strictly locked 27 film stocks per docs/PRD.md §2.3, ADR-005 & ADR-014.
-STOCK_CATALOG: dict[str, StockMeta] = {
-    # E-6 · SLIDE (4)
-    "fuji_provia_100f": StockMeta(
-        stock_id="fuji_provia_100f",
-        upstream_name="fujifilm_provia_100f",
-        display_name="Fujifilm Provia 100F",
-        is_positive=True,
-        badge_color="#008B8B",
-        brand="fuji",
-        supports_overexposure_rating=False,
-        supports_push_process=False,
-        supports_color_temp_filter=True,
-    ),
-    "kodak_ektachrome_e100": StockMeta(
-        stock_id="kodak_ektachrome_e100",
-        upstream_name="kodak_ektachrome_100",
-        display_name="Kodak E100",
-        is_positive=True,
-        badge_color="#0055A4",
-        brand="kodak",
-        supports_overexposure_rating=False,
-        supports_push_process=False,
-        supports_color_temp_filter=True,
-    ),
-    "fuji_velvia_50": StockMeta(
-        stock_id="fuji_velvia_50",
-        upstream_name="fujifilm_velvia_50",
-        display_name="Fujifilm Velvia 50",
-        is_positive=True,
-        badge_color="#B22266",
-        brand="fuji",
-        supports_overexposure_rating=False,
-        supports_push_process=False,
-        supports_color_temp_filter=True,
-    ),
-    "fuji_velvia_100": StockMeta(
-        stock_id="fuji_velvia_100",
-        upstream_name="fujifilm_velvia_100",
-        display_name="Fujifilm Velvia 100",
-        is_positive=True,
-        badge_color="#9E245E",
-        brand="fuji",
-        supports_overexposure_rating=False,
-        supports_push_process=False,
-        supports_color_temp_filter=True,
-    ),
-    # C-41 · NEG (11)
-    "kodak_portra_160": StockMeta(
-        stock_id="kodak_portra_160",
-        upstream_name="kodak_portra_160",
-        display_name="Kodak Portra 160",
-        is_positive=False,
-        badge_color="#E5A93C",
-        brand="kodak",
-    ),
-    "kodak_portra_400": StockMeta(
-        stock_id="kodak_portra_400",
-        upstream_name="kodak_portra_400",
-        display_name="Kodak Portra 400",
-        is_positive=False,
-        badge_color="#D98A2B",
-        brand="kodak",
-    ),
-    "kodak_portra_800": StockMeta(
-        stock_id="kodak_portra_800",
-        upstream_name="kodak_portra_800",
-        display_name="Kodak Portra 800",
-        is_positive=False,
-        badge_color="#C47628",
-        brand="kodak",
-    ),
-    "kodak_ektar_100": StockMeta(
-        stock_id="kodak_ektar_100",
-        upstream_name="kodak_ektar_100",
-        display_name="Kodak Ektar 100",
-        is_positive=False,
-        badge_color="#C83E2B",
-        brand="kodak",
-    ),
-    "kodak_gold_200": StockMeta(
-        stock_id="kodak_gold_200",
-        upstream_name="kodak_gold_200",
-        display_name="Kodak Gold 200",
-        is_positive=False,
-        badge_color="#DDA026",
-        brand="kodak",
-    ),
-    "kodak_ultramax_400": StockMeta(
-        stock_id="kodak_ultramax_400",
-        upstream_name="kodak_ultramax_400",
-        display_name="Kodak Ultramax 400",
-        is_positive=False,
-        badge_color="#C95F28",
-        brand="kodak",
-    ),
-    "kodak_aerocolor_iv_2460": StockMeta(
-        stock_id="kodak_aerocolor_iv_2460",
-        upstream_name="kodak_aerocolor_2460",
-        display_name="Kodak Aerocolor 100",
-        is_positive=False,
-        badge_color="#B5503A",
-        brand="kodak",
-    ),
-    "fuji_pro_400h": StockMeta(
-        stock_id="fuji_pro_400h",
-        upstream_name="fujifilm_pro_400h",
-        display_name="Fujifilm Pro 400H",
-        is_positive=False,
-        badge_color="#489680",
-        brand="fuji",
-    ),
-    "fuji_superia_xtra_400": StockMeta(
-        stock_id="fuji_superia_xtra_400",
-        upstream_name="fujifilm_xtra_400",
-        display_name="Fujifilm Superia 400",
-        is_positive=False,
-        badge_color="#2D8A56",
-        brand="fuji",
-    ),
-    "fuji_c200": StockMeta(
-        stock_id="fuji_c200",
-        upstream_name="fujifilm_c200",
-        display_name="Fujifilm C200",
-        is_positive=False,
-        badge_color="#4FA348",
-        brand="fuji",
-    ),
-    "harman_phoenix_200": StockMeta(
-        stock_id="harman_phoenix_200",
-        upstream_name="harman_phoenix_200",
-        display_name="Harman Phoenix 200",
-        is_positive=False,
-        badge_color="#B84735",
-        brand="harman",
-    ),
-    # CINE · MOTION (7)
-    "cinestill_50d": StockMeta(
-        stock_id="cinestill_50d",
-        upstream_name="kodak_vision3_50d",
-        display_name="CineStill 50D",
-        is_positive=False,
-        badge_color="#2A7AC4",
-        brand="cinestill",
-    ),
-    "cinestill_400d": StockMeta(
-        stock_id="cinestill_400d",
-        upstream_name="cinestill_400d",
-        display_name="CineStill 400D",
-        is_positive=False,
-        badge_color="#D66A36",
-        brand="cinestill",
-    ),
-    "cinestill_800t": StockMeta(
-        stock_id="cinestill_800t",
-        upstream_name="cinestill_800t",
-        display_name="CineStill 800T",
-        is_positive=False,
-        badge_color="#1E90A8",
-        brand="cinestill",
-    ),
-    "kodak_vision3_50d": StockMeta(
-        stock_id="kodak_vision3_50d",
-        upstream_name="kodak_vision3_50d",
-        display_name="Kodak Vision3 50D",
-        is_positive=False,
-        badge_color="#E6B84C",
-        brand="kodak",
-    ),
-    "kodak_vision3_250d": StockMeta(
-        stock_id="kodak_vision3_250d",
-        upstream_name="kodak_vision3_250d",
-        display_name="Kodak Vision3 250D",
-        is_positive=False,
-        badge_color="#D4892A",
-        brand="kodak",
-    ),
-    "kodak_vision3_200t": StockMeta(
-        stock_id="kodak_vision3_200t",
-        upstream_name="kodak_vision3_200t",
-        display_name="Kodak Vision3 200T",
-        is_positive=False,
-        badge_color="#4A8999",
-        brand="kodak",
-    ),
-    "kodak_vision3_500t": StockMeta(
-        stock_id="kodak_vision3_500t",
-        upstream_name="kodak_vision3_500t",
-        display_name="Kodak Vision3 500T",
-        is_positive=False,
-        badge_color="#2D6E9E",
-        brand="kodak",
-    ),
-    # B&W · SILVER (7)
-    "ilford_fp4_plus": StockMeta(
-        stock_id="ilford_fp4_plus",
-        upstream_name="ilford_fp4_plus",
-        display_name="Ilford FP4 Plus",
-        is_positive=False,
-        badge_color="#8E959E",
-        brand="ilford",
-        is_bw=True,
-        supports_overexposure_rating=True,
-        supports_push_process=True,
-        supports_color_temp_filter=False,
-    ),
-    "ilford_hp5_plus": StockMeta(
-        stock_id="ilford_hp5_plus",
-        upstream_name="ilford_hp5_plus",
-        display_name="Ilford HP5 Plus",
-        is_positive=False,
-        badge_color="#7E848C",
-        brand="ilford",
-        is_bw=True,
-        supports_overexposure_rating=True,
-        supports_push_process=True,
-        supports_color_temp_filter=False,
-    ),
-    "ilford_delta_3200": StockMeta(
-        stock_id="ilford_delta_3200",
-        upstream_name="ilford_delta_3200",
-        display_name="Ilford Delta 3200",
-        is_positive=False,
-        badge_color="#5C6168",
-        brand="ilford",
-        is_bw=True,
-        supports_overexposure_rating=True,
-        supports_push_process=True,
-        supports_color_temp_filter=False,
-    ),
-    "kodak_tmax_100": StockMeta(
-        stock_id="kodak_tmax_100",
-        upstream_name="kodak_tmax_100",
-        display_name="Kodak T-MAX 100",
-        is_positive=False,
-        badge_color="#A89F88",
-        brand="kodak",
-        is_bw=True,
-        supports_overexposure_rating=True,
-        supports_push_process=True,
-        supports_color_temp_filter=False,
-    ),
-    "kodak_trix_400": StockMeta(
-        stock_id="kodak_trix_400",
-        upstream_name="kodak_trix400_d76_8min",
-        display_name="Kodak Tri-X 400",
-        is_positive=False,
-        badge_color="#C9A43B",
-        brand="kodak",
-        is_bw=True,
-        supports_overexposure_rating=True,
-        supports_push_process=True,
-        supports_color_temp_filter=False,
-    ),
-    "kodak_double_x_5222": StockMeta(
-        stock_id="kodak_double_x_5222",
-        upstream_name="kodak_doublex",
-        display_name="Kodak Double-X 5222",
-        is_positive=False,
-        badge_color="#7A7368",
-        brand="kodak",
-        is_bw=True,
-        supports_overexposure_rating=True,
-        supports_push_process=True,
-        supports_color_temp_filter=False,
-    ),
-    "fuji_acros_100_ii": StockMeta(
-        stock_id="fuji_acros_100_ii",
-        upstream_name="fujifilm_acros_100_ii",
-        display_name="Fujifilm Acros 100 II",
-        is_positive=False,
-        badge_color="#6B8C7E",
-        brand="fuji",
-        is_bw=True,
-        supports_overexposure_rating=True,
-        supports_push_process=True,
-        supports_color_temp_filter=False,
-    ),
-}
+def _load_stock_catalog() -> dict[str, StockMeta]:
+    candidates = (
+        Path(__file__).resolve().parents[1] / "shared" / "stock_catalog.json",
+        Path("/opt/spektrafilm/shared/stock_catalog.json"),
+    )
+    catalog_path = next((p for p in candidates if p.is_file()), None)
+    if catalog_path is None:
+        raise FileNotFoundError(
+            f"shared/stock_catalog.json not found in {[str(p) for p in candidates]}"
+        )
+    raw = json.loads(catalog_path.read_text(encoding="utf-8"))
+    catalog: dict[str, StockMeta] = {}
+    for entry in raw:
+        sid = str(entry["id"])
+        catalog[sid] = StockMeta(
+            stock_id=sid,
+            upstream_name=str(entry["upstream_name"]),
+            display_name=str(entry["display_name"]),
+            is_positive=entry["category"] == "positive",
+            process_group=entry["process_group"],
+            badge_color=str(entry["badge_color"]),
+            brand=str(entry["brand"]),
+            is_bw=bool(entry.get("is_bw", False)),
+            supports_overexposure_rating=bool(entry.get("supports_overexposure_rating", True)),
+            supports_push_process=bool(entry.get("supports_push_process", True)),
+            supports_color_temp_filter=bool(entry.get("supports_color_temp_filter", True)),
+        )
+    return catalog
+
+
+# Strictly locked 29 film stocks loaded from shared/stock_catalog.json (SSOT, ADR-045).
+STOCK_CATALOG: dict[str, StockMeta] = _load_stock_catalog()
 
 StockId = Literal[
     "fuji_provia_100f",

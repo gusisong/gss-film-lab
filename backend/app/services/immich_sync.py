@@ -24,7 +24,7 @@ from app.schemas import (
     ImmichStatusResponse,
     StockMeta,
 )
-from app.services.immich_client import ImmichLinkResolver
+from app.services.immich_client import ImmichLinkResolver, build_external_asset_path
 from app.services.storage import expected_immich_filename
 
 logger = logging.getLogger(__name__)
@@ -89,13 +89,18 @@ def sanitize_tag_segment(raw: str) -> str:
 
 def stock_process_label(stock_meta: StockMeta | None, stock_id: str) -> str:
     if stock_meta is not None:
-        if stock_meta.is_bw:
-            return "B&W"
-        if stock_meta.category == "slide":
-            return "E-6"
+        return stock_meta.process_group
     if stock_id.startswith("kodak_vision3_"):
         return "ECN-2"
     return "C-41"
+
+
+_ALL_PROCESS_TAGS: tuple[str, ...] = (
+    "FilmLab/Process/E-6",
+    "FilmLab/Process/C-41",
+    "FilmLab/Process/ECN-2",
+    "FilmLab/Process/B&W",
+)
 
 
 def build_frame_tags(roll_title: str, stock_id: str, edition: BorderMode) -> list[str]:
@@ -286,8 +291,7 @@ class ImmichSyncService:
         return self.settings.immich_api_url.strip().rstrip("/")
 
     def _original_path(self, roll_slug: str, filename: str) -> str:
-        prefix = self.settings.immich_external_mount_prefix.strip().rstrip("/")
-        return f"{prefix}/{roll_slug}/{filename}" if prefix else f"{roll_slug}/{filename}"
+        return build_external_asset_path(self.settings, roll_slug, filename)
 
     def _client(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(
@@ -838,6 +842,13 @@ class ImmichSyncService:
         for edition, aid in resolved:
             tags = build_frame_tags(snap.roll_title, snap.params.stock, edition)
             await self._apply_tags(client, aid, tags)
+            expected_process_tag = next(
+                (t for t in tags if t.startswith("FilmLab/Process/")), None
+            )
+            if expected_process_tag:
+                for stale_tag in _ALL_PROCESS_TAGS:
+                    if stale_tag != expected_process_tag:
+                        await self._untag_assets(client, stale_tag, [aid])
             desc = build_frame_description(
                 snap.roll_title, snap.frame_number, snap.params, edition
             )

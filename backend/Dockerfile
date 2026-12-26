@@ -6,6 +6,7 @@ COPY frontend/package.json frontend/package-lock.json /frontend/
 RUN npm ci
 
 COPY frontend/index.html frontend/tsconfig.json frontend/tsconfig.app.json frontend/tsconfig.node.json frontend/vite.config.ts /frontend/
+COPY shared /shared
 COPY frontend/public /frontend/public
 COPY frontend/src /frontend/src
 RUN npm run build
@@ -53,6 +54,7 @@ RUN pip install --no-cache-dir -r /app/requirements.txt
 COPY --from=film35-builder /tmp/negs/target/release/film35 /usr/local/bin/film35
 COPY --from=film35-builder /tmp/negs/data/borders/35mm/material.png /opt/film35/data/borders/35mm/material.png
 COPY modal_worker/profiles/house_calibration.json /app/house_calibration.json
+COPY shared /app/shared
 COPY backend/alembic.ini /app/alembic.ini
 COPY backend/alembic /app/alembic
 COPY backend/app /app/app
