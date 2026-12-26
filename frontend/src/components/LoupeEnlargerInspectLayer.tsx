@@ -16,7 +16,8 @@ import { playMechanicalSound } from "../utils/mechanicalAudio";
 import { prefersReducedMotion } from "../utils/motionPhysics";
 import { SegmentedSwitch } from "./ui";
 import { HoldToEnlargeButton } from "./HoldToEnlargeButton";
-import { IconBack, IconBorder35mm, IconBorderPaper, IconImmichJump } from "./icons/EtchedIcons";
+import { compositeFrameForShare, shareOrDownloadBlob } from "../utils/borderExport";
+import { IconBack, IconBorder35mm, IconBorderPaper, IconImmichJump, IconShareExport } from "./icons/EtchedIcons";
 
 interface LoupeEnlargerInspectLayerProps {
   frames: FrameRecord[];
@@ -301,6 +302,7 @@ export function LoupeEnlargerInspectLayer({
   const [previewBorder, setPreviewBorder] = useState<BorderMode>("none");
   const [editionBusy, setEditionBusy] = useState(false);
   const [printBusy, setPrintBusy] = useState(false);
+  const [exportState, setExportState] = useState<"idle" | "busy" | "saved">("idle");
   const [immichLink, setImmichLink] = useState<ImmichLinkResponse | null>(null);
   const [vpSize, setVpSize] = useState<{ w: number; h: number }>(() => {
     if (typeof window === "undefined") return { w: 390, h: 660 };
@@ -319,6 +321,7 @@ export function LoupeEnlargerInspectLayer({
   const isClosingRef = useRef(false);
   const closeTimerRef = useRef<number | null>(null);
   const repollTimersRef = useRef<number[]>([]);
+  const exportResetTimerRef = useRef<number | null>(null);
 
   const settledZoomRef = useRef(1);
   const baseSheetSizeRef = useRef<{ w: number; h: number } | null>(null);
@@ -576,6 +579,9 @@ export function LoupeEnlargerInspectLayer({
       if (closeTimerRef.current !== null) {
         window.clearTimeout(closeTimerRef.current);
       }
+      if (exportResetTimerRef.current !== null) {
+        window.clearTimeout(exportResetTimerRef.current);
+      }
     };
   }, []);
 
@@ -685,6 +691,51 @@ export function LoupeEnlargerInspectLayer({
       await onPrintFrame(frame);
     } finally {
       setPrintBusy(false);
+    }
+  };
+
+  const handleLocalExport = async () => {
+    if (exportState === "busy") return;
+    const sourceUrl =
+      (frame.print_url
+        ? !isDemoMode
+          ? `${frame.print_url}${frame.print_url.includes("?") ? "&" : "?"}border=none`
+          : frame.print_url
+        : null) ||
+      frame.contact_url ||
+      frame.contact_thumb_url ||
+      "";
+    if (!sourceUrl) return;
+
+    playMechanicalSound("switch");
+    setExportState("busy");
+    if (exportResetTimerRef.current !== null) {
+      window.clearTimeout(exportResetTimerRef.current);
+      exportResetTimerRef.current = null;
+    }
+    try {
+      const overlaySvgEl =
+        currentBorder === "35mm"
+          ? sheetRef.current?.querySelector<SVGSVGElement>("svg.inspect-35mm-overlay") ?? null
+          : null;
+      const result = await compositeFrameForShare({
+        imageUrl: sourceUrl,
+        borderMode: currentBorder,
+        frame,
+        overlaySvgEl,
+      });
+      const outcome = await shareOrDownloadBlob(result.blob, result.filename);
+      if (outcome !== "cancelled") {
+        setExportState("saved");
+        playMechanicalSound("latch");
+        exportResetTimerRef.current = window.setTimeout(() => {
+          setExportState("idle");
+        }, 1600);
+      } else {
+        setExportState("idle");
+      }
+    } catch {
+      setExportState("idle");
     }
   };
 
@@ -831,6 +882,23 @@ export function LoupeEnlargerInspectLayer({
                 disabled={printBusy}
                 onTrigger={() => void handleEnlargeSingle()}
               />
+            )}
+
+            {(hasPrintMaster || Boolean(frame.contact_url)) && (
+              <button
+                type="button"
+                tabIndex={cleanMode ? -1 : 0}
+                className={`btn inspect-export-btn mono ${exportState === "saved" ? "is-saved" : ""}`}
+                data-testid="inspect-local-export-btn"
+                aria-label={`Export ${currentBorder.toUpperCase()} share JPEG locally`}
+                disabled={exportState === "busy"}
+                onClick={() => void handleLocalExport()}
+              >
+                <IconShareExport size={14} />
+                <span>
+                  {exportState === "busy" ? "..." : exportState === "saved" ? "SAVED" : "EXPORT"}
+                </span>
+              </button>
             )}
 
             {hasPrintMaster && immichUrl && (

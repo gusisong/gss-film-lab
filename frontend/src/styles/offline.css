@@ -414,3 +414,20 @@
   color: #e07d6f;
   border-color: rgba(201, 59, 43, 0.35);
 }
+
+/* Client-side share-export button inside Z-4 LoupeEnlargerInspectLayer (ADR-049 M3) */
+.inspect-export-btn {
+  flex: 0 0 auto;
+  height: 38px;
+  padding: 0 11px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.inspect-export-btn.is-saved {
+  border-color: rgba(143, 209, 166, 0.58);
+  background: rgba(143, 209, 166, 0.14);
+  color: #a9e2bc;
+}

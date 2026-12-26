@@ -628,3 +628,12 @@
   1. **构建脚本**：新增 `scripts/build_wasm_engine_pack.sh` 按 pinned `NEGS_COMMIT = 91bf26d8` 与 SSOT 目录生成 42 份唯一 Profile + 默认光谱 LUT + 滤镜库 + `house_calibration.json` + `engine-manifest.json` 至 `frontend/public/engine/`（产物全部 `.gitignore`）。
   2. **前端引擎（`frontend/src/engine/`）**：新增 `whiteBalance.ts`（精确移植 `CAT02` / `ACES` 线性 sRGB 矩阵与 Mired 偏移）、`flpCodec.ts`（`DecompressionStream("gzip")` + `FLP1` 解码）、`runtimeParams.ts`（精确对齐 `modal_worker/pipeline.py`，**严禁输出 `io.photo_long_side_px`** 并锁定 `chroma_noise_reduction=0.0`）、`darkroomWorker.ts`（Dedicated Module Worker，WebGPU 优先 + CPU WASM 自动回退，单帧线性缓存，`r.free()` 防泄漏）及 `localDarkroomEngine.ts`。
   3. **PWA 闭环接入**：`hydrateBasePack` 缓存 Engine Pack；`packRollOffline` 将 `.flp.gz` 持久化至 OPFS；`reproof` / `EvBracket` / `TestStrip` 在引擎包与代理就绪时优先本地零成本渲染并支持离线编辑，联网时回写 1200px JPEG、离线时入队 Outbox；离线点击 `24M` 放大改为折叠入队 `queue_24mp`，严禁自动唤醒付费 Modal。
+
+#### Milestone 3 已落地（2026-12-27）：客户端 `PAPER`/`35MM`/`FULL` 分享导出边框合成器
+* **职责分工**：后端 `border.py` / `border_35mm.py` 继续负责 24MP Immich 归档硬链接版（`SYNC PAPER` / `SYNC 35MM`）；社交分享与相册快导完全下沉至 iPhone 本地 Canvas 合成，零 `mac-server` CPU 消耗、零额外网络往返且支持离线导出。
+* **实现（`frontend/src/utils/borderExport.ts`）**：
+  1. `PAPER` 严格复刻后端棉纸比例（左右/顶 `6%`、底 `8%`、`#F6F4EE`、`1px #E2DED5` 内折线）；
+  2. `35MM` 直接复用页面内 live SSOT `FilmFrameBorderOverlay` `<svg>`（`XMLSerializer` 光栅化合成），支持横/竖画幅精确旋转贴合 `36×24` 片门；
+  3. 长边封顶 `3000px` 严守 iOS Safari 16MP Canvas 内存红线；同源/Cookie 媒体经 `credentials: "include"` → Blob URL 规避 Canvas 污染；
+  4. 优先调用 Web Share API Level 2（`navigator.share({ files })` 唤起原生共享面板直达微信/隔空投送/存相册），不支持时自动降级 `<a download>`。
+* **UI 入口**：在 Z-4 `LoupeEnlargerInspectLayer` 操作行新增蚀刻 **`EXPORT`** 按钮（`data-testid="inspect-local-export-btn"`），与 `SYNC PAPER/35MM`、`IMMICH` 同排零溢出共存于 `390×844`。

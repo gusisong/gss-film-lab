@@ -571,3 +571,14 @@ export function IconPackDownload({ size = 14, className, ...rest }: EtchedIconPr
     </svg>
   );
 }
+
+/** Tier 1: Upward etched share/export tray emblem (client-side share export) */
+export function IconShareExport({ size = 14, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <line x1="9" y1="11" x2="9" y2="2.75" />
+      <polyline points="5.75 6 9 2.75 12.25 6" />
+      <path d="M3.25 11.75v2.25a1 1 0 0 0 1 1h9.5a1 1 0 0 0 1-1v-2.25" />
+    </svg>
+  );
+}

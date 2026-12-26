@@ -666,4 +666,59 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
 
     errors.assertZeroErrors();
   });
+
+  test("Client-side PAPER and 35MM local export compositor runs cleanly with zero overflow", async ({
+    page,
+  }) => {
+    const errors = attachErrorGuards(page);
+    await openFirstDevelopedRoll(page);
+
+    await page.locator('[data-testid="sleeve-frame-01A"]').click();
+    const stripModal = page.locator(".strip-modal-backdrop");
+    await expect(stripModal).toBeVisible();
+    await stripModal.locator('[data-testid="loupe-inspect-24m-btn"]').click();
+
+    const inspectLayer = page.locator('[data-testid="loupe-enlarger-inspect"]');
+    await expect(inspectLayer).toBeVisible();
+    const exportBtn = inspectLayer.locator('[data-testid="inspect-local-export-btn"]');
+    await expect(exportBtn).toBeVisible();
+
+    const fs = await import("node:fs");
+    const assertNoOverflowAndExportJpeg = async (mode: "FULL" | "PAPER" | "35MM", expectedSuffix: string) => {
+      await inspectLayer.getByRole("button", { name: mode, exact: true }).click();
+      await page.waitForTimeout(120);
+      const overflowX = await page.evaluate(
+        () => document.documentElement.scrollWidth > window.innerWidth
+      );
+      expect(overflowX).toBe(false);
+
+      // Verify action row fits cleanly inside 390px viewport
+      const rowFits = await inspectLayer.evaluate((layer) => {
+        const row = layer.querySelector<HTMLElement>(".inspect-action-row");
+        if (!row) return false;
+        const r = row.getBoundingClientRect();
+        return row.scrollWidth <= row.clientWidth + 1 && r.right <= window.innerWidth + 1;
+      });
+      expect(rowFits).toBe(true);
+
+      const downloadPromise = page.waitForEvent("download");
+      await exportBtn.click();
+      const download = await downloadPromise;
+      expect(download.suggestedFilename()).toContain(expectedSuffix);
+      const dlPath = await download.path();
+      expect(dlPath).not.toBeNull();
+      const bytes = fs.readFileSync(dlPath!);
+      expect(bytes.length).toBeGreaterThan(2000);
+      // Assert JPEG SOI magic bytes 0xFF 0xD8
+      expect(bytes[0]).toBe(0xff);
+      expect(bytes[1]).toBe(0xd8);
+      await expect(exportBtn).toContainText("SAVED");
+      await page.waitForTimeout(1700);
+    };
+
+    await assertNoOverflowAndExportJpeg("PAPER", "_paper.jpg");
+    await assertNoOverflowAndExportJpeg("35MM", "_35mm.jpg");
+
+    errors.assertZeroErrors();
+  });
 });
