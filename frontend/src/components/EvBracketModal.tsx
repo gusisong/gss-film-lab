@@ -31,6 +31,12 @@ interface EvBracketModalProps {
     signal?: AbortSignal
   ) => Promise<BackgroundJobRecord<EvBracketResponse>>;
   onApplyVariant: (frame: FrameRecord, payload: EvBracketApplyInput) => Promise<void>;
+  onLocalEvBracket?: (
+    frame: FrameRecord,
+    evStops: number[],
+    diffusion: DiffusionFilterId,
+    onProgress: (done: number, total: number) => void
+  ) => Promise<EvBracketResponse | null>;
   onClose: () => void;
 }
 
@@ -56,6 +62,7 @@ export function EvBracketModal({
   onGetLatestJob,
   onGetBackgroundJob,
   onApplyVariant,
+  onLocalEvBracket,
   onClose,
 }: EvBracketModalProps) {
   const meta = getStockMeta(frame.params.stock);
@@ -495,6 +502,21 @@ export function EvBracketModal({
     setError(null);
     setProgress({ done: 0, total: DEFAULT_EV_BRACKET_STOPS.length });
     try {
+      if (onLocalEvBracket) {
+        const localResult = await onLocalEvBracket(
+          frame,
+          [...DEFAULT_EV_BRACKET_STOPS],
+          diffusion,
+          (done, total) => setProgress({ done, total })
+        );
+        if (localResult) {
+          setResult(localResult);
+          setSelectedEv(pickBaselineEv(localResult.variants));
+          setRunning(false);
+          playMechanicalSound("detent");
+          return;
+        }
+      }
       const job = await onStartJob(frame.id, {
         ev_stops: [...DEFAULT_EV_BRACKET_STOPS],
         diffusion,

@@ -583,4 +583,142 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
     expect(overflow).toBe(true);
     errors.assertZeroErrors();
   });
+
+  test("Offline-first CLOUD/LOCAL badges, auto-preload switches & roll packing", async ({
+    page,
+  }) => {
+    const errors = attachErrorGuards(page);
+    await openDryCabinet(page);
+
+    // Global TopBar badge and developed canister badge start in CLOUD mode
+    const topBadge = page.locator('[data-testid="topbar-offline-badge"]');
+    await expect(topBadge).toBeVisible();
+    await expect(topBadge.locator("[data-offline-mode]")).toHaveAttribute("data-offline-mode", "cloud");
+
+    const kyotoMode = page.locator('[data-testid="canister-mode-roll-kyoto-01"]');
+    await expect(kyotoMode).toBeVisible();
+    await expect(kyotoMode).toHaveAttribute("data-offline-mode", "cloud");
+
+    // Zero horizontal overflow at 390x844 with CLOUD pill next to Status LED
+    const shelfOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth
+    );
+    expect(shelfOverflow).toBe(true);
+
+    // Open Offline Lab Hydrator inside ModalStatusDrawer
+    await topBadge.click();
+    const statusDialog = page.getByRole("dialog", { name: "Modal Channel and Ledger" });
+    await expect(statusDialog).toBeVisible();
+    const hydrator = statusDialog.locator('[data-testid="offline-lab-hydrator"]');
+    await expect(hydrator).toBeVisible();
+
+    // Both auto-preload toggle switches default OFF
+    const baseToggle = hydrator.locator('[data-testid="toggle-auto-base-pack"]');
+    const rollToggle = hydrator.locator('[data-testid="toggle-auto-roll-packs"]');
+    await expect(baseToggle).toHaveAttribute("aria-checked", "false");
+    await expect(rollToggle).toHaveAttribute("aria-checked", "false");
+
+    // Manual base pack hydration (Demo mode) flips badge to LOCAL & updates CTA label
+    await hydrator.getByRole("button", { name: "下载基础包" }).click();
+    await expect(hydrator.locator('[data-testid="hydrator-status-badge"]')).toHaveAttribute(
+      "data-offline-mode",
+      "local",
+      { timeout: 5000 }
+    );
+    await expect(hydrator.getByRole("button", { name: "更新基础包" })).toBeVisible();
+
+    // Pack the Kyoto roll offline via its row button
+    const kyotoRow = hydrator.locator(".offline-roll-row", { hasText: /KYOTO/i }).first();
+    await expect(kyotoRow).toBeVisible();
+    await kyotoRow.getByRole("button", { name: "装袋" }).click();
+    await expect(kyotoRow.locator("[data-offline-mode]")).toHaveAttribute(
+      "data-offline-mode",
+      "local",
+      { timeout: 5000 }
+    );
+
+    // Toggle both auto-preload switches ON and back OFF cleanly
+    await baseToggle.click();
+    await expect(baseToggle).toHaveAttribute("aria-checked", "true");
+    await rollToggle.click();
+    await expect(rollToggle).toHaveAttribute("aria-checked", "true");
+    await rollToggle.click();
+    await baseToggle.click();
+    await expect(baseToggle).toHaveAttribute("aria-checked", "false");
+    await expect(rollToggle).toHaveAttribute("aria-checked", "false");
+
+    const drawerOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth
+    );
+    expect(drawerOverflow).toBe(true);
+
+    // Close drawer and verify Dry Cabinet canister + workspace header both show LOCAL
+    await page.keyboard.press("Escape");
+    await expect(statusDialog).toBeHidden();
+    await expect(topBadge.locator("[data-offline-mode]")).toHaveAttribute("data-offline-mode", "local");
+    await expect(kyotoMode).toHaveAttribute("data-offline-mode", "local");
+
+    await page.locator(".canister-card", { hasText: /KYOTO/i }).first().click();
+    await expect(page.locator('[data-testid="workspace-offline-badge"] [data-offline-mode]')).toHaveAttribute(
+      "data-offline-mode",
+      "local"
+    );
+
+    errors.assertZeroErrors();
+  });
+
+  test("Client-side PAPER and 35MM local export compositor runs cleanly with zero overflow", async ({
+    page,
+  }) => {
+    const errors = attachErrorGuards(page);
+    await openFirstDevelopedRoll(page);
+
+    await page.locator('[data-testid="sleeve-frame-01A"]').click();
+    const stripModal = page.locator(".strip-modal-backdrop");
+    await expect(stripModal).toBeVisible();
+    await stripModal.locator('[data-testid="loupe-inspect-24m-btn"]').click();
+
+    const inspectLayer = page.locator('[data-testid="loupe-enlarger-inspect"]');
+    await expect(inspectLayer).toBeVisible();
+    const exportBtn = inspectLayer.locator('[data-testid="inspect-local-export-btn"]');
+    await expect(exportBtn).toBeVisible();
+
+    const fs = await import("node:fs");
+    const assertNoOverflowAndExportJpeg = async (mode: "FULL" | "PAPER" | "35MM", expectedSuffix: string) => {
+      await inspectLayer.getByRole("button", { name: mode, exact: true }).click();
+      await page.waitForTimeout(120);
+      const overflowX = await page.evaluate(
+        () => document.documentElement.scrollWidth > window.innerWidth
+      );
+      expect(overflowX).toBe(false);
+
+      // Verify action row fits cleanly inside 390px viewport
+      const rowFits = await inspectLayer.evaluate((layer) => {
+        const row = layer.querySelector<HTMLElement>(".inspect-action-row");
+        if (!row) return false;
+        const r = row.getBoundingClientRect();
+        return row.scrollWidth <= row.clientWidth + 1 && r.right <= window.innerWidth + 1;
+      });
+      expect(rowFits).toBe(true);
+
+      const downloadPromise = page.waitForEvent("download");
+      await exportBtn.click();
+      const download = await downloadPromise;
+      expect(download.suggestedFilename()).toContain(expectedSuffix);
+      const dlPath = await download.path();
+      expect(dlPath).not.toBeNull();
+      const bytes = fs.readFileSync(dlPath!);
+      expect(bytes.length).toBeGreaterThan(2000);
+      // Assert JPEG SOI magic bytes 0xFF 0xD8
+      expect(bytes[0]).toBe(0xff);
+      expect(bytes[1]).toBe(0xd8);
+      await expect(exportBtn).toContainText("SAVED");
+      await page.waitForTimeout(1700);
+    };
+
+    await assertNoOverflowAndExportJpeg("PAPER", "_paper.jpg");
+    await assertNoOverflowAndExportJpeg("35MM", "_35mm.jpg");
+
+    errors.assertZeroErrors();
+  });
 });

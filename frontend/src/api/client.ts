@@ -18,6 +18,8 @@ import {
   ImmichLinkResponse,
   ImmichStatusResponse,
   ModalStatusResponse,
+  OfflineSyncBatchRequest,
+  OfflineSyncBatchResponse,
   PeelDonorShellResponse,
   ProcessMode,
   PushConfigResponse,
@@ -26,6 +28,7 @@ import {
   PushTestResponse,
   RollDetail,
   RollDonorShellInspectResponse,
+  RollOfflineManifestResponse,
   RollSummary,
   ShellCollectionStatsResponse,
   StockId,
@@ -161,6 +164,14 @@ export interface FilmLabApi {
     signal?: AbortSignal,
     options?: { includeRecent?: boolean }
   ): Promise<BackgroundJobRecord[]>;
+  getRollOfflineManifest(rollId: string): Promise<RollOfflineManifestResponse>;
+  prepareOfflineProxies(rollId: string): Promise<{
+    roll_id: string;
+    total: number;
+    ready: number;
+    queued: number;
+  }>;
+  syncOfflineBatch(payload: OfflineSyncBatchRequest): Promise<OfflineSyncBatchResponse>;
 }
 
 async function jsonFetch<T>(url: string, init?: RequestInit): Promise<T> {
@@ -603,6 +614,30 @@ export class HttpFilmLabApi implements FilmLabApi {
     const qs = params.toString();
     return jsonFetch<BackgroundJobRecord[]>(`/api/v1/jobs/active${qs ? `?${qs}` : ""}`, {
       signal,
+    });
+  }
+
+  getRollOfflineManifest(rollId: string): Promise<RollOfflineManifestResponse> {
+    return jsonFetch<RollOfflineManifestResponse>(
+      `/api/v1/rolls/${encodeURIComponent(rollId)}/offline-manifest`
+    );
+  }
+
+  prepareOfflineProxies(rollId: string): Promise<{
+    roll_id: string;
+    total: number;
+    ready: number;
+    queued: number;
+  }> {
+    return jsonFetch(`/api/v1/rolls/${encodeURIComponent(rollId)}/prepare-offline-proxies`, {
+      method: "POST",
+    });
+  }
+
+  syncOfflineBatch(payload: OfflineSyncBatchRequest): Promise<OfflineSyncBatchResponse> {
+    return jsonFetch<OfflineSyncBatchResponse>("/api/v1/sync/batch", {
+      method: "POST",
+      body: JSON.stringify(payload),
     });
   }
 }

@@ -73,6 +73,12 @@ frontend/public/fonts/*.woff
 frontend/public/fonts/*.ttf
 frontend/public/fonts/*.otf
 
+# Generated Local-First WASM Engine Pack (built via scripts/build_wasm_engine_pack.sh)
+frontend/public/engine/pkg/
+frontend/public/engine/data/
+frontend/public/engine/engine-manifest.json
+frontend/public/engine/house_calibration.json
+
 # Rust / Cargo (if local benchmarks or helpers exist)
 target/
 

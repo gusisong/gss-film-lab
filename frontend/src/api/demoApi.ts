@@ -23,6 +23,8 @@ import {
   ImmichLinkResponse,
   ImmichStatusResponse,
   ModalStatusResponse,
+  OfflineSyncBatchRequest,
+  OfflineSyncBatchResponse,
   PeelDonorShellResponse,
   ProcessMode,
   PushConfigResponse,
@@ -31,6 +33,7 @@ import {
   PushTestResponse,
   RollDetail,
   RollDonorShellInspectResponse,
+  RollOfflineManifestResponse,
   RollSummary,
   ShellCollectionEntry,
   ShellCollectionStatsResponse,
@@ -1170,6 +1173,103 @@ export class DemoFilmLabApi implements FilmLabApi {
       non_dx_mix_count: this.demoShellRecords.filter((r) => r.dx_mismatch).length,
       pending_bonus_shells: pendingBonus,
       shells: entries,
+    };
+  }
+
+  async getRollOfflineManifest(rollId: string): Promise<RollOfflineManifestResponse> {
+    await demoWait(40);
+    const roll = this.rolls.find((r) => r.id === rollId);
+    if (!roll) throw new Error("Roll not found.");
+    const frames = [...roll.frames]
+      .sort((a, b) => a.frame_index - b.frame_index)
+      .map((f) => ({
+        frame_id: f.id,
+        frame_index: f.frame_index,
+        frame_number: f.frame_number,
+        render_generation: f.render_generation,
+        status: f.status,
+        latent_url: f.latent_url,
+        contact_url: f.contact_url,
+        contact_thumb_url: f.contact_thumb_url,
+        baseline_contact_url: f.baseline_contact_url ?? null,
+        linear_proxy_url: null,
+        estimated_bytes: f.contact_url ? 220_000 : 90_000,
+      }));
+    return {
+      roll_id: roll.id,
+      roll_title: roll.title,
+      updated_at: new Date().toISOString(),
+      total_frames: frames.length,
+      estimated_total_bytes: frames.reduce((sum, f) => sum + f.estimated_bytes, 0),
+      has_linear_proxies: false,
+      frames,
+      ai_recommendation: roll.ai_recommendation ?? null,
+    };
+  }
+
+  async prepareOfflineProxies(rollId: string): Promise<{
+    roll_id: string;
+    total: number;
+    ready: number;
+    queued: number;
+  }> {
+    const roll = this.rolls.find((r) => r.id === rollId);
+    return {
+      roll_id: rollId,
+      total: roll?.frames.length ?? 0,
+      ready: 0,
+      queued: 0,
+    };
+  }
+
+  async syncOfflineBatch(payload: OfflineSyncBatchRequest): Promise<OfflineSyncBatchResponse> {
+    await demoWait(80);
+    const updated = new Set<string>();
+    let applied_renames = 0;
+    let applied_selections = 0;
+    let applied_proofs = 0;
+    const queued_24mp_jobs: string[] = [];
+
+    for (const r of payload.roll_renames) {
+      const roll = this.rolls.find((item) => item.id === r.roll_id);
+      if (roll && roll.title !== r.title.trim()) {
+        roll.title = r.title.trim();
+        applied_renames += 1;
+        updated.add(roll.id);
+      }
+    }
+    for (const s of payload.frame_selections) {
+      for (const roll of this.rolls) {
+        const frame = roll.frames.find((f) => f.id === s.frame_id);
+        if (frame && frame.selected_for_print !== s.selected_for_print) {
+          frame.selected_for_print = s.selected_for_print;
+          applied_selections += 1;
+          updated.add(roll.id);
+        }
+      }
+    }
+    for (const p of payload.frame_proofs) {
+      for (const roll of this.rolls) {
+        const frame = roll.frames.find((f) => f.id === p.frame_id);
+        if (frame) {
+          frame.params = normalizeDarkroomParams(p.params);
+          frame.render_generation += 1;
+          applied_proofs += 1;
+          updated.add(roll.id);
+        }
+      }
+    }
+    for (const fid of payload.queue_24mp_frame_ids) {
+      queued_24mp_jobs.push(`demo-sync-print-${fid}`);
+    }
+
+    return {
+      applied_renames,
+      applied_selections,
+      applied_proofs,
+      queued_24mp_jobs,
+      updated_roll_ids: Array.from(updated),
+      errors: [],
     };
   }
 }

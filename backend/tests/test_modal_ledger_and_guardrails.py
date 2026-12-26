@@ -165,18 +165,29 @@ def test_startup_resets_zombie_tasks(
 
 
 def test_backend_redline_ast_audits() -> None:
-    """Verify zero local RAW/spectral rendering imports and zero scheduled Modal probes."""
-    forbidden_modules = {"rawpy", "tifffile", "spektrafilm"}
+    """Verify zero local spectral/TIFF rendering imports and isolated Path A rawpy subprocess only."""
+    always_forbidden = {"tifffile", "spektrafilm"}
     for py_file in APP_DIR.rglob("*.py"):
         src = py_file.read_text(encoding="utf-8")
         assert "spektrafilm-rs" not in src, f"Forbidden engine reference in {py_file}"
         tree = ast.parse(src)
+        is_linear_proxy = py_file.name == "linear_proxy.py" and py_file.parent.name == "services"
+        forbidden = always_forbidden if is_linear_proxy else (always_forbidden | {"rawpy"})
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
-                    assert alias.name.split(".")[0] not in forbidden_modules
+                    assert alias.name.split(".")[0] not in forbidden
             elif isinstance(node, ast.ImportFrom) and node.module:
-                assert node.module.split(".")[0] not in forbidden_modules
+                assert node.module.split(".")[0] not in forbidden
+
+        if is_linear_proxy:
+            # ADR-049 Path A guardrail: rawpy must stay lazily imported inside nice(19) subprocess code.
+            for top_node in tree.body:
+                if isinstance(top_node, ast.Import):
+                    assert all(a.name.split(".")[0] != "rawpy" for a in top_node.names)
+                elif isinstance(top_node, ast.ImportFrom) and top_node.module:
+                    assert top_node.module.split(".")[0] != "rawpy"
+            assert "os.nice(19)" in src
 
         # Ensure background loop in main.py never calls probe_health or modal_endpoint
         if py_file.name == "main.py":

@@ -250,6 +250,8 @@ export interface FrameRecord {
   contact_url: string | null;
   contact_thumb_url: string | null;
   baseline_contact_url?: string | null;
+  linear_proxy_url?: string | null;
+  as_shot_kelvin?: number | null;
   is_adjusted?: boolean;
   print_url: string | null;
   print_dirty: boolean;
@@ -750,4 +752,63 @@ export interface ImmichBackfillResponse {
   stacked_frames: number;
   skipped_unindexed: number;
   errors: number;
+}
+
+export interface OfflineFrameAsset {
+  frame_id: string;
+  frame_index: number;
+  frame_number: string;
+  render_generation: number;
+  status: string;
+  latent_url: string | null;
+  contact_url: string | null;
+  contact_thumb_url: string | null;
+  baseline_contact_url: string | null;
+  linear_proxy_url: string | null;
+  estimated_bytes: number;
+}
+
+export interface RollOfflineManifestResponse {
+  roll_id: string;
+  roll_title: string;
+  updated_at: string;
+  total_frames: number;
+  estimated_total_bytes: number;
+  has_linear_proxies: boolean;
+  frames: OfflineFrameAsset[];
+  ai_recommendation: AiRollRecommendation | null;
+}
+
+export interface SyncRollRenameItem {
+  roll_id: string;
+  title: string;
+}
+
+export interface SyncFrameSelectionItem {
+  frame_id: string;
+  selected_for_print: boolean;
+}
+
+export interface SyncFrameProofItem {
+  frame_id: string;
+  params: DarkroomParams;
+  contact_jpeg_base64?: string;
+  engine_commit?: string;
+  calibration_version?: string;
+}
+
+export interface OfflineSyncBatchRequest {
+  roll_renames: SyncRollRenameItem[];
+  frame_selections: SyncFrameSelectionItem[];
+  frame_proofs: SyncFrameProofItem[];
+  queue_24mp_frame_ids: string[];
+}
+
+export interface OfflineSyncBatchResponse {
+  applied_renames: number;
+  applied_selections: number;
+  applied_proofs: number;
+  queued_24mp_jobs: string[];
+  updated_roll_ids: string[];
+  errors: string[];
 }

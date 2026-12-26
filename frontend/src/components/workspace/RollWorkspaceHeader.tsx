@@ -6,12 +6,14 @@ import { playMechanicalSound } from "../../utils/mechanicalAudio";
 import {
   IconBack,
   IconMore,
+  IconPackDownload,
   IconPeelCorner,
   IconPencil,
   IconPlus,
   IconShieldAlert,
   IconTrash,
 } from "../icons/EtchedIcons";
+import { OfflineModeBadge } from "../offline/OfflineModeBadge";
 
 interface RollWorkspaceHeaderProps {
   roll: RollDetail;
@@ -33,6 +35,13 @@ interface RollWorkspaceHeaderProps {
   onOpenRename: () => void;
   onOpenStockDrawer: () => void;
   onOpenPeelRoll?: () => void;
+  isPackedLocal?: boolean;
+  isPacking?: boolean;
+  isOnline?: boolean;
+  pendingSyncCount?: number;
+  onPackRoll?: () => void;
+  onUnpackRoll?: () => void;
+  onOpenSyncDock?: () => void;
 }
 
 export function RollWorkspaceHeader({
@@ -55,6 +64,13 @@ export function RollWorkspaceHeader({
   onOpenRename,
   onOpenStockDrawer,
   onOpenPeelRoll,
+  isPackedLocal = false,
+  isPacking = false,
+  isOnline = true,
+  pendingSyncCount = 0,
+  onPackRoll,
+  onUnpackRoll,
+  onOpenSyncDock,
 }: RollWorkspaceHeaderProps) {
   const overflowWrapRef = useRef<HTMLDivElement | null>(null);
 
@@ -91,9 +107,54 @@ export function RollWorkspaceHeader({
               </button>
             </div>
 
-            <div className="ws-topbar-center mono" aria-hidden="true">
+            <div className="ws-topbar-center mono">
+              {(roll.total_frames > 0 || pendingSyncCount > 0 || !isOnline) && (
+                <button
+                  type="button"
+                  className="ws-offline-pill-btn"
+                  data-testid="workspace-offline-badge"
+                  disabled={isPacking}
+                  onClick={() => {
+                    playMechanicalSound("detent");
+                    if (pendingSyncCount > 0 && onOpenSyncDock) {
+                      onOpenSyncDock();
+                    } else if (isPackedLocal && onUnpackRoll) {
+                      onUnpackRoll();
+                    } else if (roll.total_frames > 0 && isOnline && onPackRoll) {
+                      onPackRoll();
+                    } else if (onOpenSyncDock) {
+                      onOpenSyncDock();
+                    }
+                  }}
+                  aria-label={
+                    pendingSyncCount > 0
+                      ? `${pendingSyncCount} pending sync items`
+                      : isPackedLocal
+                        ? "Roll cached locally — Tap to unpack"
+                        : isOnline
+                          ? "Cloud-only roll — Tap to pack for offline use"
+                          : "Offline mode"
+                  }
+                >
+                  <OfflineModeBadge
+                    compact
+                    mode={
+                      pendingSyncCount > 0
+                        ? "sync"
+                        : isPacking
+                          ? "packing"
+                          : !isOnline && !isPackedLocal
+                            ? "offline"
+                            : isPackedLocal
+                              ? "local"
+                              : "cloud"
+                    }
+                    label={pendingSyncCount > 0 ? `SYNC ${pendingSyncCount}` : undefined}
+                  />
+                </button>
+              )}
               {roll.print_ready_count > 0 && (
-                <span className="ws-topbar-print-pip">
+                <span className="ws-topbar-print-pip" aria-hidden="true">
                   <span className="ws-topbar-pip-dot" />
                   <span>
                     {roll.print_ready_count}/{roll.total_frames}
@@ -116,6 +177,25 @@ export function RollWorkspaceHeader({
 
                 {showOverflow && (
                   <div className="overflow-menu mono" role="menu">
+                    {roll.total_frames > 0 && (onPackRoll || onUnpackRoll) && (
+                      <button
+                        type="button"
+                        className="overflow-item"
+                        disabled={isPacking || (!isPackedLocal && !isOnline)}
+                        onClick={() => {
+                          onCloseOverflow();
+                          blurActiveElement();
+                          playMechanicalSound("detent");
+                          if (isPackedLocal) onUnpackRoll?.();
+                          else onPackRoll?.();
+                        }}
+                      >
+                        <IconPackDownload size={14} />
+                        <span>
+                          {isPacking ? "PACKING..." : isPackedLocal ? "UNPACK LOCAL" : "PACK LOCAL"}
+                        </span>
+                      </button>
+                    )}
                     {!roll.raw_purged && (
                       <button
                         type="button"

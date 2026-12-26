@@ -285,6 +285,8 @@ class FrameRecord(BaseModel):
     contact_url: str | None = None
     contact_thumb_url: str | None = None
     baseline_contact_url: str | None = None
+    linear_proxy_url: str | None = None
+    as_shot_kelvin: float | None = None
     is_adjusted: bool = False
     print_url: str | None = None
     print_dirty: bool
@@ -827,3 +829,70 @@ class ImmichBackfillResponse(BaseModel):
     stacked_frames: int
     skipped_unindexed: int
     errors: int
+
+
+class OfflineFrameAsset(BaseModel):
+    frame_id: str
+    frame_index: int
+    frame_number: str
+    render_generation: int
+    status: str
+    latent_url: str | None = None
+    contact_url: str | None = None
+    contact_thumb_url: str | None = None
+    baseline_contact_url: str | None = None
+    linear_proxy_url: str | None = None
+    estimated_bytes: int = 0
+
+
+class RollOfflineManifestResponse(BaseModel):
+    roll_id: str
+    roll_title: str
+    updated_at: str
+    total_frames: int
+    estimated_total_bytes: int
+    has_linear_proxies: bool = False
+    frames: list[OfflineFrameAsset] = Field(default_factory=list)
+    ai_recommendation: AiRollRecommendation | None = None
+
+
+class SyncRollRenameItem(BaseModel):
+    roll_id: str = Field(..., min_length=1, max_length=64)
+    title: str = Field(..., min_length=1, max_length=120)
+
+    @field_validator("title")
+    @classmethod
+    def strip_non_empty(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Roll title must not be empty.")
+        return cleaned
+
+
+class SyncFrameSelectionItem(BaseModel):
+    frame_id: str = Field(..., min_length=1, max_length=64)
+    selected_for_print: bool
+
+
+class SyncFrameProofItem(BaseModel):
+    frame_id: str = Field(..., min_length=1, max_length=64)
+    params: DarkroomParams
+    contact_jpeg_base64: str | None = None
+    engine_commit: str | None = Field(default=None, max_length=64)
+    calibration_version: str | None = Field(default=None, max_length=64)
+
+
+class OfflineSyncBatchRequest(BaseModel):
+    roll_renames: list[SyncRollRenameItem] = Field(default_factory=list)
+    frame_selections: list[SyncFrameSelectionItem] = Field(default_factory=list)
+    frame_proofs: list[SyncFrameProofItem] = Field(default_factory=list)
+    queue_24mp_frame_ids: list[str] = Field(default_factory=list)
+
+
+class OfflineSyncBatchResponse(BaseModel):
+    applied_renames: int = 0
+    applied_selections: int = 0
+    applied_proofs: int = 0
+    queued_24mp_jobs: list[str] = Field(default_factory=list)
+    updated_roll_ids: list[str] = Field(default_factory=list)
+    errors: list[str] = Field(default_factory=list)

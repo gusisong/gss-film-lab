@@ -42,6 +42,10 @@ interface TestStripModalProps {
     exposure_rating: ExposureRating;
     process_mode: ProcessMode;
   }) => Promise<void>;
+  onLocalTestStrip?: (
+    frame: FrameRecord,
+    items: TestStripItemInput[]
+  ) => Promise<TestStripResponse | null>;
   onClose: () => void;
 }
 
@@ -82,6 +86,7 @@ export function TestStripModal({
   onGetLatestTestStripJob,
   onGetBackgroundJob,
   onApplyRecipe,
+  onLocalTestStrip,
   onClose,
 }: TestStripModalProps) {
   const orderedFrames = useMemo(
@@ -383,6 +388,16 @@ export function TestStripModal({
           process_mode: meta.supportsPushProcess ? r.process_mode : "normal",
         };
       });
+      if (onLocalTestStrip) {
+        const localResult = await onLocalTestStrip(anchorFrame, items);
+        if (localResult) {
+          setStripCache((prev) => ({ ...prev, [anchorFrame.id]: localResult }));
+          const pIdx = localResult.variants.findIndex((v) => v.tier === "primary");
+          setActiveIdx(pIdx >= 0 ? pIdx : 0);
+          setRunning(false);
+          return;
+        }
+      }
       const job = await onStartTestStripJob(anchorFrame.id, items);
       if (job.status === "succeeded" && job.result) {
         setStripCache((prev) => ({ ...prev, [anchorFrame.id]: job.result! }));

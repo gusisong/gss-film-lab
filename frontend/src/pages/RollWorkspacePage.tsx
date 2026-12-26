@@ -10,13 +10,17 @@ import { useWorkspaceSwipeGestures } from "../hooks/useWorkspaceSwipeGestures";
 import {
   BackgroundJobKind,
   DarkroomParams,
+  DiffusionFilterId,
   EvBracketApplyInput,
+  EvBracketResponse,
   ExposureRating,
   FrameRecord,
   ImmichEditionKind,
   ProcessMode,
   RollDetail,
   StockId,
+  TestStripItemInput,
+  TestStripResponse,
   VaultImportResponse,
   getStockMeta,
 } from "../types/api";
@@ -52,6 +56,16 @@ interface RollWorkspacePageProps {
   onDevelopRoll: (opts: DevelopRollOptions) => Promise<void>;
   onReproofFrame: (frame: FrameRecord, params: DarkroomParams) => Promise<void>;
   onApplyEvBracket: (frame: FrameRecord, payload: EvBracketApplyInput) => Promise<void>;
+  onLocalEvBracket?: (
+    frame: FrameRecord,
+    evStops: number[],
+    diffusion: DiffusionFilterId,
+    onProgress: (done: number, total: number) => void
+  ) => Promise<EvBracketResponse | null>;
+  onLocalTestStrip?: (
+    frame: FrameRecord,
+    items: TestStripItemInput[]
+  ) => Promise<TestStripResponse | null>;
   onApplyRollStock: (
     stock: StockId,
     scope: "all",
@@ -67,6 +81,13 @@ interface RollWorkspacePageProps {
   onDeleteRollRaw: () => Promise<void>;
   onOpenPeelRoll?: () => void;
   onVaultImported: (result: VaultImportResponse) => Promise<void>;
+  isPackedLocal?: boolean;
+  isPacking?: boolean;
+  isOnline?: boolean;
+  pendingSyncCount?: number;
+  onPackRoll?: () => void;
+  onUnpackRoll?: () => void;
+  onOpenSyncDock?: () => void;
 }
 
 export function RollWorkspacePage({
@@ -86,6 +107,8 @@ export function RollWorkspacePage({
   onDevelopRoll,
   onReproofFrame,
   onApplyEvBracket,
+  onLocalEvBracket,
+  onLocalTestStrip,
   onApplyRollStock,
   onPrintRoll,
   onPrintFrame,
@@ -93,6 +116,13 @@ export function RollWorkspacePage({
   onDeleteRollRaw,
   onOpenPeelRoll,
   onVaultImported,
+  isPackedLocal = false,
+  isPacking = false,
+  isOnline = true,
+  pendingSyncCount = 0,
+  onPackRoll,
+  onUnpackRoll,
+  onOpenSyncDock,
 }: RollWorkspacePageProps) {
   const [stripIndex, setStripIndex] = useState<number | null>(null);
   const [stripFocusFrameId, setStripFocusFrameId] = useState<string | null>(null);
@@ -586,6 +616,13 @@ export function RollWorkspacePage({
         }}
         onOpenStockDrawer={() => setStockDrawerMode(isUnexposed ? "dev" : "reroll")}
         onOpenPeelRoll={onOpenPeelRoll}
+        isPackedLocal={isPackedLocal}
+        isPacking={isPacking}
+        isOnline={isOnline}
+        pendingSyncCount={pendingSyncCount}
+        onPackRoll={onPackRoll}
+        onUnpackRoll={onUnpackRoll}
+        onOpenSyncDock={onOpenSyncDock}
       />
 
       <PrintFileSleeveView
@@ -669,6 +706,8 @@ export function RollWorkspacePage({
         onPrintFrame={onPrintFrame}
         onSetFrameImmichEdition={onSetFrameImmichEdition}
         onApplyEvBracket={onApplyEvBracket}
+        onLocalEvBracket={onLocalEvBracket}
+        onLocalTestStrip={onLocalTestStrip}
         onDeleteFrame={onDeleteFrame}
         showRenameModal={showRenameModal}
         renameValue={renameValue}

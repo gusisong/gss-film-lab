@@ -4,13 +4,13 @@
 
 ---
 
-## ADR 状态总览索引（`ADR-001` – `ADR-048`）
+## ADR 状态总览索引（`ADR-001` – `ADR-049`）
 
 > 历史 ADR 正文保持不可变；后续版本对既有决策的覆写或演进，统一在此索引与对应 ADR 状态行标注 `Partially Superseded` / `Superseded by`。
 
 | ADR | 主题 | 状态 |
 | :--- | :--- | :--- |
-| ADR-001 | 零本地算力 + Modal Serverless + `RenderProvider` 抽象 | Active |
+| ADR-001 | 零本地算力 + Modal Serverless + `RenderProvider` 抽象 | Active（`ADR-049` 窄口径豁免 Path A `nice(19)` 半分辨率代理子进程） |
 | ADR-002 | Modal Proxy Auth 边缘鉴权 | Active |
 | ADR-003 | React/TS/Vite 解耦 + Tokens + 60s 西德图录基线 | Partially Superseded (`ADR-036/040/041/043/044`) |
 | ADR-004 | 统一 `sRGB` ICC Profile | Active |
@@ -42,7 +42,7 @@
 | ADR-030 | 统一权威 `RawFiles` 总库、`_Inbox` 自动归档与 SHA-256 去重 | Active（手机应急上传已由 `ADR-041` 退役） |
 | ADR-031 | AI 路由去除 DeepSeek 并启用结构化日志 | Partially Superseded (`ADR-032` 模型链与 `medium` 档) |
 | ADR-032 | AI `medium` 档提速、Modal `.aio()` 超时与返回防闪回 | Active |
-| ADR-033 | iOS PWA Web Push 锁屏推送与全链路后台异步化 | Active |
+| ADR-033 | iOS PWA Web Push 锁屏推送与全链路后台异步化 | Partially Superseded (`ADR-049` SW 安全分层缓存) |
 | ADR-034 | Stage 2N 24MP MTF 修复与官方手册颗粒 / `CNR` 基线 | Active（叠加 `ADR-035/037/038/043`） |
 | ADR-035 | Stage 2O 染料云团形态、自然锐度与 E-6 `+0.95 EV` | Active（叠加 `ADR-037/038/043`） |
 | ADR-036 | Stage 2P 嵌入式 EV 控制台、7 档包围试条、`AUTO METER` 与 `--app-vh` | Active |
@@ -58,6 +58,7 @@
 | ADR-046 | Stage 3A 前端 5 个暗房拟物 UI 原语统一与 5 大单文件拆解 | Active |
 | ADR-047 | SSOT 双层参数化 35mm 齿孔与边字引擎 v2（12 家族模板、4 卷灯箱实拍锚点，退役 `negs` WebP 与 Rust `film35`） | Active |
 | ADR-048 | Stage 3C 胶卷扩容（29 → 39 款高可信手册卷，含 `K-14`）与盲盒原壳扩至 `49 / 50` | Active |
+| ADR-049 | Local-First Apple Silicon Darkroom PWA（M0 实测验证、SW 安全分层缓存、OPFS/IDB 离线仓、`CLOUD`/`LOCAL` 徽章与批量同步） | Active |
 
 ---
 
@@ -600,3 +601,39 @@
   3. **35mm 边字 SSOT 同步（`shared/film_rebate_specs.json` v2.0.0）**：全部 10 款按家族模板接入（3 款富士 E-6 严格无 DX 条码；`Kodachrome 64` 复用 `kodak_e6_slide`；6 款 C-41 接入对应品牌梳状 DX 码），标注 `tier3_family_inferred`。
   4. **盲盒回收原壳池扩至 `50` 枚（`49 / 50` 已上线）**：将 `fuji_astia_100f`、`fuji_provia_400x`、`kodak_kodachrome_64` 转为现役复用（`is_bonus_asset: false`），并把其余 7 款新正卷并入现役复用池（共 `30` 枚复用壳）；新增 `lomo_color_100/400/800` 为盲盒限定壳（共 `20` 枚限定壳，现上线 `19 / 20`，仅剩 `konica_centuria_200` 休眠）。
 * **影响**：全库物理光谱胶卷达 `39` 款、盲盒回收原壳图鉴达 `49 / 50`，完整通过 SSOT 校验、Backend/Worker 测试与前端 E2E。
+
+---
+
+### ADR-049：Local-First Apple Silicon Darkroom PWA（Milestone 1 基础设施落地）
+* **日期**：2026-12-27
+* **状态**：Accepted（Active）
+* **背景**：`mac-server`（2011 款 Intel i5-2415M、2C/4T、8GB RAM）存在明显本地计算瓶颈，Modal Serverless GPU 存在冷启动与上下行耗时；而用户主力终端为 iPhone 17 Pro / iPad Pro。为在不开发原生 iOS App 的前提下最大化利用本地算力与支持弱网/离线暗房审片，确立 **Local-First PWA** 路线，并先完成 Milestone 0 可行性探针。
+* **Milestone 0 验证结论（固定 `NEGS_COMMIT = 91bf26d8`）**：
+  1. 既有 pinned commit `91bf26d8` 已内置 `crates/spektrafilm-wasm`（单线程 WASM + WebGPU，**无需** `SharedArrayBuffer` 或 COOP/COEP），无需升级 `NEGS_COMMIT`。
+  2. Engine Pack 实测体积约 `21.1 MiB` raw / **`~8.1 MiB` gzipped**（含 `spektrafilm_wasm_bg.wasm` `2.8 MiB` gz、39 胶卷 + 4 相纸 JSON `644 KiB` gz、默认光谱 LUT `4.56 MiB` gz 及 filter 资源）。
+  3. 4 款代表卷（`portra_400` / `velvia_50` / `cinestill_800t` / `trix_400`）对齐 `house_calibration.json v0.17.0` 实测：CPU WASM（`grain=off`）`MEAN_DIFF = 0.0000`、`PSNR = 101–107 dB`；WebGPU（`grain=off`）`MEAN_DIFF ≤ 0.1449`、`P99 ≤ 1`、`PSNR = 56.5–94.9 dB`。
+  4. **Path A（`mac-server` 后台提取 1200px 16-bit Linear Proxy）** 内存峰值仅 `72–98 MiB` 且连续 36 帧零泄漏（相比 Path B WASM 直解 24MP DNG 的 `635–638 MiB` 低 `8.4×`）。M2 实现时严禁透传 `io.photo_long_side_px`，并由 JS 前置执行 `3×3` CAT02 WB 矩阵。
+* **决策（Milestone 1 已落地）**：
+  1. **后端零拷贝与同步控制面**：`backend/app/routers/frames.py` 全面切换 `FileResponse`（保留队列态 `Cache-Control: private, no-store` 防脏读）；`main.py` 对 `assets/canisters/fonts/icons/engine` 启用 `immutable` 长缓存，入口壳/SW 保持 `no-cache`；新增 `GET /api/v1/rolls/{roll_id}/offline-manifest` 与 `POST /api/v1/sync/batch`（支持重命名、选片、调参及可选本地渲染 1200px JPEG 回写校验 `<= 4 MiB` + SOI，以及显式确认后的 `queue_24mp_frame_ids` 派发）。
+  2. **Push + 分层安全缓存 SW（`frontend/public/sw.js`）**：完整保留 `push` / `notificationclick` / `filmlab-nav-v1`；新增 `filmlab-static-v1`、`filmlab-media-v1`（≤1500）、`filmlab-print-v1`（≤8），严格拦截 `no-store` 响应与动态 API 路径，提供 `MessageChannel` 缓存管理接口。
+  3. **IndexedDB + OPFS 本地仓与显式 UI**：新增 `offlineDb.ts`（SWR 快照、装袋记录、幂等折叠 Outbox）、`opfsStore.ts`（能力探测与持久化配额请求）、`offlineManager.ts`；新增全暗房蚀刻 **`CLOUD`**（空心云朵）/ **`LOCAL`**（本地存储）状态徽章（覆盖 `TopBar`、`CanisterCard`、`RollWorkspaceHeader`、`OfflineLabHydrator`），在 `ModalStatusDrawer` 内置 `OfflineLabHydrator` 并开放两个用户开关（联网自动加载基础数据包、联网自动缓存卷图像数据，默认均关闭）；新增 `OfflineSyncDock` 显式分离 `$0` 元数据/本地预览同步与需用户确认的 Modal `24M` 放大派发。
+* **约束**：严禁修改 `modal_worker/__init__.py` 中 `NEGS_COMMIT`；严禁缓存 `no-store` 响应；严禁在网络恢复时自动触发付费云端渲染；全屏抽屉继续使用 `--app-vh`。
+
+#### Milestone 2 已落地（2026-12-27）：Path A 线性代理 + 前端 `negs-wasm` 本地暗房
+* **ADR-001 窄口径修订**：保持 `backend/app/` 对 `tifffile` / `spektrafilm` 绝对禁用，并禁止在任何主进程模块导入 `rawpy`；仅允许在 `backend/app/services/linear_proxy.py` 函数体内延迟导入 `rawpy`，且严格通过 `os.nice(19)` 独立子进程（`max_concurrent=1`）提取半分辨率 1200px 线性代理，由 `test_backend_redline_ast_audits` AST 守卫强制锁定。
+* **后端 `FLP1` 线性代理管线**：
+  1. **Schema & 迁移**：`Frame` 新增 `linear_proxy_relpath` 与 `as_shot_kelvin`（`0011_frame_linear_proxy.py`），`rolls/<slug>/proxy/` 存储 gzip 压缩 32B 头 `FLP1`（`uint16 LE` 线性 sRGB + `as_shot_kelvin` + 单色标志）。
+  2. **接口与生命周期**：新增 `GET /api/v1/frames/{frame_id}/linear-proxy?v={gen}`（`FileResponse` 零拷贝 + `immutable`）、`POST /api/v1/rolls/{roll_id}/prepare-offline-proxies`；`offline-manifest` 实时统计代理体积与 `has_linear_proxies`；`vault` 导入与服务启动自动低优先级入队补齐；删帧同步清理代理文件。
+* **Engine Pack 与本地渲染引擎（零仓库膨胀）**：
+  1. **构建脚本**：新增 `scripts/build_wasm_engine_pack.sh` 按 pinned `NEGS_COMMIT = 91bf26d8` 与 SSOT 目录生成 42 份唯一 Profile + 默认光谱 LUT + 滤镜库 + `house_calibration.json` + `engine-manifest.json` 至 `frontend/public/engine/`（产物全部 `.gitignore`）。
+  2. **前端引擎（`frontend/src/engine/`）**：新增 `whiteBalance.ts`（精确移植 `CAT02` / `ACES` 线性 sRGB 矩阵与 Mired 偏移）、`flpCodec.ts`（`DecompressionStream("gzip")` + `FLP1` 解码）、`runtimeParams.ts`（精确对齐 `modal_worker/pipeline.py`，**严禁输出 `io.photo_long_side_px`** 并锁定 `chroma_noise_reduction=0.0`）、`darkroomWorker.ts`（Dedicated Module Worker，WebGPU 优先 + CPU WASM 自动回退，单帧线性缓存，`r.free()` 防泄漏）及 `localDarkroomEngine.ts`。
+  3. **PWA 闭环接入**：`hydrateBasePack` 缓存 Engine Pack；`packRollOffline` 将 `.flp.gz` 持久化至 OPFS；`reproof` / `EvBracket` / `TestStrip` 在引擎包与代理就绪时优先本地零成本渲染并支持离线编辑，联网时回写 1200px JPEG、离线时入队 Outbox；离线点击 `24M` 放大改为折叠入队 `queue_24mp`，严禁自动唤醒付费 Modal。
+
+#### Milestone 3 已落地（2026-12-27）：客户端 `PAPER`/`35MM`/`FULL` 分享导出边框合成器
+* **职责分工**：后端 `border.py` / `border_35mm.py` 继续负责 24MP Immich 归档硬链接版（`SYNC PAPER` / `SYNC 35MM`）；社交分享与相册快导完全下沉至 iPhone 本地 Canvas 合成，零 `mac-server` CPU 消耗、零额外网络往返且支持离线导出。
+* **实现（`frontend/src/utils/borderExport.ts`）**：
+  1. `PAPER` 严格复刻后端棉纸比例（左右/顶 `6%`、底 `8%`、`#F6F4EE`、`1px #E2DED5` 内折线）；
+  2. `35MM` 直接复用页面内 live SSOT `FilmFrameBorderOverlay` `<svg>`（`XMLSerializer` 光栅化合成），支持横/竖画幅精确旋转贴合 `36×24` 片门；
+  3. 长边封顶 `3000px` 严守 iOS Safari 16MP Canvas 内存红线；同源/Cookie 媒体经 `credentials: "include"` → Blob URL 规避 Canvas 污染；
+  4. 优先调用 Web Share API Level 2（`navigator.share({ files })` 唤起原生共享面板直达微信/隔空投送/存相册），不支持时自动降级 `<a download>`。
+* **UI 入口**：在 Z-4 `LoupeEnlargerInspectLayer` 操作行新增蚀刻 **`EXPORT`** 按钮（`data-testid="inspect-local-export-btn"`），与 `SYNC PAPER/35MM`、`IMMICH` 同排零溢出共存于 `390×844`。

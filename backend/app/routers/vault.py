@@ -639,6 +639,7 @@ async def get_vault_thumb(
 @router.post("/import", response_model=VaultImportResponse)
 async def import_from_vault(
     payload: VaultImportRequest,
+    request: Request,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> VaultImportResponse:
@@ -786,6 +787,9 @@ async def import_from_vault(
             imported += 1
             if res.hardlinked:
                 hardlinked_count += 1
+            proxy_queue = getattr(request.app.state, "linear_proxy_queue", None)
+            if proxy_queue is not None:
+                proxy_queue.enqueue(res.frame.id)
             items.append(
                 VaultImportItemResult(
                     relpath=norm,

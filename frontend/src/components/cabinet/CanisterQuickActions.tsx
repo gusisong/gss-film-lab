@@ -4,7 +4,14 @@ import { blurActiveElement } from "../../utils/dom";
 import { playMechanicalSound } from "../../utils/mechanicalAudio";
 import { isRollUndeveloped } from "../CanisterCard";
 import { FilmStockDrawer } from "../FilmStockDrawer";
-import { IconDevTank, IconPeelCorner, IconPencil, IconReRoll, IconTrash } from "../icons/EtchedIcons";
+import {
+  IconDevTank,
+  IconPackDownload,
+  IconPeelCorner,
+  IconPencil,
+  IconReRoll,
+  IconTrash,
+} from "../icons/EtchedIcons";
 
 export interface QuickMenuState {
   roll: RollSummary;
@@ -36,6 +43,10 @@ interface CanisterQuickActionsProps {
   }) => Promise<void>;
   onCloseStock: () => void;
   onOpenPeelRoll?: (roll: RollSummary) => void;
+  packedRollIds?: Set<string>;
+  packingRollId?: string | null;
+  onPackRoll?: (rollId: string) => Promise<void>;
+  onUnpackRoll?: (rollId: string) => Promise<void>;
 }
 
 export function CanisterQuickActions({
@@ -57,6 +68,10 @@ export function CanisterQuickActions({
   onSubmitStock,
   onCloseStock,
   onOpenPeelRoll,
+  packedRollIds,
+  packingRollId = null,
+  onPackRoll,
+  onUnpackRoll,
 }: CanisterQuickActionsProps) {
   return (
     <>
@@ -149,6 +164,29 @@ export function CanisterQuickActions({
                   <span>{quickMenu.roll.donor_shell.peel_available ? "PEEL" : "SHELL"}</span>
                 </button>
               )}
+
+            {quickMenu.roll.total_frames > 0 && (onPackRoll || onUnpackRoll) && (() => {
+              const target = quickMenu.roll;
+              const isPacked = Boolean(packedRollIds?.has(target.id));
+              const isPackingThis = packingRollId === target.id;
+              return (
+                <button
+                  type="button"
+                  className={`canister-quick-btn ${isPacked ? "" : "is-accent"}`}
+                  disabled={isPackingThis}
+                  onClick={() => {
+                    onCloseMenu();
+                    blurActiveElement();
+                    playMechanicalSound("detent");
+                    if (isPacked) void onUnpackRoll?.(target.id);
+                    else void onPackRoll?.(target.id);
+                  }}
+                >
+                  <IconPackDownload size={13} />
+                  <span>{isPackingThis ? "PACK..." : isPacked ? "UNPACK" : "PACK"}</span>
+                </button>
+              );
+            })()}
           </div>
         </div>
       )}

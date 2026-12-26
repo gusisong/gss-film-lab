@@ -1,12 +1,314 @@
-/* GSS Film Lab — Push-Only Service Worker (ZERO fetch caching) */
+/* GSS Film Lab — Push + Tiered Safe Offline Service Worker (ADR-033 / ADR-049) */
 /* Strictly honors Apple iOS userVisibleOnly: every push event calls showNotification(). */
+/* Zero stale reads: bypasses non-GET, dynamic APIs, and any response with Cache-Control: no-store. */
+
+const NAV_CACHE_NAME = "filmlab-nav-v1";
+const NAV_CACHE_KEY = "/__pending_nav__";
+
+const STATIC_CACHE = "filmlab-static-v1";
+const MEDIA_CACHE = "filmlab-media-v1";
+const PRINT_CACHE = "filmlab-print-v1";
+
+const MAX_MEDIA_ENTRIES = 1500;
+const MAX_PRINT_ENTRIES = 8;
+
+const STATIC_PREFIXES = ["/assets/", "/canisters/", "/fonts/", "/icons/", "/engine/"];
+const STATIC_EXACT = new Set(["/manifest.webmanifest", "/icon-canister.svg"]);
+const DYNAMIC_API_PREFIXES = [
+  "/api/v1/auth/",
+  "/api/v1/modal/",
+  "/api/v1/jobs/",
+  "/api/v1/push/",
+  "/api/v1/system/",
+  "/api/v1/sync/",
+];
+
+const MEDIA_PATH_RE =
+  /^\/api\/v1\/frames\/[^/]+\/(?:latent|contact|contact-baseline|test-strip\/[^/]+|ev-bracket\/[^/]+)$/;
+const PRINT_PATH_RE = /^\/api\/v1\/frames\/[^/]+\/print$/;
+const VAULT_THUMB_PATH = "/api/v1/vault/thumb";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(self.skipWaiting());
 });
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(self.clients.claim());
+  const keep = new Set([NAV_CACHE_NAME, STATIC_CACHE, MEDIA_CACHE, PRINT_CACHE]);
+  event.waitUntil(
+    (async () => {
+      try {
+        const names = await caches.keys();
+        await Promise.all(
+          names.map((name) => {
+            if (
+              (name.startsWith("filmlab-static-") ||
+                name.startsWith("filmlab-media-") ||
+                name.startsWith("filmlab-print-")) &&
+              !keep.has(name)
+            ) {
+              return caches.delete(name);
+            }
+            return Promise.resolve(false);
+          })
+        );
+      } catch {
+        // Never fail activation if Cache Storage is restricted.
+      }
+      await self.clients.claim();
+    })()
+  );
+});
+
+function isCacheableResponse(res) {
+  if (!res || !res.ok || res.type === "opaque") return false;
+  const cc = (res.headers.get("Cache-Control") || "").toLowerCase();
+  return !cc.includes("no-store");
+}
+
+function classifyRequest(request, url) {
+  if (request.method !== "GET" || url.origin !== self.location.origin) {
+    return "bypass";
+  }
+  const path = url.pathname;
+  if (DYNAMIC_API_PREFIXES.some((prefix) => path.startsWith(prefix))) {
+    return "bypass";
+  }
+  if (request.mode === "navigate" && !path.startsWith("/api/")) {
+    return "navigate";
+  }
+  if (STATIC_EXACT.has(path) || STATIC_PREFIXES.some((prefix) => path.startsWith(prefix))) {
+    return "static";
+  }
+  if (path === VAULT_THUMB_PATH && url.searchParams.has("v")) {
+    return "media";
+  }
+  if (MEDIA_PATH_RE.test(path)) {
+    if (
+      url.searchParams.has("v") ||
+      path.includes("/test-strip/") ||
+      path.includes("/ev-bracket/")
+    ) {
+      return "media";
+    }
+    return "bypass";
+  }
+  if (PRINT_PATH_RE.test(path) && url.searchParams.has("v")) {
+    return "print";
+  }
+  return "bypass";
+}
+
+async function trimCache(cacheName, maxEntries) {
+  try {
+    const cache = await caches.open(cacheName);
+    const keys = await cache.keys();
+    if (keys.length <= maxEntries) return;
+    const toDelete = keys.slice(0, keys.length - maxEntries);
+    await Promise.all(toDelete.map((req) => cache.delete(req)));
+  } catch {
+    // Best-effort LRU eviction.
+  }
+}
+
+async function handleCacheFirst(request, cacheName, maxEntries) {
+  const cache = await caches.open(cacheName);
+  const cached = await cache.match(request);
+  if (cached) return cached;
+
+  const res = await fetch(request);
+  if (isCacheableResponse(res)) {
+    const clone = res.clone();
+    await cache.put(request, clone).catch(() => {});
+    if (maxEntries) {
+      void trimCache(cacheName, maxEntries);
+    }
+  }
+  return res;
+}
+
+async function handleNavigate(request) {
+  const cache = await caches.open(STATIC_CACHE);
+  try {
+    const res = await fetch(request);
+    if (isCacheableResponse(res)) {
+      await cache.put("/index.html", res.clone()).catch(() => {});
+    }
+    return res;
+  } catch {
+    const fallback = (await cache.match("/index.html")) || (await cache.match("/"));
+    if (fallback) return fallback;
+    return new Response("Offline — Film Lab shell not cached yet.", {
+      status: 503,
+      headers: { "Content-Type": "text/plain; charset=utf-8" },
+    });
+  }
+}
+
+self.addEventListener("fetch", (event) => {
+  let url;
+  try {
+    url = new URL(event.request.url);
+  } catch {
+    return;
+  }
+  const kind = classifyRequest(event.request, url);
+  if (kind === "bypass") return;
+
+  if (kind === "navigate") {
+    event.respondWith(handleNavigate(event.request));
+    return;
+  }
+  if (kind === "static") {
+    event.respondWith(handleCacheFirst(event.request, STATIC_CACHE, 0));
+    return;
+  }
+  if (kind === "media") {
+    event.respondWith(handleCacheFirst(event.request, MEDIA_CACHE, MAX_MEDIA_ENTRIES));
+    return;
+  }
+  if (kind === "print") {
+    event.respondWith(handleCacheFirst(event.request, PRINT_CACHE, MAX_PRINT_ENTRIES));
+  }
+});
+
+async function estimateCacheBucket(cacheName) {
+  try {
+    const cache = await caches.open(cacheName);
+    const keys = await cache.keys();
+    let bytes = 0;
+    for (const req of keys) {
+      const res = await cache.match(req);
+      if (!res) continue;
+      const cl = Number(res.headers.get("Content-Length") || "0");
+      if (Number.isFinite(cl) && cl > 0) {
+        bytes += cl;
+      }
+    }
+    return { count: keys.length, bytes };
+  } catch {
+    return { count: 0, bytes: 0 };
+  }
+}
+
+async function precacheUrls(urls, bucket) {
+  const cacheName = bucket === "static" ? STATIC_CACHE : MEDIA_CACHE;
+  const cache = await caches.open(cacheName);
+  const unique = Array.from(
+    new Set(
+      (Array.isArray(urls) ? urls : []).filter(
+        (u) => typeof u === "string" && u.length > 0 && !u.startsWith("data:") && !u.startsWith("blob:")
+      )
+    )
+  );
+  let cached = 0;
+  let skipped = 0;
+  let failed = 0;
+  let idx = 0;
+
+  async function worker() {
+    while (idx < unique.length) {
+      const rawUrl = unique[idx++];
+      try {
+        const resolved = new URL(rawUrl, self.location.origin);
+        if (resolved.origin !== self.location.origin) {
+          skipped += 1;
+          continue;
+        }
+        const existing = await cache.match(resolved.href);
+        if (existing) {
+          skipped += 1;
+          continue;
+        }
+        const res = await fetch(resolved.href, { credentials: "include" });
+        if (isCacheableResponse(res)) {
+          await cache.put(resolved.href, res);
+          cached += 1;
+        } else {
+          skipped += 1;
+        }
+      } catch {
+        failed += 1;
+      }
+    }
+  }
+
+  await Promise.all([worker(), worker(), worker(), worker()]);
+  if (bucket !== "static") {
+    await trimCache(MEDIA_CACHE, MAX_MEDIA_ENTRIES);
+  }
+  return { ok: true, cached, skipped, failed, total: unique.length };
+}
+
+self.addEventListener("message", (event) => {
+  const data = event.data;
+  if (!data || typeof data !== "object") return;
+  const reply = (msg) => {
+    if (event.ports && event.ports[0]) {
+      event.ports[0].postMessage(msg);
+    }
+  };
+
+  if (data.type === "GET_CACHE_STATS") {
+    event.waitUntil(
+      (async () => {
+        const [st, md, pr] = await Promise.all([
+          estimateCacheBucket(STATIC_CACHE),
+          estimateCacheBucket(MEDIA_CACHE),
+          estimateCacheBucket(PRINT_CACHE),
+        ]);
+        reply({
+          staticCount: st.count,
+          staticBytes: st.bytes,
+          mediaCount: md.count,
+          mediaBytes: md.bytes,
+          printCount: pr.count,
+          printBytes: pr.bytes,
+          estimatedBytes: st.bytes + md.bytes + pr.bytes,
+        });
+      })()
+    );
+    return;
+  }
+
+  if (data.type === "PRECACHE_URLS") {
+    event.waitUntil(
+      precacheUrls(data.urls || [], data.bucket === "static" ? "static" : "media").then(reply)
+    );
+    return;
+  }
+
+  if (data.type === "EVICT_URLS") {
+    event.waitUntil(
+      (async () => {
+        const urls = Array.isArray(data.urls) ? data.urls : [];
+        const [media, print] = await Promise.all([
+          caches.open(MEDIA_CACHE),
+          caches.open(PRINT_CACHE),
+        ]);
+        let removed = 0;
+        for (const rawUrl of urls) {
+          if (typeof rawUrl !== "string" || !rawUrl) continue;
+          try {
+            const href = new URL(rawUrl, self.location.origin).href;
+            if (await media.delete(href)) removed += 1;
+            if (await print.delete(href)) removed += 1;
+          } catch {
+            // Skip invalid URLs.
+          }
+        }
+        reply({ ok: true, removed });
+      })()
+    );
+    return;
+  }
+
+  if (data.type === "CLEAR_MEDIA_CACHE") {
+    event.waitUntil(
+      Promise.all([caches.delete(MEDIA_CACHE), caches.delete(PRINT_CACHE)]).then(() => {
+        reply({ ok: true });
+      })
+    );
+  }
 });
 
 self.addEventListener("push", (event) => {
@@ -48,9 +350,6 @@ self.addEventListener("push", (event) => {
 
   event.waitUntil(self.registration.showNotification(payload.title, options));
 });
-
-const NAV_CACHE_NAME = "filmlab-nav-v1";
-const NAV_CACHE_KEY = "/__pending_nav__";
 
 self.addEventListener("notificationclick", (event) => {
   if (typeof event.preventDefault === "function") {

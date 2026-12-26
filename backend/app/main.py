@@ -16,12 +16,13 @@ from fastapi.responses import FileResponse
 from app import __version__
 from app.config import Settings
 from app.db import Base, create_session_factory, create_sqlite_engine
-from app.routers import auth, frames, jobs, push, rolls, system, vault
+from app.routers import auth, frames, jobs, offline_sync, push, rolls, system, vault
 from app.services.background_jobs import BackgroundJobManager
 from app.services.donor_shells import backfill_respooled_donor_shells, discover_available_shell_ids
 from app.services.exif import ExifRunner
 from app.services.immich_client import ImmichLinkResolver
 from app.services.immich_sync import ImmichSyncService
+from app.services.linear_proxy import LinearProxyQueue
 from app.services.push import MockPushSender, PushSender, PushService, WebPushSender
 from app.services.raw_library import ensure_raw_library_dirs, sync_raw_library_index
 from app.services.render_provider import RenderProvider, create_render_provider
@@ -140,11 +141,17 @@ def create_app(
             render_queue=queue,
             push_service=push_service,
         )
+        linear_proxy_queue = LinearProxyQueue(
+            settings=cfg,
+            session_factory=session_factory,
+            max_concurrent=1,
+        )
         running_loop = asyncio.get_running_loop()
         push_service.bind_loop(running_loop)
         immich_sync.bind_loop(running_loop)
         queue.bind_loop(running_loop)
         job_manager.bind_loop(running_loop)
+        linear_proxy_queue.bind_loop(running_loop)
 
         app.state.settings = cfg
         app.state.engine = engine
@@ -152,6 +159,7 @@ def create_app(
         app.state.push_service = push_service
         app.state.render_queue = queue
         app.state.job_manager = job_manager
+        app.state.linear_proxy_queue = linear_proxy_queue
         app.state.immich_resolver = immich_resolver
         app.state.immich_sync = immich_sync
         app.state.raw_library_lock = asyncio.Lock()
@@ -174,6 +182,8 @@ def create_app(
         sweep_task = (
             asyncio.create_task(_raw_library_sweep_loop(app)) if cfg.app_env != "test" else None
         )
+        if cfg.app_env != "test":
+            linear_proxy_queue.start_backfill()
         try:
             yield
         finally:
@@ -184,6 +194,7 @@ def create_app(
                 sweep_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await sweep_task
+            await linear_proxy_queue.shutdown()
             await job_manager.wait_idle()
             await queue.wait_idle()
             await immich_sync.wait_idle()
@@ -199,6 +210,7 @@ def create_app(
     app.include_router(rolls.router)
     app.include_router(vault.router)
     app.include_router(frames.router)
+    app.include_router(offline_sync.router)
     app.include_router(jobs.router)
     app.include_router(push.router)
     app.include_router(system.router)
@@ -228,7 +240,7 @@ def _mount_spa_if_available(app: FastAPI, frontend_dist_dir: Path | None) -> Non
             if not candidate.is_relative_to(dist_root):
                 raise HTTPException(status_code=404, detail="Not Found")
             if candidate.is_file():
-                if normalized.startswith("assets/"):
+                if normalized.startswith(("assets/", "canisters/", "fonts/", "icons/", "engine/")):
                     cache_control = "public, max-age=31536000, immutable"
                 elif normalized in {"index.html", "manifest.webmanifest", "sw.js"}:
                     cache_control = "no-cache"
