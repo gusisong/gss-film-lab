@@ -642,51 +642,10 @@
   border-color: rgba(201, 59, 43, 0.35);
 }
 
-/* --- Loupe L2 Control Deck (Retired BRK & PROOF, widened EV wheel) --- */
-.l2-deck-row-wide {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.l2-deck-row-wide > .knurled-ev-wheel,
-.l2-deck-row-wide > :first-child {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.l2-deck-icon-inspect-btn {
-  flex: 0 0 auto;
-  width: 44px;
-  min-width: 44px;
-  height: 44px;
-  padding: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-color: rgba(194, 166, 121, 0.32);
-  color: #eae3d2;
-}
-
-/* --- Client-side share-export button & iOS fallback sheet (Z-4 Inspect) --- */
-.inspect-export-btn {
-  flex: 0 0 auto;
-  height: 38px;
-  padding: 0 11px;
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  gap: 5px;
-  white-space: nowrap;
-}
-
-.inspect-export-btn.is-saved {
-  border-color: rgba(143, 209, 166, 0.58);
-  background: rgba(143, 209, 166, 0.14);
-  color: #a9e2bc;
-}
-
+/* --- Client-side share-export error banner (Z-4 Inspect) --- */
 .inspect-export-error {
-  margin: 0 12px 6px;
+  margin: 0 auto 8px;
+  max-width: 520px;
   padding: 6px 10px;
   border-radius: 4px;
   font-size: 11px;
@@ -695,61 +654,18 @@
   background: rgba(68, 22, 18, 0.85);
   border: 1px solid rgba(201, 59, 43, 0.5);
   text-align: center;
-}
-
-.inspect-export-sheet-backdrop {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: var(--app-vh);
-  z-index: 680;
   display: flex;
   align-items: center;
-  justify-content: center;
-  padding: 20px;
-  background: rgba(6, 6, 5, 0.86);
-  backdrop-filter: blur(8px);
-}
-
-.inspect-export-sheet-card {
-  width: min(350px, 100%);
-  max-height: calc(var(--app-vh) * 0.86);
-  padding: 14px;
-  border-radius: 8px;
-  border: 1px solid rgba(194, 166, 121, 0.34);
-  background: #141311;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  box-shadow: 0 22px 56px rgba(0, 0, 0, 0.72);
-}
-
-.inspect-export-sheet-img {
-  width: 100%;
-  max-height: calc(var(--app-vh) * 0.6);
-  object-fit: contain;
-  border-radius: 4px;
-  background: #0a0908;
-  -webkit-touch-callout: default;
-  user-select: auto;
-}
-
-.inspect-export-sheet-meta {
-  font-size: 10.5px;
-  text-align: center;
-  letter-spacing: 0.06em;
-  color: var(--text-secondary, #b4aa9a);
-}
-
-.inspect-export-sheet-actions {
-  display: flex;
-  align-items: center;
+  justify-content: space-between;
   gap: 8px;
 }
 
-.inspect-export-sheet-actions > .btn {
-  flex: 1 1 0;
-  min-height: 40px;
-  justify-content: center;
+.inspect-export-error > button {
+  background: transparent;
+  border: none;
+  color: inherit;
+  font-size: 16px;
+  line-height: 1;
+  padding: 0 2px;
+  cursor: pointer;
 }

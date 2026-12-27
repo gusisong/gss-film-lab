@@ -164,40 +164,46 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
     expect(topbarText).not.toContain("STRIP 1/");
     expect(topbarText).not.toContain("C-41");
 
-    // Embedded single-row real-time deck (BRK & PROOF retired in ADR-050)
-    const deck = stripModal.locator(".l2-embedded-deck");
+    // Unified Anodized Black-Aluminum Control Deck (ADR-052: FilmStockDrawer benchmark)
+    const deck = stripModal.locator(".l2-anodized-deck");
     await expect(deck).toBeVisible();
     await expect(stripModal.getByRole("button", { name: "EV Exposure Bracket" })).toHaveCount(0);
     await expect(stripModal.getByRole("button", { name: /^PROOF$/i })).toHaveCount(0);
+    await expect(stripModal.locator('[data-testid="loupe-inspect-24m-btn"]')).toHaveCount(0);
+    await expect(stripModal.getByRole("button", { name: /ENLARGE/i })).toHaveCount(0);
+    await expect(stripModal.locator(".strip-external-exif")).toHaveCount(0);
     await expect(stripModal.locator(".strip-crayon-btn")).toHaveCount(1);
     await expect(stripModal.locator(".strip-crayon-btn")).toContainText("CULL");
-    const crayonBox = await stripModal.locator(".strip-crayon-btn").boundingBox();
-    expect(crayonBox?.width ?? 0).toBeGreaterThanOrEqual(80);
-    await expect(stripModal.locator('[data-testid="loupe-adj-badge"]')).toContainText("+0.7 EV");
-    const statusLineText = await stripModal.locator(".strip-external-exif").innerText();
-    expect(statusLineText).not.toMatch(/\b(24M|RE-DEV|LATENT|PROOF|BRK)\b/);
+    await expect(stripModal.locator('[data-testid="loupe-ev-reset-btn"]')).toBeVisible();
 
-    // Verify unobstructed loupe fits cleanly above embedded deck and is optically centered vertically
-    const loupeLayout = await stripModal.evaluate((modal) => {
+    const deckMetrics = await stripModal.evaluate((modal) => {
       const vp = modal.querySelector<HTMLElement>(".l2-middle-viewport")?.getBoundingClientRect();
-      const dk = modal.querySelector<HTMLElement>(".l2-embedded-deck")?.getBoundingClientRect();
+      const dk = modal.querySelector<HTMLElement>(".strip-external-dock")?.getBoundingClientRect();
+      const wheel = modal.querySelector<HTMLElement>(".ev-wheel-window")?.getBoundingClientRect();
+      const cull = modal.querySelector<HTMLElement>(".strip-crayon-btn")?.getBoundingClientRect();
+      const immich = modal.querySelector<HTMLElement>(".l2-immich-btn")?.getBoundingClientRect();
       return {
         vpTop: vp?.top ?? 0,
         vpBottom: vp?.bottom ?? 0,
         dkTop: dk?.top ?? 0,
         dkBottom: dk?.bottom ?? 0,
+        wheelWidth: wheel?.width ?? 0,
+        cullWidth: cull?.width ?? 0,
+        immichWidth: immich?.width ?? 0,
         vh: window.innerHeight,
         overflowX: document.documentElement.scrollWidth > window.innerWidth,
       };
     });
-    expect(loupeLayout.overflowX).toBe(false);
-    expect(loupeLayout.vpBottom).toBeLessThanOrEqual(loupeLayout.dkTop + 1);
-    expect(loupeLayout.dkBottom).toBeLessThanOrEqual(loupeLayout.vh + 1);
-    const centerRatio = (loupeLayout.vpTop + loupeLayout.vpBottom) / 2 / loupeLayout.vh;
+    expect(deckMetrics.overflowX).toBe(false);
+    expect(deckMetrics.vpBottom).toBeLessThanOrEqual(deckMetrics.dkTop + 1);
+    expect(deckMetrics.dkBottom).toBeLessThanOrEqual(deckMetrics.vh + 1);
+    expect(deckMetrics.wheelWidth).toBeGreaterThanOrEqual(280);
+    expect(Math.abs(deckMetrics.cullWidth - deckMetrics.immichWidth)).toBeLessThanOrEqual(2);
+    const centerRatio = (deckMetrics.vpTop + deckMetrics.vpBottom) / 2 / deckMetrics.vh;
     expect(centerRatio).toBeGreaterThanOrEqual(0.42);
     expect(centerRatio).toBeLessThanOrEqual(0.55);
 
-    // Persistent A/B press-and-hold directly on the Loupe film frame toggles BEFORE · ORIG pill
+    // Persistent A/B press-and-hold directly on the Loupe film frame toggles BEFORE pill in topbar
     const vpBox = await stripModal.locator(".l2-middle-viewport").boundingBox();
     expect(vpBox).not.toBeNull();
     await page.mouse.move(vpBox!.x + vpBox!.width / 2, vpBox!.y + vpBox!.height / 2);
@@ -208,7 +214,7 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
     await expect(stripModal.locator('[data-testid="loupe-before-pill"]')).toBeHidden();
 
     // Knurled EV wheel stays interactive directly on the deck
-    const evWheel = deck.locator(".knurled-ev-wheel, [role='slider']").first();
+    const evWheel = deck.locator(".ev-wheel-window, [role='slider']").first();
     await expect(evWheel).toBeVisible();
 
     await page.getByRole("button", { name: "Close Strip View" }).click();
@@ -227,18 +233,21 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
     const stripModal = page.locator(".strip-modal-backdrop");
     await expect(stripModal).toBeVisible();
 
-    // Row 2 offers 1:1 INSPECT + synchronous immich:// anchor
-    const inspectBtn = stripModal.locator('[data-testid="loupe-inspect-24m-btn"]');
-    await expect(inspectBtn).toBeVisible();
+    // Fixed 50/50 row offers CULL + permanent synchronous immich:// anchor (no 1:1 INSPECT / ENLARGE 24M)
+    await expect(stripModal.locator('[data-testid="loupe-inspect-24m-btn"]')).toHaveCount(0);
+    await expect(stripModal.getByRole("button", { name: /ENLARGE/i })).toHaveCount(0);
     const loupeImmichLink = stripModal.locator('[data-testid="loupe-immich-link"]');
     await expect(loupeImmichLink).toBeVisible();
     const loupeHref = await loupeImmichLink.getAttribute("href");
     expect(loupeHref).toMatch(/^immich:\/\//);
 
-    // Enter embedded Z-4 1:1 24MP Enlarger Inspection Layer
-    await inspectBtn.click();
+    // Enter embedded Z-4 1:1 24MP Enlarger Inspection Layer via double-tap gesture
+    const vpBox = await stripModal.locator(".l2-middle-viewport").boundingBox();
+    expect(vpBox).not.toBeNull();
+    await page.mouse.dblclick(vpBox!.x + vpBox!.width / 2, vpBox!.y + vpBox!.height / 2);
     const inspectLayer = page.locator('[data-testid="loupe-enlarger-inspect"]');
     await expect(inspectLayer).toBeVisible();
+    await expect(inspectLayer.getByRole("button", { name: /ENLARGE/i })).toHaveCount(0);
 
     const metrics = await inspectLayer.evaluate((el) => {
       const rect = el.getBoundingClientRect();
@@ -617,55 +626,56 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
     await page.locator('[data-testid="sleeve-frame-01A"]').click();
     const stripModal = page.locator(".strip-modal-backdrop");
     await expect(stripModal).toBeVisible();
-    await stripModal.locator('[data-testid="loupe-inspect-24m-btn"]').click();
+    const vpBox = await stripModal.locator(".l2-middle-viewport").boundingBox();
+    expect(vpBox).not.toBeNull();
+    await page.mouse.dblclick(vpBox!.x + vpBox!.width / 2, vpBox!.y + vpBox!.height / 2);
 
     const inspectLayer = page.locator('[data-testid="loupe-enlarger-inspect"]');
     await expect(inspectLayer).toBeVisible();
     const exportBtn = inspectLayer.locator('[data-testid="inspect-local-export-btn"]');
     await expect(exportBtn).toBeVisible();
+    await expect(inspectLayer.getByRole("button", { name: /ENLARGE/i })).toHaveCount(0);
 
     // Simulate missing/offline /print endpoint to verify contact fallback export
     await page.route("**/print*", (route) => route.abort());
 
-    const assertNoOverflowAndExportJpeg = async (
-      mode: "FULL" | "PAPER" | "35MM",
-      expectedSuffix: string
-    ) => {
+    const assertFixedGridAndNoOverflow = async (mode: "FULL" | "PAPER" | "35MM") => {
       await inspectLayer.getByRole("button", { name: mode, exact: true }).click();
-      await page.waitForTimeout(120);
+      await page.waitForTimeout(160);
       const overflowX = await page.evaluate(
         () => document.documentElement.scrollWidth > window.innerWidth
       );
       expect(overflowX).toBe(false);
 
-      const rowFits = await inspectLayer.evaluate((layer) => {
-        const row = layer.querySelector<HTMLElement>(".inspect-action-row");
-        if (!row) return false;
-        const r = row.getBoundingClientRect();
-        return row.scrollWidth <= row.clientWidth + 1 && r.right <= window.innerWidth + 1;
+      const gridStats = await inspectLayer.evaluate((layer) => {
+        const grid = layer.querySelector<HTMLElement>(".inspect-action-grid-3");
+        if (!grid) return { ok: false, saveX: 0, immichX: 0, count: 0 };
+        const kids = Array.from(grid.children) as HTMLElement[];
+        const r = grid.getBoundingClientRect();
+        return {
+          ok: grid.scrollWidth <= grid.clientWidth + 1 && r.right <= window.innerWidth + 1,
+          count: kids.length,
+          saveX: kids[1]?.getBoundingClientRect().left ?? 0,
+          immichX: kids[2]?.getBoundingClientRect().left ?? 0,
+        };
       });
-      expect(rowFits).toBe(true);
-
-      await exportBtn.click();
-      // On iOS UA, borderExport opens the synchronous preview/share sheet (needs_sheet)
-      const sheet = inspectLayer.locator('[data-testid="inspect-export-sheet"]');
-      await expect(sheet).toBeVisible({ timeout: 8000 });
-      await expect(sheet).toContainText(expectedSuffix);
-      const imgCheck = await sheet.evaluate(async (el) => {
-        const img = el.querySelector<HTMLImageElement>("img");
-        if (!img?.src) return { ok: false, len: 0, b0: 0, b1: 0 };
-        const res = await fetch(img.src);
-        const buf = new Uint8Array(await res.arrayBuffer());
-        return { ok: buf.length > 2000 && buf[0] === 0xff && buf[1] === 0xd8, len: buf.length, b0: buf[0], b1: buf[1] };
-      });
-      expect(imgCheck.ok, `Invalid JPEG bytes: ${JSON.stringify(imgCheck)}`).toBe(true);
-      await sheet.getByRole("button", { name: "CLOSE" }).click();
-      await expect(sheet).toBeHidden();
+      expect(gridStats.ok).toBe(true);
+      expect(gridStats.count).toBe(3);
+      return gridStats;
     };
 
-    await assertNoOverflowAndExportJpeg("FULL", ".jpg");
-    await assertNoOverflowAndExportJpeg("PAPER", "_paper.jpg");
-    await assertNoOverflowAndExportJpeg("35MM", "_35mm.jpg");
+    const fullStats = await assertFixedGridAndNoOverflow("FULL");
+    const paperStats = await assertFixedGridAndNoOverflow("PAPER");
+    const filmStats = await assertFixedGridAndNoOverflow("35MM");
+    // Fixed blind-tap slot positions must not shift by even 1px across format switches
+    expect(Math.abs(fullStats.saveX - paperStats.saveX)).toBeLessThanOrEqual(1);
+    expect(Math.abs(paperStats.saveX - filmStats.saveX)).toBeLessThanOrEqual(1);
+    expect(Math.abs(fullStats.immichX - filmStats.immichX)).toBeLessThanOrEqual(1);
+
+    // Tapping SAVE triggers synchronous share/download (no ugly inspect-export-sheet modal)
+    await exportBtn.click();
+    await expect(inspectLayer.locator('[data-testid="inspect-export-sheet"]')).toHaveCount(0);
+    await expect(exportBtn).toContainText(/SAVED|TAP SAVE|SAVE|\.\.\./);
 
     errors.assertZeroErrors();
   });

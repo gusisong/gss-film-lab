@@ -1,4 +1,4 @@
-import { CSSProperties } from "react";
+import { CSSProperties, useEffect, useRef, useState } from "react";
 import { FrameRecord, getStockMeta } from "../../types/api";
 import { isImageDecoded, markImageDecoded } from "../../utils/imagePreload";
 import { ChinaRedSlash } from "../ChinaRedSlash";
@@ -13,6 +13,189 @@ import {
   RebateFrameMarkingsSvg,
 } from "../film/FilmRebateSvgParts";
 import { StripSlot } from "./loupeStripGeometry";
+
+interface DoubleBufferedFrameImageProps {
+  frameId: string;
+  thumbUrl: string;
+  hiResUrl: string;
+  shouldMountHiRes: boolean;
+  alt: string;
+  isPortrait: boolean;
+  isReDeveloping: boolean;
+  isFocused: boolean;
+  onDecoded: () => void;
+  onSettledUrl?: (url: string) => void;
+}
+
+/**
+ * Off-DOM pre-decode + double-buffered crossfade image slot (ADR-052).
+ * Never drops the currently visible frame to opacity 0 while a new EV preview
+ * or committed server contact JPEG decodes, completely eliminating flicker.
+ */
+function DoubleBufferedFrameImage({
+  frameId,
+  thumbUrl,
+  hiResUrl,
+  shouldMountHiRes,
+  alt,
+  isPortrait,
+  isReDeveloping,
+  isFocused,
+  onDecoded,
+  onSettledUrl,
+}: DoubleBufferedFrameImageProps) {
+  const [settledUrl, setSettledUrl] = useState<string>(() =>
+    hiResUrl && (hiResUrl.startsWith("blob:") || isImageDecoded(hiResUrl)) ? hiResUrl : ""
+  );
+  const [incomingUrl, setIncomingUrl] = useState<string | null>(null);
+  const [incomingVisible, setIncomingVisible] = useState(false);
+
+  const prevFrameIdRef = useRef(frameId);
+  const onDecodedRef = useRef(onDecoded);
+  onDecodedRef.current = onDecoded;
+  const onSettledUrlRef = useRef(onSettledUrl);
+  onSettledUrlRef.current = onSettledUrl;
+  const promoteTimerRef = useRef<number | null>(null);
+  const rafRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (prevFrameIdRef.current !== frameId) {
+      prevFrameIdRef.current = frameId;
+      if (promoteTimerRef.current !== null) {
+        window.clearTimeout(promoteTimerRef.current);
+        promoteTimerRef.current = null;
+      }
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      const nextInitial =
+        hiResUrl && (hiResUrl.startsWith("blob:") || isImageDecoded(hiResUrl)) ? hiResUrl : "";
+      setSettledUrl(nextInitial);
+      setIncomingUrl(null);
+      setIncomingVisible(false);
+    }
+  }, [frameId, hiResUrl]);
+
+  useEffect(() => {
+    return () => {
+      if (promoteTimerRef.current !== null) {
+        window.clearTimeout(promoteTimerRef.current);
+      }
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!shouldMountHiRes || !hiResUrl || hiResUrl === settledUrl) {
+      return;
+    }
+
+    let cancelled = false;
+    const preloader = new Image();
+    preloader.decoding = "async";
+    preloader.fetchPriority = isFocused ? "high" : "auto";
+    preloader.src = hiResUrl;
+
+    const commitDecoded = () => {
+      if (cancelled) return;
+      if (!hiResUrl.startsWith("blob:")) {
+        markImageDecoded(hiResUrl);
+        onDecodedRef.current();
+      }
+
+      if (promoteTimerRef.current !== null) {
+        window.clearTimeout(promoteTimerRef.current);
+        promoteTimerRef.current = null;
+      }
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+
+      setSettledUrl((currentSettled) => {
+        if (!currentSettled) {
+          onSettledUrlRef.current?.(hiResUrl);
+          return hiResUrl;
+        }
+        setIncomingUrl(hiResUrl);
+        setIncomingVisible(false);
+        rafRef.current = requestAnimationFrame(() => {
+          rafRef.current = null;
+          if (cancelled) return;
+          setIncomingVisible(true);
+          promoteTimerRef.current = window.setTimeout(() => {
+            promoteTimerRef.current = null;
+            if (cancelled) return;
+            setSettledUrl(hiResUrl);
+            setIncomingUrl(null);
+            setIncomingVisible(false);
+            onSettledUrlRef.current?.(hiResUrl);
+          }, 165);
+        });
+        return currentSettled;
+      });
+    };
+
+    if (typeof preloader.decode === "function") {
+      preloader
+        .decode()
+        .then(commitDecoded)
+        .catch(() => {
+          if (preloader.complete && preloader.naturalWidth > 0) {
+            commitDecoded();
+          }
+        });
+    } else {
+      preloader.onload = commitDecoded;
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [hiResUrl, isFocused, settledUrl, shouldMountHiRes]);
+
+  const sharedCls = `${isPortrait ? "is-portrait-ccw" : ""} ${
+    isReDeveloping ? "is-latent-preview" : ""
+  }`;
+
+  return (
+    <>
+      {thumbUrl && (
+        <img
+          src={thumbUrl}
+          alt={alt}
+          className={`celluloid-photo celluloid-photo-base ${sharedCls}`}
+          draggable={false}
+        />
+      )}
+      {settledUrl && (
+        <img
+          src={settledUrl}
+          alt={thumbUrl ? "" : alt}
+          aria-hidden={Boolean(thumbUrl) || undefined}
+          className={`celluloid-photo celluloid-photo-hires is-loaded ${sharedCls}`}
+          decoding="async"
+          draggable={false}
+        />
+      )}
+      {incomingUrl && (
+        <img
+          src={incomingUrl}
+          alt=""
+          aria-hidden="true"
+          className={`celluloid-photo celluloid-photo-incoming ${
+            incomingVisible ? "is-visible" : ""
+          } ${sharedCls}`}
+          decoding="async"
+          draggable={false}
+        />
+      )}
+    </>
+  );
+}
 
 interface IsoFilmStripSvgProps {
   stripSlots: StripSlot[];
@@ -29,6 +212,7 @@ interface IsoFilmStripSvgProps {
   setStripElement: (el: HTMLDivElement | null) => void;
   onSelectSlot: (stripIdx: number, slotNumber: number, offset: number) => void;
   onDecoded: () => void;
+  onLivePreviewSettled?: (url: string) => void;
 }
 
 /**
@@ -52,6 +236,7 @@ export function IsoFilmStripSvg({
   setStripElement,
   onSelectSlot,
   onDecoded,
+  onLivePreviewSettled,
 }: IsoFilmStripSvgProps) {
   const isMag = variant === "mag";
   const rowFirstFrame = stripSlots.find((s) => s.frame !== null)?.frame ?? null;
@@ -224,23 +409,8 @@ export function IsoFilmStripSvg({
               Boolean(baselineUrl) ||
               Boolean(livePreviewUrl) ||
               isImageDecoded(hiResUrl));
-          const hiResReady = Boolean(baselineUrl) || Boolean(livePreviewUrl) || isImageDecoded(hiResUrl);
           const isQueued = frame.status === "contact_queued" || frame.status === "print_queued";
           const isPortrait = frame.height > frame.width;
-
-          const markDecoded = (el: HTMLImageElement | null, url: string) => {
-            if (!el || isImageDecoded(url)) return;
-            const commit = () => {
-              if (isImageDecoded(url)) return;
-              markImageDecoded(url);
-              onDecoded();
-            };
-            if (typeof el.decode === "function") {
-              el.decode().catch(() => undefined).finally(commit);
-            } else {
-              commit();
-            }
-          };
 
           return (
             <div
@@ -265,37 +435,20 @@ export function IsoFilmStripSvg({
                 aria-label={isMag ? undefined : `FRAME ${frame.frame_number}`}
               >
                 {hasDistinctBase ? (
-                  <>
-                    <img
-                      src={thumbUrl}
-                      alt={isMag ? "" : frame.original_filename}
-                      className={`celluloid-photo celluloid-photo-base ${
-                        isPortrait ? "is-portrait-ccw" : ""
-                      } ${isReDeveloping ? "is-latent-preview" : ""}`}
-                      draggable={false}
-                    />
-                    {shouldMountHiRes && (
-                      <img
-                        ref={(el) => {
-                          if (el && el.complete && el.naturalWidth > 0 && !hiResReady) {
-                            markDecoded(el, hiResUrl);
-                          }
-                        }}
-                        src={hiResUrl}
-                        alt=""
-                        aria-hidden="true"
-                        className={`celluloid-photo celluloid-photo-hires ${
-                          isPortrait ? "is-portrait-ccw" : ""
-                        } ${isReDeveloping ? "is-latent-preview" : ""} ${
-                          hiResReady ? "is-loaded" : ""
-                        }`}
-                        fetchPriority={isFocused ? "high" : "auto"}
-                        decoding="async"
-                        draggable={false}
-                        onLoad={(e) => markDecoded(e.currentTarget, hiResUrl)}
-                      />
-                    )}
-                  </>
+                  <DoubleBufferedFrameImage
+                    frameId={frame.id}
+                    thumbUrl={thumbUrl}
+                    hiResUrl={hiResUrl}
+                    shouldMountHiRes={shouldMountHiRes}
+                    alt={isMag ? "" : frame.original_filename}
+                    isPortrait={isPortrait}
+                    isReDeveloping={isReDeveloping}
+                    isFocused={isFocused}
+                    onDecoded={onDecoded}
+                    onSettledUrl={
+                      activeFrame?.id === frame.id && !isMag ? onLivePreviewSettled : undefined
+                    }
+                  />
                 ) : hiResUrl || thumbUrl ? (
                   <img
                     src={hiResUrl || thumbUrl}

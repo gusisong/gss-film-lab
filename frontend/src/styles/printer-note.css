@@ -680,29 +680,29 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 10px 16px calc(12px + var(--safe-bottom));
-  border-top: 1px solid rgba(194, 166, 121, 0.14);
-  background: rgba(18, 17, 15, 0.96);
+  gap: 10px;
+  padding: 12px 14px calc(14px + var(--safe-bottom));
+  border-top: 1px solid var(--border-medium);
+  background: linear-gradient(180deg, #23201c 0%, #141210 100%);
 }
 
 .printer-note-footer.has-dual-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  gap: 10px;
 }
 
 .printer-note-strip-btn,
 .printer-note-dev-btn {
   width: 100%;
   min-width: 0;
-  height: 44px;
-  padding: 0 10px;
-  gap: 6px;
-  border-radius: var(--radius-sm);
+  height: 40px;
+  padding: 0 12px;
+  gap: 7px;
+  border-radius: 6px;
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.07em;
+  letter-spacing: 0.12em;
   overflow: hidden;
 }
 

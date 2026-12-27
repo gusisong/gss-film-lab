@@ -61,7 +61,6 @@ interface RollWorkspacePageProps {
     onProgress?: (done: number, total: number) => void
   ) => Promise<void>;
   onPrintRoll: () => Promise<void>;
-  onPrintFrame: (frame: FrameRecord) => Promise<void>;
   onSetFrameImmichEdition: (
     frame: FrameRecord,
     edition: ImmichEditionKind,
@@ -92,7 +91,6 @@ export function RollWorkspacePage({
   onCommitLocalParams,
   onApplyRollStock,
   onPrintRoll,
-  onPrintFrame,
   onSetFrameImmichEdition,
   onDeleteRollRaw,
   onOpenPeelRoll,
@@ -659,7 +657,6 @@ export function RollWorkspacePage({
         onToggleSelection={onToggleSelection}
         onLocalEvLivePreview={onLocalEvLivePreview}
         onCommitLocalParams={onCommitLocalParams}
-        onPrintFrame={onPrintFrame}
         onSetFrameImmichEdition={onSetFrameImmichEdition}
         onDeleteFrame={onDeleteFrame}
         showRenameModal={showRenameModal}

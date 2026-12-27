@@ -15,9 +15,18 @@ import { isImageDecoded, markImageDecoded, preloadImage } from "../utils/imagePr
 import { playMechanicalSound } from "../utils/mechanicalAudio";
 import { prefersReducedMotion } from "../utils/motionPhysics";
 import { SegmentedSwitch } from "./ui";
-import { HoldToEnlargeButton } from "./HoldToEnlargeButton";
-import { compositeFrameForShare, shareOrDownloadBlob } from "../utils/borderExport";
-import { IconBack, IconBorder35mm, IconBorderPaper, IconImmichJump, IconShareExport } from "./icons/EtchedIcons";
+import {
+  compositeFrameForShare,
+  shareFileSynchronously,
+  warmRebateFonts,
+} from "../utils/borderExport";
+import {
+  IconBack,
+  IconBorder35mm,
+  IconBorderPaper,
+  IconImmichAlbum,
+  IconShareExport,
+} from "./icons/EtchedIcons";
 
 interface LoupeEnlargerInspectLayerProps {
   frames: FrameRecord[];
@@ -26,7 +35,6 @@ interface LoupeEnlargerInspectLayerProps {
   isOnline?: boolean;
   rawPurged?: boolean;
   onSelectIndex: (idx: number) => void;
-  onPrintFrame?: (frame: FrameRecord) => Promise<void>;
   onSetFrameImmichEdition?: (
     frame: FrameRecord,
     edition: ImmichEditionKind,
@@ -295,7 +303,6 @@ export function LoupeEnlargerInspectLayer({
   isOnline = true,
   rawPurged = false,
   onSelectIndex,
-  onPrintFrame,
   onSetFrameImmichEdition,
   onClose,
 }: LoupeEnlargerInspectLayerProps) {
@@ -306,14 +313,8 @@ export function LoupeEnlargerInspectLayer({
   const [activeFullLoadedId, setActiveFullLoadedId] = useState<string | null>(null);
   const [previewBorder, setPreviewBorder] = useState<BorderMode>("none");
   const [editionBusy, setEditionBusy] = useState(false);
-  const [printBusy, setPrintBusy] = useState(false);
-  const [exportState, setExportState] = useState<"idle" | "busy" | "saved">("idle");
+  const [exportState, setExportState] = useState<"idle" | "busy" | "ready_tap" | "saved">("idle");
   const [exportError, setExportError] = useState<string | null>(null);
-  const [exportSheet, setExportSheet] = useState<{
-    url: string;
-    blob: Blob;
-    filename: string;
-  } | null>(null);
   const [immichLink, setImmichLink] = useState<ImmichLinkResponse | null>(null);
   const [vpSize, setVpSize] = useState<{ w: number; h: number }>(() => {
     if (typeof window === "undefined") return { w: 390, h: 660 };
@@ -333,6 +334,8 @@ export function LoupeEnlargerInspectLayer({
   const closeTimerRef = useRef<number | null>(null);
   const repollTimersRef = useRef<number[]>([]);
   const exportResetTimerRef = useRef<number | null>(null);
+  const prebakedRef = useRef<{ key: string; file: File } | null>(null);
+  const prebakeSeqRef = useRef(0);
 
   const settledZoomRef = useRef(1);
   const baseSheetSizeRef = useRef<{ w: number; h: number } | null>(null);
@@ -412,9 +415,11 @@ export function LoupeEnlargerInspectLayer({
   ]);
 
   useEffect(() => {
+    void warmRebateFonts();
     return () => {
       repollTimersRef.current.forEach((id) => window.clearTimeout(id));
       repollTimersRef.current = [];
+      prebakedRef.current = null;
     };
   }, []);
 
@@ -624,11 +629,8 @@ export function LoupeEnlargerInspectLayer({
     frame.shutter_speed,
     frame.iso ? `ISO ${frame.iso}` : null,
   ]);
-  const isPortrait = frame.height > frame.width;
   const hasPrintMaster = Boolean(frame.print_url);
-  const isDirty = frame.print_dirty || frame.status === "print_dirty";
   const isPrintQueued = frame.status === "print_queued";
-  const needsEnlarge = !hasPrintMaster || isDirty;
   const paperEnabled = Boolean(frame.immich_paper_enabled);
   const film35Enabled = Boolean(frame.immich_35mm_enabled);
   const activeEdition: ImmichEditionKind | null =
@@ -641,6 +643,62 @@ export function LoupeEnlargerInspectLayer({
         : false;
   const immichUrl = immichLink?.asset_url || immichLink?.album_url || null;
   const isExactAsset = Boolean(immichLink?.asset_url);
+  const canOpenImmich = Boolean(hasPrintMaster && immichUrl && isOnline);
+  const canExport = hasPrintMaster || Boolean(frame.contact_url);
+  const exportKey = `${frame.id}:${currentBorder}:${
+    hasPrintMaster ? (isFullLoaded ? "24m" : "mid") : "proof"
+  }`;
+
+  // Background 1-slot ephemeral pre-bake so tapping SAVE invokes iOS Share Sheet
+  // synchronously inside onClick (0ms async gap, zero ugly fallback modal).
+  useEffect(() => {
+    if (!canExport) {
+      prebakedRef.current = null;
+      return;
+    }
+    const seq = ++prebakeSeqRef.current;
+    prebakedRef.current = null;
+    setExportState((prev) => (prev === "ready_tap" ? "idle" : prev));
+    const timer = window.setTimeout(() => {
+      const printUrl = frame.print_url
+        ? !isDemoMode
+          ? `${frame.print_url}${frame.print_url.includes("?") ? "&" : "?"}border=none`
+          : frame.print_url
+        : null;
+      const candidates: Array<string | null | undefined> = isOnline
+        ? [printUrl, frame.contact_url, frame.contact_thumb_url]
+        : [frame.contact_url, frame.contact_thumb_url, printUrl];
+      const overlaySvgEl =
+        currentBorder === "35mm"
+          ? sheetRef.current?.querySelector<SVGSVGElement>("svg.inspect-35mm-overlay") ?? null
+          : null;
+      const liveSourceImg =
+        imgRef.current && imgRef.current.complete && imgRef.current.naturalWidth > 0 && isFullLoaded
+          ? imgRef.current
+          : null;
+      void compositeFrameForShare({
+        imageUrls: candidates,
+        sourceImg: liveSourceImg,
+        borderMode: currentBorder,
+        frame,
+        overlaySvgEl,
+      })
+        .then((res) => {
+          if (prebakeSeqRef.current !== seq) return;
+          prebakedRef.current = {
+            key: exportKey,
+            file: new File([res.blob], res.filename, { type: "image/jpeg" }),
+          };
+        })
+        .catch(() => {
+          // Silent background miss; click handler will retry cleanly.
+        });
+    }, 120);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [canExport, currentBorder, exportKey, frame, isDemoMode, isFullLoaded, isOnline]);
 
   const isLayoutZoomed = settledZoom > 1.05 && baseContentSizeRef.current !== null;
   const zoomedContentStyle = isLayoutZoomed
@@ -651,13 +709,6 @@ export function LoupeEnlargerInspectLayer({
         maxHeight: "none",
       }
     : undefined;
-
-  const dimsLabel =
-    frame.width > 0 && frame.height > 0
-      ? isPortrait
-        ? `${Math.min(frame.width, frame.height)}×${Math.max(frame.width, frame.height)}`
-        : `${Math.max(frame.width, frame.height)}×${Math.min(frame.width, frame.height)}`
-      : "";
 
   const visibleSlides: Array<{ slideFrame: FrameRecord; slotOffset: -1 | 0 | 1 }> = [];
   if (frames[activeIndex - 1]) {
@@ -694,100 +745,82 @@ export function LoupeEnlargerInspectLayer({
     }
   };
 
-  const handleEnlargeSingle = async () => {
-    if (!onPrintFrame || printBusy || rawPurged) return;
-    playMechanicalSound("switch");
-    setPrintBusy(true);
-    try {
-      await onPrintFrame(frame);
-    } finally {
-      setPrintBusy(false);
+  const finishShareOutcome = (outcome: "shared" | "downloaded" | "cancelled" | "needs_tap") => {
+    if (outcome === "needs_tap") {
+      setExportState("ready_tap");
+      return;
+    }
+    if (outcome !== "cancelled") {
+      setExportState("saved");
+      playMechanicalSound("latch");
+      exportResetTimerRef.current = window.setTimeout(() => {
+        setExportState("idle");
+      }, 1600);
+    } else {
+      setExportState("idle");
     }
   };
 
-  const closeExportSheet = useCallback(() => {
-    setExportSheet((prev) => {
-      if (prev) URL.revokeObjectURL(prev.url);
-      return null;
-    });
-  }, []);
-
-  const handleLocalExport = async () => {
-    if (exportState === "busy") return;
-    const printUrl = frame.print_url
-      ? !isDemoMode
-        ? `${frame.print_url}${frame.print_url.includes("?") ? "&" : "?"}border=none`
-        : frame.print_url
-      : null;
-
-    const candidates: Array<string | null | undefined> = isOnline
-      ? [printUrl, frame.contact_url, frame.contact_thumb_url]
-      : [frame.contact_url, frame.contact_thumb_url, printUrl];
-    const hasAny = candidates.some((u) => Boolean(u));
-    if (!hasAny) {
-      setExportError("NO CACHED IMAGE AVAILABLE");
-      return;
-    }
-
-    playMechanicalSound("switch");
-    setExportState("busy");
+  const handleLocalExport = () => {
+    if (exportState === "busy" || !canExport) return;
     setExportError(null);
     if (exportResetTimerRef.current !== null) {
       window.clearTimeout(exportResetTimerRef.current);
       exportResetTimerRef.current = null;
     }
-    try {
-      const overlaySvgEl =
-        currentBorder === "35mm"
-          ? sheetRef.current?.querySelector<SVGSVGElement>("svg.inspect-35mm-overlay") ?? null
-          : null;
-      const result = await compositeFrameForShare({
-        imageUrls: candidates,
-        borderMode: currentBorder,
-        frame,
-        overlaySvgEl,
-      });
-      const outcome = await shareOrDownloadBlob(result.blob, result.filename);
-      if (outcome === "needs_sheet") {
-        setExportState("idle");
-        setExportSheet((prev) => {
-          if (prev) URL.revokeObjectURL(prev.url);
-          return {
-            url: URL.createObjectURL(result.blob),
-            blob: result.blob,
-            filename: result.filename,
-          };
-        });
-      } else if (outcome !== "cancelled") {
-        setExportState("saved");
-        playMechanicalSound("latch");
-        exportResetTimerRef.current = window.setTimeout(() => {
-          setExportState("idle");
-        }, 1600);
-      } else {
-        setExportState("idle");
-      }
-    } catch (err) {
-      setExportState("idle");
-      setExportError(err instanceof Error ? err.message : "EXPORT FAILED");
-    }
-  };
 
-  const handleDirectShareSheet = () => {
-    if (!exportSheet) return;
-    playMechanicalSound("switch");
-    const file = new File([exportSheet.blob], exportSheet.filename, { type: "image/jpeg" });
-    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
-      navigator
-        .share({ files: [file], title: exportSheet.filename })
-        .then(() => {
-          playMechanicalSound("latch");
-          closeExportSheet();
-        })
-        .catch(() => {
-          // Keep preview open so user can long-press Save to Photos.
-        });
+    // Synchronous fast path: zero await before navigator.share keeps iOS gesture activation alive.
+    const prebaked = prebakedRef.current;
+    if (prebaked && prebaked.key === exportKey) {
+      playMechanicalSound("switch");
+      void shareFileSynchronously(prebaked.file).then(finishShareOutcome);
+      return;
     }
+
+    const printUrl = frame.print_url
+      ? !isDemoMode
+        ? `${frame.print_url}${frame.print_url.includes("?") ? "&" : "?"}border=none`
+        : frame.print_url
+      : null;
+    const candidates: Array<string | null | undefined> = isOnline
+      ? [printUrl, frame.contact_url, frame.contact_thumb_url]
+      : [frame.contact_url, frame.contact_thumb_url, printUrl];
+    if (!candidates.some((u) => Boolean(u))) {
+      setExportError("NO IMAGE AVAILABLE");
+      return;
+    }
+
+    playMechanicalSound("switch");
+    setExportState("busy");
+    const seq = prebakeSeqRef.current;
+    const overlaySvgEl =
+      currentBorder === "35mm"
+        ? sheetRef.current?.querySelector<SVGSVGElement>("svg.inspect-35mm-overlay") ?? null
+        : null;
+    const liveSourceImg =
+      imgRef.current && imgRef.current.complete && imgRef.current.naturalWidth > 0 && isFullLoaded
+        ? imgRef.current
+        : null;
+
+    void compositeFrameForShare({
+      imageUrls: candidates,
+      sourceImg: liveSourceImg,
+      borderMode: currentBorder,
+      frame,
+      overlaySvgEl,
+    })
+      .then((result) => {
+        const file = new File([result.blob], result.filename, { type: "image/jpeg" });
+        if (prebakeSeqRef.current === seq) {
+          prebakedRef.current = { key: exportKey, file };
+        }
+        return shareFileSynchronously(file);
+      })
+      .then(finishShareOutcome)
+      .catch((err) => {
+        setExportState("idle");
+        setExportError(err instanceof Error ? err.message : "EXPORT FAILED");
+      });
   };
 
   const modalNode = (
@@ -826,7 +859,7 @@ export function LoupeEnlargerInspectLayer({
               !isOnline && !isFullLoaded ? (
                 "LOCAL PROOF"
               ) : isFullLoaded ? (
-                dimsLabel ? `24MP · ${dimsLabel}` : "24MP"
+                "24MP"
               ) : (
                 <span className="inspect-loading-tag">24MP · LOADING</span>
               )
@@ -905,12 +938,13 @@ export function LoupeEnlargerInspectLayer({
             </div>
           </div>
 
-          <div className="inspect-action-row">
-            {hasPrintMaster && activeEdition && !rawPurged && onSetFrameImmichEdition && (
+          <div className="inspect-action-grid-3">
+            {/* Slot 1: Permanent SYNC / BASE status */}
+            {hasPrintMaster && activeEdition && !rawPurged && onSetFrameImmichEdition ? (
               <button
                 type="button"
                 tabIndex={cleanMode ? -1 : 0}
-                className={`btn inspect-sync-latch mono ${activeEditionEnabled ? "is-on" : ""}`}
+                className={`btn l2-deck-btn inspect-sync-latch mono ${activeEditionEnabled ? "is-on" : ""}`}
                 data-testid={`edition-sync-latch-${activeEdition}`}
                 aria-pressed={activeEditionEnabled}
                 disabled={editionBusy || isPrintQueued}
@@ -927,101 +961,97 @@ export function LoupeEnlargerInspectLayer({
                     ? "..."
                     : activeEdition === "paper"
                       ? activeEditionEnabled
-                        ? "PAPER · ON"
-                        : "SYNC PAPER"
+                        ? "ON"
+                        : "SYNC"
                       : activeEditionEnabled
-                        ? "35MM · ON"
-                        : "SYNC 35MM"}
+                        ? "ON"
+                        : "SYNC"}
                 </span>
               </button>
-            )}
-
-            {needsEnlarge && !rawPurged && !isPrintQueued && onPrintFrame && (
-              <HoldToEnlargeButton
-                count={1}
-                label={printBusy ? "QUEUEING..." : isDirty ? "RE-ENLARGE" : "ENLARGE 24M"}
-                className="inspect-enlarge-btn"
-                disabled={printBusy}
-                onTrigger={() => void handleEnlargeSingle()}
-              />
-            )}
-
-            {(hasPrintMaster || Boolean(frame.contact_url)) && (
+            ) : hasPrintMaster && currentBorder === "none" ? (
               <button
                 type="button"
-                tabIndex={cleanMode ? -1 : 0}
-                className={`btn inspect-export-btn mono ${exportState === "saved" ? "is-saved" : ""}`}
-                data-testid="inspect-local-export-btn"
-                aria-label={`Export ${currentBorder.toUpperCase()} share JPEG locally`}
-                disabled={exportState === "busy"}
-                onClick={() => void handleLocalExport()}
+                className="btn l2-deck-btn inspect-sync-latch is-base-on mono"
+                aria-disabled="true"
+                disabled
               >
-                <IconShareExport size={14} />
-                <span>
-                  {exportState === "busy" ? "..." : exportState === "saved" ? "SAVED" : "EXPORT"}
-                </span>
+                <span className="latch-pilot is-on" aria-hidden="true" />
+                <span>BASE</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn l2-deck-btn inspect-sync-latch is-dim mono"
+                aria-disabled="true"
+                disabled
+              >
+                {activeEdition === "paper" ? (
+                  <IconBorderPaper size={14} />
+                ) : activeEdition === "35mm" ? (
+                  <IconBorder35mm size={14} />
+                ) : null}
+                <span>SYNC</span>
               </button>
             )}
 
-            {hasPrintMaster && immichUrl && isOnline && (
+            {/* Slot 2: Permanent 0ms pre-baked SAVE (Safari Canvas Physical Limit) */}
+            <button
+              type="button"
+              tabIndex={cleanMode ? -1 : 0}
+              className={`btn btn-primary l2-deck-btn inspect-export-btn mono ${
+                exportState === "saved"
+                  ? "is-saved"
+                  : exportState === "ready_tap"
+                    ? "is-ready-tap"
+                    : ""
+              }`}
+              data-testid="inspect-local-export-btn"
+              aria-label={`Save ${currentBorder.toUpperCase()} JPEG to Photos`}
+              disabled={!canExport || exportState === "busy"}
+              onClick={handleLocalExport}
+            >
+              <IconShareExport size={15} />
+              <span>
+                {exportState === "busy"
+                  ? "..."
+                  : exportState === "ready_tap"
+                    ? "TAP SAVE"
+                    : exportState === "saved"
+                      ? "SAVED"
+                      : "SAVE"}
+              </span>
+            </button>
+
+            {/* Slot 3: Permanent IMMICH blind-tap link (lit / dim) */}
+            {canOpenImmich && immichUrl ? (
               <a
                 href={immichUrl}
                 tabIndex={cleanMode ? -1 : 0}
-                className={`btn inspect-immich-link mono ${isExactAsset ? "is-asset" : "is-album"}`}
+                className={`btn l2-deck-btn l2-immich-btn is-lit mono ${isExactAsset ? "is-asset" : "is-album"}`}
                 data-testid="inspect-immich-link"
                 aria-label={isExactAsset ? "Open asset in Immich" : "Open album in Immich"}
                 onClick={() => playMechanicalSound("detent")}
               >
-                <IconImmichJump size={14} />
+                <span className="l2-immich-pilot" aria-hidden="true" />
+                <IconImmichAlbum size={16} />
                 <span>IMMICH</span>
               </a>
+            ) : (
+              <button
+                type="button"
+                className="btn l2-deck-btn l2-immich-btn is-dim mono"
+                data-testid="inspect-immich-btn-disabled"
+                aria-label="Immich unavailable until printed"
+                aria-disabled="true"
+                disabled
+              >
+                <IconImmichAlbum size={16} />
+                <span>IMMICH</span>
+              </button>
             )}
           </div>
         </div>
       </footer>
-
-      {exportSheet && (
-        <div
-          className="inspect-export-sheet-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Exported Share Image"
-          data-testid="inspect-export-sheet"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) closeExportSheet();
-          }}
-        >
-          <div className="inspect-export-sheet-card mono">
-            <img
-              src={exportSheet.url}
-              alt={exportSheet.filename}
-              className="inspect-export-sheet-img"
-            />
-            <div className="inspect-export-sheet-meta">
-              <span>{exportSheet.filename}</span>
-            </div>
-            <div className="inspect-export-sheet-actions">
-              <button
-                type="button"
-                className="btn mono"
-                onClick={closeExportSheet}
-              >
-                CLOSE
-              </button>
-              {typeof navigator !== "undefined" && typeof navigator.share === "function" && (
-                <button
-                  type="button"
-                  className="btn btn-primary mono"
-                  onClick={handleDirectShareSheet}
-                >
-                  <IconShareExport size={14} />
-                  <span>SHARE</span>
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 

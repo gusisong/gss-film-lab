@@ -758,9 +758,9 @@
   object-fit: cover;
 }
 
-/* 3-Tier Visual Contrast */
+/* 3-Tier Visual Contrast — keep true exposure brightness across all developed tiers */
 .sleeve-cell.is-contact-tier .sleeve-thumb-img {
-  filter: brightness(0.82);
+  filter: brightness(1);
 }
 
 .sleeve-cell.is-contact-tier .sleeve-thumb-img.is-latent-preview,
@@ -774,7 +774,7 @@
 }
 
 .sleeve-cell.is-print-dirty .sleeve-thumb-img {
-  filter: brightness(0.86);
+  filter: brightness(1);
 }
 
 .sleeve-cell.culled .sleeve-thumb-img {
@@ -789,11 +789,11 @@
 @keyframes latentEmerge {
   0% {
     opacity: 0;
-    filter: brightness(0.72) contrast(0.9);
+    filter: brightness(0.78) contrast(0.92);
   }
   100% {
     opacity: 1;
-    filter: brightness(0.82) contrast(1);
+    filter: brightness(1) contrast(1);
   }
 }
 
@@ -904,34 +904,51 @@
   box-shadow: 0 0 2px rgba(0, 0, 0, 0.75);
 }
 
+/* Unified Anodized Black-Aluminum Bottom Deck (matches FilmStockDrawer .film-drawer-deck) */
 .ws-bottom-dock {
   flex-shrink: 0;
-  max-width: 1120px;
   width: 100%;
-  margin: 4px auto calc(10px + var(--safe-bottom));
-  padding: 0 12px;
+  margin: auto 0 0;
+  padding: 12px 14px calc(14px + var(--safe-bottom));
+  border-top: 1px solid var(--border-medium);
+  background: linear-gradient(180deg, #23201c 0%, #141210 100%);
+}
+
+.ws-bottom-dock-inner {
+  max-width: 520px;
+  width: 100%;
+  margin: 0 auto;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 12px 24px;
-  flex-wrap: wrap;
+  gap: 10px;
 }
 
-.ws-bottom-dock .btn {
-  height: 44px;
+.ws-bottom-dock .btn,
+.ws-dock-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 40px;
+  border-radius: 6px;
+  padding: 0 12px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  white-space: nowrap;
 }
 
 .roll-workspace.is-contact-locked .ws-bottom-dock {
-  margin: auto auto calc(22px + var(--safe-bottom));
+  margin: auto 0 0;
 }
 
 /* Anti-Mistouch 0.8s Hold-to-Enlarge Darkroom Timer Button */
 .hold-enlarge-btn {
   position: relative;
   overflow: hidden;
-  min-width: 152px;
-  height: 44px;
-  padding: 0 18px;
+  min-width: 132px;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 6px;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;

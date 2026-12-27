@@ -49,7 +49,6 @@ interface FilmStripModalProps {
   onToggleSelection: (frame: FrameRecord) => Promise<void>;
   onLocalEvLivePreview?: (frame: FrameRecord, params: DarkroomParams) => Promise<string | null>;
   onCommitLocalParams: (frame: FrameRecord, params: DarkroomParams) => Promise<void>;
-  onPrintFrame?: (frame: FrameRecord) => Promise<void>;
   onSetFrameImmichEdition?: (
     frame: FrameRecord,
     edition: ImmichEditionKind,
@@ -77,7 +76,6 @@ export function FilmStripModal({
   onToggleSelection,
   onLocalEvLivePreview,
   onCommitLocalParams,
-  onPrintFrame,
   onSetFrameImmichEdition,
   onDeleteFrame,
   onClose,
@@ -92,7 +90,6 @@ export function FilmStripModal({
   activeOffsetRef.current = activeOffset;
 
   const [inspectOpen, setInspectOpen] = useState(initialInspect24m);
-  const [isSinglePrinting, setIsSinglePrinting] = useState(false);
   const [immichLink, setImmichLink] = useState<ImmichLinkResponse | null>(null);
   const [showOverflow, setShowOverflow] = useState(false);
   const [showRemoveConfirm, setShowRemoveConfirm] = useState(false);
@@ -128,6 +125,7 @@ export function FilmStripModal({
   const commitTimerRef = useRef<number | null>(null);
   const previewSeqRef = useRef(0);
   const livePreviewUrlRef = useRef<string | null>(null);
+  const pendingRevokeBlobsRef = useRef<Set<string>>(new Set());
   const pendingCommitRef = useRef<{ frame: FrameRecord; params: DarkroomParams } | null>(null);
   const onCommitLocalParamsRef = useRef(onCommitLocalParams);
   onCommitLocalParamsRef.current = onCommitLocalParams;
@@ -138,12 +136,31 @@ export function FilmStripModal({
     setIsComparingAB(next);
   }, []);
 
+  const revokeAllPendingBlobs = useCallback(() => {
+    pendingRevokeBlobsRef.current.forEach((url) => URL.revokeObjectURL(url));
+    pendingRevokeBlobsRef.current.clear();
+  }, []);
+
   const replaceLivePreviewUrl = useCallback((nextUrl: string | null) => {
     const prev = livePreviewUrlRef.current;
     livePreviewUrlRef.current = nextUrl;
     setLivePreviewUrl(nextUrl);
     if (prev && prev !== nextUrl && prev.startsWith("blob:")) {
-      window.setTimeout(() => URL.revokeObjectURL(prev), 250);
+      // Hold revocation until DoubleBufferedFrameImage settles on the newer URL.
+      pendingRevokeBlobsRef.current.add(prev);
+    }
+  }, []);
+
+  const handleLivePreviewSettled = useCallback((settledUrl: string) => {
+    const toRevoke: string[] = [];
+    pendingRevokeBlobsRef.current.forEach((url) => {
+      if (url !== settledUrl && url !== livePreviewUrlRef.current) {
+        toRevoke.push(url);
+      }
+    });
+    for (const url of toRevoke) {
+      pendingRevokeBlobsRef.current.delete(url);
+      URL.revokeObjectURL(url);
     }
   }, []);
 
@@ -177,7 +194,7 @@ export function FilmStripModal({
   const activeSlot =
     activeStripSlots[Math.min(activeOffset, Math.max(0, activeStripSlots.length - 1))] ?? null;
   const activeFrame = activeSlot?.frame ?? null;
-  const activeOpticalState = resolveOpticalState(activeFrame);
+  const activeOpticalState = isRenderingLive ? "active" : resolveOpticalState(activeFrame);
   const canInspectActiveFrame = Boolean(
     activeFrame &&
       !isUnexposed &&
@@ -290,8 +307,9 @@ export function FilmStripModal({
       flushPendingCommit();
       clearPendingEvTimers();
       replaceLivePreviewUrl(null);
+      revokeAllPendingBlobs();
     };
-  }, [clearPendingEvTimers, flushPendingCommit, replaceLivePreviewUrl]);
+  }, [clearPendingEvTimers, flushPendingCommit, replaceLivePreviewUrl, revokeAllPendingBlobs]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -384,6 +402,7 @@ export function FilmStripModal({
       flushPendingCommit();
       clearPendingEvTimers();
       replaceLivePreviewUrl(null);
+      revokeAllPendingBlobs();
       setIsRenderingLive(false);
       prevFrameIdRef.current = nextId;
     }
@@ -399,6 +418,7 @@ export function FilmStripModal({
     clearPendingEvTimers,
     flushPendingCommit,
     replaceLivePreviewUrl,
+    revokeAllPendingBlobs,
     setComparingAB,
   ]);
 
@@ -618,6 +638,11 @@ export function FilmStripModal({
         </div>
 
         <div className="l2-topbar-actions">
+          {isComparingAB && canCompareAB && (
+            <span className="l2-before-pill mono" data-testid="loupe-before-pill">
+              BEFORE
+            </span>
+          )}
           {activeFrame && !isUnexposed && isOnline && (
             <div ref={overflowWrapRef} className="overflow-menu-wrap">
               <button
@@ -739,6 +764,7 @@ export function FilmStripModal({
                     }}
                     onSelectSlot={handleSelectSlot}
                     onDecoded={handleDecoded}
+                    onLivePreviewSettled={handleLivePreviewSettled}
                   />
                 ) : null}
               </div>
@@ -792,12 +818,7 @@ export function FilmStripModal({
           isUnexposed={isUnexposed}
           rawPurged={rawPurged}
           draft={draft}
-          isComparingAB={isComparingAB}
-          canCompareAB={canCompareAB}
-          isRenderingLive={isRenderingLive}
-          canInspectActiveFrame={canInspectActiveFrame}
-          canPrintFrame={Boolean(onPrintFrame)}
-          isSinglePrinting={isSinglePrinting}
+          isOnline={isOnline}
           immichLink={immichLink}
           onResetEv={() => {
             if (activeFrame && Math.abs(draft.exposure_ev) >= 0.05) {
@@ -812,13 +833,6 @@ export function FilmStripModal({
             playMechanicalSound("switch");
             void onToggleSelection(frame);
           }}
-          onOpenInspect={openInspectLayer}
-          onPrintSingle={(frame) => {
-            if (isSinglePrinting || !onPrintFrame) return;
-            flushPendingCommit();
-            setIsSinglePrinting(true);
-            void onPrintFrame(frame).finally(() => setIsSinglePrinting(false));
-          }}
         />
       </div>
 
@@ -830,7 +844,6 @@ export function FilmStripModal({
           isOnline={isOnline}
           rawPurged={rawPurged}
           onSelectIndex={handleSelectInspectIndex}
-          onPrintFrame={onPrintFrame}
           onSetFrameImmichEdition={onSetFrameImmichEdition}
           onClose={() => setInspectOpen(false)}
         />

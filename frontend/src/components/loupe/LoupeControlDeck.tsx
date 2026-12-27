@@ -1,11 +1,10 @@
 import { DarkroomParams, FrameRecord, ImmichLinkResponse } from "../../types/api";
 import { playMechanicalSound } from "../../utils/mechanicalAudio";
 import { KnurledEvWheel } from "../DarkroomControls";
-import { HoldToEnlargeButton } from "../HoldToEnlargeButton";
 import {
   IconCrayonSlash,
-  IconImmichJump,
-  IconZoomInspect,
+  IconExposureRating,
+  IconImmichAlbum,
 } from "../icons/EtchedIcons";
 import { StripSlot } from "./loupeStripGeometry";
 
@@ -15,26 +14,20 @@ interface LoupeControlDeckProps {
   isUnexposed: boolean;
   rawPurged: boolean;
   draft: DarkroomParams;
-  isComparingAB: boolean;
-  canCompareAB: boolean;
-  isRenderingLive: boolean;
-  canInspectActiveFrame: boolean;
-  canPrintFrame: boolean;
-  isSinglePrinting: boolean;
+  isOnline: boolean;
   immichLink: ImmichLinkResponse | null;
   onResetEv: () => void;
   onChangeDraftEv: (ev: number) => void;
   onToggleCull: (frame: FrameRecord) => void;
-  onOpenInspect: () => void;
-  onPrintSingle: (frame: FrameRecord) => void;
 }
 
 /**
- * Stateless Local-Compute 4× Loupe Control Deck (ADR-051):
- * - Historical `PROOF` and `EV BRK` buttons are retired; turning `KnurledEvWheel`
- *   triggers instant local `negs-wasm` preview and streams the 1200px JPEG on settle.
- * - Full-width EV wheel leaves room for future optical filters (e.g. Black Pro-Mist).
- * - `1:1 INSPECT` is always reachable for local bordered share exports (FULL/PAPER/35MM).
+ * Unified Anodized Black-Aluminum 4× Loupe Control Deck (ADR-052):
+ * - Matches `FilmStockDrawer` (RE-ROLL) bottom control deck benchmark 1:1.
+ * - Eliminates duplicate EV text readout; the wide knurled wheel is the sole EV indicator.
+ * - Removes `1:1 INSPECT` (double-tap / pinch-out opens 1:1 Inspect) and removes `ENLARGE 24M`
+ *   (PrintFile bottom-right dock is the sole 24MP enlargement trigger).
+ * - Fixed 50/50 blind-tap action row: `CULL` | permanent `IMMICH` (lit when synced & online, dim otherwise).
  */
 export function LoupeControlDeck({
   activeFrame,
@@ -42,215 +35,105 @@ export function LoupeControlDeck({
   isUnexposed,
   rawPurged,
   draft,
-  isComparingAB,
-  canCompareAB,
-  isRenderingLive,
-  canInspectActiveFrame,
-  canPrintFrame,
-  isSinglePrinting,
+  isOnline,
   immichLink,
   onResetEv,
   onChangeDraftEv,
   onToggleCull,
-  onOpenInspect,
-  onPrintSingle,
 }: LoupeControlDeckProps) {
   if (!activeFrame) {
     if (!activeSlot) return null;
     return (
-      <>
-        <div className="strip-external-exif mono">
-          <span className="l2-ev-zero">CUT SLOT</span>
+      <div className="l2-anodized-deck" aria-label="Cut Slot">
+        <div className="l2-action-grid-2">
+          <button type="button" className="btn l2-deck-btn mono" disabled>
+            <span>CUT SLOT</span>
+          </button>
+          <button
+            type="button"
+            className="btn l2-deck-btn l2-immich-btn is-dim mono"
+            disabled
+            aria-disabled="true"
+          >
+            <IconImmichAlbum size={16} />
+            <span>IMMICH</span>
+          </button>
         </div>
-        <div style={{ height: 48 }} aria-hidden="true" />
-      </>
+      </div>
     );
   }
 
-  const showFullDeck = !isUnexposed && !rawPurged;
-  const savedEv = activeFrame.params.exposure_ev;
-  const savedEvLabel =
-    Math.abs(savedEv) < 0.05 ? "0.0" : savedEv > 0 ? `+${savedEv.toFixed(1)}` : savedEv.toFixed(1);
-  const draftEvLabel =
-    Math.abs(draft.exposure_ev) < 0.05
-      ? "0.0"
-      : draft.exposure_ev > 0
-        ? `+${draft.exposure_ev.toFixed(1)}`
-        : draft.exposure_ev.toFixed(1);
-  const isEvDirty = Math.abs(draft.exposure_ev - savedEv) >= 0.05;
+  const showEvDial = !isUnexposed && !rawPurged;
+  const isEvNonZero = Math.abs(draft.exposure_ev) >= 0.05;
   const isCulled = !activeFrame.selected_for_print;
-  const isPrintReady = activeFrame.status === "print_ready" && !activeFrame.print_dirty;
-  const isDirty = Boolean(activeFrame.print_dirty || activeFrame.status === "print_dirty");
-  const isPrintQueued = activeFrame.status === "print_queued";
+  const hasPrintMaster = Boolean(activeFrame.print_url);
   const immichUrl = immichLink?.asset_url || immichLink?.album_url || null;
+  const canOpenImmich = Boolean(hasPrintMaster && immichUrl && isOnline);
 
   return (
-    <>
-      <div className="strip-external-exif mono">
-        {isComparingAB && canCompareAB ? (
-          <span className="l2-before-pill" data-testid="loupe-before-pill">
-            BEFORE · ORIG (0.0 EV)
-          </span>
-        ) : isRenderingLive ? (
-          <span className="l2-adj-badge is-draft" data-testid="loupe-live-render-pill">
-            {draftEvLabel} EV · LIVE
-          </span>
-        ) : isEvDirty ? (
-          <span className="l2-adj-badge is-draft" data-testid="loupe-ev-delta">
-            {savedEvLabel} → {draftEvLabel} EV
-          </span>
-        ) : Math.abs(savedEv) >= 0.05 ? (
-          <>
-            <span className="l2-adj-badge" data-testid="loupe-adj-badge">
-              {savedEvLabel} EV
-            </span>
-            {canCompareAB && (
-              <>
-                <span>·</span>
-                <span className="l2-ab-hint">HOLD A/B</span>
-              </>
-            )}
-          </>
-        ) : (
-          <span className="l2-ev-zero">0.0 EV</span>
-        )}
-      </div>
-
-      {showFullDeck ? (
-        <div className="l2-embedded-deck" aria-label="Darkroom Frame Controls">
-          <div className="l2-deck-row l2-deck-row-wide">
-            <button
-              type="button"
-              className={`l2-deck-ev-readout mono ${
-                Math.abs(draft.exposure_ev) >= 0.05 ? "is-nonzero" : ""
-              }`}
-              aria-label="Reset EV to 0"
-              title="Double-tap wheel or tap to zero EV"
-              onClick={onResetEv}
-            >
-              <span className="l2-deck-ev-tag">EV</span>
-              <span className="l2-deck-ev-val">{draftEvLabel}</span>
-            </button>
-
-            <KnurledEvWheel
-              value={draft.exposure_ev}
-              disabled={rawPurged}
-              onChange={onChangeDraftEv}
-            />
-          </div>
-
-          <div className="l2-deck-actions">
-            <button
-              type="button"
-              className={`btn strip-crayon-btn mono ${isCulled ? "is-culled" : ""}`}
-              aria-label={isCulled ? "Restore Frame" : "Cull Frame"}
-              aria-pressed={isCulled}
-              onClick={() => onToggleCull(activeFrame)}
-            >
-              <IconCrayonSlash size={16} />
-              <span>{isCulled ? "CULLED" : "CULL"}</span>
-            </button>
-
-            {isPrintReady ? (
-              <div className="l2-deck-inspect-group">
-                <button
-                  type="button"
-                  className="btn btn-primary l2-deck-inspect-btn mono"
-                  data-testid="loupe-inspect-24m-btn"
-                  onClick={onOpenInspect}
-                >
-                  <IconZoomInspect size={15} />
-                  <span>1:1 INSPECT</span>
-                </button>
-                {immichUrl && (
-                  <a
-                    href={immichUrl}
-                    className="btn l2-deck-immich-btn mono"
-                    data-testid="loupe-immich-link"
-                    aria-label={
-                      immichLink?.asset_url ? "Open asset in Immich" : "Open album in Immich"
-                    }
-                    onClick={() => playMechanicalSound("detent")}
-                  >
-                    <IconImmichJump size={15} />
-                  </a>
-                )}
-              </div>
-            ) : !isPrintQueued && canPrintFrame ? (
-              <div className="l2-deck-inspect-group">
-                <button
-                  type="button"
-                  className="btn l2-deck-icon-inspect-btn mono"
-                  data-testid="loupe-inspect-24m-btn"
-                  aria-label="Inspect & Export"
-                  title="1:1 INSPECT / EXPORT"
-                  disabled={!canInspectActiveFrame}
-                  onClick={onOpenInspect}
-                >
-                  <IconZoomInspect size={15} />
-                </button>
-                <HoldToEnlargeButton
-                  count={1}
-                  label={isSinglePrinting ? "QUEUEING..." : isDirty ? "RE-ENLARGE" : "ENLARGE 24M"}
-                  className="l2-deck-enlarge-btn"
-                  disabled={isSinglePrinting}
-                  onTrigger={() => onPrintSingle(activeFrame)}
-                />
-              </div>
-            ) : (
-              <button
-                type="button"
-                className="btn l2-deck-inspect-btn mono"
-                data-testid="loupe-inspect-24m-btn"
-                disabled={!canInspectActiveFrame}
-                onClick={onOpenInspect}
-              >
-                <IconZoomInspect size={15} />
-                <span>1:1</span>
-              </button>
-            )}
-          </div>
-        </div>
-      ) : (
-        <div className="strip-external-actions-minimal">
+    <div className="l2-anodized-deck" aria-label="Darkroom Frame Controls">
+      {showEvDial && (
+        <div className="l2-dial-row">
           <button
             type="button"
-            className={`btn strip-crayon-btn mono ${isCulled ? "is-culled" : ""}`}
-            aria-label={isCulled ? "Restore Frame" : "Cull Frame"}
-            aria-pressed={isCulled}
-            onClick={() => onToggleCull(activeFrame)}
+            className={`l2-ev-reset-badge ${isEvNonZero ? "is-active" : ""}`}
+            data-testid="loupe-ev-reset-btn"
+            aria-label="Reset exposure to 0 EV"
+            title="Reset EV to 0"
+            disabled={!isEvNonZero}
+            onClick={onResetEv}
           >
-            <IconCrayonSlash size={16} />
-            <span>{isCulled ? "CULLED" : "CULL"}</span>
+            <IconExposureRating size={16} />
           </button>
-          {rawPurged && (activeFrame.print_url || activeFrame.contact_url) && (
-            <>
-              <button
-                type="button"
-                className="btn btn-primary l2-deck-inspect-btn mono"
-                data-testid="loupe-inspect-24m-btn"
-                onClick={onOpenInspect}
-              >
-                <IconZoomInspect size={15} />
-                <span>1:1 INSPECT</span>
-              </button>
-              {immichUrl && (
-                <a
-                  href={immichUrl}
-                  className="btn l2-deck-immich-btn mono"
-                  data-testid="loupe-immich-link"
-                  aria-label={
-                    immichLink?.asset_url ? "Open asset in Immich" : "Open album in Immich"
-                  }
-                  onClick={() => playMechanicalSound("detent")}
-                >
-                  <IconImmichJump size={15} />
-                </a>
-              )}
-            </>
-          )}
+
+          <KnurledEvWheel
+            value={draft.exposure_ev}
+            disabled={rawPurged}
+            onChange={onChangeDraftEv}
+          />
         </div>
       )}
-    </>
+
+      <div className="l2-action-grid-2">
+        <button
+          type="button"
+          className={`btn l2-deck-btn strip-crayon-btn mono ${isCulled ? "is-culled" : ""}`}
+          aria-label={isCulled ? "Keep Frame" : "Cull Frame"}
+          aria-pressed={isCulled}
+          onClick={() => onToggleCull(activeFrame)}
+        >
+          <IconCrayonSlash size={15} />
+          <span>{isCulled ? "KEEP" : "CULL"}</span>
+        </button>
+
+        {canOpenImmich && immichUrl ? (
+          <a
+            href={immichUrl}
+            className="btn l2-deck-btn l2-immich-btn is-lit mono"
+            data-testid="loupe-immich-link"
+            aria-label={
+              immichLink?.asset_url ? "Open asset in Immich" : "Open album in Immich"
+            }
+            onClick={() => playMechanicalSound("detent")}
+          >
+            <span className="l2-immich-pilot" aria-hidden="true" />
+            <IconImmichAlbum size={16} />
+            <span>IMMICH</span>
+          </a>
+        ) : (
+          <button
+            type="button"
+            className="btn l2-deck-btn l2-immich-btn is-dim mono"
+            data-testid="loupe-immich-btn-disabled"
+            aria-label="Immich unavailable until printed"
+            aria-disabled="true"
+            disabled
+          >
+            <IconImmichAlbum size={16} />
+            <span>IMMICH</span>
+          </button>
+        )}
+      </div>
+    </div>
   );
 }

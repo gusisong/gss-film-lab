@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CreateRollInput, DevelopRollOptions, filmLabApi } from "./api/client";
 import { CanisterPeelModal, CanisterPeelModalState } from "./components/CanisterPeelModal";
+import { DevelopingTankOverlay, RollComputeProgressState } from "./components/DevelopingTankOverlay";
 import { DryCabinetDoorOverlay } from "./components/DryCabinetDoorOverlay";
 import { ModalStatusDrawer } from "./components/ModalStatusDrawer";
 import { LabStatusTab } from "./pages/LabStatusPage";
@@ -39,6 +40,7 @@ import {
   StockId,
   StorageStatusResponse,
   SyncFrameProofItem,
+  getStockMeta,
   normalizeDarkroomParams,
 } from "./types/api";
 import { playMechanicalSound } from "./utils/mechanicalAudio";
@@ -56,12 +58,29 @@ import {
 
 const ROLL_RECIPE_BATCH_SIZE = 4;
 
-interface ActiveRollComputeProgress {
-  rollId: string;
-  done: number;
-  total: number;
-  label: string;
-  phase: "preparing" | "rendering" | "syncing";
+function formatRecipeLine(
+  stock: StockId,
+  rating: ExposureRating,
+  process: ProcessMode
+): string {
+  const meta = getStockMeta(stock);
+  const eiLabel =
+    rating === "box"
+      ? "BOX"
+      : rating === "over_2_3"
+        ? "+⅔ EI"
+        : rating === "over_1"
+          ? "+1 EI"
+          : String(rating).toUpperCase();
+  const procLabel =
+    process === "normal"
+      ? "STD"
+      : process === "push_1"
+        ? "PUSH+1"
+        : process === "push_2"
+          ? "PUSH+2"
+          : String(process).toUpperCase();
+  return `${meta.shortName.toUpperCase()} · ${meta.processLabel} · ${eiLabel} · ${procLabel}`;
 }
 
 function rollHasInFlightTasks(roll: RollDetail | null): boolean {
@@ -101,7 +120,7 @@ export function App() {
   const [seenTasks, setSeenTasks] = useState<SeenTasksMap>(() => loadSeenTasks());
   const [loading, setLoading] = useState(true);
   const [deepLinkIntent, setDeepLinkIntent] = useState<ParsedDeepLink | null>(null);
-  const [computeProgress, setComputeProgress] = useState<ActiveRollComputeProgress | null>(null);
+  const [computeProgress, setComputeProgress] = useState<RollComputeProgressState | null>(null);
 
   const pendingDeepLinkRef = useRef<ParsedDeepLink | null>(null);
   const handledNavIdsRef = useRef<Set<string>>(new Set());
@@ -608,6 +627,8 @@ export function App() {
     async (
       rollId: string,
       label: string,
+      recipeLine: string,
+      startedAt: number,
       onProgress?: (done: number, total: number) => void
     ) => {
       let manifest = await filmLabApi.getRollOfflineManifest(rollId);
@@ -623,6 +644,8 @@ export function App() {
         total: manifest.total_frames,
         label,
         phase: "preparing",
+        recipeLine,
+        startedAt,
       });
       onProgress?.(ready, manifest.total_frames);
 
@@ -636,6 +659,8 @@ export function App() {
           total: manifest.total_frames,
           label,
           phase: "preparing",
+          recipeLine,
+          startedAt,
         });
         onProgress?.(ready, manifest.total_frames);
         if (manifest.has_linear_proxies) break;
@@ -677,7 +702,6 @@ export function App() {
       },
       onProgress?: (done: number, total: number) => void
     ) => {
-      const epoch = navigationEpochRef.current;
       const detail = await filmLabApi.getRoll(rollId);
       if (detail.raw_purged) throw new Error("RAW PURGED · ARCHIVE READ-ONLY");
 
@@ -686,12 +710,6 @@ export function App() {
 
       const engineManifest = await localDarkroomEngine.checkEnginePack();
       if (!engineManifest) throw new Error("LOCAL ENGINE UNAVAILABLE");
-
-      const manifest = await ensureRollProxiesReady(rollId, detail.title, onProgress);
-      const proxyUrlByFrameId = new Map<string, string>();
-      for (const pf of manifest.frames) {
-        if (pf.linear_proxy_url) proxyUrlByFrameId.set(pf.frame_id, pf.linear_proxy_url);
-      }
 
       const normBase = normalizeDarkroomParams({
         stock: opts.stock,
@@ -702,25 +720,42 @@ export function App() {
         auto_exposure: opts.auto_exposure,
       });
 
-      const updatedFrames: FrameRecord[] = [...targetFrames];
-      const tempBlobUrls: string[] = [];
+      const startedAt = performance.now();
+      const recipeLine = formatRecipeLine(
+        normBase.stock,
+        normBase.exposure_rating,
+        normBase.process_mode
+      );
+
+      setComputeProgress({
+        rollId,
+        done: 0,
+        total: targetFrames.length,
+        label: detail.title,
+        phase: "preparing",
+        recipeLine,
+        startedAt,
+      });
+
+      const manifest = await ensureRollProxiesReady(
+        rollId,
+        detail.title,
+        recipeLine,
+        startedAt,
+        onProgress
+      );
+      const proxyUrlByFrameId = new Map<string, string>();
+      for (const pf of manifest.frames) {
+        if (pf.linear_proxy_url) proxyUrlByFrameId.set(pf.frame_id, pf.linear_proxy_url);
+      }
+
       let pendingProofs: SyncFrameProofItem[] = [];
       let recipeSent = false;
       let renderedCount = 0;
+      const uploadRef: { current: Promise<void> | null } = { current: null };
+      let uploadError: unknown = null;
 
-      const flushChunk = async () => {
-        if (pendingProofs.length === 0 && recipeSent) return;
-        const proofsToSend = pendingProofs;
-        pendingProofs = [];
-        const includeRecipe = !recipeSent;
-        recipeSent = true;
-        setComputeProgress({
-          rollId,
-          done: renderedCount,
-          total: targetFrames.length,
-          label: detail.title,
-          phase: "syncing",
-        });
+      const sendChunk = async (proofsToSend: SyncFrameProofItem[], includeRecipe: boolean) => {
         const resp = await filmLabApi.syncOfflineBatch({
           roll_renames: [],
           roll_recipes: includeRecipe
@@ -743,8 +778,41 @@ export function App() {
         }
       };
 
+      const scheduleChunkUpload = async (forceSyncPhase: boolean) => {
+        if (pendingProofs.length === 0 && recipeSent) return;
+        if (uploadRef.current) {
+          await uploadRef.current;
+          if (uploadError) throw uploadError;
+        }
+        const proofsToSend = pendingProofs;
+        pendingProofs = [];
+        const includeRecipe = !recipeSent;
+        recipeSent = true;
+        if (forceSyncPhase) {
+          setComputeProgress({
+            rollId,
+            done: renderedCount,
+            total: targetFrames.length,
+            label: detail.title,
+            phase: "syncing",
+            recipeLine,
+            startedAt,
+          });
+        }
+        const promise = sendChunk(proofsToSend, includeRecipe).catch((err) => {
+          uploadError = err;
+        });
+        uploadRef.current = promise;
+        if (forceSyncPhase) {
+          await promise;
+          uploadRef.current = null;
+          if (uploadError) throw uploadError;
+        }
+      };
+
       try {
         for (let i = 0; i < targetFrames.length; i += 1) {
+          if (uploadError) throw uploadError;
           const frame = targetFrames[i];
           const proxyUrl = proxyUrlByFrameId.get(frame.id) ?? frame.linear_proxy_url;
           const flpBuf = await fetchFrameLinearProxy(frame.id, proxyUrl);
@@ -758,27 +826,6 @@ export function App() {
             normBase,
             { maxDim: 1200, interactive: false, jpegQuality: 0.88 }
           );
-          const blobUrl = URL.createObjectURL(rendered.blob);
-          tempBlobUrls.push(blobUrl);
-
-          const updatedFrame: FrameRecord = {
-            ...frame,
-            params: normBase,
-            contact_url: blobUrl,
-            contact_thumb_url: blobUrl,
-            baseline_contact_url: null,
-            print_url: null,
-            print_dirty: false,
-            immich_paper_enabled: false,
-            immich_35mm_enabled: false,
-            render_generation: (frame.render_generation || 1) + 1,
-            status: "contact_ready",
-            last_compute_seconds: Number((rendered.elapsedMs / 1000).toFixed(3)),
-            last_error: null,
-          };
-          updatedFrames[i] = updatedFrame;
-          renderedCount += 1;
-
           const jpegB64 = await blobToBase64(rendered.blob);
           pendingProofs.push({
             frame_id: frame.id,
@@ -789,6 +836,7 @@ export function App() {
             reset_baseline: true,
           });
 
+          renderedCount += 1;
           onProgress?.(renderedCount, targetFrames.length);
           setComputeProgress({
             rollId,
@@ -796,48 +844,47 @@ export function App() {
             total: targetFrames.length,
             label: detail.title,
             phase: "rendering",
+            recipeLine,
+            startedAt,
           });
 
-          if (navigationEpochRef.current === epoch && activeRollIdRef.current === rollId) {
-            setActiveRoll((prev) => {
-              if (!prev || prev.id !== rollId) return prev;
-              return {
-                ...prev,
-                default_stock: normBase.stock,
-                stock_locked: true,
-                exposure_rating: normBase.exposure_rating,
-                process_mode: normBase.process_mode,
-                auto_exposure: normBase.auto_exposure,
-                latent_count: 0,
-                contact_ready_count: targetFrames.length,
-                print_ready_count: 0,
-                dirty_print_count: 0,
-                frames: [...updatedFrames],
-              };
-            });
-          }
-
+          // 1-in-flight pipelining: overlap network upload with the next 4 local WASM renders.
           if (pendingProofs.length >= ROLL_RECIPE_BATCH_SIZE) {
-            await flushChunk();
+            await scheduleChunkUpload(false);
           }
+        }
+
+        if (uploadRef.current) {
+          setComputeProgress({
+            rollId,
+            done: renderedCount,
+            total: targetFrames.length,
+            label: detail.title,
+            phase: "syncing",
+            recipeLine,
+            startedAt,
+          });
+          await uploadRef.current;
+          uploadRef.current = null;
+          if (uploadError) throw uploadError;
         }
 
         if (pendingProofs.length > 0 || !recipeSent) {
-          await flushChunk();
+          await scheduleChunkUpload(true);
         }
 
+        // Atomic reveal once mac-server returns finalized RollDetail with true server URLs.
         if (activeRollIdRef.current === rollId) {
           await refreshActiveRoll(rollId);
         } else {
           await refreshGlobals();
         }
+        playMechanicalSound("timer_bell");
       } finally {
+        if (uploadRef.current) {
+          await uploadRef.current.catch(() => undefined);
+        }
         setComputeProgress(null);
-        window.setTimeout(() => {
-          for (const url of tempBlobUrls) {
-            URL.revokeObjectURL(url);
-          }
-        }, 400);
       }
     },
     [ensureRollProxiesReady, refreshActiveRoll, refreshGlobals]
@@ -985,54 +1032,27 @@ export function App() {
       interactive: false,
       jpegQuality: 0.88,
     });
-    const tempBlobUrl = URL.createObjectURL(rendered.blob);
-    const preservedBaseline = frame.baseline_contact_url ?? frame.contact_url ?? null;
-    const optimistic: FrameRecord = {
-      ...frame,
-      params,
-      contact_url: tempBlobUrl,
-      contact_thumb_url: tempBlobUrl,
-      baseline_contact_url: preservedBaseline,
-      render_generation: (frame.render_generation || 1) + 1,
-      print_dirty: Boolean(frame.print_url),
-      status: frame.print_url ? "print_dirty" : "contact_ready",
-      last_compute_seconds: Number((rendered.elapsedMs / 1000).toFixed(3)),
-      last_error: null,
-    };
-
-    if (navigationEpochRef.current === epoch && activeRollIdRef.current === targetId) {
-      setActiveRoll((prev) => {
-        if (!prev || prev.id !== targetId) return prev;
-        const frames = prev.frames.map((f) => (f.id === optimistic.id ? optimistic : f));
-        return { ...prev, frames };
-      });
+    const jpegB64 = await blobToBase64(rendered.blob);
+    const resp = await filmLabApi.syncOfflineBatch({
+      roll_renames: [],
+      roll_recipes: [],
+      frame_selections: [],
+      frame_proofs: [
+        {
+          frame_id: frame.id,
+          params,
+          contact_jpeg_base64: jpegB64,
+          engine_commit: engineManifest.negs_commit,
+          calibration_version: rendered.calibrationVersion,
+          reset_baseline: false,
+        },
+      ],
+      queue_24mp_frame_ids: [],
+    });
+    if (resp.errors.length > 0) {
+      throw new Error(resp.errors[0]);
     }
-
-    try {
-      const jpegB64 = await blobToBase64(rendered.blob);
-      const resp = await filmLabApi.syncOfflineBatch({
-        roll_renames: [],
-        roll_recipes: [],
-        frame_selections: [],
-        frame_proofs: [
-          {
-            frame_id: frame.id,
-            params,
-            contact_jpeg_base64: jpegB64,
-            engine_commit: engineManifest.negs_commit,
-            calibration_version: rendered.calibrationVersion,
-            reset_baseline: false,
-          },
-        ],
-        queue_24mp_frame_ids: [],
-      });
-      if (resp.errors.length > 0) {
-        throw new Error(resp.errors[0]);
-      }
-      await refreshActiveRoll(targetId);
-    } finally {
-      window.setTimeout(() => URL.revokeObjectURL(tempBlobUrl), 300);
-    }
+    await refreshActiveRoll(targetId);
   };
 
   const handleApplyRollStock = async (
@@ -1071,20 +1091,6 @@ export function App() {
     const updated = await filmLabApi.printRoll(targetId);
     if (navigationEpochRef.current === epoch && activeRollIdRef.current === targetId) {
       setActiveRoll(updated);
-    }
-    await refreshGlobals();
-  };
-
-  const handlePrintFrame = async (frame: FrameRecord) => {
-    const targetId = activeRoll?.id ?? null;
-    const epoch = navigationEpochRef.current;
-    const updated = await filmLabApi.printFrame(frame.id);
-    if (navigationEpochRef.current === epoch && activeRollIdRef.current === targetId) {
-      setActiveRoll((prev) => {
-        if (!prev || prev.id !== targetId) return prev;
-        const frames = prev.frames.map((f) => (f.id === updated.id ? updated : f));
-        return { ...prev, frames };
-      });
     }
     await refreshGlobals();
   };
@@ -1230,7 +1236,6 @@ export function App() {
             onCommitLocalParams={handleCommitLocalParams}
             onApplyRollStock={handleApplyRollStock}
             onPrintRoll={handlePrintRoll}
-            onPrintFrame={handlePrintFrame}
             onSetFrameImmichEdition={handleSetFrameImmichEdition}
             onDeleteRollRaw={handleDeleteRollRaw}
             onOpenPeelRoll={() => setPeelModalState({ mode: "roll", roll: activeRoll })}
@@ -1326,6 +1331,10 @@ export function App() {
           onVerifyPin={handleVerifyPin}
           onDoorOpened={() => setDoorOpen(true)}
         />
+      )}
+
+      {computeProgress && computeProgress.total > 0 && (
+        <DevelopingTankOverlay progress={computeProgress} />
       )}
 
       <ModalStatusDrawer

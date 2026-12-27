@@ -441,67 +441,70 @@ export function PrintFileSleeveView({
         </div>
       </div>
 
-      {/* Explicit Bottom Action Dock (Never auto-renders paid 24MP) */}
+      {/* Explicit Bottom Action Dock (sole 24MP ENLARGE entry, unified anodized deck) */}
       {showDock && (
         <div className="ws-bottom-dock">
-          {roll.total_frames > 0 && (!roll.raw_purged || hasAiRecommendation) && (
-            <button
-              type="button"
-              className="btn btn-primary printer-note-trigger-btn mono"
-              disabled={!!busyLabel}
-              onClick={() => {
-                playMechanicalSound("detent");
-                blurActiveElement();
-                onOpenPrinterNote();
-              }}
-            >
-              <IconPrinterNote size={16} />
-              <span>PRINTER&apos;S NOTE</span>
-              {printerNoteLamp && (
-                <span
-                  className={`btn-pilot-lamp pilot-lamp is-${printerNoteLamp}`}
-                  data-testid="printer-note-lamp"
-                  aria-hidden="true"
-                />
-              )}
-            </button>
-          )}
+          <div className="ws-bottom-dock-inner">
+            {roll.total_frames > 0 && (!roll.raw_purged || hasAiRecommendation) && (
+              <button
+                type="button"
+                className="btn btn-primary ws-dock-btn printer-note-trigger-btn mono"
+                disabled={!!busyLabel}
+                onClick={() => {
+                  playMechanicalSound("detent");
+                  blurActiveElement();
+                  onOpenPrinterNote();
+                }}
+              >
+                <IconPrinterNote size={16} />
+                <span>PRINTER&apos;S NOTE</span>
+                {printerNoteLamp && (
+                  <span
+                    className={`btn-pilot-lamp pilot-lamp is-${printerNoteLamp}`}
+                    data-testid="printer-note-lamp"
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
+            )}
 
-          {!roll.raw_purged && isUnexposed && roll.latent_count > 0 && (
-            <button
-              type="button"
-              className="btn btn-primary dock-dev-btn mono"
-              disabled={!!busyLabel}
-              onClick={() => {
-                playMechanicalSound("switch");
-                blurActiveElement();
-                onOpenDevStockDrawer();
-              }}
-            >
-              <IconDevTank size={16} />
-              <span>DEV · {roll.latent_count}</span>
-            </button>
-          )}
+            {!roll.raw_purged && isUnexposed && roll.latent_count > 0 && (
+              <button
+                type="button"
+                className="btn btn-primary ws-dock-btn dock-dev-btn mono"
+                disabled={!!busyLabel}
+                onClick={() => {
+                  playMechanicalSound("switch");
+                  blurActiveElement();
+                  onOpenDevStockDrawer();
+                }}
+              >
+                <IconDevTank size={16} />
+                <span>DEV · {roll.latent_count}</span>
+              </button>
+            )}
 
-          {!roll.raw_purged && !isUnexposed && roll.latent_count > 0 && (
-            <button
-              type="button"
-              className="btn btn-primary mono"
-              disabled={!!busyLabel}
-              onClick={onDevPlusN}
-            >
-              <IconDevTank size={16} />
-              <span>+{roll.latent_count}</span>
-            </button>
-          )}
+            {!roll.raw_purged && !isUnexposed && roll.latent_count > 0 && (
+              <button
+                type="button"
+                className="btn btn-primary ws-dock-btn mono"
+                disabled={!!busyLabel}
+                onClick={onDevPlusN}
+              >
+                <IconDevTank size={16} />
+                <span>+{roll.latent_count}</span>
+              </button>
+            )}
 
-          {!roll.raw_purged && !isUnexposed && selectedPendingPrintCount > 0 && (
-            <HoldToEnlargeButton
-              count={selectedPendingPrintCount}
-              disabled={!!busyLabel}
-              onTrigger={onPrintRoll}
-            />
-          )}
+            {!roll.raw_purged && !isUnexposed && selectedPendingPrintCount > 0 && (
+              <HoldToEnlargeButton
+                count={selectedPendingPrintCount}
+                className="ws-dock-btn"
+                disabled={!!busyLabel}
+                onTrigger={onPrintRoll}
+              />
+            )}
+          </div>
         </div>
       )}
     </>

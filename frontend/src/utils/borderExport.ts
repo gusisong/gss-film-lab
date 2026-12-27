@@ -27,7 +27,10 @@ const REBATE_FONT_URLS = [
 export const PAPER_BG_HEX = "#F6F4EE";
 export const PAPER_HAIRLINE_HEX = "#E2DED5";
 export const FILM_BASE_FALLBACK_HEX = "#0A0A0A";
-export const DEFAULT_SHARE_MAX_LONG_EDGE = 3000;
+// Safari WebKit canvas safe physical ceiling (< 16.7 MP hard wall, <= 4096 edge)
+export const SAFARI_SAFE_MAX_CANVAS_EDGE = 4096;
+export const SAFARI_SAFE_MAX_CANVAS_AREA = 14_800_000;
+export const DEFAULT_SHARE_MAX_LONG_EDGE = SAFARI_SAFE_MAX_CANVAS_EDGE;
 
 export interface ShareExportResult {
   blob: Blob;
@@ -168,6 +171,10 @@ async function getInlineRebateFontStyle(): Promise<string> {
   return "";
 }
 
+export async function warmRebateFonts(): Promise<void> {
+  await getInlineRebateFontStyle();
+}
+
 function sanitizeToken(raw: string | null | undefined, fallback: string): string {
   const clean = (raw ?? "").trim().replace(/[^A-Za-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "");
   return clean || fallback;
@@ -305,165 +312,251 @@ function drawFitted(
   ctx.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
 }
 
+function computeBorderedInnerSize(
+  srcW: number,
+  srcH: number,
+  borderMode: BorderMode,
+  maxEdge: number,
+  maxArea: number
+): { w: number; h: number } {
+  const isPortrait = srcH > srcW;
+  let widthFactor = 1;
+  let heightFactor = 1;
+
+  if (borderMode === "paper") {
+    // marginSide = 0.06 * shortSide, marginTop = 0.06 * shortSide, marginBottom = 0.08 * shortSide
+    const shortRatioW = Math.min(srcW, srcH) / srcW;
+    const shortRatioH = Math.min(srcW, srcH) / srcH;
+    widthFactor = 1 + 0.12 * shortRatioW;
+    heightFactor = 1 + 0.14 * shortRatioH;
+  } else if (borderMode === "35mm") {
+    const {
+      slot_width_mm: slotW,
+      strip_height_mm: stripH,
+      gate_w_mm: gw,
+      gate_h_mm: gh,
+    } = REBATE_GEOMETRY;
+    if (!isPortrait) {
+      widthFactor = slotW / gw;
+      heightFactor = stripH / gh;
+    } else {
+      widthFactor = stripH / gh;
+      heightFactor = slotW / gw;
+    }
+  }
+
+  const outW = srcW * widthFactor;
+  const outH = srcH * heightFactor;
+  const edgeScale = maxEdge / Math.max(outW, outH);
+  const areaScale = Math.sqrt(maxArea / Math.max(1, outW * outH));
+  const scale = Math.min(1, edgeScale, areaScale);
+
+  return {
+    w: Math.max(1, Math.round(srcW * scale)),
+    h: Math.max(1, Math.round(srcH * scale)),
+  };
+}
+
 export async function compositeFrameForShare(options: {
   imageUrl?: string;
   imageUrls?: Array<string | null | undefined>;
+  sourceImg?: HTMLImageElement | null;
   borderMode: BorderMode;
   frame: FrameRecord;
   overlaySvgEl?: SVGSVGElement | null;
   maxLongEdge?: number;
+  maxArea?: number;
   quality?: number;
 }): Promise<ShareExportResult> {
   const t0 = performance.now();
-  const maxLongEdge = options.maxLongEdge ?? DEFAULT_SHARE_MAX_LONG_EDGE;
+  const maxLongEdge = options.maxLongEdge ?? SAFARI_SAFE_MAX_CANVAS_EDGE;
+  const maxArea = options.maxArea ?? SAFARI_SAFE_MAX_CANVAS_AREA;
   const quality = options.quality ?? 0.94;
-  const candidates = options.imageUrls?.length
-    ? options.imageUrls
-    : options.imageUrl
-      ? [options.imageUrl]
-      : [];
-  const { img, usedIndex } = await loadImageElementWithFallback(candidates);
+
+  let img: HTMLImageElement;
+  let usedIndex = 0;
+  if (
+    options.sourceImg &&
+    options.sourceImg.complete &&
+    options.sourceImg.naturalWidth > 0
+  ) {
+    img = options.sourceImg;
+  } else {
+    const candidates = options.imageUrls?.length
+      ? options.imageUrls
+      : options.imageUrl
+        ? [options.imageUrl]
+        : [];
+    const loaded = await loadImageElementWithFallback(candidates);
+    img = loaded.img;
+    usedIndex = loaded.usedIndex;
+  }
 
   const srcW = Math.max(1, img.naturalWidth || options.frame.width || 1200);
   const srcH = Math.max(1, img.naturalHeight || options.frame.height || 800);
-  const scale = Math.min(1, maxLongEdge / Math.max(srcW, srcH));
-  const w = Math.max(1, Math.round(srcW * scale));
-  const h = Math.max(1, Math.round(srcH * scale));
-  const isPortrait = h > w;
+  const isPortrait = srcH > srcW;
 
-  const canvas = document.createElement("canvas");
-  let ctx: CanvasRenderingContext2D | null = null;
+  const renderAtScale = async (scaleFactor: number): Promise<{ blob: Blob; width: number; height: number }> => {
+    const { w, h } = computeBorderedInnerSize(
+      srcW,
+      srcH,
+      options.borderMode,
+      Math.max(640, Math.round(maxLongEdge * scaleFactor)),
+      Math.max(500_000, Math.round(maxArea * scaleFactor * scaleFactor))
+    );
 
-  if (options.borderMode === "none") {
-    canvas.width = w;
-    canvas.height = h;
-    ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error("2D canvas context unavailable.");
-    ctx.drawImage(img, 0, 0, w, h);
-  } else if (options.borderMode === "paper") {
-    const shortSide = Math.min(w, h);
-    const marginSide = Math.max(12, Math.round(shortSide * 0.06));
-    const marginTop = marginSide;
-    const marginBottom = Math.max(16, Math.round(shortSide * 0.08));
+    const canvas = document.createElement("canvas");
+    let ctx: CanvasRenderingContext2D | null = null;
 
-    canvas.width = w + marginSide * 2;
-    canvas.height = h + marginTop + marginBottom;
-    ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error("2D canvas context unavailable.");
+    if (options.borderMode === "none") {
+      canvas.width = w;
+      canvas.height = h;
+      ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("2D canvas context unavailable.");
+      ctx.drawImage(img, 0, 0, w, h);
+    } else if (options.borderMode === "paper") {
+      const shortSide = Math.min(w, h);
+      const marginSide = Math.max(12, Math.round(shortSide * 0.06));
+      const marginTop = marginSide;
+      const marginBottom = Math.max(16, Math.round(shortSide * 0.08));
 
-    ctx.fillStyle = PAPER_BG_HEX;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    ctx.strokeStyle = PAPER_HAIRLINE_HEX;
-    ctx.lineWidth = 1;
-    ctx.strokeRect(marginSide - 0.5, marginTop - 0.5, w + 1, h + 1);
-    ctx.drawImage(img, marginSide, marginTop, w, h);
-  } else {
-    const {
-      slot_width_mm: slotW,
-      strip_height_mm: stripH,
-      gate_x_mm: gx,
-      gate_y_mm: gy,
-      gate_w_mm: gw,
-      gate_h_mm: gh,
-    } = REBATE_GEOMETRY;
-
-    if (!isPortrait) {
-      const pxPerMm = w / gw;
-      const canvasW = Math.round(slotW * pxPerMm);
-      const canvasH = Math.round(stripH * pxPerMm);
-      canvas.width = canvasW;
-      canvas.height = canvasH;
+      canvas.width = w + marginSide * 2;
+      canvas.height = h + marginTop + marginBottom;
       ctx = canvas.getContext("2d");
       if (!ctx) throw new Error("2D canvas context unavailable.");
 
-      ctx.fillStyle = FILM_BASE_FALLBACK_HEX;
-      ctx.fillRect(0, 0, canvasW, canvasH);
+      ctx.fillStyle = PAPER_BG_HEX;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      drawFitted(
-        ctx,
-        img,
-        Math.round(gx * pxPerMm),
-        Math.round(gy * pxPerMm),
-        Math.round(gw * pxPerMm),
-        Math.round(gh * pxPerMm)
-      );
-
-      if (options.overlaySvgEl) {
-        try {
-          const overlayImg = await rasterizeSvgOverlay(options.overlaySvgEl, canvasW, canvasH);
-          ctx.drawImage(overlayImg, 0, 0, canvasW, canvasH);
-        } catch {
-          // Keep clean base frame if SVG overlay rasterization is blocked by browser.
-        }
-      }
+      ctx.strokeStyle = PAPER_HAIRLINE_HEX;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(marginSide - 0.5, marginTop - 0.5, w + 1, h + 1);
+      ctx.drawImage(img, marginSide, marginTop, w, h);
     } else {
-      const pxPerMm = h / gw;
-      const canvasW = Math.round(stripH * pxPerMm);
-      const canvasH = Math.round(slotW * pxPerMm);
-      const stripPxW = Math.round(slotW * pxPerMm);
-      const stripPxH = Math.round(stripH * pxPerMm);
-      canvas.width = canvasW;
-      canvas.height = canvasH;
-      ctx = canvas.getContext("2d");
-      if (!ctx) throw new Error("2D canvas context unavailable.");
+      const {
+        slot_width_mm: slotW,
+        strip_height_mm: stripH,
+        gate_x_mm: gx,
+        gate_y_mm: gy,
+        gate_w_mm: gw,
+        gate_h_mm: gh,
+      } = REBATE_GEOMETRY;
 
-      ctx.fillStyle = FILM_BASE_FALLBACK_HEX;
-      ctx.fillRect(0, 0, canvasW, canvasH);
+      if (!isPortrait) {
+        const pxPerMm = w / gw;
+        const canvasW = Math.round(slotW * pxPerMm);
+        const canvasH = Math.round(stripH * pxPerMm);
+        canvas.width = canvasW;
+        canvas.height = canvasH;
+        ctx = canvas.getContext("2d");
+        if (!ctx) throw new Error("2D canvas context unavailable.");
 
-      drawFitted(
-        ctx,
-        img,
-        Math.round(gy * pxPerMm),
-        Math.round(gx * pxPerMm),
-        Math.round(gh * pxPerMm),
-        Math.round(gw * pxPerMm)
-      );
+        ctx.fillStyle = FILM_BASE_FALLBACK_HEX;
+        ctx.fillRect(0, 0, canvasW, canvasH);
 
-      if (options.overlaySvgEl) {
-        try {
-          const overlayImg = await rasterizeSvgOverlay(options.overlaySvgEl, stripPxW, stripPxH);
-          ctx.save();
-          ctx.translate(canvasW / 2, canvasH / 2);
-          ctx.rotate(Math.PI / 2);
-          ctx.drawImage(overlayImg, -stripPxW / 2, -stripPxH / 2, stripPxW, stripPxH);
-          ctx.restore();
-        } catch {
-          // Keep clean base frame if SVG overlay rasterization is blocked.
+        drawFitted(
+          ctx,
+          img,
+          Math.round(gx * pxPerMm),
+          Math.round(gy * pxPerMm),
+          Math.round(gw * pxPerMm),
+          Math.round(gh * pxPerMm)
+        );
+
+        if (options.overlaySvgEl) {
+          try {
+            const overlayImg = await rasterizeSvgOverlay(options.overlaySvgEl, canvasW, canvasH);
+            ctx.drawImage(overlayImg, 0, 0, canvasW, canvasH);
+          } catch {
+            // Keep clean base frame if SVG overlay rasterization is blocked by browser.
+          }
+        }
+      } else {
+        const pxPerMm = h / gw;
+        const canvasW = Math.round(stripH * pxPerMm);
+        const canvasH = Math.round(slotW * pxPerMm);
+        const stripPxW = Math.round(slotW * pxPerMm);
+        const stripPxH = Math.round(stripH * pxPerMm);
+        canvas.width = canvasW;
+        canvas.height = canvasH;
+        ctx = canvas.getContext("2d");
+        if (!ctx) throw new Error("2D canvas context unavailable.");
+
+        ctx.fillStyle = FILM_BASE_FALLBACK_HEX;
+        ctx.fillRect(0, 0, canvasW, canvasH);
+
+        drawFitted(
+          ctx,
+          img,
+          Math.round(gy * pxPerMm),
+          Math.round(gx * pxPerMm),
+          Math.round(gh * pxPerMm),
+          Math.round(gw * pxPerMm)
+        );
+
+        if (options.overlaySvgEl) {
+          try {
+            const overlayImg = await rasterizeSvgOverlay(options.overlaySvgEl, stripPxW, stripPxH);
+            ctx.save();
+            ctx.translate(canvasW / 2, canvasH / 2);
+            // Match live CSS `rotate(-90deg)` and backend Pillow `ROTATE_90` (both 90° CCW).
+            ctx.rotate(-Math.PI / 2);
+            ctx.drawImage(overlayImg, -stripPxW / 2, -stripPxH / 2, stripPxW, stripPxH);
+            ctx.restore();
+          } catch {
+            // Keep clean base frame if SVG overlay rasterization is blocked.
+          }
         }
       }
     }
+
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(
+        (b) => (b && b.size > 0 ? resolve(b) : reject(new Error("Canvas JPEG encoding failed."))),
+        "image/jpeg",
+        quality
+      );
+    });
+    const outW = canvas.width;
+    const outH = canvas.height;
+    // Help WebKit reclaim backing store immediately.
+    canvas.width = 0;
+    canvas.height = 0;
+    return { blob, width: outW, height: outH };
+  };
+
+  let result: { blob: Blob; width: number; height: number };
+  try {
+    result = await renderAtScale(1);
+  } catch {
+    result = await renderAtScale(0.75);
   }
 
-  const blob = await new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob(
-      (b) => (b && b.size > 0 ? resolve(b) : reject(new Error("Canvas JPEG encoding failed."))),
-      "image/jpeg",
-      quality
-    );
-  });
-
   return {
-    blob,
+    blob: result.blob,
     filename: buildExportFilename(options.frame, options.borderMode),
-    width: canvas.width,
-    height: canvas.height,
+    width: result.width,
+    height: result.height,
     borderMode: options.borderMode,
     elapsedMs: performance.now() - t0,
     usedFallbackSource: usedIndex > 0,
   };
 }
 
-export async function shareOrDownloadBlob(
-  blob: Blob,
-  filename: string
-): Promise<"shared" | "downloaded" | "cancelled" | "needs_sheet"> {
+/**
+ * Invoke native iOS Share Sheet synchronously from a click handler (zero await before share)
+ * so WebKit keeps user-activation alive and shows "Save Image" directly without fallback modals.
+ */
+export async function shareFileSynchronously(
+  file: File
+): Promise<"shared" | "downloaded" | "cancelled" | "needs_tap"> {
   const ios = isIosDevice() || isStandalonePwa();
   if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
     try {
-      const file = new File([blob], filename, { type: "image/jpeg" });
-      if (typeof navigator.canShare !== "function" || navigator.canShare({ files: [file] })) {
-        await navigator.share({ files: [file], title: filename });
+      const canShare =
+        typeof navigator.canShare !== "function" || navigator.canShare({ files: [file] });
+      if (canShare) {
+        await navigator.share({ files: [file], title: file.name });
         return "shared";
       }
     } catch (err) {
@@ -471,23 +564,32 @@ export async function shareOrDownloadBlob(
         return "cancelled";
       }
       if (ios) {
-        return "needs_sheet";
+        return "needs_tap";
       }
     }
   }
 
   if (ios) {
-    return "needs_sheet";
+    return "needs_tap";
   }
 
-  const objUrl = URL.createObjectURL(blob);
+  const objUrl = URL.createObjectURL(file);
   const a = document.createElement("a");
   a.href = objUrl;
-  a.download = filename;
+  a.download = file.name;
   a.rel = "noopener";
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
   window.setTimeout(() => URL.revokeObjectURL(objUrl), 1500);
   return "downloaded";
+}
+
+export async function shareOrDownloadBlob(
+  blob: Blob,
+  filename: string
+): Promise<"shared" | "downloaded" | "cancelled" | "needs_sheet"> {
+  const file = new File([blob], filename, { type: "image/jpeg" });
+  const outcome = await shareFileSynchronously(file);
+  return outcome === "needs_tap" ? "needs_sheet" : outcome;
 }

@@ -304,7 +304,7 @@ export function VernierEvDial({
   );
 }
 
-const EV_WHEEL_STEP_PX = 40;
+const EV_WHEEL_STEP_PX = 48;
 const EV_WHEEL_BOUNDARY_LIMIT_PX = 24;
 const EV_WHEEL_BOUNDARY_DAMPING_K = 52;
 

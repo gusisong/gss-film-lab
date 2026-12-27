@@ -65,7 +65,6 @@ interface RollWorkspaceDrawersProps {
   onToggleSelection: (frame: FrameRecord) => Promise<void>;
   onLocalEvLivePreview?: (frame: FrameRecord, params: DarkroomParams) => Promise<string | null>;
   onCommitLocalParams: (frame: FrameRecord, params: DarkroomParams) => Promise<void>;
-  onPrintFrame: (frame: FrameRecord) => Promise<void>;
   onSetFrameImmichEdition: (
     frame: FrameRecord,
     edition: ImmichEditionKind,
@@ -128,7 +127,6 @@ export function RollWorkspaceDrawers({
   onToggleSelection,
   onLocalEvLivePreview,
   onCommitLocalParams,
-  onPrintFrame,
   onSetFrameImmichEdition,
   onDeleteFrame,
   showRenameModal,
@@ -207,7 +205,6 @@ export function RollWorkspaceDrawers({
           onToggleSelection={onToggleSelection}
           onLocalEvLivePreview={onLocalEvLivePreview}
           onCommitLocalParams={onCommitLocalParams}
-          onPrintFrame={onPrintFrame}
           onSetFrameImmichEdition={onSetFrameImmichEdition}
           onDeleteFrame={async (frame) => {
             await onDeleteFrame(frame);

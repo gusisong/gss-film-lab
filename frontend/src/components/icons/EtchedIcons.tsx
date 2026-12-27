@@ -98,16 +98,27 @@ export function IconBorder35mm({ size = 16, className, ...rest }: EtchedIconProp
   );
 }
 
-/** Tier 1: Outward aperture handoff icon (Open in Immich) */
-export function IconImmichJump({ size = 15, className, ...rest }: EtchedIconProps) {
+/** Tier 1: Authentic 5-blade rotational Immich vortex emblem (matches real Immich app logo) */
+const IMMICH_PETAL_ANGLES = [0, 72, 144, 216, 288] as const;
+
+export function IconImmichAlbum({ size = 16, className, ...rest }: EtchedIconProps) {
   return (
-    <svg {...baseProps(size, className, rest)}>
-      <path d="M10.25 3.25H14.75V7.75" />
-      <line x1="14.5" y1="3.5" x2="7.75" y2="10.25" />
-      <path d="M13 10.5V14.75H3.25V5H7.5" />
+    <svg
+      {...baseProps(size, className, rest)}
+      fill="currentColor"
+      stroke="none"
+    >
+      {IMMICH_PETAL_ANGLES.map((deg) => (
+        <g key={deg} transform={`rotate(${deg} 9 9)`}>
+          <path d="M 6.55 4.25 C 6.85 1.35, 11.45 1.35, 11.60 4.45 C 11.66 5.55, 11.20 6.55, 10.22 7.28 C 9.36 5.80, 7.95 4.80, 6.55 4.25 Z" />
+        </g>
+      ))}
     </svg>
   );
 }
+
+/** Alias kept for backward compatibility; renders the new 5-blade Immich vortex emblem. */
+export const IconImmichJump = IconImmichAlbum;
 
 /** Tier 1: 1:1 optical grain-focuser crosshair (Inspect 24MP) */
 export function IconZoomInspect({ size = 16, className, ...rest }: EtchedIconProps) {

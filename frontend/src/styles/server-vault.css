@@ -460,16 +460,16 @@
   color: var(--text-muted);
 }
 
-/* Sticky Footer */
+/* Sticky Footer (unified FilmStockDrawer anodized aluminum deck) */
 .vault-footer {
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 10px 14px calc(12px + var(--safe-bottom));
+  padding: 12px 14px calc(14px + var(--safe-bottom));
   border-top: 1px solid var(--border-medium);
-  background: var(--bg-elevated);
+  background: linear-gradient(180deg, #23201c 0%, #141210 100%);
 }
 
 .vault-footer-left {
@@ -496,7 +496,7 @@
   align-items: center;
   justify-content: center;
   gap: 7px;
-  height: 36px;
+  height: 40px;
   padding: 0 16px;
   border: 1px solid rgba(194, 166, 121, 0.52);
   border-radius: 6px;

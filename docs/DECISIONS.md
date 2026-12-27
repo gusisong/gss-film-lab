@@ -689,3 +689,24 @@
      - `PrintFileSleeveView` 所有缩略图统一 `loading="eager"` + `decoding="async"`，仅在 `isEmerging` 显影动画期间挂载 `sleeve-latent-underlay`（并发请求 `72 → 36`），并增加单格 `onError` 降级自愈（`contact_thumb → contact → latent_thumb`）；
      - 保留已退役的 `PROOF` / `BRK` / `TEST STRIP`、客户端 `PAPER`/`35MM` 导出（iOS 同步 `SHARE` 预览面板）及干燥箱长按菜单视口防遮挡钳位。
 * **影响**：从根源消除 iOS WebKit `Cache Storage` 全黑与并发卡死风险，显著降低 PWA 运行时内存峰值，并完整保留 iPhone 17 Pro 零冷启动、零 `$` 预览成本的本地暗房算力体验。
+
+---
+
+### ADR-052：统一阳极氧化铝控制台基准、盲操固定槽位、显影罐流水线、双缓冲零闪 EV 与 Safari Canvas 物理极限预合成导出
+* **日期**：2026-12-27
+* **状态**：Accepted（Active）
+* **背景**：iPhone 17 Pro 实机验收 `501660c` 暴露 7 项视觉/交互问题及 3 项控制台精细化诉求：PrintFile 未放大帧被人为压暗 18%、整卷 4 张微批逐帧闪烁、Loupe 实时 EV 切换闪回 `0.0 EV` 底图、EV 滚轮被误设 `:first-child` 规则挤压且文字重复、Loupe/Inspect 布局混乱且与 PrintFile 重复放置 `ENLARGE 24M`、`1:1 INSPECT` 与双击手势重叠、Immich 图标像分享箭头且会动态跳变破坏盲操、竖拍 35mm 边框左右齿孔互换、以及导出弹窗冗余。
+* **决策**：
+  1. **PrintFile 真实亮度统一**：移除 `is-contact-tier` (`0.82`) 与 `is-print-dirty` (`0.86`) 的压暗滤镜，全状态保持 `brightness(1)`，仅依赖白色/琥珀四角裁切准星区分放大状态。
+  2. **4 张微批后台流水线 + 拟物显影罐覆盖层（`DevelopingTankOverlay`）**：保持 4 帧微批上限（峰值 `< 6 MB`），引入 1-in-flight 并发上传流水线并取消逐帧临时 `blob:` 刷新；整卷 `DEV`/`RE-ROLL` 期间展示居中阳极氧化铝 Paterson 显影罐液面推进与计时器，结束后响铃一次性原子显影揭幕。
+  3. **Loupe 零闪烁双缓冲 EV 预览（`DoubleBufferedFrameImage`）**：新预览 `blob:` 或提交后的服务端 `contact_url` 先离屏 `img.decode()`，再以 `140ms` 纯 GPU 透明度叠化替换稳态图，禁止将旧图置 `opacity: 0`；提交期间保持当前预览定格，仅由镜筒 12 点钟宝石灯轻柔脉冲提示。
+  4. **以 `FilmStockDrawer`（RE-ROLL）为全站唯一底栏基准**：PrintFile、Loupe、1:1 检阅、Printer's Note、RAW Vault 全部统一为通栏阳极氧化黑铝底座（`#23201c → #141210`、`border-top: var(--border-medium)`、`height: 40px` 按钮、`0.12em` 字距）；修复 `offline.css` 错误挤压规则，将 `KnurledEvWheel` 升级为 `48px` 步距 + `40px` 高度 + 金属扫光并移除重复 EV 读数。
+  5. **盲操固定槽位 + 移除冗余按钮 + 真实 5 叶旋涡 Immich 徽标**：
+     - 彻底移除 Loupe 与 1:1 检阅中的 `ENLARGE 24M`（`ENLARGE · N` 仅保留在 PrintFile 右下角唯一入口）；移除 `1:1 INSPECT`（双击/双指展开进入）；
+     - 仿照 Immich 官方 App Logo 重绘 **5 叶旋转对称旋涡图标**（`IconImmichAlbum`）；
+     - Loupe 底栏固定为 `[± 归零键 | 宽幅 EV 拨轮]` + `[CULL/KEEP | 常驻 IMMICH (50/50 亮/灰)]`；
+     - 1:1 检阅底栏固定为 `[FULL | PAPER | 35MM]` + 三等分 `[SYNC/BASE | SAVE | IMMICH]`，切换画幅零位移。
+  6. **竖拍 35mm 边框修正 & Safari Canvas 物理极限 0ms 预合成导出（方案 B）**：
+     - `borderExport.ts` 竖拍旋转由 `+Math.PI / 2` 修正为 `-Math.PI / 2`，与实时预览及后端 Pillow `ROTATE_90` 三端 100% 一致；
+     - 含边框总成品按 Safari Canvas 安全物理上限（长边 `≤ 4096px`、面积 `≤ 14.8 MP`）精确缩放，`LoupeEnlargerInspectLayer` 复用已解码 `<img>` 在后台静默预合成 1 份即用 `File`；点击 `SAVE` 时在同步栈内零 `await` 直呼 iOS 原生 Share Sheet（彻底移除 `exportSheet` 丑陋预览弹窗）。
+* **影响**：全站控件语言高度统一、暗房看片与盲操手感大幅提升；零后端接口破坏、零数据库迁移。

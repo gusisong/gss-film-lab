@@ -89,6 +89,8 @@ test.describe("UI/UX Gesture & Visual Language Regression Suite", () => {
     await assertUnifiedDrawerHandle(statusDialog);
     await expect(statusDialog.locator(".drawer-head-bar")).toBeVisible();
     await expect(statusDialog.locator("h1")).toHaveCount(0);
+    // ADR-051 defaults Lab Console to LOCAL tab; switch to CLOUD to verify Modal billing link.
+    await statusDialog.getByRole("button", { name: "CLOUD", exact: true }).click();
     await expect(statusDialog.locator(".drawer-head-bar").getByText(/Modal 账单/)).toBeVisible();
     const statusBackdropFilter = await statusDialog.evaluate((el) =>
       getComputedStyle(el).backdropFilter
@@ -247,8 +249,10 @@ test.describe("UI/UX Gesture & Visual Language Regression Suite", () => {
     expect(stripStats.distantTableImgs).toBe(0);
     expect(stripStats.distantMagImgs).toBe(0);
 
-    // 2. Open embedded 1:1 inspect layer and verify geometry lock & no will-change: transform (ADR-022/023)
-    await stripModal.locator('[data-testid="loupe-inspect-24m-btn"]').click();
+    // 2. Open embedded 1:1 inspect layer via double-tap gesture and verify geometry lock & no will-change: transform (ADR-022/023)
+    const vpBox = await stripModal.locator(".l2-middle-viewport").boundingBox();
+    expect(vpBox).not.toBeNull();
+    await page.mouse.dblclick(vpBox!.x + vpBox!.width / 2, vpBox!.y + vpBox!.height / 2);
     const inspectLayer = page.locator('[data-testid="loupe-enlarger-inspect"]');
     const sheet = inspectLayer.locator(".inspect-sheet");
     const photoFrame = inspectLayer.locator(".inspect-photo-frame");

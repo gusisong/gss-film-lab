@@ -1,7 +1,7 @@
 # GSS Personal Film Lab（`Film Lab`）前端光学规范、手势矩阵与 QA Gate
 
 > **文档定位**：本文件定义 `Film Lab` **现行生效的前端视觉体系、交互手势仲裁矩阵、120Hz 物理动效红线与工程验收门禁**（已移除 Stage 2D-1..2G 历史施工流水账与退役界面）。
-> **对应决策**：`ADR-003`、`ADR-017`–`ADR-021`、`ADR-030`、`ADR-033`、`ADR-036`、`ADR-039`–`ADR-051`。
+> **对应决策**：`ADR-003`、`ADR-017`–`ADR-021`、`ADR-030`、`ADR-033`、`ADR-036`、`ADR-039`–`ADR-052`。
 > **摄影师真机操作剧本**：请见 [`REAL_DEVICE_TEST_MANUAL.md`](./REAL_DEVICE_TEST_MANUAL.md)。
 
 ---
@@ -63,8 +63,9 @@
 ### 2.4 PrintFile 35-6B 零文字光学态与 `PRINTER'S NOTE`
 * **Level 1（6×6 无酸底片袋）**：废除 `24M` / `±` 文字角标，统一以光学与几何编码传达状态：
   * 红蜡笔划除：`opacity: 0.35` + `180ms` 中国红斜杠；
-  * 已显影小样：内敛明度；
-  * 已精冲 24MP：全亮 + **四角裁切准星** + **左下 `3.5px` 琥珀蜡点**（重改待重放大区分）+ **右下几何形态微标**；
+  * 已显影小样 / 待补放 / 已精冲 24MP：统一保持真实 **`brightness(1)`**（`ADR-052`），避免 RE-ROLL 后整页偏暗干扰曝光判断；
+  * 已精冲 24MP：四角白色裁切准星 + 左下 `3.5px` 琥珀蜡点（调参待补放区分）+ 右下几何形态微标；
+  * 底部栏统一采用 `FilmStockDrawer` 同款通栏阳极氧化铝底座（`40px` 等高按钮），且**全站唯一 `ENLARGE · N` 放大入口固定于 PrintFile 右下角**；
   * 硬删除中间帧保留物理 **`CUT` 剪片空槽**（帧号永久冻结不重排）。
 * **缩略图稳健加载与顶栏精简（`ADR-051`）**：全部 36 格缩略图使用 `loading="eager"` + `decoding="async"`（消除 CSS `transform` 动画容器内的 WebKit 懒加载黑图），仅在 `isEmerging` 显影动画期间挂载 `sleeve-latent-underlay`（并发请求 `72 → 36`），并支持单格 `onError` 降级自愈；无 `DOWNLOAD PACK` 阻断门与离线角标，顶栏居中仅保留 `• N/M`，本地整卷 `DEV`/`RE-ROLL` 期间显示 `2px` 细线进度条。
 * **底部 `PRINTER'S NOTE`**：三张横向吸附推荐卡（`CHARACTER | ★ BEST MATCH | CONTRAST`，严格适配 iPhone 17 首屏零纵向溢出）+ 120Hz 三折痕 `240gsm` 棉纸 `PRINT LOG`（`KingHwaOldSong`）；已按 `ADR-050` 退役异步 `TEST STRIP` 三卷试条弹窗。
@@ -73,11 +74,11 @@
 * **4× 光学观片器（`FilmStripModal`）**：
   * 整条零 `<mask>` 连续 ISO 1007 / SMPTE 93（KS/BH）SSOT SVG 齿孔轨（`38:35` 槽宽比、每槽 `8` 孔、跨帧零缝错位、双层 SSOT `shared/film_rebate_specs.json` 12 家族模板与实拍校准边字、连体梳状 ISO 1007 DX 码与 64 孔连续 Keykode，与 Z-4 24MP 监看及后端导出 100% 同源）；**竖拍照片在片门内维持 `is-portrait-ccw` 90° 横躺**；
   * 两行无冗余徕卡顶栏 + 镜筒 12 点钟光学宝石灯 + 6×6 小地图；
-  * **无状态实时本地控制台（`ADR-050/051` 退役 `BRK` 与 `PROOF`）**：加宽 `KnurledEvWheel` 实时拖动按需从 3 帧纯内存 `.flp.gz` LRU 触发本地 `negs-wasm` 即时渲染（`100ms` 防抖预览、`420ms` 落定后直传单帧 1200px JPEG 至 `mac-server`），整卷 `DEV`/`RE-ROLL` 采用 **4 帧微批流式回写**（`reset_baseline: true`）严控内存峰值；移除历史产物 `PROOF` 按钮与 `EvBracketModal`（`BRK`），保留 `CULL`、`ENLARGE 24M` 旁的紧凑 `1:1` 图标按钮及静止长按底片 `200ms` 持久化 A/B 基准对比。
+  * **统一阳极氧化铝盲操控制台（`ADR-052`）**：加宽 `KnurledEvWheel`（`48px` 步距 / `40px` 高 / 金属扫光）为唯一 EV 读数源，左侧 `36px` `±` 归零键；底行固定 50/50 双键 **`CULL / KEEP` | 常驻 `IMMICH`**（5 叶旋转旋涡官方同款图标，亮起/置灰双态）；彻底移除 `PROOF`、`BRK`、`1:1 INSPECT` 与 `ENLARGE 24M`；调 EV 采用离屏 `img.decode()` + 双缓冲 `140ms` 柔滑叠化零闪烁；整卷 `DEV`/`RE-ROLL` 由 4 帧微批异步流水线驱动并包裹居中 `DevelopingTankOverlay` 显影罐仪式。
 * **内嵌 Z-4 1:1 24MP 监看层（`LoupeEnlargerInspectLayer`）**：
   * 在观片器内 **双击或双指张开** 直潜 Z-4（已彻底取消独立 24MP 晾片室与 `PrintLightboxModal`）；
   * 3 槽连续轮播、`L0→L1→L2` 持久底图（peek 槽位零黑闪）、`settledZoom` 重采样（**严禁 `will-change: transform`**）、Clean Mode 与最高 `8×` 缩放（`5.5×` ≈ iPhone 1:1 原生像素）；
-  * 集成 **`FULL | PAPER | 35MM`** 实时预览、独立同步锁存开关、单张按住放大 `HoldToEnlargeButton`、离线可用客户端 **`EXPORT`**（内联 base64 边字字体、剥离 WebKit 兼容性差的 `feTurbulence`、支持缓存接触印相回退与 iOS Standalone 预览/零 `await` 同步 `SHARE` 面板）与同步 `<a href="immich://...">` 原生直跳。
+  * 统一通栏阳极氧化铝固定三槽位底栏：**`FULL | PAPER | 35MM`** + 等宽三键 **`SYNC/BASE` | `SAVE` | `IMMICH`**（切换画幅零位移、无 `ENLARGE 24M`）；`SAVE` 按 Safari Canvas 物理极限（长边 `≤ 4096px`、面积 `≤ 14.8 MP`）后台静默预合成，点击同步栈零 `await` 直呼 iOS 原生 Share Sheet（无丑陋预览弹框）；竖拍 35mm 边框统一逆时针 `-90°` 对齐三端。
 
 ---
 
