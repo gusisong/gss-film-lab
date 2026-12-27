@@ -56,7 +56,7 @@
 | ADR-044 | 120Hz WAAPI 速度继承弹簧、光学落焦与 24MP 3 槽连续轮播 | Active |
 | ADR-045 | 顶层设计对齐：`shared/` SSOT、5 层文档、Service 收口与残留清理 | Active |
 | ADR-046 | Stage 3A 前端 5 个暗房拟物 UI 原语统一与 5 大单文件拆解 | Active |
-| ADR-047 | SSOT 双层参数化 35mm 齿孔与边字引擎 v2.1（12 家族模板、4 卷灯箱锚点、SMPTE 93 BH-1866 `0.352mm` + D50 散射、开放零 `ChakraPetch` + `5×7` Keykode、按卷动态序列号/实拍年份） | Active |
+| ADR-047 | SSOT 双层参数化 35mm 齿孔与边字引擎 v2.2（12 家族模板、SMPTE 93 BH-1866 `0.352mm` + D50 散射、开放零 `ChakraPetch` + `5×7` Keykode、富士全系 Pixel-LED 字库/阶梯五边形箭头/动态批号、ISO 1007 `N → NA` 排布校准） | Active |
 | ADR-048 | Stage 3C 胶卷扩容（29 → 39 款高可信手册卷，含 `K-14`）与盲盒原壳扩至 `49 / 50` | Active |
 | ADR-049 | Local-First Apple Silicon Darkroom PWA（M0 实测验证、SW 安全分层缓存、OPFS/IDB 离线仓、`CLOUD`/`LOCAL` 徽章与批量同步） | Active |
 
@@ -589,6 +589,17 @@
   2. **严格 SMPTE 93 BH-1866 几何与 D50 齿孔光散射**：`geometry.bh.arc_sagitta_mm` 由 `0.28` 校订为严格理论值 **`0.352`**（$R = 1.397\text{ mm}$），`PrintFileSleeveView.tsx` 移除硬编码统一继承 SSOT；后端 `_build_perforation_stamp` 移除暗色外阴影圈，改为双层暖白 D50 向外散射晕影；前端 `PerforationPatternDefs` 在 `<pattern>` 内使用 3 层低透明同心描边模拟外散射（严守零 `<filter>` / 零 `<mask>` / 零 `<clipPath>` 红线）。
   3. **按卷确定性派生 Keykode 序列号与实拍年份**：前后端同构实现 `resolve_cinema_roll_identity` / `resolveCinemaRollIdentity`——同一 `(stock_id, roll_id)` 经 `FNV-1a + mulberry32` 派生全卷一致且跨卷唯一的批次号、Keykode 前缀、起算尺数、乳剂号、卷段号、分切条号与边字机号；制造年份直接取底片真实拍摄时间 `captured_at` 的年份（缺省回退 `roll.created_at`，Vision3 下限保护 `2008`、Double-X 5222 下限 `1990`）；后端 `frames.py` / `render_queue.py` / `border.py` 与前端 `IsoFilmStripSvg` / `FilmFrameBorderOverlay` / `LoupeEnlargerInspectLayer` 全链路透传。
   4. **开放零防回归护栏**：`scripts/validate_catalog_sync.py` 强制校验 6 字体同步、禁止 `SourceCodePro*` 残留、`bh.arc_sagitta_mm` 区间与 `5×7` `"0"` 内部全空；`backend/tests/test_border_35mm.py` 新增 64px `"0"` 中心 5×5 像素全 `0` 断言、Match Check 符号覆盖断言与跨卷动态序列号/实拍年份单测。
+
+---
+
+### ADR-047 v2.2 富士像素点阵边字与 ISO 1007 排布校准（2026-12-27）
+
+* **背景**：补充高分辨率 **FUJI RDPⅢ（Provia 100F）** 第 6 格（`RDPⅢ-041`）与第 32 格（`FUJI  RDPⅢ`）实拍细节图，按 `4.75 mm` 齿孔节距完成 `22.2 px/mm` 微距比对后确认：富士南足柄 35mm 产线的边字、角标与空心五边形箭头均为工厂 LED 潜影像素点阵（整格号高 `1.62 mm` 粗体双像素、品名高 `0.94 mm` 细宽点阵且含带悬挑衬线的独立 `Ⅲ` 字形、五边形箭头 `2.52×1.14 mm` 斜边呈像素阶梯），且富士与柯达民用卷的连续片条物理读序均为 ISO 1007 左→右 **`N → NA → N+1`**（原代码 `NA` 在左、`N` 在右为倒序）。
+* **决策**：
+  1. **富士全系 13 款（`fuji_e6` / `fuji_c41_still` / `fuji_bw_still`）升级为纯 SSOT Pixel-LED 引擎**：在 `shared/film_rebate_specs.json` 新增 `fuji_led_thin_7r`（7 行变宽，含独立 `Ⅲ` 字形与开放 `0`）、`fuji_led_bold_10r`（10 行粗体，开放 `0`）与 `fuji_led_arrow_22x11`（11×22 对称阶梯五边形箭头）；`fuji_e6` 文本色微调至 `[242, 162, 54]`；移除前端手工叠加的 `RDPIII` 矩形横杠逻辑。
+  2. **退场 `Montserrat`（内置边字字体 6 → 4 枚）**：同步删除 `shared/fonts/rebate/` 与 `frontend/public/fonts/rebate/` 下的 `Montserrat-{Medium,SemiBold}.otf` 及 `tokens.css` 中的 `RebateFuji` `@font-face`，仅保留 `LiberationSans` 与 `ChakraPetch` 4 枚字体；更新 `validate_catalog_sync.py` 强制禁止 `SourceCodePro*` 与 `Montserrat*` 残留。
+  3. **富士周期乳剂批号按卷动态派生**：前后端同构升级 `resolve_top_text` / `resolveTopText`，当 `top_alt_text` 命中 `-\d{3}` 结尾且传入 `roll_seed` 时，经 `FNV-1a + mulberry32`（种子 `FUJI_ROLL:{stock_id}:{roll_seed}`）确定性派生 `001..099` 批号；未传时回落 SSOT 锚点默认值 `RDPIII-003`。
+  4. **ISO 1007 左→右 `N → NA` 排布校准（富士全系 + 柯达民用卷/CineStill）**：富士整格号居中 `x=8.0 mm`、顶部品名居中 `x=27.0 mm`、底部 `36 ▷ NA` 左起 `x=22.3 mm`，`fuji_dx` 梳齿条码重排至 `x=11.2..20.8 mm` 与跨缝 `31.4..37.6 + 0.4..4.8 mm`；柯达民用卷与 CineStill 整格号居中 `x=7.5 mm`、品名/半格号居中 `x=26.5 mm`（含 `kodak_under_arrow`），`kodak_dx` 梳齿条码重排至 `x=10.6..23.8 mm` 与跨缝 `29.4..37.6 + 0.4..4.8 mm`。
 
 ---
 

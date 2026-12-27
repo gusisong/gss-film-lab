@@ -59,7 +59,7 @@
 
 ### 2.5 统一 4× ISO 1007 观片器 → 内嵌 Z-4 1:1 24MP 监看层（`ADR-036/041/044`）
 * **4× 光学观片器（`FilmStripModal`）**：
-  * 整条零 `<mask>` 连续 ISO 1007 / SMPTE 93（KS/BH，`0.352mm` 拱高 + D50 外散射晕影）SSOT SVG 齿孔轨（`38:35` 槽宽比、每槽 `8` 孔、跨帧零缝错位、双层 SSOT `shared/film_rebate_specs.json` 12 家族模板与实拍校准边字、连体梳状 ISO 1007 DX 码、64 孔连续 Keykode 开放零 `ChakraPetch` + `5×7` 实心像素小字与按卷动态序列号/实拍年份，与 Z-4 24MP 监看及后端导出 100% 同源）；**竖拍照片在片门内维持 `is-portrait-ccw` 90° 横躺**；
+  * 整条零 `<mask>` 连续 ISO 1007 / SMPTE 93（KS/BH，`0.352mm` 拱高 + D50 外散射晕影）SSOT SVG 齿孔轨（`38:35` 槽宽比、每槽 `8` 孔、跨帧零缝错位、双层 SSOT `shared/film_rebate_specs.json` 12 家族模板与实拍校准边字、连体梳状 ISO 1007 DX 码、ISO 1007 `N → NA` 排布、富士全系 Pixel-LED 点阵与阶梯五边形箭头、64 孔连续 Keykode 开放零 `ChakraPetch` + `5×7` 实心像素小字与按卷动态序列号/实拍年份，与 Z-4 24MP 监看及后端导出 100% 同源）；**竖拍照片在片门内维持 `is-portrait-ccw` 90° 横躺**；
   * 两行无冗余徕卡顶栏 + 镜筒 12 点钟光学宝石灯 + 6×6 小地图；
   * **嵌入式双行黑铬控制台**：`EV` 读数 + `KnurledEvWheel` + **`BRK`**（纵向 7 档包围曝光试条 `+1.0 → 0.0 BASE → -1.0`，`$0` 秒级应用）+ `1:2` `CULL / PROOF`；静止长按底片 `200ms` 触发持久化 A/B 基准对比。
 * **内嵌 Z-4 1:1 24MP 监看层（`LoupeEnlargerInspectLayer`）**：

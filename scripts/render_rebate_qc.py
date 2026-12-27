@@ -91,7 +91,7 @@ def _render_strip(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Render ADR-047 v2.1 35mm rebate QC plates.")
+    parser = argparse.ArgumentParser(description="Render ADR-047 v2.2 35mm rebate QC plates.")
     parser.add_argument("--stock", required=True, help="Stock ID in shared/film_rebate_specs.json")
     parser.add_argument("--frames", default="1,2,3,4", help="Comma/range list of frame numbers (e.g. 1-8)")
     parser.add_argument("--roll-seed", default=None, help="Optional roll ID seed for dynamic cinema serials")
@@ -138,7 +138,7 @@ def main() -> int:
     sub_font = _load_label_font(16)
 
     title = (
-        f"ADR-047 v2.1 QC | {args.stock} | template={spec['template']} | "
+        f"ADR-047 v2.2 QC | {args.stock} | template={spec['template']} | "
         f"tier={spec['calibration_tier']} | anchor={spec['calibration_anchor']}"
     )
     if args.roll_seed or args.captured_at:
@@ -156,7 +156,7 @@ def main() -> int:
 
     draw.text(
         (pad, y + 6),
-        f"RENDERED v2.1 (frames {frames[0]}..{frames[-1]}, perf={spec['perf_type'].upper()}, dx={spec['barcode_type']}, arrow={spec['arrow_style']})",
+        f"RENDERED v2.2 (frames {frames[0]}..{frames[-1]}, perf={spec['perf_type'].upper()}, dx={spec['barcode_type']}, arrow={spec['arrow_style']})",
         fill=(166, 206, 164),
         font=sub_font,
     )
