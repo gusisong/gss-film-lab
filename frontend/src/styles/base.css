@@ -920,7 +920,7 @@ body::-webkit-scrollbar {
   max-width: 240px;
 }
 
-/* Skeuomorphic Developing Tank Overlay (ADR-052) */
+/* Skeuomorphic 120Hz GPU Developing Tank Overlay (ADR-052) */
 .dev-tank-backdrop {
   position: fixed;
   top: 0;
@@ -928,9 +928,7 @@ body::-webkit-scrollbar {
   right: 0;
   height: var(--app-vh);
   z-index: calc(var(--z-modal) + 15);
-  background: rgba(10, 9, 8, 0.84);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: radial-gradient(ellipse at 50% 45%, rgba(20, 18, 15, 0.88) 0%, rgba(8, 7, 6, 0.94) 100%);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1008,49 +1006,123 @@ body::-webkit-scrollbar {
   pointer-events: none;
 }
 
-.dev-tank-svg {
+.dev-tank-assembly {
   position: relative;
   z-index: 1;
   width: 132px;
   height: 136px;
-  animation: dev-tank-agitate 3.4s ease-in-out infinite;
   transform-origin: center 75%;
+  will-change: transform;
+  animation: dev-tank-agitate 3.4s ease-in-out infinite;
 }
 
-.dev-tank-liquid {
-  transition: y 260ms cubic-bezier(0.22, 1, 0.36, 1), height 260ms cubic-bezier(0.22, 1, 0.36, 1);
+.dev-tank-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
-.dev-tank-meniscus {
-  animation: dev-tank-slosh 2.1s ease-in-out infinite alternate;
-  transform-origin: 70px 88px;
+.dev-tank-window {
+  position: absolute;
+  left: 31.43%;
+  top: 37.5%;
+  width: 37.14%;
+  height: 47.22%;
+  border-radius: 4px;
+  overflow: hidden;
+  contain: strict;
+}
+
+.dev-tank-liquid-layer {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(242, 184, 102, 0.94) 0%,
+    rgba(201, 125, 40, 0.88) 38%,
+    rgba(90, 51, 16, 0.96) 100%
+  );
+  will-change: transform;
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dev-tank-meniscus-ribbon {
+  position: absolute;
+  top: -3px;
+  left: -18px;
+  right: -18px;
+  height: 8px;
+  border-radius: 50%;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 232, 188, 0.56) 0%,
+    rgba(242, 184, 102, 0.22) 60%,
+    transparent 100%
+  );
+  will-change: transform;
+  animation: dev-tank-wave 2.1s ease-in-out infinite alternate;
+}
+
+.dev-tank-reel-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.dev-tank-reel-spindle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background: rgba(234, 227, 210, 0.16);
+}
+
+.dev-tank-reel-ring {
+  position: absolute;
+  left: 6%;
+  right: 6%;
+  height: 1px;
+  background: rgba(234, 227, 210, 0.14);
+}
+
+.dev-tank-glass-glint {
+  position: absolute;
+  top: 4%;
+  bottom: 6%;
+  left: 9%;
+  width: 3px;
+  border-radius: 2px;
+  background: rgba(255, 250, 240, 0.11);
+  pointer-events: none;
 }
 
 @keyframes dev-tank-agitate {
   0%,
   100% {
-    transform: rotate(0deg);
+    transform: rotate3d(0, 0, 1, 0deg);
   }
   25% {
-    transform: rotate(-1.6deg);
+    transform: rotate3d(0, 0, 1, -1.6deg);
   }
   75% {
-    transform: rotate(1.6deg);
+    transform: rotate3d(0, 0, 1, 1.6deg);
   }
 }
 
-@keyframes dev-tank-slosh {
+@keyframes dev-tank-wave {
   from {
-    transform: translateX(-3px);
+    transform: translate3d(-12px, 0, 0);
   }
   to {
-    transform: translateX(3px);
+    transform: translate3d(12px, 0, 0);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dev-tank-svg,
-  .dev-tank-meniscus,
+  .dev-tank-assembly,
+  .dev-tank-meniscus-ribbon,
   .dev-tank-pilot {
     animation: none;
   }
@@ -1088,11 +1160,14 @@ body::-webkit-scrollbar {
 }
 
 .dev-tank-track-fill {
+  width: 100%;
   height: 100%;
   border-radius: 999px;
+  transform-origin: left center;
   background: linear-gradient(90deg, var(--accent-brass) 0%, var(--accent-safelight-bright) 100%);
   box-shadow: 0 0 8px rgba(243, 181, 98, 0.5);
-  transition: width 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Status Pills */
