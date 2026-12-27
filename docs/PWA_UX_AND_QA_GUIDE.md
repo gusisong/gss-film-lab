@@ -39,13 +39,13 @@
   * 分装电影卷未撕标时标签右上缘呈现微翘贴纸角（`Peel-to-Reveal`）；长按 `400ms` 原位浮出快捷条（空卷 `RENAME · DISCARD`，有帧未显影 `RENAME · DEV`，已显影 `RENAME · RE-ROLL`）。
 * **收藏盒（Collector's Shadowbox）**：
   * 单页零滚动动态扩格（$C_{\min}=5, R(C)=\operatorname{round}(C/0.78)$，横屏转置），加载 `160×204` WebP；
-  * 默认 **`shells`** 剥皮原壳视图（`28 / 40` 已激活），顶栏一键切回 **`labels`**；
+  * 默认 **`shells`** 剥皮原壳视图（`49 / 50` 已激活），顶栏一键切回 **`labels`**；
   * Zero-Scroll Scrub 指尖掠过实时刷新底部蚀刻档案铭牌（双指立即中断交还 Pinch）；
   * 上拉抽屉内含全宽独立分段条 **`EMULSIONS | OPTICS | SHELLS`**（`SHELLS` 未解锁槽位为黑曜石轮廓光剪影防剧透）。
 
 ### 2.3 3D 暗盒标本托盘选卷台（`FilmStockDrawer` · `ADR-043`）
 * 三段固定 Flex（顶栏吸顶 + 中部 3D 暗盒托盘独立滚动 + 底部滚花 `EI`/`PUSH` 拨轮与击发键永久吸底可见）。
-* 工艺锚点速跳：`C-41`（11）· `E-6`（4）· `CINE`（7）· `B&W`（7）；顶栏右侧等高 `40px` **`◉ AUTO METER`** 开关（新卷默认 `ON`）。
+* 工艺锚点速跳：`C-41`（17）· `E-6`（8，含 `K-14`）· `CINE`（7）· `B&W`（7）；顶栏右侧等高 `40px` **`◉ AUTO METER`** 开关（新卷默认 `ON`）。
 * 滚花拨轮：`pointer` 捕获、`0.90` 油压惯性衰减、`1.8px` 滚珠落槽回吸、动态香槟斜向高光；反转片滑下 `E-6 LOCK` 机械锁片。
 * *已退役*：原 `film-tabs/` 2D 机背纸盒标墙已正式下线。
 

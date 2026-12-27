@@ -1,8 +1,8 @@
 # GSS Personal Film Lab（`Film Lab`）产品需求规格说明书（PRD · 现行基线）
 
 > **文档定位**：本文件为 **`Film Lab` 当前唯一生效的产品规格与 REST v1 接口契约（Living Spec）**。
-> **当前版本基线**：`WORKER_VERSION = 0.12.0` · `house_calibration.json = 0.16.0-velvia100-cinestill50d` · `Alembic = 0010_frame_immich_editions` · 在编胶卷 **`29 + 1`**（SSOT：`shared/stock_catalog.json`）· 盲盒原壳 **`28 / 40`**（SSOT：`shared/donor_shells_catalog.json`）。
-> **历史演进查阅**：请见 [`DECISIONS.md`](./DECISIONS.md)（顶部含 `ADR-001`–`ADR-045` 状态索引）。后续规划见 [`ROADMAP.md`](./ROADMAP.md)。
+> **当前版本基线**：`WORKER_VERSION = 0.13.0` · `house_calibration.json = 0.17.0-stage3c-39stocks` · `Alembic = 0011_frame_linear_proxy` · 在编胶卷 **`39 + 1`**（SSOT：`shared/stock_catalog.json`）· 盲盒原壳 **`49 / 50`**（SSOT：`shared/donor_shells_catalog.json`）。
+> **历史演进查阅**：请见 [`DECISIONS.md`](./DECISIONS.md)（顶部含 `ADR-001`–`ADR-049` 状态索引）。后续规划见 [`ROADMAP.md`](./ROADMAP.md)。
 
 ---
 
@@ -32,41 +32,51 @@ SFTP / SMB (Travel SD) → ~/RawFiles/_Inbox/ → RAW LIBRARY (只读选片)
 
 ---
 
-## 2. 拍摄器材、29 + 1 款胶卷与暗房物理决策
+## 2. 拍摄器材、39 + 1 款胶卷与暗房物理决策
 
 ### 2.1 主力器材与源文件校验
 * **现役主力**：Leica M10（14-bit 无损压缩 DNG，SubIFD `5984×3992` / 有效画面 `5976×3992`），主力镜头 Summicron-M 35mm f/2 ASPH（6-bit `11879`）。
 * **多机身索引就绪**：`RAW LIBRARY`（`dng_validator.py`）支持纯 `seek()` 零解码解析 Leica `.DNG`、Sony `.ARW` 与 Fujifilm `.RAF`（`APP1 Exif`）元数据与内嵌预览；多机身光谱标定规划见 [`ROADMAP.md`](./ROADMAP.md)。
 
-### 2.2 全量 29 + 1 款在编胶卷（SSOT：`shared/stock_catalog.json` & `house_calibration.json v0.16.0`）
+### 2.2 全量 39 + 1 款在编胶卷（SSOT：`shared/stock_catalog.json` & `house_calibration.json v0.17.0`）
 
 > 底层光谱模型与胶卷档案全部复用 **`noahhaasis/negs`**（`91bf26d8`），严禁手工伪造曲线（`ADR-014`）；35mm 齿孔与边字层由双层 SSOT **`shared/film_rebate_specs.json`**（`ADR-047`）统一驱动。所有新增/修改须首先编辑 `shared/*.json` 并通过 `scripts/validate_catalog_sync.py`。
 
-#### `E-6 · SLIDE`（4 款 · 透射正片 `SCAN_FILM` D50 观片灯箱）
+#### `E-6 · SLIDE`（8 款，含 `K-14` · 透射正片 `SCAN_FILM` D50 观片灯箱）
 | `stock_id` | 展示名称 | 上游 Profile | 默认 WB / 特殊说明 | 能力位 |
 | :--- | :--- | :--- | :--- | :--- |
 | `fuji_provia_100f` | Fujifilm Provia 100F | `fujifilm_provia_100f` | `as_shot` · `prep +0.95 EV`（AE=OFF） | 锁 `box` / `normal` |
 | `kodak_ektachrome_e100` | Kodak E100 | `kodak_ektachrome_100` | `as_shot` · `prep +0.95 EV`（AE=OFF） | 锁 `box` / `normal` |
 | `fuji_velvia_50` | Fujifilm Velvia 50 | `fujifilm_velvia_50` | `as_shot` · `prep +0.95 EV`（AE=OFF） | 锁 `box` / `normal` |
 | `fuji_velvia_100` | Fujifilm Velvia 100 | `fujifilm_velvia_100` | `as_shot` · `ADR-043` 新增 | 锁 `box` / `normal` |
+| `fuji_astia_100f` | Fujifilm Astia 100F | `fujifilm_astia_100f` | `as_shot` · `ADR-048` 新增 | 锁 `box` / `normal` |
+| `fuji_provia_400x` | Fujifilm Provia 400X | `fujifilm_provia_400x` | `as_shot` · `ADR-048` 新增（原盲盒壳转正） | 锁 `box` / `normal` |
+| `fuji_velvia_100f` | Fujifilm Velvia 100F | `fujifilm_velvia_100f` | `as_shot` · `ADR-048` 新增 | 锁 `box` / `normal` |
+| `kodak_kodachrome_64` | Kodak Kodachrome 64 | `kodak_kodachrome_64` | `as_shot` · **`K-14`** 独立徽章 + `K-14 LOCK`（`ADR-048`） | 锁 `box` / `normal` |
 
-#### `C-41 · NEG`（11 款 · 彩负）
-| `stock_id` | 展示名称 | 上游 Profile | 配对相纸（`v0.16.0`） | 特殊说明 |
+#### `C-41 · NEG`（17 款 · 彩负）
+| `stock_id` | 展示名称 | 上游 Profile | 配对相纸（`v0.17.0`） | 特殊说明 |
 | :--- | :--- | :--- | :--- | :--- |
 | `kodak_portra_160` | Kodak Portra 160 | `kodak_portra_160` | `kodak_portra_endura` | 柔和肤色日常基线 |
 | `kodak_portra_400` | Kodak Portra 400 | `kodak_portra_400` | `kodak_portra_endura` | 经典全能负片 |
 | `kodak_portra_800` | Kodak Portra 800 | `kodak_portra_800` | `kodak_portra_endura` | 高感彩负 |
+| `kodak_portra_400nc` | Kodak Portra 400NC | `kodak_portra_400nc` | `kodak_portra_endura` | `ADR-048` 新增（中性自然） |
+| `kodak_portra_400vc` | Kodak Portra 400VC | `kodak_portra_400vc` | `kodak_portra_endura` | `ADR-048` 新增（高饱和鲜艳） |
+| `kodak_kodacolor_100` | Kodak Kodacolor 100 | `kodak_kodacolor_100` | `kodak_portra_endura` | `ADR-048` 新增 |
 | `kodak_ektar_100` | Kodak Ektar 100 | `kodak_ektar_100` | `kodak_portra_endura` | 高饱和超细颗粒 |
 | `kodak_gold_200` | Kodak Gold 200 | `kodak_gold_200` | `kodak_portra_endura` | 暖调消费负片 |
 | `kodak_ultramax_400` | Kodak Ultramax 400 | `kodak_ultramax_400` | `kodak_portra_endura` | 街头消费负片 |
 | `kodak_aerocolor_iv_2460` | Kodak Aerocolor 100 | `kodak_aerocolor_2460` | `kodak_portra_endura` | **分装卷（含盲盒）** · 轻度光晕白名单 |
 | `fuji_pro_400h` | Fujifilm Pro 400H | `fujifilm_pro_400h` | `fujifilm_crystal_archive_typeii` | Stage 2H 恢复富士原生相纸 |
+| `fuji_pro_160ns` | Fujifilm Pro 160NS | `fujifilm_pro_160ns` | `fujifilm_crystal_archive_typeii` | `ADR-048` 新增 · `AE=OFF +0.15 EV` |
+| `fuji_reala_ace` | Fujifilm Reala Ace 100 | `fujifilm_reala_ace` | `fujifilm_crystal_archive_typeii` | `ADR-048` 新增 · `AE=OFF +0.15 EV` |
 | `fuji_superia_xtra_400` | Fujifilm Superia 400 | `fujifilm_xtra_400` | `fujifilm_crystal_archive_typeii` | Stage 2H 恢复富士原生相纸 |
+| `fuji_superia_1600` | Fujifilm Superia 1600 | `fujifilm_superia_1600` | `fujifilm_crystal_archive_typeii` | `ADR-048` 新增 · `AE=OFF +0.15 EV` |
 | `fuji_c200` | Fujifilm C200 | `fujifilm_c200` | `fujifilm_crystal_archive_typeii` | Stage 2H 恢复富士原生相纸 |
 | `harman_phoenix_200` | Harman Phoenix 200 | `harman_phoenix_200` | `kodak_portra_endura` | 实验高反差 · 红晕白名单 |
 
 #### `CINE · MOTION`（7 款 · 电影卷与去碳层电影卷）
-| `stock_id` | 展示名称 | 上游 Profile | 配对相纸（`v0.16.0`） | 默认 WB / 特殊说明 |
+| `stock_id` | 展示名称 | 上游 Profile | 配对相纸（`v0.17.0`） | 默认 WB / 特殊说明 |
 | :--- | :--- | :--- | :--- | :--- |
 | `cinestill_50d` | CineStill 50D | `kodak_vision3_50d` | `kodak_portra_endura` | `as_shot` · **C-41** · 红晕白名单（`ADR-043`） |
 | `cinestill_400d` | CineStill 400D | `cinestill_400d` | `kodak_portra_endura` | `as_shot` · **C-41** · 红晕白名单 |
@@ -87,13 +97,13 @@ SFTP / SMB (Travel SD) → ~/RawFiles/_Inbox/ → RAW LIBRARY (只读选片)
 | `kodak_double_x_5222` | Kodak Double-X 5222 | `kodak_doublex` | `ilford_mgrc_deluxe_grade2` | **分装卷（含盲盒）** · 锁死色温滤镜 |
 | `fuji_acros_100_ii` | Fujifilm Acros 100 II | `fujifilm_acros_100_ii` | `ilford_mgrc_deluxe_grade2` | 锁死色温滤镜 |
 
-* **未显影状态暗盒（`unexposed_black`）**：全库共 30 枚主暗盒资产（29 商业卷 + 1 拉丝哑黑初始暗盒），统一为 `ADR-040` `~13.5°` 白底无损抠图、`660×840` / `160×204` WebP，`?v=2` 缓存控制。
+* **未显影状态暗盒（`unexposed_black`）**：全库共 40 枚主暗盒资产（39 商业卷 + 1 拉丝哑黑初始暗盒），统一为 `ADR-040` `~13.5°` 白底无损抠图、`660×840` / `160×204` WebP，`?v=2` 缓存控制。
 
 ### 2.3 收敛的 4 项前端物理决策 + 卷级 `AUTO METER`
 > 依据 `ADR-036` 与 `ADR-037`，当前前端仅暴露 4 项纯粹暗房物理控制与 1 项卷级自动测光开关：
 
 * **整卷级化学决策（3D 暗盒选卷台 · 一卷一味）**：
-  1. **胶卷型号（`stock`）**：上述 29 选 1，自动加载官方光谱曲线、颗粒标尺与配对相纸。
+  1. **胶卷型号（`stock`）**：上述 39 选 1，自动加载官方光谱曲线、颗粒标尺与配对相纸。
   2. **曝光定调（`exposure_rating`）**：`Box` | `+2/3` (`over_2_3`) | `+1` (`over_1`)。反转片物理锁死 `box`。依据 `ADR-037`，`exposure_rating_print_lift_ev` 全局归零——纯粹模拟暗部趾部提升与肩部高光柔压，不人为提亮整图。
   3. **迫冲工艺（`process_mode`）**：`Normal` | `Push +1` | `Push +2`。反转片物理锁死 `normal`。联动 `gamma_factor` 与原生颗粒系数（`1.25×` / `1.50×`）。
   4. **整卷自动测光（`auto_exposure` · `AUTO METER`）**：新卷默认 `ON`（统一 `ae_prep_exposure_ev = +0.45 EV` 并清零分卷 offset）；历史旧卷保持 `OFF`（保留 Stage 2O/2R 各卷 `prep` 偏移）。
@@ -108,7 +118,7 @@ SFTP / SMB (Travel SD) → ~/RawFiles/_Inbox/ → RAW LIBRARY (只读选片)
 1. **物理防潮柜门锁（`DryCabinetDoorOverlay`）**：4 位数字 PIN 自动提交解锁（90 天 `HttpOnly` Cookie），880ms 3D 左开柜门动效；支持 iOS Web Push 深链解锁后直达目标卷/帧/1:1 监看层（`?roll=...&frame=...&inspect=24m`）。
 2. **连续 Z 轴空间舞台（`.home-spatial-stage`）**：
    * **干燥箱（Dry Cabinet）**：独享顶栏状态灯与底部可交互除湿底座（`dry-cabinet-plinth`）；`Pull-to-Load` 下拉只填卷名建卷（默认 `unexposed_black`）；3/5/4-5/6 列 2.5D 陈列龛搁板（`51.4%` 光轴 + 6 态物理金属嵌条，零文字角标）；`developing`/`printing` 显示 20° 真圆柱硼硅玻璃显影缸。
-   * **收藏盒（Collector's Shadowbox）**：双指缩放 / 顶栏居中微轨 / 底座上滑 / 顶框下拉平滑切换；零滚动网格（$C_{\min}=5, R(C)=\operatorname{round}(C/0.78)$）+ Zero-Scroll Scrub；默认剥皮原壳视图（`28 / 40` 已激活盲盒），支持 `EMULSIONS | OPTICS | SHELLS` 档案年鉴。
+   * **收藏盒（Collector's Shadowbox）**：双指缩放 / 顶栏居中微轨 / 底座上滑 / 顶框下拉平滑切换；零滚动网格（$C_{\min}=5, R(C)=\operatorname{round}(C/0.78)$）+ Zero-Scroll Scrub；默认剥皮原壳视图（`49 / 50` 已激活盲盒），支持 `EMULSIONS | OPTICS | SHELLS` 档案年鉴。
 3. **统一权威 `RAW LIBRARY` 入库（`ADR-030`）**：SFTP/SMB 落入 `~/RawFiles/_Inbox/`，后台 60s 巡检自动归档至 `Image/YYYY/YYYY-MM-DD/` 并执行全局 `SHA-256` 1:1 去重；单卷物理上限 **36 张（`01A`–`36A`）**，超量自动拆卷，物理帧号 `MAX + 1` 永久冻结（`REMOVE` 硬删除不重排）。
 4. **3D 暗盒选卷台与 AI 阅卷手记（`PRINTER'S NOTE`）**：
    * `FilmStockDrawer` 三段固定 Flex：吸顶工艺锚点 + 3D 暗盒标本托盘 + 顶栏 `◉ AUTO METER` + 吸底滚花 `EI`/`PUSH` 拨轮与击发键；
@@ -165,7 +175,7 @@ SFTP / SMB (Travel SD) → ~/RawFiles/_Inbox/ → RAW LIBRARY (只读选片)
 
 ### 5.6 档案统计、Modal 通道与 Immich 运维（`system.py`）
 * `GET /system/ping` · `GET /system/storage`
-* `GET /stats/archive`（`EMULSIONS` + `OPTICS` 光圈/Keeper Rate 年鉴）· `GET /stats/shells`（40 枚原壳图鉴收集进度）
+* `GET /stats/archive`（`EMULSIONS` + `OPTICS` 光圈/Keeper Rate 年鉴）· `GET /stats/shells`（50 枚原壳图鉴收集进度）
 * `GET /modal/status` · `POST /modal/probe` · `POST /modal/ledger/calibrate` · `POST /modal/circuit-breaker/unlock`
 * `GET /system/immich-status`（连通性与 15 项权限诊断）· `POST /system/immich-backfill`（幂等历史回填并纠偏冲突标签）
 
@@ -176,7 +186,7 @@ SFTP / SMB (Travel SD) → ~/RawFiles/_Inbox/ → RAW LIBRARY (只读选片)
 ```text
 ~/film-lab-data/
 ├── db/
-│   ├── lab.sqlite                         # SQLite WAL（Alembic 0010）
+│   ├── lab.sqlite                         # SQLite WAL（Alembic 0011）
 │   └── backups/                           # 每日 VACUUM INTO 热备包
 ├── profiles/                              # 校准/Profile 目录
 ├── vault_cache/                           # RAW Library 缩略图缓存（30 天 GC）
