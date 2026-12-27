@@ -58,17 +58,20 @@ def test_v2_dual_layer_schema_and_physical_invariants() -> None:
         assert spec["is_positive"] is True
     provia = get_stock_rebate_spec("fuji_provia_100f")
     assert provia["calibration_tier"] == "tier1_user_anchor"
-    assert provia["text_rgb"] == [232, 158, 66]
+    assert provia["text_rgb"] == [242, 162, 54]
+    assert provia["font_style"] == "fuji_pixel_led"
+    assert provia["frame_num_align"] == "left"
     assert resolve_top_text(provia, 1) == "FUJI  RDPIII"
     assert resolve_top_text(provia, 2) == "RDPIII-003"
     assert resolve_top_text(provia, 3) == "FUJI  RDPIII"
     assert resolve_top_text(provia, 6) == "RDPIII-003"
 
-    # Kodak UltraMax 400: alternating odd/even top text + comb DX + under-arrow
+    # Kodak UltraMax 400: alternating odd/even top text + comb DX + under-arrow + ISO 1007 N->NA
     umax = get_stock_rebate_spec("kodak_ultramax_400")
     assert umax["calibration_tier"] == "tier1_user_anchor"
     assert umax["barcode_type"] == "kodak_dx"
     assert umax["arrow_style"] == "kodak_under_arrow"
+    assert umax["frame_num_align"] == "left"
     assert resolve_top_text(umax, 1) == "KODAK  GC 400"
     assert resolve_top_text(umax, 2) == "GC 400  KODAK"
 
@@ -163,42 +166,93 @@ def test_composite_ks_bh_comb_dx_no_dx_and_portrait() -> None:
     bot_band_v = v_img.crop((0, round(v_img.height * (32.95 / 35.0)), v_img.width, v_img.height))
     assert sum(1 for r, g, b in bot_band_v.get_flattened_data() if r > 140 and g > 90) > 250
 
-    # Provia 100F: NO DX barcode on bottom left zone (x=1.4..10.5mm)
+    # Provia 100F: NO DX barcode between left N and right 36▷NA (x=11.2..20.8mm)
+    # and bright pixel-LED markings at left N (x=6..10mm) & right 36▷NA (x=22..30mm)
     pr_img = composite_35mm_strip(
         photo_land, stock_id="fuji_provia_100f", frame_number="10A", frame_seed="pr-10"
     )
     no_dx_zone_pr = pr_img.crop(
         (
-            round(pr_img.width * (1.4 / 38.0)),
+            round(pr_img.width * (11.2 / 38.0)),
             round(pr_img.height * (33.1 / 35.0)),
-            round(pr_img.width * (10.2 / 38.0)),
+            round(pr_img.width * (20.8 / 38.0)),
             pr_img.height,
         )
     )
     assert sum(1 for r, g, b in no_dx_zone_pr.get_flattened_data() if r > 140 and g > 80 and b < 100) == 0
+    pr_left_n = pr_img.crop(
+        (
+            round(pr_img.width * (6.0 / 38.0)),
+            round(pr_img.height * (32.95 / 35.0)),
+            round(pr_img.width * (10.0 / 38.0)),
+            pr_img.height,
+        )
+    )
+    pr_right_half = pr_img.crop(
+        (
+            round(pr_img.width * (22.0 / 38.0)),
+            round(pr_img.height * (32.95 / 35.0)),
+            round(pr_img.width * (30.5 / 38.0)),
+            pr_img.height,
+        )
+    )
+    assert sum(1 for r, g, b in pr_left_n.get_flattened_data() if r > 160 and g > 90) > 120
+    assert sum(1 for r, g, b in pr_right_half.get_flattened_data() if r > 160 and g > 90) > 250
 
-    # UltraMax 400: connected comb DX spine solid across bottom left (x=1.4..14.0mm)
+    # Superia X-TRA 400 (fuji_c41_still): fuji_dx barcode lives in x=11.2..20.8mm with clean gap around N
+    sup_img = composite_35mm_strip(
+        photo_land, stock_id="fuji_superia_xtra_400", frame_number="02A", frame_seed="sup-02"
+    )
+    sup_spine_y = round(sup_img.height * ((32.95 + 0.50) / 35.0))
+    sup_dx_hits = sum(
+        1
+        for x in range(round(sup_img.width * (11.4 / 38.0)), round(sup_img.width * (20.4 / 38.0)))
+        if sup_img.getpixel((x, sup_spine_y))[1] > 140
+    )
+    sup_dx_span = round(sup_img.width * (20.4 / 38.0)) - round(sup_img.width * (11.4 / 38.0))
+    assert sup_dx_hits > sup_dx_span * 0.85
+
+    # UltraMax 400: connected comb DX spine solid across Track 0 (x=10.6..23.8mm),
+    # whole number N on left (x=6..9mm), half number NA on right (x=25..28mm)
     um_img = composite_35mm_strip(
         photo_land, stock_id="kodak_ultramax_400", frame_number="09A", frame_seed="um-09"
     )
     dx_spine_y = round(um_img.height * ((32.95 + 0.50) / 35.0))
     dx_spine_hits = sum(
         1
-        for x in range(round(um_img.width * (1.8 / 38.0)), round(um_img.width * (13.8 / 38.0)))
+        for x in range(round(um_img.width * (11.0 / 38.0)), round(um_img.width * (23.4 / 38.0)))
         if um_img.getpixel((x, dx_spine_y))[0] > 150
     )
-    spine_span = round(um_img.width * (13.8 / 38.0)) - round(um_img.width * (1.8 / 38.0))
+    spine_span = round(um_img.width * (23.4 / 38.0)) - round(um_img.width * (11.0 / 38.0))
     assert dx_spine_hits > spine_span * 0.85
+    um_left_n = um_img.crop(
+        (
+            round(um_img.width * (6.0 / 38.0)),
+            round(um_img.height * (32.95 / 35.0)),
+            round(um_img.width * (9.0 / 38.0)),
+            um_img.height,
+        )
+    )
+    um_right_half = um_img.crop(
+        (
+            round(um_img.width * (25.0 / 38.0)),
+            round(um_img.height * (32.95 / 35.0)),
+            round(um_img.width * (28.5 / 38.0)),
+            um_img.height,
+        )
+    )
+    assert sum(1 for r, g, b in um_left_n.get_flattened_data() if r > 150 and g > 100) > 40
+    assert sum(1 for r, g, b in um_right_half.get_flattened_data() if r > 150 and g > 100) > 60
 
-    # CineStill 50D: NO DX barcode on bottom left
+    # CineStill 50D: NO DX barcode between left N and right NA (x=10.6..23.8mm)
     cs_img = composite_35mm_strip(
         photo_land, stock_id="cinestill_50d", frame_number="04A", frame_seed="cs-04"
     )
     dx_zone_cs = cs_img.crop(
         (
-            round(cs_img.width * (1.4 / 38.0)),
+            round(cs_img.width * (10.6 / 38.0)),
             round(cs_img.height * (33.1 / 35.0)),
-            round(cs_img.width * (15.0 / 38.0)),
+            round(cs_img.width * (23.8 / 38.0)),
             cs_img.height,
         )
     )
@@ -285,6 +339,40 @@ def test_all_rebate_fonts_and_pixel_glyphs_have_clean_open_zero_and_no_tofu() ->
     zero_grid = glyphs["0"]
     assert len(zero_grid) == 7
     assert all(row[1:4] == "..." for row in zero_grid[1:6])
+
+    # 4. No Montserrat residue in font map
+    assert all("Montserrat" not in ff for ff in _FONT_FILE_MAP.values())
+
+
+def test_fuji_pixel_led_matrices_and_dynamic_batch_suffix() -> None:
+    specs = load_rebate_specs()
+    thin = specs["fuji_led_thin_7r"]
+    bold = specs["fuji_led_bold_10r"]
+    arrow = specs["fuji_led_arrow_22x11"]
+
+    # Clean open '0' in both Fuji pixel matrices
+    assert len(thin["0"]) == 7 and all(r[1:-1] == "." * (len(r) - 2) for r in thin["0"][1:6])
+    assert len(bold["0"]) == 10 and all(r[2:-2] == "." * (len(r) - 4) for r in bold["0"][2:8])
+
+    # Dedicated Roman numeral 'Ⅲ' with overhanging top/bottom serifs & 3 stems
+    iii = thin["Ⅲ"]
+    assert len(iii) == 7
+    assert iii[0] == "#######" and iii[-1] == "#######"
+    assert all(row == ".#.#.#." for row in iii[1:6])
+
+    # Stepped pentagon arrow is 11x22 and vertically symmetric
+    assert len(arrow) == 11 and all(len(row) == 22 for row in arrow)
+    assert arrow == list(reversed(arrow))
+
+    # Dynamic per-roll batch suffix (Choice 3A)
+    provia = get_stock_rebate_spec("fuji_provia_100f")
+    assert resolve_top_text(provia, 6) == "RDPIII-003"
+    assert resolve_top_text(provia, 32, stock_id="fuji_provia_100f", roll_seed="roll-x") == "FUJI  RDPIII"
+    b1 = resolve_top_text(provia, 6, stock_id="fuji_provia_100f", roll_seed="roll-x")
+    b2 = resolve_top_text(provia, 10, stock_id="fuji_provia_100f", roll_seed="roll-x")
+    b3 = resolve_top_text(provia, 6, stock_id="fuji_provia_100f", roll_seed="roll-y")
+    assert b1 == b2
+    assert b1.startswith("RDPIII-") and b1 != b3
 
 
 def test_cinema_roll_identity_dynamic_serial_and_shooting_year() -> None:

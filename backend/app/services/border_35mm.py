@@ -24,10 +24,6 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 _MATCH_CHECK_SYMBOLS = ("▽", "#", "*", "$", "[", "↑")
 
 _FONT_FILE_MAP: dict[tuple[str, int], str] = {
-    ("fuji_wide", 400): "Montserrat-Medium.otf",
-    ("fuji_wide", 500): "Montserrat-Medium.otf",
-    ("fuji_wide", 600): "Montserrat-SemiBold.otf",
-    ("fuji_wide", 700): "Montserrat-SemiBold.otf",
     ("kodak_still", 400): "LiberationSans-Regular.ttf",
     ("kodak_still", 500): "LiberationSans-Regular.ttf",
     ("kodak_still", 600): "LiberationSans-Bold.ttf",
@@ -108,11 +104,7 @@ def get_stock_rebate_spec(stock_id: str | None) -> dict[str, Any]:
 
 def _select_font_file(font_style: str, weight: int) -> str:
     return _FONT_FILE_MAP.get((font_style, weight)) or (
-        "Montserrat-Medium.otf"
-        if font_style == "fuji_wide" and weight < 600
-        else "Montserrat-SemiBold.otf"
-        if font_style == "fuji_wide"
-        else "ChakraPetch-Medium.ttf"
+        "ChakraPetch-Medium.ttf"
         if font_style == "cine_keykode" and weight < 600
         else "ChakraPetch-SemiBold.ttf"
         if font_style == "cine_keykode"
@@ -145,8 +137,19 @@ def parse_authentic_frame_number(
     return str(safe), f"{safe}A", safe
 
 
-def resolve_top_text(spec: dict[str, Any], frame_num: int) -> str:
-    """Resolve authentic per-frame top edge text with periodic emulsion code or odd/even swap."""
+def resolve_top_text(
+    spec: dict[str, Any],
+    frame_num: int,
+    *,
+    stock_id: str | None = None,
+    roll_seed: str | None = None,
+) -> str:
+    """Resolve authentic per-frame top edge text with periodic emulsion code or odd/even swap.
+
+    For Fuji periodic batch codes ending in `-NNN` (e.g. `RDPIII-003`), providing `roll_seed`
+    deterministically derives a per-roll 3-digit batch number (`001`..`099`). Without `roll_seed`,
+    the SSOT anchor default is returned unchanged.
+    """
     base_text = str(spec.get("top_text") or "")
     alt_text = str(spec.get("top_alt_text") or "")
     if not alt_text:
@@ -154,11 +157,19 @@ def resolve_top_text(spec: dict[str, Any], frame_num: int) -> str:
 
     period = int(spec.get("top_cycle_period") or 0)
     phase = int(spec.get("top_cycle_phase") or 0)
-    if period > 0 and (frame_num % period) == phase:
-        return alt_text
-    if bool(spec.get("top_alternating", False)) and (frame_num % 2 == 0):
-        return alt_text
-    return base_text
+    use_alt = (period > 0 and (frame_num % period) == phase) or (
+        bool(spec.get("top_alternating", False)) and (frame_num % 2 == 0)
+    )
+    if not use_alt:
+        return base_text
+
+    clean_seed = (roll_seed or "").strip()
+    if clean_seed and re.search(r"-\d{3}$", alt_text):
+        seed_key = f"FUJI_ROLL:{(stock_id or '').strip() or str(spec.get('template') or '')}:{clean_seed}"
+        rng = _mulberry32(_fnv1a_32(seed_key))
+        batch = 1 + int(rng() * 99)
+        return re.sub(r"-\d{3}$", f"-{batch:03d}", alt_text)
+    return alt_text
 
 
 def parse_year_from_timestamp(raw: str | None) -> int | None:
@@ -610,30 +621,6 @@ def _create_base_canvas(
     return canvas
 
 
-def _draw_fuji_pentagon_arrow(
-    draw: ImageDraw.ImageDraw,
-    x_mm: float,
-    y_center_mm: float,
-    ppm: float,
-    color: tuple[int, int, int, int],
-) -> None:
-    """Draw Fuji's signature elongated hollow pentagon arrow (flat left, pointed right)."""
-    w = 2.10 * ppm
-    h = 0.80 * ppm
-    body_w = w * 0.60
-    x0 = x_mm * ppm
-    yc = y_center_mm * ppm
-    pts = [
-        (x0, yc - h / 2.0),
-        (x0 + body_w, yc - h / 2.0),
-        (x0 + w, yc),
-        (x0 + body_w, yc + h / 2.0),
-        (x0, yc + h / 2.0),
-    ]
-    sw = max(1, round(0.10 * ppm))
-    draw.polygon(pts, outline=color, width=sw)
-
-
 def _draw_kodak_under_arrow(
     draw: ImageDraw.ImageDraw,
     x_start_mm: float,
@@ -650,6 +637,28 @@ def _draw_kodak_under_arrow(
     sw = max(1, round(0.085 * ppm))
     draw.line([(x0, y), (x1, y)], fill=color, width=sw)
     draw.line([(barb_x, y - barb_h), (x1, y), (barb_x, y + barb_h)], fill=color, width=sw)
+
+
+def _measure_scaled_text_width_px(
+    band: Image.Image,
+    text: str,
+    font_file: str,
+    size_px: int,
+    scale_x: float,
+    tracking_px: float = 0.0,
+) -> float:
+    """Measure tracked, horizontally scaled text width in pixels for exact centering."""
+    if not text:
+        return 0.0
+    font = _load_font(font_file, size_px)
+    tmp_draw = ImageDraw.Draw(band)
+    char_widths: list[float] = []
+    for ch in text:
+        bb = tmp_draw.textbbox((0, 0), ch, font=font)
+        adv = tmp_draw.textlength(ch, font=font)
+        char_widths.append(adv if adv > 0 else float(bb[2] - bb[0]))
+    total_w = sum(char_widths) + tracking_px * max(0, len(text) - 1)
+    return total_w * scale_x
 
 
 def _draw_scaled_text(
@@ -765,9 +774,12 @@ def _composite_top_band(
     canvas_w: int,
     band_h: int,
     ppm: float,
+    *,
+    stock_id: str | None = None,
+    roll_seed: str | None = None,
 ) -> Image.Image:
     band = Image.new("RGBA", (canvas_w, band_h), (0, 0, 0, 0))
-    top_text = resolve_top_text(spec, frame_num)
+    top_text = resolve_top_text(spec, frame_num, stock_id=stock_id, roll_seed=roll_seed)
     show_top_num = bool(spec.get("show_top_frame_number", True))
     frame_style = str(spec.get("frame_number_style") or "none")
     if not top_text and (not show_top_num or frame_style in ("none", "keykode")):
@@ -776,6 +788,58 @@ def _composite_top_band(
     text_rgb = tuple(int(c) for c in spec["text_rgb"])
     color = (*text_rgb, 244)
     font_style = str(spec.get("font_style") or "kodak_still")
+
+    # Branch A: Fujifilm Pixel-LED dot-matrix engine (ADR-047 v2.2)
+    if font_style == "fuji_pixel_led":
+        specs = load_rebate_specs()
+        fuji_thin: dict[str, list[str]] = specs.get("fuji_led_thin_7r", {})
+        fuji_bold: dict[str, list[str]] = specs.get("fuji_led_bold_10r", {})
+        draw = ImageDraw.Draw(band)
+        if show_top_num and frame_style not in ("none", "keykode"):
+            num_h = float(spec.get("num_size_mm") or 1.62)
+            num_w = _measure_solid_pixel_width_mm(
+                fuji_bold, plain_num, num_h, aspect_x=1.06, char_gap_cells=1.15
+            )
+            _draw_solid_pixel_text(
+                draw,
+                fuji_bold,
+                plain_num,
+                x_mm=8.0 - num_w / 2.0,
+                y_center_mm=1.00,
+                height_mm=num_h,
+                ppm=ppm,
+                color=color,
+                aspect_x=1.06,
+                char_gap_cells=1.15,
+                overlap=1.02,
+            )
+        if top_text:
+            top_h = float(spec.get("top_size_mm") or 0.94)
+            top_w = _measure_solid_pixel_width_mm(
+                fuji_thin,
+                top_text,
+                top_h,
+                aspect_x=1.00,
+                char_gap_cells=1.65,
+                tokenize_roman_iii=True,
+            )
+            top_x_mm = max(11.5, 27.0 - top_w / 2.0)
+            _draw_solid_pixel_text(
+                draw,
+                fuji_thin,
+                top_text,
+                x_mm=top_x_mm,
+                y_center_mm=1.15,
+                height_mm=top_h,
+                ppm=ppm,
+                color=color,
+                aspect_x=1.00,
+                char_gap_cells=1.65,
+                overlap=0.98,
+                tokenize_roman_iii=True,
+            )
+        return _apply_optical_latent_glow(band, float(spec.get("glow_alpha", 0.20)), ppm)
+
     top_weight = int(spec.get("top_weight") or 400)
     num_weight = int(spec.get("num_weight") or 400)
     top_font = _select_font_file(font_style, top_weight)
@@ -783,20 +847,65 @@ def _composite_top_band(
     top_size = max(8, round(float(spec.get("top_size_mm") or 1.05) * ppm))
     num_size = max(9, round(float(spec.get("num_size_mm") or 1.18) * ppm))
     top_scale_x = float(spec.get("top_scale_x") or 1.0)
-    tracking = (
-        0.065 * ppm
-        if font_style == "fuji_wide"
-        else 0.025 * ppm
-    )
+    tracking = 0.025 * ppm
     y_center = band_h * 0.52
+    emulsion_code = spec.get("top_emulsion_code")
+    frame_num_align = str(spec.get("frame_num_align") or "right")
 
+    # Branch B: ISO 1007 left-aligned whole frame number (Kodak still & CineStill)
+    if frame_num_align == "left":
+        if show_top_num and frame_style not in ("none", "keykode"):
+            num_w_px = _measure_scaled_text_width_px(
+                band, plain_num, num_font, num_size, 1.0, tracking * 0.35
+            )
+            _draw_scaled_text(
+                band,
+                plain_num,
+                x_px=7.5 * ppm - num_w_px / 2.0,
+                y_center_px=y_center,
+                font_file=num_font,
+                size_px=num_size,
+                scale_x=1.0,
+                color=color,
+                tracking_px=tracking * 0.35,
+            )
+        if top_text:
+            top_center_mm = 21.5 if emulsion_code else 26.5
+            top_w_px = _measure_scaled_text_width_px(
+                band, top_text, top_font, top_size, top_scale_x, tracking
+            )
+            _draw_scaled_text(
+                band,
+                top_text,
+                x_px=top_center_mm * ppm - top_w_px / 2.0,
+                y_center_px=y_center,
+                font_file=top_font,
+                size_px=top_size,
+                scale_x=top_scale_x,
+                color=color,
+                tracking_px=tracking,
+            )
+        if emulsion_code:
+            emu_size = max(8, round(top_size * 0.94))
+            emu_w_px = _measure_scaled_text_width_px(
+                band, str(emulsion_code), top_font, emu_size, top_scale_x, tracking
+            )
+            _draw_scaled_text(
+                band,
+                str(emulsion_code),
+                x_px=32.5 * ppm - emu_w_px / 2.0,
+                y_center_px=y_center,
+                font_file=top_font,
+                size_px=emu_size,
+                scale_x=top_scale_x,
+                color=(*text_rgb, 228),
+                tracking_px=tracking,
+            )
+        return _apply_optical_latent_glow(band, float(spec.get("glow_alpha", 0.24)), ppm)
+
+    # Branch C: Ilford / Harman / fallback (right-aligned or no top frame number)
     if top_text:
-        if font_style == "fuji_wide":
-            top_x = 11.4 * ppm
-        elif font_style == "ilford_grotesque":
-            top_x = 5.5 * ppm
-        else:
-            top_x = 8.4 * ppm
+        top_x = 5.5 * ppm if font_style == "ilford_grotesque" else 8.4 * ppm
         _draw_scaled_text(
             band,
             top_text,
@@ -808,31 +917,7 @@ def _composite_top_band(
             color=color,
             tracking_px=tracking,
         )
-        # Draw authentic barred Roman numeral III serif caps on Fuji RDPIII
-        if font_style == "fuji_wide" and "RDPIII" in top_text:
-            iii_idx = top_text.index("III")
-            font = _load_font(top_font, top_size)
-            td = ImageDraw.Draw(band)
-            prefix_w = sum(
-                (td.textlength(ch, font=font) + tracking) for ch in top_text[:iii_idx]
-            )
-            iii_w = sum(
-                td.textlength(ch, font=font) for ch in "III"
-            ) + tracking * 2.0
-            bar_x0 = top_x + prefix_w * top_scale_x - 0.04 * ppm
-            bar_x1 = bar_x0 + iii_w * top_scale_x + 0.08 * ppm
-            cap_h = top_size * 0.72
-            bar_h = max(1.0, 0.08 * ppm)
-            td.rectangle(
-                [bar_x0, y_center - cap_h / 2.0 - bar_h * 0.4, bar_x1, y_center - cap_h / 2.0 + bar_h * 0.6],
-                fill=color,
-            )
-            td.rectangle(
-                [bar_x0, y_center + cap_h / 2.0 - bar_h * 0.6, bar_x1, y_center + cap_h / 2.0 + bar_h * 0.4],
-                fill=color,
-            )
 
-    emulsion_code = spec.get("top_emulsion_code")
     if emulsion_code:
         emu_x = 24.8 * ppm if font_style == "ilford_grotesque" else 24.2 * ppm
         _draw_scaled_text(
@@ -863,6 +948,55 @@ def _composite_top_band(
     return _apply_optical_latent_glow(band, float(spec.get("glow_alpha", 0.24)), ppm)
 
 
+def _tokenize_pixel_text(
+    text: str,
+    glyphs: dict[str, list[str]],
+    tokenize_roman_iii: bool = False,
+) -> list[str]:
+    """Tokenize uppercase text into glyph keys, optionally folding 'III' into 'Ⅲ'."""
+    upper = text.upper()
+    if not tokenize_roman_iii or "Ⅲ" not in glyphs:
+        return list(upper)
+    tokens: list[str] = []
+    i = 0
+    while i < len(upper):
+        if upper[i : i + 3] == "III":
+            tokens.append("Ⅲ")
+            i += 3
+        else:
+            tokens.append(upper[i])
+            i += 1
+    return tokens
+
+
+def _measure_solid_pixel_width_mm(
+    glyphs: dict[str, list[str]],
+    text: str,
+    height_mm: float,
+    *,
+    aspect_x: float = 0.88,
+    char_gap_cells: float = 1.25,
+    tokenize_roman_iii: bool = False,
+) -> float:
+    """Measure exact width in mm for a solid-pixel string (supports variable glyph widths)."""
+    if not text or not glyphs:
+        return 0.0
+    first_grid = next(iter(glyphs.values()))
+    rows = len(first_grid)
+    cell_h = height_mm / rows
+    cell_w = cell_h * aspect_x
+    space_grid = glyphs.get(" ", ["..."] * rows)
+    tokens = _tokenize_pixel_text(text, glyphs, tokenize_roman_iii=tokenize_roman_iii)
+    total_cells = 0.0
+    for tok in tokens:
+        grid = glyphs.get(tok, space_grid)
+        cols = len(grid[0]) if grid else 3
+        total_cells += cols + char_gap_cells
+    if tokens:
+        total_cells -= char_gap_cells
+    return total_cells * cell_w
+
+
 def _draw_solid_pixel_text(
     draw: ImageDraw.ImageDraw,
     glyphs: dict[str, list[str]],
@@ -876,11 +1010,13 @@ def _draw_solid_pixel_text(
     aspect_x: float = 0.88,
     char_gap_cells: float = 1.25,
     overlap: float = 1.06,
+    tokenize_roman_iii: bool = False,
 ) -> float:
-    """Draw solid-pixel LED-array text (5x7) by merging contiguous horizontal runs."""
+    """Draw solid-pixel LED-array text (5x7, 7r, 10r, etc.) by merging horizontal runs."""
     if not text or not glyphs:
         return x_mm
-    rows = 7
+    first_grid = next(iter(glyphs.values()))
+    rows = len(first_grid)
     cell_h = height_mm / rows
     cell_w = cell_h * aspect_x
     y0_mm = y_center_mm - height_mm / 2.0
@@ -888,8 +1024,8 @@ def _draw_solid_pixel_text(
     pad_y = cell_h * (overlap - 1.0) * 0.5
     cx = x_mm
     space_grid = glyphs.get(" ", ["..."] * rows)
-    for ch in text.upper():
-        grid = glyphs.get(ch, space_grid)
+    for tok in _tokenize_pixel_text(text, glyphs, tokenize_roman_iii=tokenize_roman_iii):
+        grid = glyphs.get(tok, space_grid)
         cols = len(grid[0]) if grid else 3
         for r, row in enumerate(grid):
             c = 0
@@ -907,6 +1043,46 @@ def _draw_solid_pixel_text(
                     c += 1
         cx += (cols + char_gap_cells) * cell_w
     return cx
+
+
+def _draw_solid_pixel_bitmap(
+    draw: ImageDraw.ImageDraw,
+    grid: list[str],
+    x_mm: float,
+    y_center_mm: float,
+    w_mm: float,
+    h_mm: float,
+    ppm: float,
+    color: tuple[int, int, int, int],
+    *,
+    overlap: float = 1.04,
+) -> None:
+    """Draw a 2D pixel-LED bitmap (e.g. Fuji stepped pentagon arrow) by merging row runs."""
+    if not grid:
+        return
+    rows = len(grid)
+    cols = len(grid[0]) if grid[0] else 0
+    if rows == 0 or cols == 0:
+        return
+    cell_w = w_mm / cols
+    cell_h = h_mm / rows
+    y0_mm = y_center_mm - h_mm / 2.0
+    pad_x = cell_w * (overlap - 1.0) * 0.5
+    pad_y = cell_h * (overlap - 1.0) * 0.5
+    for r, row in enumerate(grid):
+        c = 0
+        while c < cols:
+            if row[c] == "#":
+                c0 = c
+                while c < cols and row[c] == "#":
+                    c += 1
+                rx0 = (x_mm + c0 * cell_w - pad_x) * ppm
+                rx1 = (x_mm + c * cell_w + pad_x) * ppm
+                ry0 = (y0_mm + r * cell_h - pad_y) * ppm
+                ry1 = (y0_mm + (r + 1) * cell_h + pad_y) * ppm
+                draw.rectangle([rx0, ry0, rx1, ry1], fill=color)
+            else:
+                c += 1
 
 
 def _composite_bottom_band(
@@ -1005,16 +1181,141 @@ def _composite_bottom_band(
         return _apply_optical_latent_glow(band, float(spec.get("glow_alpha", 0.28)), ppm)
 
     font_style = str(spec.get("font_style") or "kodak_still")
+    dx_code = str(spec.get("dx_code") or "017534")
+    arrow_style = str(spec.get("arrow_style") or "none")
+    frame_num_align = str(spec.get("frame_num_align") or "right")
+
+    # Fujifilm Pixel-LED dot-matrix bottom band (ADR-047 v2.2: ISO 1007 N -> 36 ▷ NA)
+    if font_style == "fuji_pixel_led":
+        specs = load_rebate_specs()
+        fuji_thin: dict[str, list[str]] = specs.get("fuji_led_thin_7r", {})
+        fuji_bold: dict[str, list[str]] = specs.get("fuji_led_bold_10r", {})
+        fuji_arrow: list[str] = specs.get("fuji_led_arrow_22x11", [])
+
+        if barcode_type == "fuji_dx":
+            _draw_dx_barcode(draw, 11.2, 9.6, band_h_mm, ppm, color, barcode_type, dx_code, frame_num, 0, 18)
+            _draw_dx_barcode(draw, 31.4, 6.2, band_h_mm, ppm, color, barcode_type, dx_code, frame_num, 1, 12)
+            _draw_dx_barcode(draw, 0.4, 4.4, band_h_mm, ppm, color, barcode_type, dx_code, frame_num, 2, 8)
+
+        if frame_style not in ("none", "keykode"):
+            num_h = float(spec.get("num_size_mm") or 1.62)
+            num_w = _measure_solid_pixel_width_mm(
+                fuji_bold, plain_num, num_h, aspect_x=1.06, char_gap_cells=1.15
+            )
+            _draw_solid_pixel_text(
+                draw,
+                fuji_bold,
+                plain_num,
+                x_mm=8.0 - num_w / 2.0,
+                y_center_mm=1.04,
+                height_mm=num_h,
+                ppm=ppm,
+                color=color,
+                aspect_x=1.06,
+                char_gap_cells=1.15,
+                overlap=1.02,
+            )
+
+        if arrow_style == "fuji_pentagon":
+            if bool(spec.get("show_roll_subscript", True)):
+                sub_text = str(spec.get("roll_subscript") or "36")
+                _draw_solid_pixel_text(
+                    draw,
+                    fuji_thin,
+                    sub_text,
+                    x_mm=22.30,
+                    y_center_mm=1.44,
+                    height_mm=0.56,
+                    ppm=ppm,
+                    color=color,
+                    aspect_x=1.02,
+                    char_gap_cells=1.20,
+                    overlap=1.06,
+                )
+            _draw_solid_pixel_bitmap(
+                draw, fuji_arrow, 23.65, 1.15, 2.52, 1.14, ppm, color, overlap=1.04
+            )
+            half_h = float(spec.get("half_size_mm") or 1.26)
+            _draw_solid_pixel_text(
+                draw,
+                fuji_bold,
+                half_num,
+                x_mm=26.52,
+                y_center_mm=1.12,
+                height_mm=half_h,
+                ppm=ppm,
+                color=color,
+                aspect_x=0.96,
+                char_gap_cells=1.15,
+                overlap=1.02,
+            )
+
+        return _apply_optical_latent_glow(band, float(spec.get("glow_alpha", 0.20)), ppm)
+
     num_weight = int(spec.get("num_weight") or 400)
-    top_weight = int(spec.get("top_weight") or 400)
     num_font = _select_font_file(font_style, num_weight)
-    sub_font = _select_font_file(font_style, top_weight)
     num_size = max(9, round(float(spec.get("num_size_mm") or 1.18) * ppm))
     half_size = max(8, round(float(spec.get("half_size_mm") or 1.00) * ppm))
-    tracking = 0.03 * ppm if font_style == "fuji_wide" else 0.015 * ppm
+    tracking = 0.015 * ppm
 
-    # 1. Connected comb ISO 1007 DX barcode tracks (only for stocks with real DX barcodes)
-    dx_code = str(spec.get("dx_code") or "017534")
+    # ISO 1007 left-aligned whole frame number (Kodak still & CineStill: N -> NA)
+    if frame_num_align == "left":
+        if barcode_type == "kodak_dx":
+            _draw_dx_barcode(draw, 10.6, 13.2, band_h_mm, ppm, color, barcode_type, dx_code, frame_num, 0, 24)
+            _draw_dx_barcode(draw, 29.4, 8.2, band_h_mm, ppm, color, barcode_type, dx_code, frame_num, 1, 16)
+            _draw_dx_barcode(draw, 0.4, 4.4, band_h_mm, ppm, color, barcode_type, dx_code, frame_num, 2, 9)
+
+        if frame_style not in ("none", "keykode"):
+            num_w_px = _measure_scaled_text_width_px(
+                band, plain_num, num_font, num_size, 1.0, tracking * 0.5
+            )
+            _draw_scaled_text(
+                band,
+                plain_num,
+                x_px=7.5 * ppm - num_w_px / 2.0,
+                y_center_px=y_center_px,
+                font_file=num_font,
+                size_px=num_size,
+                scale_x=1.0,
+                color=color,
+                tracking_px=tracking * 0.5,
+            )
+
+        if arrow_style == "kodak_under_arrow":
+            half_w_px = _measure_scaled_text_width_px(
+                band, half_num, num_font, half_size, 1.0, tracking
+            )
+            _draw_scaled_text(
+                band,
+                half_num,
+                x_px=26.5 * ppm - half_w_px / 2.0,
+                y_center_px=0.78 * ppm,
+                font_file=num_font,
+                size_px=half_size,
+                scale_x=1.0,
+                color=color,
+                tracking_px=tracking,
+            )
+            _draw_kodak_under_arrow(draw, 25.05, 1.56, ppm, color)
+        elif frame_style not in ("none", "keykode"):
+            half_w_px = _measure_scaled_text_width_px(
+                band, half_num, num_font, half_size, 1.0, tracking
+            )
+            _draw_scaled_text(
+                band,
+                half_num,
+                x_px=26.5 * ppm - half_w_px / 2.0,
+                y_center_px=y_center_px,
+                font_file=num_font,
+                size_px=half_size,
+                scale_x=1.0,
+                color=color,
+                tracking_px=tracking,
+            )
+
+        return _apply_optical_latent_glow(band, float(spec.get("glow_alpha", 0.24)), ppm)
+
+    # Ilford / Harman / fallback (right-aligned whole frame number)
     if barcode_type == "kodak_dx":
         _draw_dx_barcode(draw, 1.4, 13.2, band_h_mm, ppm, color, barcode_type, dx_code, frame_num, 0, 24)
         _draw_dx_barcode(draw, 22.0, 8.6, band_h_mm, ppm, color, barcode_type, dx_code, frame_num, 1, 16)
@@ -1025,35 +1326,7 @@ def _composite_bottom_band(
         _draw_dx_barcode(draw, 1.8, 12.6, band_h_mm, ppm, color, barcode_type, dx_code, frame_num, 0, 20)
         _draw_dx_barcode(draw, 21.8, 8.4, band_h_mm, ppm, color, barcode_type, dx_code, frame_num, 1, 14)
 
-    # 2. Half-frame number + authentic brand-specific arrow geometry
-    arrow_style = str(spec.get("arrow_style") or "none")
-    if arrow_style == "fuji_pentagon":
-        if bool(spec.get("show_roll_subscript", True)):
-            sub_text = str(spec.get("roll_subscript") or "36")
-            _draw_scaled_text(
-                band,
-                sub_text,
-                x_px=11.7 * ppm,
-                y_center_px=(y_center_mm + 0.16) * ppm,
-                font_file=sub_font,
-                size_px=max(7, round(0.68 * ppm)),
-                scale_x=1.0,
-                color=color,
-                tracking_px=0.01 * ppm,
-            )
-        _draw_fuji_pentagon_arrow(draw, 13.0, y_center_mm + 0.04, ppm, color)
-        _draw_scaled_text(
-            band,
-            half_num,
-            x_px=15.70 * ppm,
-            y_center_px=y_center_px,
-            font_file=num_font,
-            size_px=half_size,
-            scale_x=1.0,
-            color=color,
-            tracking_px=tracking,
-        )
-    elif arrow_style == "kodak_under_arrow":
+    if arrow_style == "kodak_under_arrow":
         _draw_scaled_text(
             band,
             half_num,
@@ -1079,7 +1352,6 @@ def _composite_bottom_band(
             tracking_px=tracking,
         )
 
-    # 3. Right-aligned whole frame number (aligned vertically with top frame number near hole #7)
     if frame_style not in ("none", "keykode"):
         _draw_scaled_text(
             band,
@@ -1197,7 +1469,16 @@ def composite_35mm_strip(
     # 3. Composite top & bottom narrow rebate text/barcode bands with optical halation
     plain_num, half_num, frame_num = parse_authentic_frame_number(frame_number)
     band_h = max(16, round(2.05 * ppm))
-    top_band = _composite_top_band(stock_spec, plain_num, frame_num, canvas_w, band_h, ppm)
+    top_band = _composite_top_band(
+        stock_spec,
+        plain_num,
+        frame_num,
+        canvas_w,
+        band_h,
+        ppm,
+        stock_id=stock_id,
+        roll_seed=roll_seed,
+    )
     if top_band.getbbox() is not None:
         canvas.paste(top_band.convert("RGB"), (0, 0), mask=top_band.getchannel("A"))
 

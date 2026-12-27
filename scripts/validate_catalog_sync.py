@@ -118,7 +118,7 @@ def main() -> int:
         )
     else:
         valid_perfs = {"ks", "bh"}
-        valid_fonts = {"kodak_still", "fuji_wide", "ilford_grotesque", "cine_keykode", "cinestill_clean"}
+        valid_fonts = {"kodak_still", "fuji_pixel_led", "ilford_grotesque", "cine_keykode", "cinestill_clean"}
         valid_barcodes = {"kodak_dx", "fuji_dx", "ilford_dx", "keykode", "none"}
         valid_tiers = {"tier1_user_anchor", "tier2_public_photo", "tier3_family_inferred"}
         bad_entries = []
@@ -200,9 +200,53 @@ def main() -> int:
     else:
         _ok(f"keykode_pixel_glyphs_5x7: {len(pixel_glyphs)} glyphs verified (clean open '0')")
 
+    # Validate Fujifilm Pixel-LED matrices (ADR-047 v2.2)
+    fuji_thin = rebate_specs.get("fuji_led_thin_7r", {})
+    req_fuji_thin = set("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZⅢ-+ ")
+    missing_fuji_thin = sorted(req_fuji_thin - set(fuji_thin.keys()))
+    fuji_thin_rows_ok = bool(fuji_thin) and all(len(g) == 7 for g in fuji_thin.values())
+    fuji_thin_zero = fuji_thin.get("0", [])
+    fuji_thin_open_zero = (
+        len(fuji_thin_zero) == 7
+        and all(row[1:-1] == "." * (len(row) - 2) for row in fuji_thin_zero[1:6])
+    )
+    if missing_fuji_thin or not fuji_thin_rows_ok or not fuji_thin_open_zero:
+        _fail(
+            errors,
+            f"fuji_led_thin_7r invalid: missing={missing_fuji_thin}, rows_ok={fuji_thin_rows_ok}, open_zero={fuji_thin_open_zero}",
+        )
+    else:
+        _ok(f"fuji_led_thin_7r: {len(fuji_thin)} glyphs verified (7r, 'Ⅲ' present, clean open '0')")
+
+    fuji_bold = rebate_specs.get("fuji_led_bold_10r", {})
+    req_fuji_bold = set("0123456789ABE")
+    missing_fuji_bold = sorted(req_fuji_bold - set(fuji_bold.keys()))
+    fuji_bold_rows_ok = bool(fuji_bold) and all(len(g) == 10 for g in fuji_bold.values())
+    fuji_bold_zero = fuji_bold.get("0", [])
+    fuji_bold_open_zero = (
+        len(fuji_bold_zero) == 10
+        and all(row[2:-2] == "." * (len(row) - 4) for row in fuji_bold_zero[2:8])
+    )
+    if missing_fuji_bold or not fuji_bold_rows_ok or not fuji_bold_open_zero:
+        _fail(
+            errors,
+            f"fuji_led_bold_10r invalid: missing={missing_fuji_bold}, rows_ok={fuji_bold_rows_ok}, open_zero={fuji_bold_open_zero}",
+        )
+    else:
+        _ok(f"fuji_led_bold_10r: {len(fuji_bold)} glyphs verified (10r, clean open '0')")
+
+    fuji_arrow = rebate_specs.get("fuji_led_arrow_22x11", [])
+    arrow_ok = (
+        len(fuji_arrow) == 11
+        and all(len(row) == 22 for row in fuji_arrow)
+        and fuji_arrow == list(reversed(fuji_arrow))
+    )
+    if not arrow_ok:
+        _fail(errors, f"fuji_led_arrow_22x11 invalid: rows={len(fuji_arrow)}, symmetric={fuji_arrow == list(reversed(fuji_arrow))}")
+    else:
+        _ok("fuji_led_arrow_22x11: 11x22 vertically symmetric stepped pentagon arrow verified")
+
     required_fonts = (
-        "Montserrat-Medium.otf",
-        "Montserrat-SemiBold.otf",
         "LiberationSans-Regular.ttf",
         "LiberationSans-Bold.ttf",
         "ChakraPetch-Medium.ttf",
@@ -217,7 +261,8 @@ def main() -> int:
     stale_fonts = [
         f"{label}/{p.name}"
         for label, fdir in (("shared", shared_fonts_dir), ("frontend", public_fonts_dir))
-        for p in sorted(fdir.glob("SourceCodePro*"))
+        for pattern in ("SourceCodePro*", "Montserrat*")
+        for p in sorted(fdir.glob(pattern))
     ]
     if missing_fonts or stale_fonts:
         _fail(
@@ -225,7 +270,10 @@ def main() -> int:
             f"Rebate font check failed: missing={missing_fonts}, stale={stale_fonts}",
         )
     else:
-        _ok(f"rebate fonts: {len(required_fonts)} fonts synced in shared/ & frontend/public/ (zero SourceCodePro)")
+        _ok(
+            f"rebate fonts: {len(required_fonts)} fonts synced in shared/ & frontend/public/ "
+            "(zero SourceCodePro / Montserrat)"
+        )
 
     # 8. demoRenderer.ts coverage
 

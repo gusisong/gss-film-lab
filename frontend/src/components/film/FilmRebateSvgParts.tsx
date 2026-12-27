@@ -1,14 +1,20 @@
 import { useMemo } from "react";
 import {
+  FUJI_LED_ARROW_22X11,
+  FUJI_LED_BOLD_10R,
+  FUJI_LED_THIN_7R,
   PerfType,
   REBATE_GEOMETRY,
   StockRebateSpec,
   buildBhPerfPath,
   buildCinemaSlotLayout,
+  buildPixelBitmapPathD,
+  buildPixelGridTextPathD,
   buildSolidPixelPathD,
   generateDxBits,
   generateMicroDust,
   getHoleD50Rgb,
+  measurePixelGridTextWidthMm,
   parseAuthenticFrameNumber,
   resolveTopText,
   rgbTupleToHex,
@@ -232,28 +238,6 @@ function DxBarcodeSvg({
   );
 }
 
-function FujiPentagonArrowSvg({
-  x,
-  yCenter,
-  color,
-}: {
-  x: number;
-  yCenter: number;
-  color: string;
-}) {
-  const w = 2.1;
-  const h = 0.8;
-  const bodyW = w * 0.6;
-  const pts = [
-    `${x.toFixed(3)},${(yCenter - h / 2).toFixed(3)}`,
-    `${(x + bodyW).toFixed(3)},${(yCenter - h / 2).toFixed(3)}`,
-    `${(x + w).toFixed(3)},${yCenter.toFixed(3)}`,
-    `${(x + bodyW).toFixed(3)},${(yCenter + h / 2).toFixed(3)}`,
-    `${x.toFixed(3)},${(yCenter + h / 2).toFixed(3)}`,
-  ].join(" ");
-  return <polygon points={pts} fill="none" stroke={color} strokeWidth={0.1} />;
-}
-
 function KodakUnderArrowSvg({
   xStart,
   y,
@@ -277,7 +261,6 @@ function KodakUnderArrowSvg({
 }
 
 function getFontFamily(fontStyle: StockRebateSpec["font_style"]): string {
-  if (fontStyle === "fuji_wide") return '"RebateFuji", sans-serif';
   if (fontStyle === "ilford_grotesque") return '"RebateIlford", sans-serif';
   if (fontStyle === "cine_keykode") return '"RebateCine", sans-serif';
   return '"RebateKodak", sans-serif';
@@ -326,19 +309,112 @@ export function RebateFrameMarkingsSvg({
   const topY = bandH * 0.52;
   const botY = botBandTop + bandH * 0.5;
   const isCine = spec.barcode_type === "keykode";
-  const topText = useMemo(() => resolveTopText(spec, parts.numeric), [spec, parts.numeric]);
+  const isFujiPixel = spec.font_style === "fuji_pixel_led";
+  const isLeftAligned = spec.frame_num_align === "left";
+  const topText = useMemo(
+    () => resolveTopText(spec, parts.numeric, stockId, rollSeed),
+    [spec, parts.numeric, stockId, rollSeed]
+  );
   const isBlank =
     !topText && spec.frame_number_style === "none" && spec.barcode_type === "none";
 
   const fontFamily = getFontFamily(spec.font_style);
-  const topTracking = spec.font_style === "fuji_wide" ? 0.065 : 0.025;
-  const numTracking = spec.font_style === "fuji_wide" ? 0.03 : 0.015;
-  const topX =
-    spec.font_style === "fuji_wide"
-      ? 11.4
-      : spec.font_style === "ilford_grotesque"
-        ? 5.5
-        : 8.4;
+  const topTracking = 0.025;
+  const numTracking = 0.015;
+  const topX = spec.font_style === "ilford_grotesque" ? 5.5 : 8.4;
+
+  const fujiPaths = useMemo(() => {
+    if (!isFujiPixel) return null;
+    const numH = spec.num_size_mm || 1.62;
+    const topH = spec.top_size_mm || 0.94;
+    const halfH = spec.half_size_mm || 1.26;
+
+    const topNumW = measurePixelGridTextWidthMm(FUJI_LED_BOLD_10R, parts.plain, numH, 1.06, 1.15);
+    const topNumD =
+      spec.show_top_frame_number && spec.frame_number_style !== "none"
+        ? buildPixelGridTextPathD(
+            FUJI_LED_BOLD_10R,
+            parts.plain,
+            8.0 - topNumW / 2,
+            1.0,
+            numH,
+            1.06,
+            1.15,
+            1.02
+          )
+        : "";
+
+    let topTextD = "";
+    if (topText) {
+      const topW = measurePixelGridTextWidthMm(
+        FUJI_LED_THIN_7R,
+        topText,
+        topH,
+        1.0,
+        1.65,
+        true
+      );
+      const topStartX = Math.max(11.5, 27.0 - topW / 2);
+      topTextD = buildPixelGridTextPathD(
+        FUJI_LED_THIN_7R,
+        topText,
+        topStartX,
+        1.15,
+        topH,
+        1.0,
+        1.65,
+        0.98,
+        true
+      );
+    }
+
+    const botNumD =
+      spec.frame_number_style !== "none"
+        ? buildPixelGridTextPathD(
+            FUJI_LED_BOLD_10R,
+            parts.plain,
+            8.0 - topNumW / 2,
+            botBandTop + 1.04,
+            numH,
+            1.06,
+            1.15,
+            1.02
+          )
+        : "";
+
+    const subD =
+      spec.arrow_style === "fuji_pentagon" && spec.show_roll_subscript
+        ? buildPixelGridTextPathD(
+            FUJI_LED_THIN_7R,
+            spec.roll_subscript ?? "36",
+            22.3,
+            botBandTop + 1.44,
+            0.56,
+            1.02,
+            1.2,
+            1.06
+          )
+        : "";
+    const arrowD =
+      spec.arrow_style === "fuji_pentagon"
+        ? buildPixelBitmapPathD(FUJI_LED_ARROW_22X11, 23.65, botBandTop + 1.15, 2.52, 1.14, 1.04)
+        : "";
+    const halfD =
+      spec.arrow_style === "fuji_pentagon"
+        ? buildPixelGridTextPathD(
+            FUJI_LED_BOLD_10R,
+            parts.half,
+            26.52,
+            botBandTop + 1.12,
+            halfH,
+            0.96,
+            1.15,
+            1.02
+          )
+        : "";
+
+    return { topNumD, topTextD, botNumD, subD, arrowD, halfD };
+  }, [isFujiPixel, spec, parts.plain, parts.half, topText, botBandTop]);
 
   const cineLayout = useMemo(
     () =>
@@ -412,37 +488,216 @@ export function RebateFrameMarkingsSvg({
                 </text>
               ))}
             </g>
-          ) : (
+          ) : isFujiPixel && fujiPaths ? (
+            <g fill={color}>
+              {fujiPaths.topNumD && <path d={fujiPaths.topNumD} />}
+              {fujiPaths.topTextD && <path d={fujiPaths.topTextD} />}
+              {spec.barcode_type === "fuji_dx" && (
+                <>
+                  <DxBarcodeSvg
+                    xStartMm={11.2}
+                    widthMm={9.6}
+                    bandTopMm={botBandTop}
+                    bandHeightMm={bandH}
+                    color={color}
+                    barcodeType="fuji_dx"
+                    dxCode={dxCode}
+                    frameNum={parts.numeric}
+                    half={0}
+                    count={18}
+                  />
+                  <DxBarcodeSvg
+                    xStartMm={31.4}
+                    widthMm={6.2}
+                    bandTopMm={botBandTop}
+                    bandHeightMm={bandH}
+                    color={color}
+                    barcodeType="fuji_dx"
+                    dxCode={dxCode}
+                    frameNum={parts.numeric}
+                    half={1}
+                    count={12}
+                  />
+                  <DxBarcodeSvg
+                    xStartMm={0.4}
+                    widthMm={4.4}
+                    bandTopMm={botBandTop}
+                    bandHeightMm={bandH}
+                    color={color}
+                    barcodeType="fuji_dx"
+                    dxCode={dxCode}
+                    frameNum={parts.numeric}
+                    half={2}
+                    count={8}
+                  />
+                </>
+              )}
+              {fujiPaths.botNumD && <path d={fujiPaths.botNumD} />}
+              {fujiPaths.subD && <path d={fujiPaths.subD} />}
+              {fujiPaths.arrowD && <path d={fujiPaths.arrowD} />}
+              {fujiPaths.halfD && <path d={fujiPaths.halfD} />}
+            </g>
+          ) : isLeftAligned ? (
             <>
-              {/* Top rebate brand/emulsion markings */}
+              {/* ISO 1007 left-aligned Kodak still & CineStill (N -> NA) */}
+              {spec.show_top_frame_number && spec.frame_number_style !== "none" && (
+                <text
+                  x={7.5}
+                  y={topY}
+                  fill={color}
+                  fontFamily={fontFamily}
+                  fontSize={spec.num_size_mm}
+                  fontWeight={spec.num_weight}
+                  letterSpacing={topTracking * 0.35}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                >
+                  {parts.plain}
+                </text>
+              )}
               {topText && (
+                <text
+                  x={(spec.top_emulsion_code ? 21.5 : 26.5) / topScaleX}
+                  y={topY}
+                  fill={color}
+                  fontFamily={fontFamily}
+                  fontSize={spec.top_size_mm}
+                  fontWeight={spec.top_weight}
+                  letterSpacing={topTracking}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  transform={topScaleX !== 1 ? `scale(${topScaleX}, 1)` : undefined}
+                >
+                  {topText}
+                </text>
+              )}
+              {spec.top_emulsion_code && (
+                <text
+                  x={32.5 / topScaleX}
+                  y={topY}
+                  fill={color}
+                  opacity={0.92}
+                  fontFamily={fontFamily}
+                  fontSize={spec.top_size_mm * 0.94}
+                  fontWeight={spec.top_weight}
+                  letterSpacing={topTracking}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  transform={topScaleX !== 1 ? `scale(${topScaleX}, 1)` : undefined}
+                >
+                  {spec.top_emulsion_code}
+                </text>
+              )}
+
+              {spec.barcode_type === "kodak_dx" && (
+                <>
+                  <DxBarcodeSvg
+                    xStartMm={10.6}
+                    widthMm={13.2}
+                    bandTopMm={botBandTop}
+                    bandHeightMm={bandH}
+                    color={color}
+                    barcodeType="kodak_dx"
+                    dxCode={dxCode}
+                    frameNum={parts.numeric}
+                    half={0}
+                    count={24}
+                  />
+                  <DxBarcodeSvg
+                    xStartMm={29.4}
+                    widthMm={8.2}
+                    bandTopMm={botBandTop}
+                    bandHeightMm={bandH}
+                    color={color}
+                    barcodeType="kodak_dx"
+                    dxCode={dxCode}
+                    frameNum={parts.numeric}
+                    half={1}
+                    count={16}
+                  />
+                  <DxBarcodeSvg
+                    xStartMm={0.4}
+                    widthMm={4.4}
+                    bandTopMm={botBandTop}
+                    bandHeightMm={bandH}
+                    color={color}
+                    barcodeType="kodak_dx"
+                    dxCode={dxCode}
+                    frameNum={parts.numeric}
+                    half={2}
+                    count={9}
+                  />
+                </>
+              )}
+
+              {spec.frame_number_style !== "none" && (
+                <text
+                  x={7.5}
+                  y={botY}
+                  fill={color}
+                  fontFamily={fontFamily}
+                  fontSize={spec.num_size_mm}
+                  fontWeight={spec.num_weight}
+                  letterSpacing={numTracking * 0.5}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                >
+                  {parts.plain}
+                </text>
+              )}
+
+              {spec.arrow_style === "kodak_under_arrow" ? (
                 <>
                   <text
-                    x={topX / topScaleX}
-                    y={topY}
+                    x={26.5}
+                    y={botBandTop + 0.78}
                     fill={color}
                     fontFamily={fontFamily}
-                    fontSize={spec.top_size_mm}
-                    fontWeight={spec.top_weight}
-                    letterSpacing={topTracking}
+                    fontSize={spec.half_size_mm}
+                    fontWeight={spec.num_weight}
+                    letterSpacing={numTracking}
+                    textAnchor="middle"
                     dominantBaseline="central"
-                    transform={topScaleX !== 1 ? `scale(${topScaleX}, 1)` : undefined}
                   >
-                    {topText}
+                    {parts.half}
                   </text>
-                  {spec.font_style === "fuji_wide" && topText.includes("RDPIII") && (() => {
-                    const isAlt = topText.startsWith("RDPIII");
-                    const barX = isAlt ? topX + 2.15 : topX + 5.75;
-                    const barW = 1.04;
-                    const capH = spec.top_size_mm * 0.72;
-                    return (
-                      <g fill={color}>
-                        <rect x={barX} y={topY - capH / 2 - 0.03} width={barW} height={0.08} />
-                        <rect x={barX} y={topY + capH / 2 - 0.05} width={barW} height={0.08} />
-                      </g>
-                    );
-                  })()}
+                  <KodakUnderArrowSvg xStart={25.05} y={botBandTop + 1.56} color={color} />
                 </>
+              ) : (
+                spec.frame_number_style !== "none" && (
+                  <text
+                    x={26.5}
+                    y={botY}
+                    fill={color}
+                    fontFamily={fontFamily}
+                    fontSize={spec.half_size_mm}
+                    fontWeight={spec.num_weight}
+                    letterSpacing={numTracking}
+                    textAnchor="middle"
+                    dominantBaseline="central"
+                  >
+                    {parts.half}
+                  </text>
+                )
+              )}
+            </>
+          ) : (
+            <>
+              {/* Ilford / Harman / fallback (right-aligned whole frame number) */}
+              {topText && (
+                <text
+                  x={topX / topScaleX}
+                  y={topY}
+                  fill={color}
+                  fontFamily={fontFamily}
+                  fontSize={spec.top_size_mm}
+                  fontWeight={spec.top_weight}
+                  letterSpacing={topTracking}
+                  dominantBaseline="central"
+                  transform={topScaleX !== 1 ? `scale(${topScaleX}, 1)` : undefined}
+                >
+                  {topText}
+                </text>
               )}
 
               {spec.top_emulsion_code && (
@@ -567,37 +822,7 @@ export function RebateFrameMarkingsSvg({
               )}
 
               {/* Bottom half-frame group + authentic arrow geometry */}
-              {spec.arrow_style === "fuji_pentagon" ? (
-                <>
-                  {spec.show_roll_subscript && (
-                    <text
-                      x={11.7}
-                      y={botY + 0.16}
-                      fill={color}
-                      fontFamily={fontFamily}
-                      fontSize={0.68}
-                      fontWeight={spec.top_weight}
-                      letterSpacing={0.01}
-                      dominantBaseline="central"
-                    >
-                      {spec.roll_subscript ?? "36"}
-                    </text>
-                  )}
-                  <FujiPentagonArrowSvg x={13.0} yCenter={botY + 0.04} color={color} />
-                  <text
-                    x={15.7}
-                    y={botY}
-                    fill={color}
-                    fontFamily={fontFamily}
-                    fontSize={spec.half_size_mm}
-                    fontWeight={spec.num_weight}
-                    letterSpacing={numTracking}
-                    dominantBaseline="central"
-                  >
-                    {parts.half}
-                  </text>
-                </>
-              ) : spec.arrow_style === "kodak_under_arrow" ? (
+              {spec.arrow_style === "kodak_under_arrow" ? (
                 <>
                   <text
                     x={16.6}
