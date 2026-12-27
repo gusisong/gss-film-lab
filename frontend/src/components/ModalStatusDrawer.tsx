@@ -1,14 +1,21 @@
-import { ComponentProps, useEffect, useRef } from "react";
+import { ComponentProps, useEffect, useRef, useState } from "react";
 import { ExternalLink } from "lucide-react";
 import { useBottomDrawerDrag } from "../hooks/useBottomDrawerDrag";
-import { LabStatusPage } from "../pages/LabStatusPage";
+import { LabStatusPage, LabStatusTab } from "../pages/LabStatusPage";
 import { ModalStatusResponse, StorageStatusResponse } from "../types/api";
 import { blurActiveElement } from "../utils/dom";
 import { OfflineLabHydrator } from "./offline/OfflineLabHydrator";
-import { DrawerHeader } from "./ui";
+import { DrawerHeader, SegmentedSwitch } from "./ui";
+
+const STATUS_TAB_OPTIONS = [
+  { id: "local", label: "LOCAL" },
+  { id: "cloud", label: "CLOUD" },
+  { id: "prefs", label: "PREFS" },
+] as const;
 
 interface ModalStatusDrawerProps {
   open: boolean;
+  initialTab?: LabStatusTab;
   modalStatus: ModalStatusResponse | null;
   storageStatus: StorageStatusResponse | null;
   isDemoMode: boolean;
@@ -22,6 +29,7 @@ interface ModalStatusDrawerProps {
 
 export function ModalStatusDrawer({
   open,
+  initialTab = "local",
   modalStatus,
   storageStatus,
   isDemoMode,
@@ -32,9 +40,14 @@ export function ModalStatusDrawer({
   onSimulateBudget,
   offlineHydratorProps,
 }: ModalStatusDrawerProps) {
+  const [activeTab, setActiveTab] = useState<LabStatusTab>(initialTab);
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const sheetRef = useRef<HTMLElement | null>(null);
   const bodyRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (open) setActiveTab(initialTab);
+  }, [initialTab, open]);
 
   const { dismissAnimated } = useBottomDrawerDrag({
     open,
@@ -69,23 +82,40 @@ export function ModalStatusDrawer({
     >
       <aside ref={sheetRef} className="status-drawer-panel">
         <DrawerHeader
-          title="MODAL CHANNEL & LEDGER"
+          title="LAB CONSOLE"
           actions={
-            <a
-              href={modalStatus?.billing_dashboard_url || "https://modal.com/settings/usage"}
-              target="_blank"
-              rel="noreferrer"
-              className="btn btn-sm"
-              style={{ height: "28px", padding: "0 10px", fontSize: "12px" }}
-            >
-              <span>Modal 账单</span>
-              <ExternalLink size={12} />
-            </a>
+            activeTab === "cloud" ? (
+              <a
+                href={modalStatus?.billing_dashboard_url || "https://modal.com/settings/usage"}
+                target="_blank"
+                rel="noreferrer"
+                className="btn btn-sm"
+                style={{ height: "28px", padding: "0 10px", fontSize: "12px" }}
+              >
+                <span>Modal 账单</span>
+                <ExternalLink size={12} />
+              </a>
+            ) : null
           }
         />
+        <div className="status-drawer-tabs">
+          <SegmentedSwitch<LabStatusTab>
+            options={STATUS_TAB_OPTIONS}
+            value={activeTab}
+            onChange={(tab) => {
+              setActiveTab(tab);
+              if (bodyRef.current) bodyRef.current.scrollTop = 0;
+            }}
+            size="md"
+            fullWidth
+            brassActive
+            ariaLabel="Lab Settings Section"
+          />
+        </div>
         <div ref={bodyRef} className="status-drawer-body">
           {modalStatus && storageStatus ? (
             <LabStatusPage
+              activeTab={activeTab}
               modalStatus={modalStatus}
               storageStatus={storageStatus}
               isDemoMode={isDemoMode}
@@ -95,6 +125,8 @@ export function ModalStatusDrawer({
               onSimulateBudget={onSimulateBudget}
               offlineHydratorProps={offlineHydratorProps}
             />
+          ) : offlineHydratorProps && activeTab === "local" ? (
+            <OfflineLabHydrator {...offlineHydratorProps} />
           ) : (
             <div className="panel mono" style={{ color: "var(--text-secondary)" }}>
               LOADING TELEMETRY...

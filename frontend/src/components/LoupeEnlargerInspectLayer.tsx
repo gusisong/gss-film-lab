@@ -23,6 +23,7 @@ interface LoupeEnlargerInspectLayerProps {
   frames: FrameRecord[];
   activeIndex: number;
   isDemoMode: boolean;
+  isOnline?: boolean;
   rawPurged?: boolean;
   onSelectIndex: (idx: number) => void;
   onPrintFrame?: (frame: FrameRecord) => Promise<void>;
@@ -73,6 +74,7 @@ interface InspectSlideCardProps {
   slotOffset: -1 | 0 | 1;
   border: BorderMode;
   isDemoMode: boolean;
+  isOnline: boolean;
   vpSize: { w: number; h: number };
   zoom: number;
   isLayoutZoomed: boolean;
@@ -98,6 +100,7 @@ function InspectSlideCard({
   slotOffset,
   border,
   isDemoMode,
+  isOnline,
   vpSize,
   zoom,
   isLayoutZoomed,
@@ -115,6 +118,7 @@ function InspectSlideCard({
       ? `${slideFrame.print_url}${slideFrame.print_url.includes("?") ? "&" : "?"}border=none`
       : slideFrame.print_url ?? ""
     : slideFrame.contact_url ?? "";
+  const showOfflineProof = !isOnline && hasPrintMaster;
   const thumbUrl = slideFrame.contact_thumb_url ?? "";
   const midUrl =
     slideFrame.contact_url &&
@@ -208,7 +212,7 @@ function InspectSlideCard({
           onLoad={(e) => commitDecoded(e.currentTarget, midUrl, "mid")}
         />
       )}
-      {isActive && fullResUrl && (
+      {isActive && fullResUrl && !showOfflineProof && (
         <img
           ref={(el) => {
             imgRef.current = el;
@@ -288,6 +292,7 @@ export function LoupeEnlargerInspectLayer({
   frames,
   activeIndex,
   isDemoMode,
+  isOnline = true,
   rawPurged = false,
   onSelectIndex,
   onPrintFrame,
@@ -303,6 +308,12 @@ export function LoupeEnlargerInspectLayer({
   const [editionBusy, setEditionBusy] = useState(false);
   const [printBusy, setPrintBusy] = useState(false);
   const [exportState, setExportState] = useState<"idle" | "busy" | "saved">("idle");
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [exportSheet, setExportSheet] = useState<{
+    url: string;
+    blob: Blob;
+    filename: string;
+  } | null>(null);
   const [immichLink, setImmichLink] = useState<ImmichLinkResponse | null>(null);
   const [vpSize, setVpSize] = useState<{ w: number; h: number }>(() => {
     if (typeof window === "undefined") return { w: 390, h: 660 };
@@ -694,21 +705,33 @@ export function LoupeEnlargerInspectLayer({
     }
   };
 
+  const closeExportSheet = useCallback(() => {
+    setExportSheet((prev) => {
+      if (prev) URL.revokeObjectURL(prev.url);
+      return null;
+    });
+  }, []);
+
   const handleLocalExport = async () => {
     if (exportState === "busy") return;
-    const sourceUrl =
-      (frame.print_url
-        ? !isDemoMode
-          ? `${frame.print_url}${frame.print_url.includes("?") ? "&" : "?"}border=none`
-          : frame.print_url
-        : null) ||
-      frame.contact_url ||
-      frame.contact_thumb_url ||
-      "";
-    if (!sourceUrl) return;
+    const printUrl = frame.print_url
+      ? !isDemoMode
+        ? `${frame.print_url}${frame.print_url.includes("?") ? "&" : "?"}border=none`
+        : frame.print_url
+      : null;
+
+    const candidates: Array<string | null | undefined> = isOnline
+      ? [printUrl, frame.contact_url, frame.contact_thumb_url]
+      : [frame.contact_url, frame.contact_thumb_url, printUrl];
+    const hasAny = candidates.some((u) => Boolean(u));
+    if (!hasAny) {
+      setExportError("NO CACHED IMAGE AVAILABLE");
+      return;
+    }
 
     playMechanicalSound("switch");
     setExportState("busy");
+    setExportError(null);
     if (exportResetTimerRef.current !== null) {
       window.clearTimeout(exportResetTimerRef.current);
       exportResetTimerRef.current = null;
@@ -719,13 +742,23 @@ export function LoupeEnlargerInspectLayer({
           ? sheetRef.current?.querySelector<SVGSVGElement>("svg.inspect-35mm-overlay") ?? null
           : null;
       const result = await compositeFrameForShare({
-        imageUrl: sourceUrl,
+        imageUrls: candidates,
         borderMode: currentBorder,
         frame,
         overlaySvgEl,
       });
       const outcome = await shareOrDownloadBlob(result.blob, result.filename);
-      if (outcome !== "cancelled") {
+      if (outcome === "needs_sheet") {
+        setExportState("idle");
+        setExportSheet((prev) => {
+          if (prev) URL.revokeObjectURL(prev.url);
+          return {
+            url: URL.createObjectURL(result.blob),
+            blob: result.blob,
+            filename: result.filename,
+          };
+        });
+      } else if (outcome !== "cancelled") {
         setExportState("saved");
         playMechanicalSound("latch");
         exportResetTimerRef.current = window.setTimeout(() => {
@@ -734,8 +767,26 @@ export function LoupeEnlargerInspectLayer({
       } else {
         setExportState("idle");
       }
-    } catch {
+    } catch (err) {
       setExportState("idle");
+      setExportError(err instanceof Error ? err.message : "EXPORT FAILED");
+    }
+  };
+
+  const handleDirectShareSheet = () => {
+    if (!exportSheet) return;
+    playMechanicalSound("switch");
+    const file = new File([exportSheet.blob], exportSheet.filename, { type: "image/jpeg" });
+    if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+      navigator
+        .share({ files: [file], title: exportSheet.filename })
+        .then(() => {
+          playMechanicalSound("latch");
+          closeExportSheet();
+        })
+        .catch(() => {
+          // Keep preview open so user can long-press Save to Photos.
+        });
     }
   };
 
@@ -772,7 +823,9 @@ export function LoupeEnlargerInspectLayer({
           <span>·</span>
           <span>
             {hasPrintMaster ? (
-              isFullLoaded ? (
+              !isOnline && !isFullLoaded ? (
+                "LOCAL PROOF"
+              ) : isFullLoaded ? (
                 dimsLabel ? `24MP · ${dimsLabel}` : "24MP"
               ) : (
                 <span className="inspect-loading-tag">24MP · LOADING</span>
@@ -801,6 +854,7 @@ export function LoupeEnlargerInspectLayer({
               slotOffset={slotOffset}
               border={currentBorder}
               isDemoMode={isDemoMode}
+              isOnline={isOnline}
               vpSize={vpSize}
               zoom={zoom}
               isLayoutZoomed={isLayoutZoomed}
@@ -815,6 +869,14 @@ export function LoupeEnlargerInspectLayer({
       </div>
 
       <footer className="inspect-layer-dock" aria-hidden={cleanMode}>
+        {exportError && (
+          <div className="inspect-export-error mono" role="alert">
+            <span>{exportError}</span>
+            <button type="button" onClick={() => setExportError(null)} aria-label="Dismiss error">
+              ×
+            </button>
+          </div>
+        )}
         <div className="inspect-layer-dock-inner">
           <div className="inspect-edition-bar">
             <div className="inspect-border-switch">
@@ -901,7 +963,7 @@ export function LoupeEnlargerInspectLayer({
               </button>
             )}
 
-            {hasPrintMaster && immichUrl && (
+            {hasPrintMaster && immichUrl && isOnline && (
               <a
                 href={immichUrl}
                 tabIndex={cleanMode ? -1 : 0}
@@ -917,6 +979,49 @@ export function LoupeEnlargerInspectLayer({
           </div>
         </div>
       </footer>
+
+      {exportSheet && (
+        <div
+          className="inspect-export-sheet-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Exported Share Image"
+          data-testid="inspect-export-sheet"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeExportSheet();
+          }}
+        >
+          <div className="inspect-export-sheet-card mono">
+            <img
+              src={exportSheet.url}
+              alt={exportSheet.filename}
+              className="inspect-export-sheet-img"
+            />
+            <div className="inspect-export-sheet-meta">
+              <span>{exportSheet.filename}</span>
+            </div>
+            <div className="inspect-export-sheet-actions">
+              <button
+                type="button"
+                className="btn mono"
+                onClick={closeExportSheet}
+              >
+                CLOSE
+              </button>
+              {typeof navigator !== "undefined" && typeof navigator.share === "function" && (
+                <button
+                  type="button"
+                  className="btn btn-primary mono"
+                  onClick={handleDirectShareSheet}
+                >
+                  <IconShareExport size={14} />
+                  <span>SHARE</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 

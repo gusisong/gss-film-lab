@@ -3,7 +3,8 @@ import { ChinaRedSlash } from "../ChinaRedSlash";
 import { StripSlot } from "../FilmStripModal";
 import { HoldToEnlargeButton } from "../HoldToEnlargeButton";
 import { buildBhPerfPath, getFilmRebateSpec } from "../film/filmRebateSpec";
-import { IconDevTank, IconPlus, IconPrinterNote } from "../icons/EtchedIcons";
+import { IconDevTank, IconPackDownload, IconPlus, IconPrinterNote } from "../icons/EtchedIcons";
+import { PackProgress } from "../../offline/offlineManager";
 import { RollDetail, StockMeta, isFrameAdjusted } from "../../types/api";
 import { blurActiveElement } from "../../utils/dom";
 import { preloadImage } from "../../utils/imagePreload";
@@ -36,6 +37,12 @@ interface PrintFileSleeveViewProps {
   onOpenDevStockDrawer: () => void;
   onDevPlusN: () => void;
   onPrintRoll: () => void;
+  isPackedLocal?: boolean;
+  isPacking?: boolean;
+  packingProgress?: PackProgress | null;
+  isOnline?: boolean;
+  isDemoMode?: boolean;
+  onDownloadPack?: () => void;
 }
 
 /**
@@ -62,8 +69,16 @@ export function PrintFileSleeveView({
   onOpenDevStockDrawer,
   onDevPlusN,
   onPrintRoll,
+  isPackedLocal = true,
+  isPacking = false,
+  packingProgress = null,
+  isOnline = true,
+  isDemoMode = false,
+  onDownloadPack,
 }: PrintFileSleeveViewProps) {
+  const needsPack = !isDemoMode && !roll.raw_purged && roll.total_frames > 0 && !isPackedLocal;
   const showDock =
+    needsPack ||
     (roll.total_frames > 0 && (!roll.raw_purged || hasAiRecommendation)) ||
     (!roll.raw_purged &&
       (roll.latent_count > 0 || (!isUnexposed && selectedPendingPrintCount > 0)));
@@ -418,10 +433,33 @@ export function PrintFileSleeveView({
         </div>
       </div>
 
-      {/* Explicit Bottom Action Dock (Never auto-renders) */}
+      {/* Explicit Bottom Action Dock (Never auto-renders paid 24MP) */}
       {showDock && (
         <div className="ws-bottom-dock">
-          {roll.total_frames > 0 && (!roll.raw_purged || hasAiRecommendation) && (
+          {needsPack && onDownloadPack && (
+            <button
+              type="button"
+              className="btn btn-primary mono ws-download-pack-btn"
+              data-testid="printfile-download-pack-btn"
+              disabled={isPacking || !isOnline}
+              onClick={() => {
+                playMechanicalSound("switch");
+                blurActiveElement();
+                onDownloadPack();
+              }}
+            >
+              <IconPackDownload size={16} />
+              <span>
+                {isPacking && packingProgress && packingProgress.total > 0
+                  ? `${packingProgress.phase === "preparing" ? "PREP" : "DL"} ${packingProgress.done}/${packingProgress.total}`
+                  : isOnline
+                    ? "DOWNLOAD PACK"
+                    : "OFFLINE · PACK MISSING"}
+              </span>
+            </button>
+          )}
+
+          {!needsPack && roll.total_frames > 0 && (!roll.raw_purged || hasAiRecommendation) && (
             <button
               type="button"
               className="btn btn-primary printer-note-trigger-btn mono"
@@ -444,7 +482,7 @@ export function PrintFileSleeveView({
             </button>
           )}
 
-          {!roll.raw_purged && isUnexposed && roll.latent_count > 0 && (
+          {!needsPack && !roll.raw_purged && isUnexposed && roll.latent_count > 0 && (
             <button
               type="button"
               className="btn btn-primary dock-dev-btn mono"
@@ -460,7 +498,7 @@ export function PrintFileSleeveView({
             </button>
           )}
 
-          {!roll.raw_purged && !isUnexposed && roll.latent_count > 0 && (
+          {!needsPack && !roll.raw_purged && !isUnexposed && roll.latent_count > 0 && (
             <button
               type="button"
               className="btn btn-primary mono"
@@ -472,7 +510,7 @@ export function PrintFileSleeveView({
             </button>
           )}
 
-          {!roll.raw_purged && !isUnexposed && selectedPendingPrintCount > 0 && (
+          {!needsPack && !roll.raw_purged && !isUnexposed && selectedPendingPrintCount > 0 && (
             <HoldToEnlargeButton
               count={selectedPendingPrintCount}
               disabled={!!busyLabel}

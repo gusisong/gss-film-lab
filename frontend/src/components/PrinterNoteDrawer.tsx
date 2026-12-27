@@ -6,7 +6,6 @@ import {
   AiRollRecommendation,
   AiStockRecommendationItem,
   ExposureRating,
-  FrameRecord,
   ProcessMode,
   StockId,
   getStockMeta,
@@ -16,12 +15,10 @@ import {
   IconFoldLetter,
   IconPrinterNote,
   IconRefresh,
-  IconTestStrip,
 } from "./icons/EtchedIcons";
 import { blurActiveElement } from "../utils/dom";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
 import { decayAt60Hz, prefersReducedMotion } from "../utils/motionPhysics";
-import { PilotLampState } from "../utils/taskIndicators";
 import { DrawerHeader, TactileIconButton } from "./ui";
 
 interface PrinterNoteDrawerProps {
@@ -31,7 +28,6 @@ interface PrinterNoteDrawerProps {
   rawPurged?: boolean;
   rollTitle: string;
   frameCount: number;
-  frames?: FrameRecord[];
   currentStock: StockId;
   currentExposureRating: ExposureRating;
   currentProcessMode: ProcessMode;
@@ -39,9 +35,7 @@ interface PrinterNoteDrawerProps {
   loading: boolean;
   error: string | null;
   busy?: boolean;
-  testStripLamp?: PilotLampState;
   onRequestRecommendation: (forceRefresh: boolean) => Promise<void>;
-  onOpenTestStrip?: () => void;
   onDevelop: (payload: {
     stock: StockId;
     exposure_rating: ExposureRating;
@@ -124,7 +118,6 @@ export function PrinterNoteDrawer({
   rawPurged = false,
   rollTitle,
   frameCount,
-  frames = [],
   currentStock,
   currentExposureRating,
   currentProcessMode,
@@ -132,9 +125,7 @@ export function PrinterNoteDrawer({
   loading,
   error,
   busy = false,
-  testStripLamp = null,
   onRequestRecommendation,
-  onOpenTestStrip,
   onDevelop,
   onClose,
 }: PrinterNoteDrawerProps) {
@@ -188,9 +179,6 @@ export function PrinterNoteDrawer({
   const modelRouteLabel = recommendation
     ? `${recommendation.model_used}${recommendation.fallback_used ? " · FB" : ""}`
     : "";
-  const showTestStrip = Boolean(
-    onOpenTestStrip && !rawPurged && orderedItems.length >= 2 && frames.length > 0
-  );
 
   const { dismissAnimated } = useBottomDrawerDrag({
     open,
@@ -772,28 +760,7 @@ export function PrinterNoteDrawer({
           </div>
         )}
 
-        <div className={`printer-note-footer ${showTestStrip ? "has-dual-actions" : ""}`}>
-          {showTestStrip && (
-            <button
-              type="button"
-              className="btn mono printer-note-strip-btn"
-              disabled={busy || loading}
-              onClick={() => {
-                playMechanicalSound("detent");
-                onOpenTestStrip?.();
-              }}
-            >
-              <IconTestStrip size={15} />
-              <span>TEST STRIP</span>
-              {testStripLamp && (
-                <span
-                  className={`btn-pilot-lamp pilot-lamp is-${testStripLamp}`}
-                  data-testid="test-strip-lamp"
-                  aria-hidden="true"
-                />
-              )}
-            </button>
-          )}
+        <div className="printer-note-footer">
           <button
             key={`dev-cta-${activeItem?.tier ?? "none"}-${isCurrentRecipeApplied ? "applied" : "ready"}`}
             type="button"

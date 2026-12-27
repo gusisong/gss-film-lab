@@ -3,8 +3,10 @@ import { CreateRollInput, DevelopRollOptions, filmLabApi } from "./api/client";
 import { CanisterPeelModal, CanisterPeelModalState } from "./components/CanisterPeelModal";
 import { DryCabinetDoorOverlay } from "./components/DryCabinetDoorOverlay";
 import { ModalStatusDrawer } from "./components/ModalStatusDrawer";
+import { CorePackGateOverlay } from "./components/offline/CorePackGateOverlay";
 import { OfflineBadgeMode } from "./components/offline/OfflineModeBadge";
 import { OfflineSyncDock } from "./components/offline/OfflineSyncDock";
+import { LabStatusTab } from "./pages/LabStatusPage";
 import { ShadowboxView } from "./components/ShadowboxView";
 import { HomeViewMode, ShadowboxDisplayMode, TopBar } from "./components/TopBar";
 import {
@@ -26,10 +28,12 @@ import {
   PackProgress,
   blobToBase64,
   canAutoPreload,
+  checkBasePackStatus,
   clearOfflineMediaCaches,
   executeBatchSync,
   hydrateBasePack,
   packRollOffline,
+  persistLocalContactBlob,
   readFrameLinearProxy,
   unpackRollOffline,
 } from "./offline/offlineManager";
@@ -50,9 +54,6 @@ import {
   BackgroundJobKind,
   BackgroundJobRecord,
   DarkroomParams,
-  DiffusionFilterId,
-  EvBracketApplyInput,
-  EvBracketResponse,
   ExposureRating,
   FrameRecord,
   ImmichEditionKind,
@@ -63,8 +64,7 @@ import {
   ShellCollectionStatsResponse,
   StockId,
   StorageStatusResponse,
-  TestStripItemInput,
-  TestStripResponse,
+  normalizeDarkroomParams,
 } from "./types/api";
 import { playMechanicalSound } from "./utils/mechanicalAudio";
 import {
@@ -104,8 +104,13 @@ export function App() {
   const [shellStats, setShellStats] = useState<ShellCollectionStatsResponse | null>(null);
   const [peelModalState, setPeelModalState] = useState<CanisterPeelModalState | null>(null);
   const [statusDrawerOpen, setStatusDrawerOpen] = useState(false);
+  const [statusDrawerTab, setStatusDrawerTab] = useState<LabStatusTab>("local");
   const [authenticated, setAuthenticated] = useState<boolean>(filmLabApi.isDemoMode);
   const [doorOpen, setDoorOpen] = useState<boolean>(false);
+  const [corePackReady, setCorePackReady] = useState<boolean>(() => filmLabApi.isDemoMode);
+  const [corePackBusy, setCorePackBusy] = useState<boolean>(false);
+  const [corePackError, setCorePackError] = useState<string | null>(null);
+  const [corePackProgress, setCorePackProgress] = useState<PackProgress | null>(null);
   const [rolls, setRolls] = useState<RollSummary[]>([]);
   const [archiveStats, setArchiveStats] = useState<ArchiveStatsResponse | null>(null);
   const [activeRoll, setActiveRoll] = useState<RollDetail | null>(null);
@@ -127,8 +132,9 @@ export function App() {
   const [packingRollId, setPackingRollId] = useState<string | null>(null);
   const [outboxItems, setOutboxItems] = useState<OutboxRecord[]>([]);
   const [syncDockOpen, setSyncDockOpen] = useState(false);
-  const autoHydrateRanRef = useRef(false);
+  const autoSyncTimerRef = useRef<number | null>(null);
   const autoPackAttemptedRef = useRef<Set<string>>(new Set());
+  const coreGateCheckedRef = useRef<boolean>(false);
   const pendingDeepLinkRef = useRef<ParsedDeepLink | null>(null);
   const handledNavIdsRef = useRef<Set<string>>(new Set());
   const observedRef = useRef<{
@@ -372,10 +378,56 @@ export function App() {
     });
   }, []);
 
+  const ensureCorePackReady = useCallback(async () => {
+    if (filmLabApi.isDemoMode) {
+      setCorePackReady(true);
+      setCorePackError(null);
+      return;
+    }
+    setCorePackBusy(true);
+    setCorePackError(null);
+    try {
+      const status = await checkBasePackStatus(false, isOnline);
+      if (status.ready && !status.needsUpdate) {
+        setBasePackMeta(loadBasePackMeta());
+        setCorePackReady(true);
+        return;
+      }
+      if (!isOnline) {
+        setCorePackReady(false);
+        setCorePackError("Connect to internet to download core darkroom pack.");
+        return;
+      }
+      const res = await hydrateBasePack(false, (p) => setCorePackProgress(p));
+      setBasePackMeta(loadBasePackMeta());
+      if (res.failedCount > 0) {
+        setCorePackReady(false);
+        setCorePackError(`Failed to cache ${res.failedCount} core asset(s). Tap retry.`);
+        return;
+      }
+      setCorePackReady(true);
+    } catch (err) {
+      setCorePackReady(false);
+      setCorePackError(err instanceof Error ? err.message : "Core pack download failed.");
+    } finally {
+      setCorePackBusy(false);
+      setCorePackProgress(null);
+    }
+  }, [isOnline]);
+
+  useEffect(() => {
+    if (!authenticated || loading || !doorOpen || filmLabApi.isDemoMode) return;
+    if (coreGateCheckedRef.current) return;
+    coreGateCheckedRef.current = true;
+    void ensureCorePackReady();
+  }, [authenticated, doorOpen, ensureCorePackReady, loading]);
+
   const handleHydrateBasePack = useCallback(async () => {
     try {
       await hydrateBasePack(filmLabApi.isDemoMode, (p) => setPackingProgress(p));
       setBasePackMeta(loadBasePackMeta());
+      setCorePackReady(true);
+      setCorePackError(null);
     } finally {
       setPackingProgress(null);
     }
@@ -404,23 +456,6 @@ export function App() {
     }
   }, []);
 
-  const handlePackAllRolls = useCallback(async () => {
-    const packedIds = new Set(packedRolls.map((r) => r.rollId));
-    const candidates = rolls.filter((r) => r.total_frames > 0 && !packedIds.has(r.id));
-    for (const r of candidates) {
-      setPackingRollId(r.id);
-      try {
-        await packRollOffline(r.id, filmLabApi, (p) => setPackingProgress(p));
-      } catch {
-        // Skip failed roll and continue packing remaining rolls
-      }
-    }
-    setPackingRollId(null);
-    setPackingProgress(null);
-    const updated = await listPackedRolls();
-    setPackedRolls(updated);
-  }, [packedRolls, rolls]);
-
   const handleClearMediaCache = useCallback(async () => {
     await clearOfflineMediaCaches();
     autoPackAttemptedRef.current.clear();
@@ -428,17 +463,61 @@ export function App() {
   }, []);
 
   const handleBatchSync = useCallback(
-    async (include24mp: boolean) => {
-      await executeBatchSync(filmLabApi, { include24mp });
-      await refreshOfflineState();
-      if (activeRollIdRef.current) {
-        await refreshActiveRoll(activeRollIdRef.current);
-      } else {
-        await refreshGlobals();
+    async (include24mp: boolean, rollId?: string) => {
+      if (rollId) setPackingRollId(rollId);
+      try {
+        await executeBatchSync(filmLabApi, {
+          include24mp,
+          rollId,
+          onProgress: (done, total) =>
+            setPackingProgress({
+              done,
+              total,
+              label: rollId ? "SYNC" : "ALL",
+              phase: "syncing",
+            }),
+        });
+        await refreshOfflineState();
+        if (activeRollIdRef.current) {
+          await refreshActiveRoll(activeRollIdRef.current);
+        } else {
+          await refreshGlobals();
+        }
+      } finally {
+        if (rollId) setPackingRollId(null);
+        setPackingProgress(null);
       }
     },
     [refreshActiveRoll, refreshGlobals, refreshOfflineState]
   );
+
+  const scheduleSilentAutoSync = useCallback(
+    (rollId?: string) => {
+      if (!isOnline || filmLabApi.isDemoMode) return;
+      if (autoSyncTimerRef.current !== null) {
+        window.clearTimeout(autoSyncTimerRef.current);
+      }
+      autoSyncTimerRef.current = window.setTimeout(() => {
+        autoSyncTimerRef.current = null;
+        void executeBatchSync(filmLabApi, { include24mp: false, rollId })
+          .then(async () => {
+            await refreshOfflineState();
+          })
+          .catch(() => {
+            // Keep changes safely inside IndexedDB outbox if network drops.
+          });
+      }, 1500);
+    },
+    [isOnline, refreshOfflineState]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (autoSyncTimerRef.current !== null) {
+        window.clearTimeout(autoSyncTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleClearOutbox = useCallback(async () => {
     await clearOutbox();
@@ -446,27 +525,13 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!authenticated || loading || !canAutoPreload(isOnline)) return;
-    if (offlinePrefs.autoPreloadBasePack && !basePackMeta.ready && !autoHydrateRanRef.current) {
-      autoHydrateRanRef.current = true;
-      void handleHydrateBasePack();
-    }
-  }, [
-    authenticated,
-    basePackMeta.ready,
-    handleHydrateBasePack,
-    isOnline,
-    loading,
-    offlinePrefs.autoPreloadBasePack,
-  ]);
-
-  useEffect(() => {
-    if (!authenticated || loading || !canAutoPreload(isOnline)) return;
+    if (!authenticated || loading || !canAutoPreload(isOnline) || !corePackReady) return;
     if (!offlinePrefs.autoPreloadRollPacks || packingRollId) return;
     const packedIds = new Set(packedRolls.map((r) => r.rollId));
     const nextRoll = rolls.find(
       (r) =>
         r.total_frames > 0 &&
+        !r.raw_purged &&
         !packedIds.has(r.id) &&
         !autoPackAttemptedRef.current.has(r.id)
     );
@@ -475,6 +540,7 @@ export function App() {
     void handlePackRoll(nextRoll.id);
   }, [
     authenticated,
+    corePackReady,
     handlePackRoll,
     isOnline,
     loading,
@@ -871,14 +937,223 @@ export function App() {
     await refreshGlobals();
   };
 
+  const runLocalRollRecipe = useCallback(
+    async (
+      rollId: string,
+      opts: {
+        stock: StockId;
+        exposure_rating: ExposureRating;
+        process_mode: ProcessMode;
+        auto_exposure: boolean;
+      },
+      onProgress?: (done: number, total: number) => void
+    ) => {
+      const epoch = navigationEpochRef.current;
+      let detail =
+        activeRoll && activeRoll.id === rollId
+          ? activeRoll
+          : await getSnapshot<RollDetail>(`roll:${rollId}`);
+      if (!detail && isOnline) {
+        detail = await filmLabApi.getRoll(rollId);
+      }
+      if (!detail) throw new Error("DOWNLOAD ROLL PACK FIRST");
+      if (detail.raw_purged) throw new Error("RAW PURGED · ARCHIVE READ-ONLY");
+
+      const engineManifest = await localDarkroomEngine.checkEnginePack();
+      if (!engineManifest) throw new Error("CORE ENGINE PACK NOT READY");
+
+      const targetFrames = [...detail.frames].sort((a, b) => a.frame_index - b.frame_index);
+      if (targetFrames.length === 0) throw new Error("NO FRAMES IN ROLL");
+
+      const normBase = normalizeDarkroomParams({
+        stock: opts.stock,
+        exposure_rating: opts.exposure_rating,
+        process_mode: opts.process_mode,
+        exposure_ev: 0.0,
+        lens_filter: { diffusion: "none", color_temp: "none" },
+        auto_exposure: opts.auto_exposure,
+      });
+
+      const updatedFrames: FrameRecord[] = [...targetFrames];
+      const proofOutboxItems: OutboxRecord[] = [];
+      let renderedCount = 0;
+
+      setPackingRollId(rollId);
+      try {
+        for (let i = 0; i < targetFrames.length; i += 1) {
+          const frame = targetFrames[i];
+          const flpBuf = await readFrameLinearProxy(
+            rollId,
+            frame.id,
+            frame.linear_proxy_url,
+            false
+          );
+          if (!flpBuf) {
+            throw new Error("LOCAL PROXIES INCOMPLETE · RE-DOWNLOAD ROLL PACK");
+          }
+
+          const rendered = await localDarkroomEngine.renderFrameFromFlp(
+            frame.id,
+            flpBuf,
+            normBase,
+            { maxDim: 1200, interactive: false, jpegQuality: 0.88 }
+          );
+          const nextGen = (frame.render_generation || 1) + 1;
+          const localUrl = await persistLocalContactBlob(frame.id, nextGen, rendered.blob);
+          const updatedFrame: FrameRecord = {
+            ...frame,
+            params: normBase,
+            contact_url: localUrl,
+            contact_thumb_url: localUrl,
+            baseline_contact_url: null,
+            print_url: null,
+            print_dirty: false,
+            immich_paper_enabled: false,
+            immich_35mm_enabled: false,
+            render_generation: nextGen,
+            status: "contact_ready",
+            last_compute_seconds: Number((rendered.elapsedMs / 1000).toFixed(3)),
+            last_error: null,
+          };
+          updatedFrames[i] = updatedFrame;
+          renderedCount += 1;
+
+          const jpegB64 = await blobToBase64(rendered.blob);
+          proofOutboxItems.push({
+            id: `proof:${frame.id}`,
+            kind: "proof",
+            rollId,
+            frameId: frame.id,
+            payload: {
+              params: normBase,
+              contact_jpeg_base64: jpegB64,
+              engine_commit: engineManifest.negs_commit,
+              calibration_version: rendered.calibrationVersion,
+            },
+            updatedAt: Date.now(),
+          });
+
+          onProgress?.(renderedCount, targetFrames.length);
+          setPackingProgress({
+            done: renderedCount,
+            total: targetFrames.length,
+            label: detail.title,
+            phase: "downloading",
+          });
+
+          if (navigationEpochRef.current === epoch && activeRollIdRef.current === rollId) {
+            setActiveRoll((prev) => {
+              if (!prev || prev.id !== rollId) return prev;
+              return {
+                ...prev,
+                default_stock: normBase.stock,
+                stock_locked: true,
+                exposure_rating: normBase.exposure_rating,
+                process_mode: normBase.process_mode,
+                auto_exposure: normBase.auto_exposure,
+                latent_count: 0,
+                contact_ready_count: targetFrames.length,
+                print_ready_count: 0,
+                dirty_print_count: 0,
+                frames: [...updatedFrames],
+              };
+            });
+          }
+        }
+
+        const nextRoll: RollDetail = {
+          ...detail,
+          default_stock: normBase.stock,
+          stock_locked: true,
+          exposure_rating: normBase.exposure_rating,
+          process_mode: normBase.process_mode,
+          auto_exposure: normBase.auto_exposure,
+          latent_count: 0,
+          contact_ready_count: targetFrames.length,
+          print_ready_count: 0,
+          dirty_print_count: 0,
+          frames: updatedFrames,
+        };
+        const nextRolls = rolls.map((r) =>
+          r.id === rollId
+            ? {
+                ...r,
+                default_stock: normBase.stock,
+                stock_locked: true,
+                exposure_rating: normBase.exposure_rating,
+                process_mode: normBase.process_mode,
+                auto_exposure: normBase.auto_exposure,
+                latent_count: 0,
+                contact_ready_count: targetFrames.length,
+                print_ready_count: 0,
+                dirty_print_count: 0,
+              }
+            : r
+        );
+        setRolls(nextRolls);
+        await putSnapshot(`roll:${rollId}`, nextRoll);
+        await putSnapshot("rolls_list", nextRolls);
+
+        await upsertOutboxItem({
+          id: `roll_recipe:${rollId}`,
+          kind: "roll_recipe",
+          rollId,
+          payload: {
+            stock: normBase.stock,
+            exposure_rating: normBase.exposure_rating,
+            process_mode: normBase.process_mode,
+            auto_exposure: normBase.auto_exposure,
+          },
+          updatedAt: Date.now(),
+        });
+        for (const item of proofOutboxItems) {
+          await upsertOutboxItem(item);
+        }
+        setOutboxItems(await listOutboxItems());
+
+        if (isOnline) {
+          try {
+            await executeBatchSync(filmLabApi, {
+              include24mp: false,
+              rollId,
+              onProgress: (done, total) =>
+                setPackingProgress({
+                  done,
+                  total,
+                  label: detail!.title,
+                  phase: "syncing",
+                }),
+            });
+            await refreshOfflineState();
+          } catch {
+            // Keep changes safely in IndexedDB outbox for manual sync.
+          }
+        }
+      } finally {
+        setPackingRollId(null);
+        setPackingProgress(null);
+      }
+    },
+    [activeRoll, isOnline, refreshOfflineState, rolls]
+  );
+
   const handleDevelopRollById = async (rollId: string, opts: DevelopRollOptions) => {
-    if (!isOnline) throw new Error("OFFLINE · CONNECT TO DEVELOP ROLL");
-    const epoch = navigationEpochRef.current;
-    const updated = await filmLabApi.developRoll(rollId, opts);
-    if (navigationEpochRef.current === epoch && activeRollIdRef.current === rollId) {
-      setActiveRoll(updated);
+    if (filmLabApi.isDemoMode) {
+      const epoch = navigationEpochRef.current;
+      const updated = await filmLabApi.developRoll(rollId, opts);
+      if (navigationEpochRef.current === epoch && activeRollIdRef.current === rollId) {
+        setActiveRoll(updated);
+      }
+      await refreshGlobals();
+      return;
     }
-    await refreshGlobals();
+    const existing = rolls.find((r) => r.id === rollId);
+    await runLocalRollRecipe(rollId, {
+      stock: opts.stock ?? existing?.default_stock ?? "kodak_portra_400",
+      exposure_rating: opts.exposure_rating ?? existing?.exposure_rating ?? "box",
+      process_mode: opts.process_mode ?? existing?.process_mode ?? "normal",
+      auto_exposure: opts.auto_exposure ?? existing?.auto_exposure ?? false,
+    });
   };
 
   const handleApplyRollStockById = async (
@@ -887,13 +1162,22 @@ export function App() {
     scope: "all",
     opts?: { exposure_rating?: ExposureRating; process_mode?: ProcessMode; auto_exposure?: boolean }
   ) => {
-    if (!isOnline) throw new Error("OFFLINE · CONNECT TO RE-ROLL");
-    const epoch = navigationEpochRef.current;
-    const updated = await filmLabApi.applyRollStock(rollId, stock, scope, opts);
-    if (navigationEpochRef.current === epoch && activeRollIdRef.current === rollId) {
-      setActiveRoll(updated);
+    if (filmLabApi.isDemoMode) {
+      const epoch = navigationEpochRef.current;
+      const updated = await filmLabApi.applyRollStock(rollId, stock, scope, opts);
+      if (navigationEpochRef.current === epoch && activeRollIdRef.current === rollId) {
+        setActiveRoll(updated);
+      }
+      await refreshGlobals();
+      return;
     }
-    await refreshGlobals();
+    const existing = rolls.find((r) => r.id === rollId);
+    await runLocalRollRecipe(rollId, {
+      stock,
+      exposure_rating: opts?.exposure_rating ?? existing?.exposure_rating ?? "box",
+      process_mode: opts?.process_mode ?? existing?.process_mode ?? "normal",
+      auto_exposure: opts?.auto_exposure ?? existing?.auto_exposure ?? false,
+    });
   };
 
   const handleToggleSelection = async (frame: FrameRecord) => {
@@ -949,240 +1233,156 @@ export function App() {
     await refreshActiveRoll(activeRoll.id);
   };
 
-  const handleDevelopRoll = async (opts: DevelopRollOptions) => {
+  const handleDevelopRoll = async (
+    opts: DevelopRollOptions,
+    onProgress?: (done: number, total: number) => void
+  ) => {
     if (!activeRoll) return;
-    if (!isOnline) throw new Error("OFFLINE · CONNECT TO DEVELOP ROLL");
-    const targetId = activeRoll.id;
-    const epoch = navigationEpochRef.current;
-    const updated = await filmLabApi.developRoll(targetId, opts);
-    if (navigationEpochRef.current === epoch && activeRollIdRef.current === targetId) {
-      setActiveRoll(updated);
-    }
-    await refreshGlobals();
-  };
-
-  const handleReproofFrame = async (frame: FrameRecord, params: DarkroomParams) => {
-    const targetId = activeRoll?.id ?? null;
-    const epoch = navigationEpochRef.current;
-
-    // ADR-049 Milestone 2: Prefer local WebGPU/WASM rendering when Engine Pack + linear proxy exist.
-    if (!filmLabApi.isDemoMode && targetId) {
-      const engineManifest = await localDarkroomEngine.checkEnginePack();
-      if (engineManifest) {
-        const flpBuf = await readFrameLinearProxy(
-          targetId,
-          frame.id,
-          frame.linear_proxy_url,
-          isOnline
-        );
-        if (flpBuf) {
-          const rendered = await localDarkroomEngine.renderFrameFromFlp(
-            frame.id,
-            flpBuf,
-            params,
-            { maxDim: 1200, interactive: false, jpegQuality: 0.88 }
-          );
-          const localUrl = URL.createObjectURL(rendered.blob);
-          const nextGen = (frame.render_generation || 1) + 1;
-          const optimistic: FrameRecord = {
-            ...frame,
-            params,
-            contact_url: localUrl,
-            contact_thumb_url: localUrl,
-            render_generation: nextGen,
-            print_dirty: Boolean(frame.print_url),
-            status: frame.print_url ? "print_dirty" : "contact_ready",
-            last_compute_seconds: Number((rendered.elapsedMs / 1000).toFixed(3)),
-            last_error: null,
-          };
-          if (navigationEpochRef.current === epoch && activeRollIdRef.current === targetId) {
-            setActiveRoll((prev) => {
-              if (!prev || prev.id !== targetId) return prev;
-              const frames = prev.frames.map((f) => (f.id === optimistic.id ? optimistic : f));
-              const updated = { ...prev, frames };
-              void putSnapshot(`roll:${targetId}`, updated);
-              return updated;
-            });
-          }
-
-          const jpegB64 = await blobToBase64(rendered.blob);
-          const proofPayload = {
-            params,
-            contact_jpeg_base64: jpegB64,
-            engine_commit: engineManifest.negs_commit,
-            calibration_version: rendered.calibrationVersion,
-          };
-
-          if (isOnline) {
-            try {
-              await filmLabApi.syncOfflineBatch({
-                roll_renames: [],
-                frame_selections: [],
-                frame_proofs: [{ frame_id: frame.id, ...proofPayload }],
-                queue_24mp_frame_ids: [],
-              });
-              await refreshGlobals();
-              return;
-            } catch {
-              // Network hiccup: preserve local render in outbox for retry.
-            }
-          }
-
-          await upsertOutboxItem({
-            id: `proof:${frame.id}`,
-            kind: "proof",
-            rollId: targetId,
-            frameId: frame.id,
-            payload: proofPayload,
-            updatedAt: Date.now(),
-          });
-          setOutboxItems(await listOutboxItems());
-          return;
-        }
+    if (filmLabApi.isDemoMode) {
+      const targetId = activeRoll.id;
+      const epoch = navigationEpochRef.current;
+      const updated = await filmLabApi.developRoll(targetId, opts);
+      if (navigationEpochRef.current === epoch && activeRollIdRef.current === targetId) {
+        setActiveRoll(updated);
       }
-    }
-
-    if (!isOnline) throw new Error("OFFLINE · LINEAR PROXY UNAVAILABLE");
-    const updated = await filmLabApi.reproofFrame(frame.id, params);
-    if (navigationEpochRef.current === epoch && activeRollIdRef.current === targetId) {
-      setActiveRoll((prev) => {
-        if (!prev || prev.id !== targetId) return prev;
-        const frames = prev.frames.map((f) => (f.id === updated.id ? updated : f));
-        return { ...prev, frames };
-      });
-    }
-    await refreshGlobals();
-  };
-
-  const handleLocalEvBracket = async (
-    frame: FrameRecord,
-    evStops: number[],
-    diffusion: DiffusionFilterId,
-    onProgress: (done: number, total: number) => void
-  ): Promise<EvBracketResponse | null> => {
-    if (filmLabApi.isDemoMode || !activeRoll) return null;
-    const engineManifest = await localDarkroomEngine.checkEnginePack();
-    if (!engineManifest) return null;
-    const flpBuf = await readFrameLinearProxy(
-      activeRoll.id,
-      frame.id,
-      frame.linear_proxy_url,
-      isOnline
-    );
-    if (!flpBuf) return null;
-
-    const allStops = Array.from(new Set([0.0, ...evStops])).sort((a, b) => a - b);
-    const baseParams: DarkroomParams = {
-      ...frame.params,
-      lens_filter: { ...frame.params.lens_filter, diffusion },
-    };
-    const rendered = await localDarkroomEngine.renderEvBracketFromFlp(
-      frame.id,
-      flpBuf,
-      baseParams,
-      allStops,
-      (done, total) => onProgress(done, total)
-    );
-    if (rendered.length === 0) return null;
-    return {
-      frame_id: frame.id,
-      frame_number: frame.frame_number,
-      stock: frame.params.stock,
-      diffusion,
-      width: rendered[0].width,
-      height: rendered[0].height,
-      variants: rendered.map((v) => ({
-        exposure_ev: v.exposure_ev,
-        diffusion,
-        is_baseline: Math.abs(v.exposure_ev) < 0.05,
-        variant_key: `local:ev:${v.exposure_ev.toFixed(1)}:${diffusion}`,
-        image_url: URL.createObjectURL(v.blob),
-        cached: true,
-        compute_seconds: Number((v.elapsedMs / 1000).toFixed(3)),
-      })),
-    };
-  };
-
-  const handleLocalTestStrip = async (
-    frame: FrameRecord,
-    items: TestStripItemInput[]
-  ): Promise<TestStripResponse | null> => {
-    if (filmLabApi.isDemoMode || !activeRoll) return null;
-    const engineManifest = await localDarkroomEngine.checkEnginePack();
-    if (!engineManifest) return null;
-    const flpBuf = await readFrameLinearProxy(
-      activeRoll.id,
-      frame.id,
-      frame.linear_proxy_url,
-      isOnline
-    );
-    if (!flpBuf) return null;
-
-    const rendered = await localDarkroomEngine.renderTestStripFromFlp(
-      frame.id,
-      flpBuf,
-      frame.params,
-      items.map((item) => ({
-        stock: item.stock,
-        exposure_rating: item.exposure_rating,
-        process_mode: item.process_mode,
-      }))
-    );
-    if (rendered.length === 0) return null;
-    return {
-      frame_id: frame.id,
-      frame_number: frame.frame_number,
-      width: rendered[0].width,
-      height: rendered[0].height,
-      variants: rendered.map((v, idx) => ({
-        tier: items[idx]?.tier ?? "primary",
-        stock: v.stock,
-        exposure_rating: v.exposure_rating,
-        process_mode: v.process_mode,
-        variant_key: `local:strip:${v.stock}:${v.exposure_rating}:${v.process_mode}`,
-        image_url: URL.createObjectURL(v.blob),
-        cached: true,
-        compute_seconds: Number((v.elapsedMs / 1000).toFixed(3)),
-      })),
-    };
-  };
-
-  const handleApplyEvBracket = async (frame: FrameRecord, payload: EvBracketApplyInput) => {
-    if (!isOnline || payload.variant_key?.startsWith("local:")) {
-      await handleReproofFrame(frame, {
-        ...frame.params,
-        exposure_ev: payload.exposure_ev,
-        lens_filter: { ...frame.params.lens_filter, diffusion: payload.diffusion },
-      });
+      await refreshGlobals();
       return;
     }
+    await runLocalRollRecipe(
+      activeRoll.id,
+      {
+        stock: opts.stock ?? activeRoll.default_stock,
+        exposure_rating: opts.exposure_rating ?? activeRoll.exposure_rating,
+        process_mode: opts.process_mode ?? activeRoll.process_mode,
+        auto_exposure: opts.auto_exposure ?? activeRoll.auto_exposure ?? false,
+      },
+      onProgress
+    );
+  };
+
+  const handleLocalEvLivePreview = async (
+    frame: FrameRecord,
+    params: DarkroomParams
+  ): Promise<string | null> => {
+    if (filmLabApi.isDemoMode || !activeRoll) return null;
+    const flpBuf = await readFrameLinearProxy(
+      activeRoll.id,
+      frame.id,
+      frame.linear_proxy_url,
+      false
+    );
+    if (!flpBuf) return null;
+    const rendered = await localDarkroomEngine.renderFrameFromFlp(frame.id, flpBuf, params, {
+      maxDim: 640,
+      interactive: true,
+      jpegQuality: 0.8,
+    });
+    return URL.createObjectURL(rendered.blob);
+  };
+
+  const handleCommitLocalParams = async (frame: FrameRecord, params: DarkroomParams) => {
     const targetId = activeRoll?.id ?? null;
     const epoch = navigationEpochRef.current;
-    const updated = await filmLabApi.applyEvBracket(frame.id, payload);
+
+    if (filmLabApi.isDemoMode) {
+      const updated = await filmLabApi.reproofFrame(frame.id, params);
+      if (navigationEpochRef.current === epoch && activeRollIdRef.current === targetId) {
+        setActiveRoll((prev) => {
+          if (!prev || prev.id !== targetId) return prev;
+          const frames = prev.frames.map((f) => (f.id === updated.id ? updated : f));
+          return { ...prev, frames };
+        });
+      }
+      await refreshGlobals();
+      return;
+    }
+
+    if (!targetId) throw new Error("NO ACTIVE ROLL");
+    const engineManifest = await localDarkroomEngine.checkEnginePack();
+    if (!engineManifest) throw new Error("CORE ENGINE PACK NOT READY");
+    const flpBuf = await readFrameLinearProxy(
+      targetId,
+      frame.id,
+      frame.linear_proxy_url,
+      false
+    );
+    if (!flpBuf) throw new Error("DOWNLOAD ROLL PACK TO ADJUST EV");
+
+    const rendered = await localDarkroomEngine.renderFrameFromFlp(frame.id, flpBuf, params, {
+      maxDim: 1200,
+      interactive: false,
+      jpegQuality: 0.88,
+    });
+    const nextGen = (frame.render_generation || 1) + 1;
+    const localUrl = await persistLocalContactBlob(frame.id, nextGen, rendered.blob);
+    const preservedBaseline = frame.baseline_contact_url ?? frame.contact_url ?? null;
+    const optimistic: FrameRecord = {
+      ...frame,
+      params,
+      contact_url: localUrl,
+      contact_thumb_url: localUrl,
+      baseline_contact_url: preservedBaseline,
+      render_generation: nextGen,
+      print_dirty: Boolean(frame.print_url),
+      status: frame.print_url ? "print_dirty" : "contact_ready",
+      last_compute_seconds: Number((rendered.elapsedMs / 1000).toFixed(3)),
+      last_error: null,
+    };
     if (navigationEpochRef.current === epoch && activeRollIdRef.current === targetId) {
       setActiveRoll((prev) => {
         if (!prev || prev.id !== targetId) return prev;
-        const frames = prev.frames.map((f) => (f.id === updated.id ? updated : f));
-        return { ...prev, frames };
+        const frames = prev.frames.map((f) => (f.id === optimistic.id ? optimistic : f));
+        const updated = { ...prev, frames };
+        void putSnapshot(`roll:${targetId}`, updated);
+        return updated;
       });
     }
-    await refreshGlobals();
+
+    const jpegB64 = await blobToBase64(rendered.blob);
+    await upsertOutboxItem({
+      id: `proof:${frame.id}`,
+      kind: "proof",
+      rollId: targetId,
+      frameId: frame.id,
+      payload: {
+        params,
+        contact_jpeg_base64: jpegB64,
+        engine_commit: engineManifest.negs_commit,
+        calibration_version: rendered.calibrationVersion,
+      },
+      updatedAt: Date.now(),
+    });
+    setOutboxItems(await listOutboxItems());
+    scheduleSilentAutoSync(targetId);
   };
 
   const handleApplyRollStock = async (
     stock: StockId,
     scope: "all",
-    opts?: { exposure_rating?: ExposureRating; process_mode?: ProcessMode; auto_exposure?: boolean }
+    opts?: { exposure_rating?: ExposureRating; process_mode?: ProcessMode; auto_exposure?: boolean },
+    onProgress?: (done: number, total: number) => void
   ) => {
     if (!activeRoll) return;
-    if (!isOnline) throw new Error("OFFLINE · CONNECT TO RE-ROLL");
-    const targetId = activeRoll.id;
-    const epoch = navigationEpochRef.current;
-    const updated = await filmLabApi.applyRollStock(targetId, stock, scope, opts);
-    if (navigationEpochRef.current === epoch && activeRollIdRef.current === targetId) {
-      setActiveRoll(updated);
+    if (filmLabApi.isDemoMode) {
+      const targetId = activeRoll.id;
+      const epoch = navigationEpochRef.current;
+      const updated = await filmLabApi.applyRollStock(targetId, stock, scope, opts);
+      if (navigationEpochRef.current === epoch && activeRollIdRef.current === targetId) {
+        setActiveRoll(updated);
+      }
+      await refreshGlobals();
+      return;
     }
-    await refreshGlobals();
+    await runLocalRollRecipe(
+      activeRoll.id,
+      {
+        stock,
+        exposure_rating: opts?.exposure_rating ?? activeRoll.exposure_rating,
+        process_mode: opts?.process_mode ?? activeRoll.process_mode,
+        auto_exposure: opts?.auto_exposure ?? activeRoll.auto_exposure ?? false,
+      },
+      onProgress
+    );
   };
 
   const handlePrintRoll = async () => {
@@ -1289,6 +1489,18 @@ export function App() {
     () => new Set(packedRolls.map((r) => r.rollId)),
     [packedRolls]
   );
+  const packedRecordById = useMemo(() => {
+    const map: Record<string, PackedRollRecord> = {};
+    for (const r of packedRolls) map[r.rollId] = r;
+    return map;
+  }, [packedRolls]);
+  const pendingCountByRoll = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const item of outboxItems) {
+      map[item.rollId] = (map[item.rollId] ?? 0) + 1;
+    }
+    return map;
+  }, [outboxItems]);
   const pendingSyncCount = outboxItems.length;
   const globalOfflineBadgeMode: OfflineBadgeMode = !isOnline
     ? "offline"
@@ -1309,9 +1521,6 @@ export function App() {
       packingRollId,
       onUpdatePrefs: handleUpdateOfflinePrefs,
       onHydrateBasePack: handleHydrateBasePack,
-      onPackRoll: handlePackRoll,
-      onUnpackRoll: handleUnpackRoll,
-      onPackAllRolls: handlePackAllRolls,
       onClearMediaCache: handleClearMediaCache,
       isDemoMode: filmLabApi.isDemoMode,
     }),
@@ -1319,9 +1528,6 @@ export function App() {
       basePackMeta,
       handleClearMediaCache,
       handleHydrateBasePack,
-      handlePackAllRolls,
-      handlePackRoll,
-      handleUnpackRoll,
       handleUpdateOfflinePrefs,
       isOnline,
       offlinePrefs,
@@ -1333,6 +1539,8 @@ export function App() {
   );
 
   const showClosedCabinet = !doorOpen && !activeRoll;
+  const showCorePackGate =
+    authenticated && !loading && doorOpen && !filmLabApi.isDemoMode && !corePackReady;
 
   return (
     <div
@@ -1351,6 +1559,12 @@ export function App() {
           storageStatus={storageStatus}
           offlineBadgeMode={globalOfflineBadgeMode}
           pendingSyncCount={pendingSyncCount}
+          isOnline={isOnline}
+          transferProgress={
+            packingProgress
+              ? { done: packingProgress.done, total: packingProgress.total }
+              : null
+          }
           onToggleHomeView={() =>
             setHomeView((prev) => (prev === "shelf" ? "shadowbox" : "shelf"))
           }
@@ -1360,6 +1574,7 @@ export function App() {
           }}
           onOpenStatusDrawer={() => {
             blurActiveElement();
+            setStatusDrawerTab("cloud");
             setStatusDrawerOpen(true);
           }}
           onOpenSyncDock={() => {
@@ -1368,6 +1583,7 @@ export function App() {
           }}
           onOpenOfflineSettings={() => {
             blurActiveElement();
+            setStatusDrawerTab("local");
             setStatusDrawerOpen(true);
           }}
         />
@@ -1431,10 +1647,8 @@ export function App() {
             onDeleteFrame={handleDeleteFrame}
             onDeleteRoll={handleDeleteRoll}
             onDevelopRoll={handleDevelopRoll}
-            onReproofFrame={handleReproofFrame}
-            onApplyEvBracket={handleApplyEvBracket}
-            onLocalEvBracket={handleLocalEvBracket}
-            onLocalTestStrip={handleLocalTestStrip}
+            onLocalEvLivePreview={handleLocalEvLivePreview}
+            onCommitLocalParams={handleCommitLocalParams}
             onApplyRollStock={handleApplyRollStock}
             onPrintRoll={handlePrintRoll}
             onPrintFrame={handlePrintFrame}
@@ -1442,16 +1656,15 @@ export function App() {
             onDeleteRollRaw={handleDeleteRollRaw}
             onOpenPeelRoll={() => setPeelModalState({ mode: "roll", roll: activeRoll })}
             onVaultImported={handleVaultImported}
+            packedRecord={packedRecordById[activeRoll.id] ?? null}
             isPackedLocal={packedRollIds.has(activeRoll.id)}
             isPacking={packingRollId === activeRoll.id}
+            packingProgress={packingRollId === activeRoll.id ? packingProgress : null}
             isOnline={isOnline}
-            pendingSyncCount={pendingSyncCount}
+            pendingSyncCount={pendingCountByRoll[activeRoll.id] ?? 0}
             onPackRoll={() => void handlePackRoll(activeRoll.id)}
-            onUnpackRoll={() => void handleUnpackRoll(activeRoll.id)}
-            onOpenSyncDock={() => {
-              blurActiveElement();
-              setSyncDockOpen(true);
-            }}
+            onUnpackRoll={() => handleUnpackRoll(activeRoll.id)}
+            onSyncRoll={() => handleBatchSync(false, activeRoll.id)}
           />
         ) : (
           <div className={`home-spatial-stage ${homeView === "shadowbox" ? "is-view-shadowbox" : "is-view-shelf"}`}>
@@ -1470,6 +1683,7 @@ export function App() {
                 onSwitchToShadowbox={() => setHomeView("shadowbox")}
                 onOpenStatusDrawer={() => {
                   blurActiveElement();
+                  setStatusDrawerTab("cloud");
                   setStatusDrawerOpen(true);
                 }}
                 onRenameRollById={handleRenameRollById}
@@ -1479,8 +1693,11 @@ export function App() {
                 onApplyRollStockById={handleApplyRollStockById}
                 packedRollIds={packedRollIds}
                 packingRollId={packingRollId}
+                packingProgress={packingProgress}
+                pendingCountByRoll={pendingCountByRoll}
                 onPackRoll={handlePackRoll}
                 onUnpackRoll={handleUnpackRoll}
+                onSyncRoll={(rollId) => handleBatchSync(false, rollId)}
               />
             </div>
 
@@ -1536,8 +1753,19 @@ export function App() {
         />
       )}
 
+      {showCorePackGate && (
+        <CorePackGateOverlay
+          isOnline={isOnline}
+          progress={corePackProgress}
+          error={corePackError}
+          busy={corePackBusy}
+          onRetry={() => void ensureCorePackReady()}
+        />
+      )}
+
       <ModalStatusDrawer
         open={statusDrawerOpen}
+        initialTab={statusDrawerTab}
         modalStatus={modalStatus}
         storageStatus={storageStatus}
         isDemoMode={filmLabApi.isDemoMode}
@@ -1566,7 +1794,7 @@ export function App() {
         isOnline={isOnline}
         outboxItems={outboxItems}
         onClose={() => setSyncDockOpen(false)}
-        onSync={handleBatchSync}
+        onSync={(include24mp) => handleBatchSync(include24mp)}
         onClearOutbox={handleClearOutbox}
       />
     </div>

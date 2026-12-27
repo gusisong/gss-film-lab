@@ -1,36 +1,29 @@
 import { FormEvent, MutableRefObject } from "react";
-import { filmLabApi } from "../../api/client";
 import {
   AiRollRecommendation,
   BackgroundJobRecord,
   DarkroomParams,
-  DiffusionFilterId,
-  EvBracketApplyInput,
-  EvBracketResponse,
   ExposureRating,
   FrameRecord,
   ImmichEditionKind,
   ProcessMode,
   RollDetail,
   StockId,
-  TestStripItemInput,
-  TestStripResponse,
   VaultImportResponse,
 } from "../../types/api";
-import { RollTaskIndicators } from "../../utils/taskIndicators";
 import { DarkroomToast } from "../DarkroomToast";
 import { FilmStockDrawer } from "../FilmStockDrawer";
 import { FilmStripModal, StripSlot } from "../FilmStripModal";
 import { PrinterNoteDrawer } from "../PrinterNoteDrawer";
 import { ServerVaultDrawer } from "../ServerVaultDrawer";
-import { TestStripModal } from "../TestStripModal";
 import { RollDangerModals } from "./RollDangerModals";
 
 interface RollWorkspaceDrawersProps {
   roll: RollDetail;
   isDemoMode: boolean;
+  isOnline: boolean;
+  isPackedLocal: boolean;
   isUnexposed: boolean;
-  indicators: RollTaskIndicators | null;
   busyLabel: string | null;
   maxFrameIndex: number;
   populatedStrips: StripSlot[][];
@@ -53,15 +46,11 @@ interface RollWorkspaceDrawersProps {
   aiLoading: boolean;
   aiError: string | null;
   onRequestAiRecommendation: (forceRefresh: boolean) => Promise<void>;
-  onOpenTestStripFromNote: () => void;
   onPrinterNoteDevelop: (payload: {
     stock: StockId;
     exposure_rating: ExposureRating;
     process_mode: ProcessMode;
   }) => Promise<void>;
-  showTestStrip: boolean;
-  testStripDeepLinkFrameId: string | null;
-  onCloseTestStrip: () => void;
   stockDrawerMode: "dev" | "reroll" | null;
   stockDrawerPrefill: {
     stock: StockId;
@@ -76,24 +65,14 @@ interface RollWorkspaceDrawersProps {
     auto_exposure: boolean;
   }) => Promise<void>;
   onToggleSelection: (frame: FrameRecord) => Promise<void>;
-  onReproofFrame: (frame: FrameRecord, params: DarkroomParams) => Promise<void>;
+  onLocalEvLivePreview?: (frame: FrameRecord, params: DarkroomParams) => Promise<string | null>;
+  onCommitLocalParams: (frame: FrameRecord, params: DarkroomParams) => Promise<void>;
   onPrintFrame: (frame: FrameRecord) => Promise<void>;
   onSetFrameImmichEdition: (
     frame: FrameRecord,
     edition: ImmichEditionKind,
     enabled: boolean
   ) => Promise<void>;
-  onApplyEvBracket: (frame: FrameRecord, payload: EvBracketApplyInput) => Promise<void>;
-  onLocalEvBracket?: (
-    frame: FrameRecord,
-    evStops: number[],
-    diffusion: DiffusionFilterId,
-    onProgress: (done: number, total: number) => void
-  ) => Promise<EvBracketResponse | null>;
-  onLocalTestStrip?: (
-    frame: FrameRecord,
-    items: TestStripItemInput[]
-  ) => Promise<TestStripResponse | null>;
   onDeleteFrame: (frame: FrameRecord) => Promise<void>;
   showRenameModal: boolean;
   renameValue: string;
@@ -124,8 +103,9 @@ interface RollWorkspaceDrawersProps {
 export function RollWorkspaceDrawers({
   roll,
   isDemoMode,
+  isOnline,
+  isPackedLocal,
   isUnexposed,
-  indicators,
   busyLabel,
   maxFrameIndex,
   populatedStrips,
@@ -144,22 +124,16 @@ export function RollWorkspaceDrawers({
   aiLoading,
   aiError,
   onRequestAiRecommendation,
-  onOpenTestStripFromNote,
   onPrinterNoteDevelop,
-  showTestStrip,
-  testStripDeepLinkFrameId,
-  onCloseTestStrip,
   stockDrawerMode,
   stockDrawerPrefill,
   onCloseStockDrawer,
   onSubmitStockDrawer,
   onToggleSelection,
-  onReproofFrame,
+  onLocalEvLivePreview,
+  onCommitLocalParams,
   onPrintFrame,
   onSetFrameImmichEdition,
-  onApplyEvBracket,
-  onLocalEvBracket,
-  onLocalTestStrip,
   onDeleteFrame,
   showRenameModal,
   renameValue,
@@ -195,7 +169,6 @@ export function RollWorkspaceDrawers({
         rawPurged={roll.raw_purged}
         rollTitle={roll.title}
         frameCount={roll.total_frames}
-        frames={roll.frames}
         currentStock={roll.default_stock}
         currentExposureRating={roll.exposure_rating}
         currentProcessMode={roll.process_mode}
@@ -203,30 +176,9 @@ export function RollWorkspaceDrawers({
         loading={aiLoading}
         error={aiError}
         busy={!!busyLabel}
-        testStripLamp={indicators?.testStrip ?? null}
         onRequestRecommendation={onRequestAiRecommendation}
-        onOpenTestStrip={onOpenTestStripFromNote}
         onDevelop={onPrinterNoteDevelop}
         onClose={onClosePrinterNote}
-      />
-
-      <TestStripModal
-        open={showTestStrip}
-        frames={roll.frames}
-        recipes={aiRecommendation?.recommendations ?? []}
-        mode={isUnexposed ? "dev" : "reroll"}
-        currentStock={roll.default_stock}
-        currentExposureRating={roll.exposure_rating}
-        currentProcessMode={roll.process_mode}
-        rawPurged={roll.raw_purged}
-        busy={!!busyLabel}
-        initialFrameId={testStripDeepLinkFrameId}
-        onStartTestStripJob={(frameId, items) => filmLabApi.startTestStripJob(frameId, items)}
-        onGetLatestTestStripJob={(frameId) => filmLabApi.getLatestTestStripJob(frameId)}
-        onGetBackgroundJob={(jobId, signal) => filmLabApi.getBackgroundJob(jobId, signal)}
-        onApplyRecipe={onPrinterNoteDevelop}
-        onLocalTestStrip={onLocalTestStrip}
-        onClose={onCloseTestStrip}
       />
 
       <FilmStockDrawer
@@ -247,6 +199,8 @@ export function RollWorkspaceDrawers({
           strips={populatedStrips}
           stripIndex={stripIndex}
           isDemoMode={isDemoMode}
+          isOnline={isOnline}
+          isPackedLocal={isPackedLocal}
           isUnexposed={isUnexposed}
           rawPurged={roll.raw_purged}
           initialFrameId={stripFocusFrameId}
@@ -257,14 +211,10 @@ export function RollWorkspaceDrawers({
           }}
           onSelectStrip={onSelectStrip}
           onToggleSelection={onToggleSelection}
-          onReproof={onReproofFrame}
+          onLocalEvLivePreview={onLocalEvLivePreview}
+          onCommitLocalParams={onCommitLocalParams}
           onPrintFrame={onPrintFrame}
           onSetFrameImmichEdition={onSetFrameImmichEdition}
-          onStartEvBracketJob={(frameId, opts) => filmLabApi.startEvBracketJob(frameId, opts)}
-          onGetLatestEvBracketJob={(frameId) => filmLabApi.getLatestEvBracketJob(frameId)}
-          onGetBackgroundJob={(jobId, signal) => filmLabApi.getBackgroundJob(jobId, signal)}
-          onApplyEvBracket={onApplyEvBracket}
-          onLocalEvBracket={onLocalEvBracket}
           onDeleteFrame={async (frame) => {
             await onDeleteFrame(frame);
             if (roll.frames.length <= 1) onCloseStrip();

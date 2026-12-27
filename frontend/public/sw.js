@@ -76,6 +76,9 @@ function classifyRequest(request, url) {
   if (request.mode === "navigate" && !path.startsWith("/api/")) {
     return "navigate";
   }
+  if (path === "/engine/engine-manifest.json") {
+    return "manifest";
+  }
   if (STATIC_EXACT.has(path) || STATIC_PREFIXES.some((prefix) => path.startsWith(prefix))) {
     return "static";
   }
@@ -126,6 +129,21 @@ async function handleCacheFirst(request, cacheName, maxEntries) {
   return res;
 }
 
+async function handleNetworkFirst(request, cacheName) {
+  const cache = await caches.open(cacheName);
+  try {
+    const res = await fetch(request, { cache: "no-cache" });
+    if (isCacheableResponse(res)) {
+      await cache.put(request, res.clone()).catch(() => {});
+    }
+    return res;
+  } catch {
+    const cached = await cache.match(request);
+    if (cached) return cached;
+    return new Response("Offline — manifest not cached.", { status: 503 });
+  }
+}
+
 async function handleNavigate(request) {
   const cache = await caches.open(STATIC_CACHE);
   try {
@@ -156,6 +174,10 @@ self.addEventListener("fetch", (event) => {
 
   if (kind === "navigate") {
     event.respondWith(handleNavigate(event.request));
+    return;
+  }
+  if (kind === "manifest") {
+    event.respondWith(handleNetworkFirst(event.request, STATIC_CACHE));
     return;
   }
   if (kind === "static") {

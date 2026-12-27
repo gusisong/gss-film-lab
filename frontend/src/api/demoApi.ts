@@ -1226,6 +1226,7 @@ export class DemoFilmLabApi implements FilmLabApi {
     await demoWait(80);
     const updated = new Set<string>();
     let applied_renames = 0;
+    let applied_roll_recipes = 0;
     let applied_selections = 0;
     let applied_proofs = 0;
     const queued_24mp_jobs: string[] = [];
@@ -1235,6 +1236,18 @@ export class DemoFilmLabApi implements FilmLabApi {
       if (roll && roll.title !== r.title.trim()) {
         roll.title = r.title.trim();
         applied_renames += 1;
+        updated.add(roll.id);
+      }
+    }
+    for (const rr of payload.roll_recipes ?? []) {
+      const roll = this.rolls.find((item) => item.id === rr.roll_id);
+      if (roll) {
+        roll.default_stock = rr.stock;
+        roll.stock_locked = true;
+        roll.exposure_rating = rr.exposure_rating;
+        roll.process_mode = rr.process_mode;
+        roll.auto_exposure = rr.auto_exposure;
+        applied_roll_recipes += 1;
         updated.add(roll.id);
       }
     }
@@ -1265,6 +1278,7 @@ export class DemoFilmLabApi implements FilmLabApi {
 
     return {
       applied_renames,
+      applied_roll_recipes,
       applied_selections,
       applied_proofs,
       queued_24mp_jobs,

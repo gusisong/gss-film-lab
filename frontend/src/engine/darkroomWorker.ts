@@ -86,12 +86,24 @@ let cachedFrame: {
   lastWbKey: string;
 } | null = null;
 
+async function fetchStaticCached(url: string): Promise<Response> {
+  if (typeof self.caches !== "undefined") {
+    try {
+      const hit = await self.caches.match(url);
+      if (hit && hit.ok) return hit;
+    } catch {
+      // Fallback to network fetch below.
+    }
+  }
+  return await fetch(url, { credentials: "same-origin" });
+}
+
 async function registerDataPaths(paths: string[]): Promise<void> {
   if (!wasm) return;
   await Promise.all(
     paths.map(async (relPath) => {
       if (registeredPaths.has(relPath)) return;
-      const res = await fetch(`/engine/data/${relPath}`, { credentials: "same-origin" });
+      const res = await fetchStaticCached(`/engine/data/${relPath}`);
       if (!res.ok) {
         throw new Error(`Missing engine data ${relPath}: HTTP ${res.status}`);
       }
@@ -102,21 +114,42 @@ async function registerDataPaths(paths: string[]): Promise<void> {
   );
 }
 
+async function loadWasmModule(): Promise<WasmModule> {
+  const wasmJsUrl = "/engine/pkg/spektrafilm_wasm.js";
+  try {
+    return (await import(/* @vite-ignore */ wasmJsUrl)) as WasmModule;
+  } catch (directErr) {
+    // iOS WebKit workers can occasionally bypass SW offline fetch for dynamic import().
+    const res = await fetchStaticCached(wasmJsUrl);
+    if (!res.ok) throw directErr;
+    const jsText = await res.text();
+    const blobUrl = URL.createObjectURL(new Blob([jsText], { type: "text/javascript" }));
+    try {
+      return (await import(/* @vite-ignore */ blobUrl)) as WasmModule;
+    } finally {
+      URL.revokeObjectURL(blobUrl);
+    }
+  }
+}
+
 async function ensureInitialized(preferGpu = true): Promise<{
   backend: string;
   calibrationVersion: string;
   memoryMiB: number;
 }> {
   if (!wasm) {
-    // Load generated engine pack from /engine/pkg at runtime so Vite doesn't bundle the 10 MiB WASM.
-    const wasmUrl = "/engine/pkg/spektrafilm_wasm.js";
-    const mod = (await import(/* @vite-ignore */ wasmUrl)) as WasmModule;
-    await mod.default({ module_or_path: "/engine/pkg/spektrafilm_wasm_bg.wasm" });
+    const mod = await loadWasmModule();
+    const wasmRes = await fetchStaticCached("/engine/pkg/spektrafilm_wasm_bg.wasm");
+    if (!wasmRes.ok) {
+      throw new Error(`Missing /engine/pkg/spektrafilm_wasm_bg.wasm: HTTP ${wasmRes.status}`);
+    }
+    const wasmBytes = await wasmRes.arrayBuffer();
+    await mod.default({ module_or_path: wasmBytes });
     wasm = mod;
   }
 
   if (!calibration) {
-    const calRes = await fetch("/engine/house_calibration.json", { credentials: "same-origin" });
+    const calRes = await fetchStaticCached("/engine/house_calibration.json");
     if (!calRes.ok) {
       throw new Error(`Missing /engine/house_calibration.json: HTTP ${calRes.status}`);
     }
@@ -232,15 +265,44 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
       const maxDim = req.maxDim ?? 1200;
       const interactive = Boolean(req.interactive);
 
-      for (let attempt = 0; attempt < 6; attempt += 1) {
-        const result = await engine.render(
-          spec.filmName,
-          spec.paperName,
-          paramsJson,
-          maxDim,
-          interactive,
-          false
-        );
+      let cpuFallbackAttempted = false;
+      for (let attempt = 0; attempt < 8; attempt += 1) {
+        let result: WasmRenderResult;
+        try {
+          result = await engine.render(
+            spec.filmName,
+            spec.paperName,
+            paramsJson,
+            maxDim,
+            interactive,
+            false
+          );
+        } catch (renderErr) {
+          if (!cpuFallbackAttempted && backendName.toLowerCase().includes("gpu")) {
+            cpuFallbackAttempted = true;
+            try {
+              engine.free();
+            } catch {
+              // Ignore disposal errors from a wedged GPU device.
+            }
+            engine = wasm.Engine.newCpu();
+            backendName = engine.backend();
+            const wbPixels = applyWbMatrixToLinearRgb(
+              cachedFrame.basePixels,
+              spec.rawWhiteBalance,
+              cachedFrame.isMonochrome
+            );
+            engine.loadDecoded(
+              wbPixels,
+              cachedFrame.width,
+              cachedFrame.height,
+              INPUT_COLOUR_LINEAR_SRGB
+            );
+            cachedFrame.lastWbKey = wbKey;
+            continue;
+          }
+          throw renderErr;
+        }
         try {
           if (result.missing && result.missing.length > 0) {
             await registerDataPaths(result.missing);

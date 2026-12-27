@@ -1,26 +1,24 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DevelopRollOptions } from "../api/client";
 import { StripSlot } from "../components/FilmStripModal";
+import { RollDataSheet } from "../components/offline/RollDataSheet";
 import { PrintFileSleeveView } from "../components/workspace/PrintFileSleeveView";
 import { RollWorkspaceDrawers } from "../components/workspace/RollWorkspaceDrawers";
 import { RollWorkspaceHeader } from "../components/workspace/RollWorkspaceHeader";
+import { PackedRollRecord } from "../offline/offlineDb";
+import { PackProgress } from "../offline/offlineManager";
 import { usePinchHierarchy } from "../hooks/usePinchHierarchy";
 import { useRollBackgroundTasks } from "../hooks/useRollBackgroundTasks";
 import { useWorkspaceSwipeGestures } from "../hooks/useWorkspaceSwipeGestures";
 import {
   BackgroundJobKind,
   DarkroomParams,
-  DiffusionFilterId,
-  EvBracketApplyInput,
-  EvBracketResponse,
   ExposureRating,
   FrameRecord,
   ImmichEditionKind,
   ProcessMode,
   RollDetail,
   StockId,
-  TestStripItemInput,
-  TestStripResponse,
   VaultImportResponse,
   getStockMeta,
 } from "../types/api";
@@ -53,23 +51,17 @@ interface RollWorkspacePageProps {
   onToggleSelection: (frame: FrameRecord) => Promise<void>;
   onDeleteFrame: (frame: FrameRecord) => Promise<void>;
   onDeleteRoll: (confirmTitle?: string) => Promise<void>;
-  onDevelopRoll: (opts: DevelopRollOptions) => Promise<void>;
-  onReproofFrame: (frame: FrameRecord, params: DarkroomParams) => Promise<void>;
-  onApplyEvBracket: (frame: FrameRecord, payload: EvBracketApplyInput) => Promise<void>;
-  onLocalEvBracket?: (
-    frame: FrameRecord,
-    evStops: number[],
-    diffusion: DiffusionFilterId,
-    onProgress: (done: number, total: number) => void
-  ) => Promise<EvBracketResponse | null>;
-  onLocalTestStrip?: (
-    frame: FrameRecord,
-    items: TestStripItemInput[]
-  ) => Promise<TestStripResponse | null>;
+  onDevelopRoll: (
+    opts: DevelopRollOptions,
+    onProgress?: (done: number, total: number) => void
+  ) => Promise<void>;
+  onLocalEvLivePreview?: (frame: FrameRecord, params: DarkroomParams) => Promise<string | null>;
+  onCommitLocalParams: (frame: FrameRecord, params: DarkroomParams) => Promise<void>;
   onApplyRollStock: (
     stock: StockId,
     scope: "all",
-    opts?: { exposure_rating?: ExposureRating; process_mode?: ProcessMode; auto_exposure?: boolean }
+    opts?: { exposure_rating?: ExposureRating; process_mode?: ProcessMode; auto_exposure?: boolean },
+    onProgress?: (done: number, total: number) => void
   ) => Promise<void>;
   onPrintRoll: () => Promise<void>;
   onPrintFrame: (frame: FrameRecord) => Promise<void>;
@@ -81,13 +73,15 @@ interface RollWorkspacePageProps {
   onDeleteRollRaw: () => Promise<void>;
   onOpenPeelRoll?: () => void;
   onVaultImported: (result: VaultImportResponse) => Promise<void>;
+  packedRecord?: PackedRollRecord | null;
   isPackedLocal?: boolean;
   isPacking?: boolean;
+  packingProgress?: PackProgress | null;
   isOnline?: boolean;
   pendingSyncCount?: number;
   onPackRoll?: () => void;
-  onUnpackRoll?: () => void;
-  onOpenSyncDock?: () => void;
+  onUnpackRoll?: () => Promise<void>;
+  onSyncRoll?: () => Promise<void>;
 }
 
 export function RollWorkspacePage({
@@ -105,10 +99,8 @@ export function RollWorkspacePage({
   onDeleteFrame,
   onDeleteRoll,
   onDevelopRoll,
-  onReproofFrame,
-  onApplyEvBracket,
-  onLocalEvBracket,
-  onLocalTestStrip,
+  onLocalEvLivePreview,
+  onCommitLocalParams,
   onApplyRollStock,
   onPrintRoll,
   onPrintFrame,
@@ -116,13 +108,15 @@ export function RollWorkspacePage({
   onDeleteRollRaw,
   onOpenPeelRoll,
   onVaultImported,
+  packedRecord = null,
   isPackedLocal = false,
   isPacking = false,
+  packingProgress = null,
   isOnline = true,
   pendingSyncCount = 0,
   onPackRoll,
   onUnpackRoll,
-  onOpenSyncDock,
+  onSyncRoll,
 }: RollWorkspacePageProps) {
   const [stripIndex, setStripIndex] = useState<number | null>(null);
   const [stripFocusFrameId, setStripFocusFrameId] = useState<string | null>(null);
@@ -137,9 +131,8 @@ export function RollWorkspacePage({
     process_mode: ProcessMode;
   } | null>(null);
   const [showPrinterNote, setShowPrinterNote] = useState(false);
-  const [showTestStrip, setShowTestStrip] = useState(false);
+  const [showRollDataSheet, setShowRollDataSheet] = useState(false);
   const [showServerVault, setShowServerVault] = useState(false);
-  const [testStripDeepLinkFrameId, setTestStripDeepLinkFrameId] = useState<string | null>(null);
   const [showRenameModal, setShowRenameModal] = useState(false);
   const [renameValue, setRenameValue] = useState(roll.title);
   const [showPurgeConfirm, setShowPurgeConfirm] = useState(false);
@@ -183,7 +176,7 @@ export function RollWorkspacePage({
     stripIndex !== null ||
     stockDrawerMode !== null ||
     showPrinterNote ||
-    showTestStrip ||
+    showRollDataSheet ||
     showServerVault ||
     showRenameModal ||
     showPurgeConfirm ||
@@ -321,25 +314,16 @@ export function RollWorkspacePage({
   }, [onMarkJobKindSeen, roll.id, showPrinterNote]);
 
   useEffect(() => {
-    if (showTestStrip) onMarkJobKindSeen?.(roll.id, "test_strip");
-  }, [onMarkJobKindSeen, roll.id, showTestStrip]);
-
-  useEffect(() => {
     if (!deepLinkIntent || deepLinkIntent.rollId !== roll.id) return;
     setStockDrawerMode(null);
     setShowServerVault(false);
+    setShowRollDataSheet(false);
     setShowRenameModal(false);
     setShowPurgeConfirm(false);
     setShowDiscardConfirm(false);
     setShowDeleteRollModal(false);
     setShowPrinterNote(deepLinkIntent.drawer === "note");
-    if (deepLinkIntent.drawer === "test-strip") {
-      setStripIndex(null);
-      setStripInitialInspect24m(false);
-      setTestStripDeepLinkFrameId(deepLinkIntent.frameId ?? null);
-      setShowTestStrip(true);
-    } else if (deepLinkIntent.inspect24m || deepLinkIntent.tab === "prints") {
-      setShowTestStrip(false);
+    if (deepLinkIntent.inspect24m || deepLinkIntent.tab === "prints") {
       const targetFrame =
         (deepLinkIntent.frameId
           ? roll.frames.find((f) => f.id === deepLinkIntent.frameId)
@@ -361,7 +345,6 @@ export function RollWorkspacePage({
     } else {
       setStripIndex(null);
       setStripInitialInspect24m(false);
-      setShowTestStrip(false);
     }
     onConsumeDeepLink?.();
   }, [deepLinkIntent, onConsumeDeepLink, populatedStrips, roll.frames, roll.id]);
@@ -414,26 +397,34 @@ export function RollWorkspacePage({
     exposure_rating: ExposureRating;
     process_mode: ProcessMode;
   }) => {
-    const recipeParts = [getStockMeta(payload.stock).shortName.toUpperCase()];
-    if (payload.exposure_rating === "over_2_3") recipeParts.push("+⅔ EI");
-    else if (payload.exposure_rating === "over_1") recipeParts.push("+1 EI");
-    if (payload.process_mode === "push_1") recipeParts.push("PUSH +1");
-    else if (payload.process_mode === "push_2") recipeParts.push("PUSH +2");
-    const recipeSuffix = recipeParts.join(" · ");
-    setBusyLabel(isUnexposed ? `DEV · ${recipeSuffix}` : `RE-ROLL · ${recipeSuffix}`);
+    if (!isDemoMode && !isPackedLocal && !roll.raw_purged) {
+      setShowPrinterNote(false);
+      setShowRollDataSheet(true);
+      setNotice({ kind: "warn", text: "DOWNLOAD ROLL PACK FIRST" });
+      return;
+    }
+    const shortName = getStockMeta(payload.stock).shortName.toUpperCase();
+    const labelBase = isUnexposed ? "DEV" : "RE-ROLL";
+    setBusyLabel(`${labelBase} · ${shortName}`);
+    setShowPrinterNote(false);
     setNotice(null);
     try {
+      const onProg = (done: number, total: number) =>
+        setBusyLabel(`${labelBase} · ${done}/${total}`);
       if (isUnexposed) {
-        await onDevelopRoll({ ...payload, auto_exposure: roll.auto_exposure ?? false });
+        await onDevelopRoll({ ...payload, auto_exposure: roll.auto_exposure ?? false }, onProg);
       } else {
-        await onApplyRollStock(payload.stock, "all", {
-          exposure_rating: payload.exposure_rating,
-          process_mode: payload.process_mode,
-          auto_exposure: roll.auto_exposure ?? false,
-        });
+        await onApplyRollStock(
+          payload.stock,
+          "all",
+          {
+            exposure_rating: payload.exposure_rating,
+            process_mode: payload.process_mode,
+            auto_exposure: roll.auto_exposure ?? false,
+          },
+          onProg
+        );
       }
-      setShowPrinterNote(false);
-      setShowTestStrip(false);
     } catch (err) {
       setNotice({ kind: "warn", text: err instanceof Error ? err.message : String(err) });
     } finally {
@@ -447,25 +438,36 @@ export function RollWorkspacePage({
     process_mode: ProcessMode;
     auto_exposure: boolean;
   }) => {
-    const mode = stockDrawerMode;
-    setBusyLabel(
-      mode === "dev"
-        ? `DEV · ${getStockMeta(payload.stock).shortName.toUpperCase()}`
-        : `RE-ROLL · ${getStockMeta(payload.stock).shortName.toUpperCase()}`
-    );
-    setNotice(null);
-    try {
-      if (mode === "dev") {
-        await onDevelopRoll(payload);
-      } else {
-        await onApplyRollStock(payload.stock, "all", {
-          exposure_rating: payload.exposure_rating,
-          process_mode: payload.process_mode,
-          auto_exposure: payload.auto_exposure,
-        });
-      }
+    if (!isDemoMode && !isPackedLocal && !roll.raw_purged) {
       setStockDrawerMode(null);
       setStockDrawerPrefill(null);
+      setShowRollDataSheet(true);
+      setNotice({ kind: "warn", text: "DOWNLOAD ROLL PACK FIRST" });
+      return;
+    }
+    const mode = stockDrawerMode;
+    const labelBase = mode === "dev" ? "DEV" : "RE-ROLL";
+    setBusyLabel(`${labelBase} · ${getStockMeta(payload.stock).shortName.toUpperCase()}`);
+    setStockDrawerMode(null);
+    setStockDrawerPrefill(null);
+    setNotice(null);
+    try {
+      const onProg = (done: number, total: number) =>
+        setBusyLabel(`${labelBase} · ${done}/${total}`);
+      if (mode === "dev") {
+        await onDevelopRoll(payload, onProg);
+      } else {
+        await onApplyRollStock(
+          payload.stock,
+          "all",
+          {
+            exposure_rating: payload.exposure_rating,
+            process_mode: payload.process_mode,
+            auto_exposure: payload.auto_exposure,
+          },
+          onProg
+        );
+      }
     } catch (err) {
       setNotice({ kind: "warn", text: err instanceof Error ? err.message : String(err) });
     } finally {
@@ -475,16 +477,24 @@ export function RollWorkspacePage({
 
   const handleDevPlusN = async () => {
     if (roll.latent_count === 0 || roll.raw_purged) return;
+    if (!isDemoMode && !isPackedLocal) {
+      setShowRollDataSheet(true);
+      setNotice({ kind: "warn", text: "DOWNLOAD ROLL PACK FIRST" });
+      return;
+    }
     playMechanicalSound("switch");
     setBusyLabel(`DEV +${roll.latent_count}`);
     setNotice(null);
     try {
-      await onDevelopRoll({
-        stock: roll.default_stock,
-        exposure_rating: roll.exposure_rating,
-        process_mode: roll.process_mode,
-        auto_exposure: roll.auto_exposure ?? false,
-      });
+      await onDevelopRoll(
+        {
+          stock: roll.default_stock,
+          exposure_rating: roll.exposure_rating,
+          process_mode: roll.process_mode,
+          auto_exposure: roll.auto_exposure ?? false,
+        },
+        (done, total) => setBusyLabel(`DEV · ${done}/${total}`)
+      );
     } catch (err) {
       setNotice({ kind: "warn", text: err instanceof Error ? err.message : String(err) });
     } finally {
@@ -614,15 +624,21 @@ export function RollWorkspacePage({
           setShowOverflow(false);
           setShowRenameModal(true);
         }}
-        onOpenStockDrawer={() => setStockDrawerMode(isUnexposed ? "dev" : "reroll")}
+        onOpenStockDrawer={() => {
+          if (!isDemoMode && !isPackedLocal && !roll.raw_purged) {
+            setShowRollDataSheet(true);
+            setNotice({ kind: "warn", text: "DOWNLOAD ROLL PACK FIRST" });
+            return;
+          }
+          setStockDrawerMode(isUnexposed ? "dev" : "reroll");
+        }}
         onOpenPeelRoll={onOpenPeelRoll}
         isPackedLocal={isPackedLocal}
         isPacking={isPacking}
+        packingProgress={packingProgress}
         isOnline={isOnline}
         pendingSyncCount={pendingSyncCount}
-        onPackRoll={onPackRoll}
-        onUnpackRoll={onUnpackRoll}
-        onOpenSyncDock={onOpenSyncDock}
+        onOpenRollDataSheet={() => setShowRollDataSheet(true)}
       />
 
       <PrintFileSleeveView
@@ -631,7 +647,7 @@ export function RollWorkspacePage({
         stockCategory={defaultMeta.category}
         isUnexposed={isUnexposed}
         hasAiRecommendation={aiRecommendation !== null}
-        printerNoteLamp={indicators?.aiNote ?? indicators?.testStrip ?? null}
+        printerNoteLamp={indicators?.aiNote ?? null}
         busyLabel={busyLabel}
         selectedPendingPrintCount={selectedPendingPrintCount}
         sleeveRows={sleeveRows}
@@ -640,6 +656,14 @@ export function RollWorkspacePage({
         emergingIds={emergingIds}
         lightboxPlateRef={lightboxPlateRef}
         transitionClass="is-entering-desk"
+        isPackedLocal={isPackedLocal}
+        isPacking={isPacking}
+        packingProgress={packingProgress}
+        isOnline={isOnline}
+        isDemoMode={isDemoMode}
+        onDownloadPack={() => {
+          onPackRoll?.();
+        }}
         onOpenFileInput={() => {
           blurActiveElement();
           playMechanicalSound("detent");
@@ -658,8 +682,9 @@ export function RollWorkspacePage({
       <RollWorkspaceDrawers
         roll={roll}
         isDemoMode={isDemoMode}
+        isOnline={isOnline}
+        isPackedLocal={isPackedLocal}
         isUnexposed={isUnexposed}
-        indicators={indicators}
         busyLabel={busyLabel}
         maxFrameIndex={maxFrameIndex}
         populatedStrips={populatedStrips}
@@ -683,17 +708,7 @@ export function RollWorkspacePage({
         aiLoading={aiLoading}
         aiError={aiError}
         onRequestAiRecommendation={handleRequestAiRecommendation}
-        onOpenTestStripFromNote={() => {
-          setShowPrinterNote(false);
-          setShowTestStrip(true);
-        }}
         onPrinterNoteDevelop={handlePrinterNoteDevelop}
-        showTestStrip={showTestStrip}
-        testStripDeepLinkFrameId={testStripDeepLinkFrameId}
-        onCloseTestStrip={() => {
-          setTestStripDeepLinkFrameId(null);
-          setShowTestStrip(false);
-        }}
         stockDrawerMode={stockDrawerMode}
         stockDrawerPrefill={stockDrawerPrefill}
         onCloseStockDrawer={() => {
@@ -702,12 +717,10 @@ export function RollWorkspacePage({
         }}
         onSubmitStockDrawer={handleStockDrawerSubmit}
         onToggleSelection={onToggleSelection}
-        onReproofFrame={onReproofFrame}
+        onLocalEvLivePreview={onLocalEvLivePreview}
+        onCommitLocalParams={onCommitLocalParams}
         onPrintFrame={onPrintFrame}
         onSetFrameImmichEdition={onSetFrameImmichEdition}
-        onApplyEvBracket={onApplyEvBracket}
-        onLocalEvBracket={onLocalEvBracket}
-        onLocalTestStrip={onLocalTestStrip}
         onDeleteFrame={onDeleteFrame}
         showRenameModal={showRenameModal}
         renameValue={renameValue}
@@ -736,6 +749,25 @@ export function RollWorkspacePage({
         onCloseServerVault={() => setShowServerVault(false)}
         notice={notice}
         onDismissNotice={() => setNotice(null)}
+      />
+      <RollDataSheet
+        open={showRollDataSheet}
+        roll={roll}
+        packedRecord={packedRecord}
+        isPacking={isPacking}
+        packingProgress={packingProgress}
+        isOnline={isOnline}
+        rollPendingSyncCount={pendingSyncCount}
+        onDownloadPack={() => {
+          onPackRoll?.();
+        }}
+        onSyncRoll={async () => {
+          await onSyncRoll?.();
+        }}
+        onClearRollData={async () => {
+          await onUnpackRoll?.();
+        }}
+        onClose={() => setShowRollDataSheet(false)}
       />
     </section>
   );

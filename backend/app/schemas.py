@@ -869,6 +869,14 @@ class SyncRollRenameItem(BaseModel):
         return cleaned
 
 
+class SyncRollRecipeItem(BaseModel):
+    roll_id: str = Field(..., min_length=1, max_length=64)
+    stock: StockId
+    exposure_rating: ExposureRating = "box"
+    process_mode: ProcessMode = "normal"
+    auto_exposure: bool = False
+
+
 class SyncFrameSelectionItem(BaseModel):
     frame_id: str = Field(..., min_length=1, max_length=64)
     selected_for_print: bool
@@ -884,6 +892,7 @@ class SyncFrameProofItem(BaseModel):
 
 class OfflineSyncBatchRequest(BaseModel):
     roll_renames: list[SyncRollRenameItem] = Field(default_factory=list)
+    roll_recipes: list[SyncRollRecipeItem] = Field(default_factory=list)
     frame_selections: list[SyncFrameSelectionItem] = Field(default_factory=list)
     frame_proofs: list[SyncFrameProofItem] = Field(default_factory=list)
     queue_24mp_frame_ids: list[str] = Field(default_factory=list)
@@ -891,6 +900,7 @@ class OfflineSyncBatchRequest(BaseModel):
 
 class OfflineSyncBatchResponse(BaseModel):
     applied_renames: int = 0
+    applied_roll_recipes: int = 0
     applied_selections: int = 0
     applied_proofs: int = 0
     queued_24mp_jobs: list[str] = Field(default_factory=list)

@@ -537,6 +537,16 @@ export function IconCloud({ size = 14, className, ...rest }: EtchedIconProps) {
   );
 }
 
+/** Tier 1: Hollow cloud with crisp hairline slash (OFFLINE mode) */
+export function IconCloudOffline({ size = 14, className, ...rest }: EtchedIconProps) {
+  return (
+    <svg {...baseProps(size, className, rest)}>
+      <path d="M4.75 13.25H13.5a2.75 2.75 0 0 0 .32-5.48A4.25 4.25 0 0 0 5.65 6.9a3.25 3.25 0 0 0-.9 6.35Z" />
+      <line x1="2.75" y1="2.75" x2="15.25" y2="15.25" />
+    </svg>
+  );
+}
+
 /** Tier 1: Crisp cartridge/drive storage emblem (LOCAL offline-ready availability) */
 export function IconLocalStorage({ size = 14, className, ...rest }: EtchedIconProps) {
   return (

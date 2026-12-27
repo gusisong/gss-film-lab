@@ -2,11 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { filmLabApi } from "../api/client";
 import {
-  BackgroundJobRecord,
   DarkroomParams,
-  DiffusionFilterId,
-  EvBracketApplyInput,
-  EvBracketResponse,
   FrameRecord,
   ImmichEditionKind,
   ImmichLinkResponse,
@@ -17,8 +13,8 @@ import {
 import { formatExifSummary, formatFrameDateTimeShort } from "../utils/dateFormat";
 import { isImageDecoded, preloadImage } from "../utils/imagePreload";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
+import { DarkroomToast } from "./DarkroomToast";
 import { paramsEqual } from "./DarkroomControls";
-import { EvBracketModal } from "./EvBracketModal";
 import { LoupeEnlargerInspectLayer } from "./LoupeEnlargerInspectLayer";
 import { WestGermanLoupe4xOverlay } from "./WestGermanLoupe4xOverlay";
 import { IconMore, IconTrash } from "./icons/EtchedIcons";
@@ -40,6 +36,8 @@ interface FilmStripModalProps {
   strips: StripSlot[][];
   stripIndex: number;
   isDemoMode?: boolean;
+  isOnline?: boolean;
+  isPackedLocal?: boolean;
   isUnexposed?: boolean;
   rawPurged?: boolean;
   initialFrameId?: string | null;
@@ -50,31 +48,14 @@ interface FilmStripModalProps {
   onFocusChange?: (stripIdx: number, frameId: string | null, slotNumber: number) => void;
   onSelectStrip: (idx: number) => void;
   onToggleSelection: (frame: FrameRecord) => Promise<void>;
-  onReproof: (frame: FrameRecord, params: DarkroomParams) => Promise<void>;
+  onLocalEvLivePreview?: (frame: FrameRecord, params: DarkroomParams) => Promise<string | null>;
+  onCommitLocalParams: (frame: FrameRecord, params: DarkroomParams) => Promise<void>;
   onPrintFrame?: (frame: FrameRecord) => Promise<void>;
   onSetFrameImmichEdition?: (
     frame: FrameRecord,
     edition: ImmichEditionKind,
     enabled: boolean
   ) => Promise<void>;
-  onStartEvBracketJob?: (
-    frameId: string,
-    opts?: { ev_stops?: number[]; diffusion?: DiffusionFilterId }
-  ) => Promise<BackgroundJobRecord<EvBracketResponse>>;
-  onGetLatestEvBracketJob?: (
-    frameId: string
-  ) => Promise<BackgroundJobRecord<EvBracketResponse> | null>;
-  onGetBackgroundJob?: (
-    jobId: string,
-    signal?: AbortSignal
-  ) => Promise<BackgroundJobRecord<EvBracketResponse>>;
-  onApplyEvBracket?: (frame: FrameRecord, payload: EvBracketApplyInput) => Promise<void>;
-  onLocalEvBracket?: (
-    frame: FrameRecord,
-    evStops: number[],
-    diffusion: DiffusionFilterId,
-    onProgress: (done: number, total: number) => void
-  ) => Promise<EvBracketResponse | null>;
   onDeleteFrame: (frame: FrameRecord) => Promise<void>;
   onClose: () => void;
 }
@@ -84,6 +65,8 @@ export function FilmStripModal({
   strips,
   stripIndex,
   isDemoMode = false,
+  isOnline = true,
+  isPackedLocal = true,
   isUnexposed = false,
   rawPurged = false,
   initialFrameId = null,
@@ -94,14 +77,10 @@ export function FilmStripModal({
   onFocusChange,
   onSelectStrip,
   onToggleSelection,
-  onReproof,
+  onLocalEvLivePreview,
+  onCommitLocalParams,
   onPrintFrame,
   onSetFrameImmichEdition,
-  onStartEvBracketJob,
-  onGetLatestEvBracketJob,
-  onGetBackgroundJob,
-  onApplyEvBracket,
-  onLocalEvBracket,
   onDeleteFrame,
   onClose,
 }: FilmStripModalProps) {
@@ -114,15 +93,18 @@ export function FilmStripModal({
   const activeOffsetRef = useRef(0);
   activeOffsetRef.current = activeOffset;
 
-  const [showBracketModal, setShowBracketModal] = useState(false);
   const [inspectOpen, setInspectOpen] = useState(initialInspect24m);
   const [isSinglePrinting, setIsSinglePrinting] = useState(false);
   const [immichLink, setImmichLink] = useState<ImmichLinkResponse | null>(null);
   const [showOverflow, setShowOverflow] = useState(false);
   const [showRemoveConfirm, setShowRemoveConfirm] = useState(false);
   const [isRemoving, setIsRemoving] = useState(false);
-  const [isReproofing, setIsReproofing] = useState(false);
   const [isComparingAB, setIsComparingAB] = useState(false);
+  const [isRenderingLive, setIsRenderingLive] = useState(false);
+  const [livePreviewUrl, setLivePreviewUrl] = useState<string | null>(null);
+  const [loupeNotice, setLoupeNotice] = useState<{ kind: "warn" | "info"; text: string } | null>(
+    null
+  );
   const [, setDecodedTick] = useState(0);
   const [draft, setDraft] = useState<DarkroomParams>(() =>
     normalizeDarkroomParams(firstFrameInActive?.params ?? FALLBACK_DRAFT_PARAMS)
@@ -144,11 +126,53 @@ export function FilmStripModal({
   const magStripRefs = useRef<Array<HTMLDivElement | null>>([]);
   const desiredColRef = useRef<number>(0);
 
+  const previewTimerRef = useRef<number | null>(null);
+  const commitTimerRef = useRef<number | null>(null);
+  const previewSeqRef = useRef(0);
+  const livePreviewUrlRef = useRef<string | null>(null);
+  const pendingCommitRef = useRef<{ frame: FrameRecord; params: DarkroomParams } | null>(null);
+
   const setComparingAB = useCallback((next: boolean) => {
     if (isComparingABRef.current === next) return;
     isComparingABRef.current = next;
     setIsComparingAB(next);
   }, []);
+
+  const replaceLivePreviewUrl = useCallback((nextUrl: string | null) => {
+    const prev = livePreviewUrlRef.current;
+    livePreviewUrlRef.current = nextUrl;
+    setLivePreviewUrl(nextUrl);
+    if (prev && prev !== nextUrl && prev.startsWith("blob:")) {
+      window.setTimeout(() => URL.revokeObjectURL(prev), 250);
+    }
+  }, []);
+
+  const clearPendingEvTimers = useCallback(() => {
+    if (previewTimerRef.current !== null) {
+      window.clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = null;
+    }
+    if (commitTimerRef.current !== null) {
+      window.clearTimeout(commitTimerRef.current);
+      commitTimerRef.current = null;
+    }
+  }, []);
+
+  const flushPendingCommit = useCallback(() => {
+    if (commitTimerRef.current !== null) {
+      window.clearTimeout(commitTimerRef.current);
+      commitTimerRef.current = null;
+    }
+    const pending = pendingCommitRef.current;
+    pendingCommitRef.current = null;
+    if (!pending) return;
+    void onCommitLocalParams(pending.frame, pending.params).catch((err) => {
+      setLoupeNotice({
+        kind: "warn",
+        text: err instanceof Error ? err.message : "LOCAL RENDER FAILED",
+      });
+    });
+  }, [onCommitLocalParams]);
 
   const activeSlot =
     activeStripSlots[Math.min(activeOffset, Math.max(0, activeStripSlots.length - 1))] ?? null;
@@ -183,9 +207,17 @@ export function FilmStripModal({
 
   const openInspectLayer = useCallback(() => {
     if (!canInspectActiveFrame || inspectFrames.length === 0) return;
+    flushPendingCommit();
     playMechanicalSound("detent");
     setInspectOpen(true);
-  }, [canInspectActiveFrame, inspectFrames.length]);
+  }, [canInspectActiveFrame, flushPendingCommit, inspectFrames.length]);
+
+  const handleCloseModal = useCallback(() => {
+    flushPendingCommit();
+    clearPendingEvTimers();
+    replaceLivePreviewUrl(null);
+    onClose();
+  }, [clearPendingEvTimers, flushPendingCommit, onClose, replaceLivePreviewUrl]);
 
   const {
     abTimerRef,
@@ -204,7 +236,7 @@ export function FilmStripModal({
     getSlotRect,
     onFocusChange,
     onSelectStrip,
-    onClose,
+    onClose: handleCloseModal,
     activeOffset,
     activeOffsetRef,
     setActiveOffset,
@@ -254,8 +286,16 @@ export function FilmStripModal({
   }, [activeStripSlots, stripIndex]);
 
   useEffect(() => {
+    return () => {
+      flushPendingCommit();
+      clearPendingEvTimers();
+      replaceLivePreviewUrl(null);
+    };
+  }, [clearPendingEvTimers, flushPendingCommit, replaceLivePreviewUrl]);
+
+  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (showBracketModal || inspectOpen) return;
+      if (inspectOpen) return;
       if (e.key === "Escape") {
         if (showRemoveConfirm) {
           if (!isRemoving) setShowRemoveConfirm(false);
@@ -269,7 +309,8 @@ export function FilmStripModal({
       if (showRemoveConfirm) return;
       if (e.key === "ArrowUp" && stripIndex > 0) onSelectStrip(stripIndex - 1);
       if (e.key === "ArrowDown" && stripIndex < totalStrips - 1) onSelectStrip(stripIndex + 1);
-      if (e.key === "ArrowLeft" && activeOffset > 0) snapToSlotOffset(stripIndex, activeOffset - 1, true);
+      if (e.key === "ArrowLeft" && activeOffset > 0)
+        snapToSlotOffset(stripIndex, activeOffset - 1, true);
       if (e.key === "ArrowRight" && activeOffset < activeStripSlots.length - 1) {
         snapToSlotOffset(stripIndex, activeOffset + 1, true);
       }
@@ -283,7 +324,6 @@ export function FilmStripModal({
     inspectOpen,
     isRemoving,
     onSelectStrip,
-    showBracketModal,
     showOverflow,
     showRemoveConfirm,
     snapToSlotOffset,
@@ -309,7 +349,7 @@ export function FilmStripModal({
   );
 
   useEffect(() => {
-    if (!activeFrame || !activeFrame.print_url) {
+    if (!activeFrame || !activeFrame.print_url || !isOnline) {
       setImmichLink(null);
       return;
     }
@@ -325,7 +365,7 @@ export function FilmStripModal({
     return () => {
       cancelled = true;
     };
-  }, [activeFrame?.id, activeFrame?.print_url, activeFrame?.status]);
+  }, [activeFrame?.id, activeFrame?.print_url, activeFrame?.status, isOnline]);
 
   useEffect(() => {
     if (!showOverflow) return;
@@ -337,12 +377,38 @@ export function FilmStripModal({
     return () => document.removeEventListener("pointerdown", onPointerDown);
   }, [showOverflow]);
 
+  const prevFrameIdRef = useRef<string | null>(activeFrame?.id ?? null);
   useEffect(() => {
+    const nextId = activeFrame?.id ?? null;
+    if (prevFrameIdRef.current !== nextId) {
+      flushPendingCommit();
+      clearPendingEvTimers();
+      replaceLivePreviewUrl(null);
+      setIsRenderingLive(false);
+      prevFrameIdRef.current = nextId;
+    }
     setShowOverflow(false);
     setShowRemoveConfirm(false);
     setComparingAB(false);
-    if (activeFrame) setDraft(normalizeDarkroomParams(activeFrame.params));
-  }, [activeFrame?.id, activeFrame?.params, setComparingAB]);
+    if (activeFrame) {
+      setDraft(normalizeDarkroomParams(activeFrame.params));
+    }
+  }, [
+    activeFrame?.id,
+    activeFrame?.params,
+    clearPendingEvTimers,
+    flushPendingCommit,
+    replaceLivePreviewUrl,
+    setComparingAB,
+  ]);
+
+  // Clear transient live preview once committed params catch up to the rendered contact.
+  useEffect(() => {
+    if (!activeFrame || !livePreviewUrl) return;
+    if (paramsEqual(draft, activeFrame.params) && !isRenderingLive) {
+      replaceLivePreviewUrl(null);
+    }
+  }, [activeFrame, draft, isRenderingLive, livePreviewUrl, replaceLivePreviewUrl]);
 
   useEffect(() => {
     if (activeFrame?.baseline_contact_url) {
@@ -350,7 +416,7 @@ export function FilmStripModal({
     }
   }, [activeFrame?.baseline_contact_url]);
 
-  // Strict P0 -> P1 bandwidth scheduler so focused frame never fights distant frames on cellular
+  // Strict P0 -> P1 bandwidth scheduler
   useEffect(() => {
     let cancelled = false;
     const p0Url = activeFrame?.contact_url ?? null;
@@ -391,21 +457,93 @@ export function FilmStripModal({
     };
   }, [activeFrame?.contact_url, activeOffset, findOffsetForDesiredCol, stripIndex, strips]);
 
-  const hasPendingChanges = activeFrame ? !paramsEqual(draft, activeFrame.params) : false;
+  const scheduleInstantEvRender = useCallback(
+    (frame: FrameRecord, nextEv: number) => {
+      if (!isDemoMode && !isPackedLocal) {
+        setLoupeNotice({ kind: "warn", text: "DOWNLOAD ROLL PACK TO ADJUST EV" });
+        return;
+      }
+      const nextParams: DarkroomParams = {
+        ...frame.params,
+        exposure_ev: nextEv,
+        lens_filter: { diffusion: frame.params.lens_filter.diffusion, color_temp: "none" },
+      };
+      setDraft(nextParams);
 
-  const handleReproofClick = async () => {
-    if (!activeFrame || !hasPendingChanges || rawPurged || isReproofing) return;
-    playMechanicalSound("switch");
-    setIsReproofing(true);
-    try {
-      await onReproof(activeFrame, {
-        ...draft,
-        lens_filter: { diffusion: activeFrame.params.lens_filter.diffusion, color_temp: "none" },
-      });
-    } finally {
-      setIsReproofing(false);
-    }
-  };
+      if (paramsEqual(nextParams, frame.params)) {
+        clearPendingEvTimers();
+        pendingCommitRef.current = null;
+        setIsRenderingLive(false);
+        replaceLivePreviewUrl(null);
+        return;
+      }
+
+      pendingCommitRef.current = { frame, params: nextParams };
+
+      if (previewTimerRef.current !== null) {
+        window.clearTimeout(previewTimerRef.current);
+      }
+      if (onLocalEvLivePreview && !isDemoMode) {
+        const seq = ++previewSeqRef.current;
+        setIsRenderingLive(true);
+        previewTimerRef.current = window.setTimeout(() => {
+          previewTimerRef.current = null;
+          void onLocalEvLivePreview(frame, nextParams)
+            .then((url) => {
+              if (previewSeqRef.current !== seq) {
+                if (url && url.startsWith("blob:")) URL.revokeObjectURL(url);
+                return;
+              }
+              if (url) {
+                replaceLivePreviewUrl(url);
+              }
+            })
+            .catch((err) => {
+              if (previewSeqRef.current === seq) {
+                setLoupeNotice({
+                  kind: "warn",
+                  text: err instanceof Error ? err.message : "LIVE PREVIEW FAILED",
+                });
+              }
+            })
+            .finally(() => {
+              if (previewSeqRef.current === seq) {
+                setIsRenderingLive(false);
+              }
+            });
+        }, 100);
+      }
+
+      if (commitTimerRef.current !== null) {
+        window.clearTimeout(commitTimerRef.current);
+      }
+      commitTimerRef.current = window.setTimeout(() => {
+        commitTimerRef.current = null;
+        const pending = pendingCommitRef.current;
+        pendingCommitRef.current = null;
+        if (!pending) return;
+        setIsRenderingLive(true);
+        void onCommitLocalParams(pending.frame, pending.params)
+          .catch((err) => {
+            setLoupeNotice({
+              kind: "warn",
+              text: err instanceof Error ? err.message : "LOCAL RENDER FAILED",
+            });
+          })
+          .finally(() => {
+            setIsRenderingLive(false);
+          });
+      }, 420);
+    },
+    [
+      clearPendingEvTimers,
+      isDemoMode,
+      isPackedLocal,
+      onCommitLocalParams,
+      onLocalEvLivePreview,
+      replaceLivePreviewUrl,
+    ]
+  );
 
   const handleConfirmRemove = async () => {
     if (!activeFrame || isRemoving) return;
@@ -485,7 +623,7 @@ export function FilmStripModal({
         </div>
 
         <div className="l2-topbar-actions">
-          {activeFrame && !isUnexposed && (
+          {activeFrame && !isUnexposed && isOnline && (
             <div ref={overflowWrapRef} className="overflow-menu-wrap">
               <button
                 type="button"
@@ -600,6 +738,7 @@ export function FilmStripModal({
                     isComparingAB={isComparingAB}
                     canCompareAB={canCompareAB}
                     activeBaselineUrl={activeBaselineUrl}
+                    activeLivePreviewUrl={livePreviewUrl}
                     setStripElement={(el) => {
                       stripRefs.current[sIdx] = el;
                     }}
@@ -635,6 +774,7 @@ export function FilmStripModal({
                     isComparingAB={isComparingAB}
                     canCompareAB={canCompareAB}
                     activeBaselineUrl={activeBaselineUrl}
+                    activeLivePreviewUrl={livePreviewUrl}
                     setStripElement={(el) => {
                       magStripRefs.current[sIdx] = el;
                     }}
@@ -659,33 +799,29 @@ export function FilmStripModal({
           draft={draft}
           isComparingAB={isComparingAB}
           canCompareAB={canCompareAB}
-          hasPendingChanges={hasPendingChanges}
-          activeIsReDeveloping={activeIsReDeveloping}
+          isRenderingLive={isRenderingLive}
           canInspectActiveFrame={canInspectActiveFrame}
-          canOpenBracket={Boolean(onStartEvBracketJob)}
           canPrintFrame={Boolean(onPrintFrame)}
-          isReproofing={isReproofing}
           isSinglePrinting={isSinglePrinting}
+          isPackedLocal={isDemoMode || isPackedLocal}
           immichLink={immichLink}
           onResetEv={() => {
-            if (Math.abs(draft.exposure_ev) >= 0.05) {
+            if (activeFrame && Math.abs(draft.exposure_ev) >= 0.05) {
               playMechanicalSound("detent");
-              setDraft((prev) => ({ ...prev, exposure_ev: 0.0 }));
+              scheduleInstantEvRender(activeFrame, 0.0);
             }
           }}
-          onChangeDraftEv={(ev) => setDraft((prev) => ({ ...prev, exposure_ev: ev }))}
-          onOpenBracket={() => {
-            playMechanicalSound("detent");
-            setShowBracketModal(true);
+          onChangeDraftEv={(ev) => {
+            if (activeFrame) scheduleInstantEvRender(activeFrame, ev);
           }}
           onToggleCull={(frame) => {
             playMechanicalSound("switch");
             void onToggleSelection(frame);
           }}
-          onReproof={() => void handleReproofClick()}
           onOpenInspect={openInspectLayer}
           onPrintSingle={(frame) => {
             if (isSinglePrinting || !onPrintFrame) return;
+            flushPendingCommit();
             setIsSinglePrinting(true);
             void onPrintFrame(frame).finally(() => setIsSinglePrinting(false));
           }}
@@ -697,6 +833,7 @@ export function FilmStripModal({
           frames={inspectFrames}
           activeIndex={inspectActiveIndex}
           isDemoMode={isDemoMode}
+          isOnline={isOnline}
           rawPurged={rawPurged}
           onSelectIndex={handleSelectInspectIndex}
           onPrintFrame={onPrintFrame}
@@ -704,26 +841,6 @@ export function FilmStripModal({
           onClose={() => setInspectOpen(false)}
         />
       )}
-
-      {showBracketModal &&
-        activeFrame &&
-        onStartEvBracketJob &&
-        onGetLatestEvBracketJob &&
-        onGetBackgroundJob &&
-        onApplyEvBracket && (
-          <EvBracketModal
-            open={showBracketModal}
-            frame={activeFrame}
-            diffusion={draft.lens_filter.diffusion}
-            rawPurged={rawPurged}
-            onStartJob={onStartEvBracketJob}
-            onGetLatestJob={onGetLatestEvBracketJob}
-            onGetBackgroundJob={onGetBackgroundJob}
-            onApplyVariant={onApplyEvBracket}
-            onLocalEvBracket={onLocalEvBracket}
-            onClose={() => setShowBracketModal(false)}
-          />
-        )}
 
       {showRemoveConfirm && activeFrame && (
         <div
@@ -770,6 +887,12 @@ export function FilmStripModal({
           </div>
         </div>
       )}
+
+      <DarkroomToast
+        message={loupeNotice}
+        bottomOffset="calc(152px + var(--safe-bottom))"
+        onDismiss={() => setLoupeNotice(null)}
+      />
     </div>
   );
 

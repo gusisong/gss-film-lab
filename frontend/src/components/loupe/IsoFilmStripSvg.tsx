@@ -25,6 +25,7 @@ interface IsoFilmStripSvgProps {
   isComparingAB: boolean;
   canCompareAB: boolean;
   activeBaselineUrl: string | null;
+  activeLivePreviewUrl?: string | null;
   setStripElement: (el: HTMLDivElement | null) => void;
   onSelectSlot: (stripIdx: number, slotNumber: number, offset: number) => void;
   onDecoded: () => void;
@@ -47,6 +48,7 @@ export function IsoFilmStripSvg({
   isComparingAB,
   canCompareAB,
   activeBaselineUrl,
+  activeLivePreviewUrl = null,
   setStripElement,
   onSelectSlot,
   onDecoded,
@@ -201,11 +203,16 @@ export function IsoFilmStripSvg({
             activeFrame?.id === frame.id && isComparingAB && canCompareAB
               ? activeBaselineUrl
               : null;
+          const livePreviewUrl =
+            activeFrame?.id === frame.id && !isComparingAB && activeLivePreviewUrl
+              ? activeLivePreviewUrl
+              : null;
           const thumbUrl = isReDeveloping
             ? frame.latent_thumb_url ?? frame.latent_url ?? ""
             : frame.contact_thumb_url ?? frame.latent_thumb_url ?? "";
           const hiResUrl =
             baselineUrl ??
+            livePreviewUrl ??
             (isReDeveloping
               ? frame.latent_url ?? frame.contact_url ?? ""
               : frame.contact_url ?? frame.latent_url ?? "");
@@ -215,8 +222,9 @@ export function IsoFilmStripSvg({
             (isFocused ||
               (stripIdx === activeStripIndex && Math.abs(offset - activeOffset) <= 1) ||
               Boolean(baselineUrl) ||
+              Boolean(livePreviewUrl) ||
               isImageDecoded(hiResUrl));
-          const hiResReady = Boolean(baselineUrl) || isImageDecoded(hiResUrl);
+          const hiResReady = Boolean(baselineUrl) || Boolean(livePreviewUrl) || isImageDecoded(hiResUrl);
           const isQueued = frame.status === "contact_queued" || frame.status === "print_queued";
           const isPortrait = frame.height > frame.width;
 

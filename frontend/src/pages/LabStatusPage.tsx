@@ -49,16 +49,17 @@ const DEFAULT_PUSH_PREFS: PushEventPreferences = {
   system_alert: true,
 };
 
+export type LabStatusTab = "local" | "cloud" | "prefs";
+
 const PUSH_EVENT_ITEMS: Array<{ key: PushEventKey; code: string; desc: string }> = [
-  { key: "roll_develop", code: "DEV / RE-ROLL", desc: "整卷显影与换卷完成汇总" },
   { key: "roll_print", code: "24M PRINT", desc: "整卷批量 24MP 精冲完成" },
   { key: "frame_print", code: "SINGLE 24M", desc: "单张 24MP 放大精冲完成" },
   { key: "ai_note", code: "PRINTER'S NOTE", desc: "AI 暗房阅卷手记完成" },
-  { key: "test_strip", code: "TEST STRIP", desc: "单帧三联光谱试条完成" },
   { key: "system_alert", code: "ALERT / HALT", desc: "预算 80%/90% 熔断与异常告警" },
 ];
 
 interface LabStatusPageProps {
+  activeTab?: LabStatusTab;
   modalStatus: ModalStatusResponse;
   storageStatus: StorageStatusResponse;
   isDemoMode: boolean;
@@ -70,6 +71,7 @@ interface LabStatusPageProps {
 }
 
 export function LabStatusPage({
+  activeTab = "cloud",
   modalStatus,
   storageStatus,
   isDemoMode,
@@ -315,6 +317,12 @@ export function LabStatusPage({
 
   return (
     <section>
+      {activeTab === "local" && offlineHydratorProps && (
+        <OfflineLabHydrator {...offlineHydratorProps} />
+      )}
+
+      {activeTab === "cloud" && (
+        <>
       {modalStatus.halted_90_triggered && !modalStatus.circuit_breaker_unlocked && (
         <div className="alert-banner halted">
           <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
@@ -563,9 +571,13 @@ export function LabStatusPage({
 
         {immichNotice && <div className="push-notice-line">{immichNotice}</div>}
       </div>
+        </>
+      )}
 
+      {activeTab === "prefs" && (
+        <>
       {/* Mechanical Micro-Sound Preference */}
-      <div className="panel status-pref-row" style={{ marginTop: "var(--space-4)" }}>
+      <div className="panel status-pref-row">
         <div className="status-card-head">
           <div className="status-card-title">
             {mechSoundOn ? <Volume2 size={15} /> : <VolumeX size={15} />}
@@ -667,11 +679,7 @@ export function LabStatusPage({
           })}
         </div>
       </div>
-
-      {offlineHydratorProps && (
-        <div style={{ marginTop: "var(--space-4)" }}>
-          <OfflineLabHydrator {...offlineHydratorProps} />
-        </div>
+        </>
       )}
     </section>
   );

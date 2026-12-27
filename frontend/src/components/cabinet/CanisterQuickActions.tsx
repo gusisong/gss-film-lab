@@ -1,4 +1,4 @@
-import { FormEvent } from "react";
+import { FormEvent, useState } from "react";
 import { ExposureRating, ProcessMode, RollSummary, StockId } from "../../types/api";
 import { blurActiveElement } from "../../utils/dom";
 import { playMechanicalSound } from "../../utils/mechanicalAudio";
@@ -47,6 +47,8 @@ interface CanisterQuickActionsProps {
   packingRollId?: string | null;
   onPackRoll?: (rollId: string) => Promise<void>;
   onUnpackRoll?: (rollId: string) => Promise<void>;
+  onSyncRoll?: (rollId: string) => Promise<void>;
+  pendingCountByRoll?: Record<string, number>;
 }
 
 export function CanisterQuickActions({
@@ -72,7 +74,12 @@ export function CanisterQuickActions({
   packingRollId = null,
   onPackRoll,
   onUnpackRoll,
+  onSyncRoll,
+  pendingCountByRoll,
 }: CanisterQuickActionsProps) {
+  const [confirmClearRoll, setConfirmClearRoll] = useState<RollSummary | null>(null);
+  const [clearBusy, setClearBusy] = useState(false);
+
   return (
     <>
       {quickMenu && (
@@ -165,10 +172,29 @@ export function CanisterQuickActions({
                 </button>
               )}
 
-            {quickMenu.roll.total_frames > 0 && (onPackRoll || onUnpackRoll) && (() => {
+            {quickMenu.roll.total_frames > 0 && (onPackRoll || onUnpackRoll || onSyncRoll) && (() => {
               const target = quickMenu.roll;
               const isPacked = Boolean(packedRollIds?.has(target.id));
               const isPackingThis = packingRollId === target.id;
+              const pendingCount = pendingCountByRoll?.[target.id] ?? 0;
+              if (pendingCount > 0 && onSyncRoll) {
+                return (
+                  <button
+                    type="button"
+                    className="canister-quick-btn is-accent"
+                    disabled={isPackingThis}
+                    onClick={() => {
+                      onCloseMenu();
+                      blurActiveElement();
+                      playMechanicalSound("switch");
+                      void onSyncRoll(target.id);
+                    }}
+                  >
+                    <IconPackDownload size={13} />
+                    <span>SYNC {pendingCount}</span>
+                  </button>
+                );
+              }
               return (
                 <button
                   type="button"
@@ -178,12 +204,12 @@ export function CanisterQuickActions({
                     onCloseMenu();
                     blurActiveElement();
                     playMechanicalSound("detent");
-                    if (isPacked) void onUnpackRoll?.(target.id);
+                    if (isPacked) setConfirmClearRoll(target);
                     else void onPackRoll?.(target.id);
                   }}
                 >
-                  <IconPackDownload size={13} />
-                  <span>{isPackingThis ? "PACK..." : isPacked ? "UNPACK" : "PACK"}</span>
+                  {isPacked ? <IconTrash size={13} /> : <IconPackDownload size={13} />}
+                  <span>{isPackingThis ? "DL..." : isPacked ? "CLEAR" : "DOWNLOAD"}</span>
                 </button>
               );
             })()}
@@ -269,6 +295,61 @@ export function CanisterQuickActions({
               >
                 <IconTrash size={14} />
                 <span>DISCARD</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {confirmClearRoll && (
+        <div
+          className="modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="CLEAR LOCAL DATA"
+          data-testid="canister-clear-confirm-modal"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !clearBusy) setConfirmClearRoll(null);
+          }}
+        >
+          <div className="modal-card modal-card-compact">
+            <div className="modal-head-row">
+              <span className="modal-code-title mono" style={{ color: "var(--accent-china-red)" }}>
+                CLEAR LOCAL DATA
+              </span>
+            </div>
+            <p
+              className="mono"
+              style={{ margin: 0, fontSize: "12px", color: "var(--text-secondary)", lineHeight: 1.6 }}
+            >
+              {(pendingCountByRoll?.[confirmClearRoll.id] ?? 0) > 0
+                ? `${pendingCountByRoll?.[confirmClearRoll.id]} UNSYNCED CHANGE(S) ON ${confirmClearRoll.title}. SYNC FIRST OR CLEAR DEVICE CACHE.`
+                : `REMOVE LOCAL PROXIES & CACHE FOR ${confirmClearRoll.title}. MAC-SERVER RAW VAULT STAYS SAFE.`}
+            </p>
+            <div className="modal-actions-row">
+              <button
+                type="button"
+                className="btn mono"
+                disabled={clearBusy}
+                onClick={() => setConfirmClearRoll(null)}
+              >
+                CANCEL
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger mono"
+                disabled={clearBusy}
+                onClick={() => {
+                  setClearBusy(true);
+                  playMechanicalSound("latch");
+                  void (onUnpackRoll?.(confirmClearRoll.id) ?? Promise.resolve()).finally(() => {
+                    setClearBusy(false);
+                    setConfirmClearRoll(null);
+                  });
+                }}
+              >
+                <IconTrash size={14} />
+                <span>{clearBusy ? "CLEARING..." : "CLEAR"}</span>
               </button>
             </div>
           </div>

@@ -3,12 +3,8 @@
  * (ADR-049 Milestone 2).
  */
 
-import {
-  DarkroomParams,
-  ExposureRating,
-  ProcessMode,
-  StockId,
-} from "../types/api";
+import darkroomWorkerUrl from "./darkroomWorker.ts?worker&url";
+import { DarkroomParams } from "../types/api";
 
 export interface EngineManifest {
   negs_commit: string;
@@ -35,30 +31,6 @@ export interface LocalRenderOutput {
   elapsedMs: number;
   memoryMiB: number;
   calibrationVersion: string;
-}
-
-export interface LocalBracketVariant {
-  exposure_ev: number;
-  blob: Blob;
-  width: number;
-  height: number;
-  elapsedMs: number;
-}
-
-export interface LocalTestStripItemInput {
-  stock: StockId;
-  exposure_rating: ExposureRating;
-  process_mode: ProcessMode;
-}
-
-export interface LocalTestStripVariant {
-  stock: StockId;
-  exposure_rating: ExposureRating;
-  process_mode: ProcessMode;
-  blob: Blob;
-  width: number;
-  height: number;
-  elapsedMs: number;
 }
 
 interface PendingRequest {
@@ -88,6 +60,10 @@ async function rgbaToJpegBlob(
   });
 }
 
+export function getDarkroomWorkerUrl(): string {
+  return darkroomWorkerUrl;
+}
+
 class LocalDarkroomEngineClient {
   private worker: Worker | null = null;
   private seq = 0;
@@ -109,12 +85,28 @@ class LocalDarkroomEngineClient {
 
   async checkEnginePack(force = false): Promise<EngineManifest | null> {
     if (this.manifestCache && !force) return this.manifestCache;
+    let res: Response | null = null;
     try {
-      const res = await fetch("/engine/engine-manifest.json", { credentials: "same-origin" });
-      if (!res.ok) {
-        this.status.packInstalled = false;
-        return null;
+      res = await fetch("/engine/engine-manifest.json", {
+        credentials: "same-origin",
+        cache: force ? "no-cache" : "default",
+      });
+    } catch {
+      res = null;
+    }
+    if ((!res || !res.ok) && typeof window !== "undefined" && "caches" in window) {
+      try {
+        const cached = await window.caches.match("/engine/engine-manifest.json");
+        if (cached && cached.ok) res = cached;
+      } catch {
+        // Ignore cache errors.
       }
+    }
+    if (!res || !res.ok) {
+      this.status.packInstalled = false;
+      return null;
+    }
+    try {
       const manifest = (await res.json()) as EngineManifest;
       if (!manifest?.negs_commit || !Array.isArray(manifest.files)) {
         this.status.packInstalled = false;
@@ -133,7 +125,7 @@ class LocalDarkroomEngineClient {
 
   private ensureWorker(): Worker {
     if (this.worker) return this.worker;
-    const worker = new Worker(new URL("./darkroomWorker.ts", import.meta.url), {
+    const worker = new Worker(darkroomWorkerUrl, {
       type: "module",
     });
     worker.onmessage = (event: MessageEvent<Record<string, unknown>>) => {
@@ -256,70 +248,6 @@ class LocalDarkroomEngineClient {
         calibrationVersion: res.calibrationVersion,
       };
     });
-  }
-
-  async renderEvBracketFromFlp(
-    frameId: string,
-    flpBuffer: ArrayBuffer,
-    baseParams: DarkroomParams,
-    evStops: number[],
-    onStep?: (done: number, total: number, variant: LocalBracketVariant) => void
-  ): Promise<LocalBracketVariant[]> {
-    const out: LocalBracketVariant[] = [];
-    for (let i = 0; i < evStops.length; i += 1) {
-      const ev = Number(evStops[i].toFixed(1));
-      const rendered = await this.renderFrameFromFlp(
-        frameId,
-        i === 0 ? flpBuffer : null,
-        { ...baseParams, exposure_ev: ev },
-        { maxDim: 960, interactive: false, jpegQuality: 0.85 }
-      );
-      const variant: LocalBracketVariant = {
-        exposure_ev: ev,
-        blob: rendered.blob,
-        width: rendered.width,
-        height: rendered.height,
-        elapsedMs: rendered.elapsedMs,
-      };
-      out.push(variant);
-      onStep?.(i + 1, evStops.length, variant);
-    }
-    return out;
-  }
-
-  async renderTestStripFromFlp(
-    frameId: string,
-    flpBuffer: ArrayBuffer,
-    baseParams: DarkroomParams,
-    items: LocalTestStripItemInput[],
-    onStep?: (done: number, total: number, variant: LocalTestStripVariant) => void
-  ): Promise<LocalTestStripVariant[]> {
-    const out: LocalTestStripVariant[] = [];
-    for (let i = 0; i < items.length; i += 1) {
-      const item = items[i];
-      const rendered = await this.renderFrameFromFlp(
-        frameId,
-        i === 0 ? flpBuffer : null,
-        {
-          ...baseParams,
-          stock: item.stock,
-          exposure_rating: item.exposure_rating,
-          process_mode: item.process_mode,
-          exposure_ev: 0.0,
-        },
-        { maxDim: 960, interactive: false, jpegQuality: 0.85 }
-      );
-      const variant: LocalTestStripVariant = {
-        ...item,
-        blob: rendered.blob,
-        width: rendered.width,
-        height: rendered.height,
-        elapsedMs: rendered.elapsedMs,
-      };
-      out.push(variant);
-      onStep?.(i + 1, items.length, variant);
-    }
-    return out;
   }
 }
 

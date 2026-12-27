@@ -252,3 +252,104 @@ def test_batch_sync_explicit_24mp_dispatch(tmp_path: Path) -> None:
         assert len(body["queued_24mp_jobs"]) == 1
         assert roll_id in body["updated_roll_ids"]
         assert body["errors"] == []
+
+
+def test_offline_sync_batch_roll_recipe_and_proofs_zero_modal(tmp_path: Path) -> None:
+    with _seed_roll_with_frame(tmp_path, with_print=True) as (settings, client, roll_id, frame_id):
+        sf = client.app.state.session_factory  # type: ignore[attr-defined]
+        with sf() as db:
+            roll = db.get(Roll, roll_id)
+            fr1 = db.get(Frame, frame_id)
+            old_print_path = settings.data_root / fr1.print_relpath
+            assert old_print_path.is_file()
+            raw2 = settings.rolls_dir / roll.slug / "raw" / "L1000002.DNG"
+            raw2.write_bytes(b"II\x2a\x00dummy-dng-2")
+            fr2 = Frame(
+                roll_id=roll_id,
+                frame_index=2,
+                frame_number="02A",
+                original_filename="L1000002.DNG",
+                sha256="b" * 64,
+                file_size_bytes=raw2.stat().st_size,
+                selected_for_print=True,
+                params_json=DarkroomParams(stock="kodak_portra_400").normalized().model_dump_json(),
+                status="latent_ready",
+                render_generation=1,
+                raw_relpath=str(raw2.relative_to(settings.data_root)),
+            )
+            db.add(fr2)
+            db.commit()
+            frame_id_2 = fr2.id
+
+        jpg1 = _make_jpeg_bytes((220, 120, 80), (480, 320))
+        jpg2 = _make_jpeg_bytes((80, 140, 220), (480, 320))
+
+        resp = client.post(
+            "/api/v1/sync/batch",
+            json={
+                "roll_recipes": [
+                    {
+                        "roll_id": roll_id,
+                        "stock": "kodak_gold_200",
+                        "exposure_rating": "over_2_3",
+                        "process_mode": "normal",
+                        "auto_exposure": False,
+                    }
+                ],
+                "frame_proofs": [
+                    {
+                        "frame_id": frame_id,
+                        "params": {
+                            "stock": "kodak_gold_200",
+                            "exposure_rating": "over_2_3",
+                            "process_mode": "normal",
+                            "exposure_ev": 0.0,
+                            "auto_exposure": False,
+                        },
+                        "contact_jpeg_base64": base64.b64encode(jpg1).decode("ascii"),
+                    },
+                    {
+                        "frame_id": frame_id_2,
+                        "params": {
+                            "stock": "kodak_gold_200",
+                            "exposure_rating": "over_2_3",
+                            "process_mode": "normal",
+                            "exposure_ev": 0.3,
+                            "auto_exposure": False,
+                        },
+                        "contact_jpeg_base64": base64.b64encode(jpg2).decode("ascii"),
+                    },
+                ],
+            },
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["applied_roll_recipes"] == 1
+        assert body["applied_proofs"] == 2
+        assert body["queued_24mp_jobs"] == []
+        assert body["errors"] == []
+        assert roll_id in body["updated_roll_ids"]
+
+        with sf() as db:
+            roll = db.get(Roll, roll_id)
+            assert roll.default_stock == "kodak_gold_200"
+            assert roll.stock_locked is True
+            assert roll.exposure_rating == "over_2_3"
+            assert roll.process_mode == "normal"
+            assert roll.auto_exposure is False
+
+            f1 = db.get(Frame, frame_id)
+            f2 = db.get(Frame, frame_id_2)
+            assert f1.print_relpath is None
+            assert f1.print_dirty is False
+            assert f1.baseline_contact_relpath is None
+            assert f1.status == "contact_ready"
+            assert not old_print_path.exists()
+            assert (settings.data_root / f1.contact_relpath).read_bytes() == jpg1
+            assert (settings.data_root / f1.contact_thumb_relpath).is_file()
+
+            assert f2.status == "contact_ready"
+            assert f2.baseline_contact_relpath is None
+            assert (settings.data_root / f2.contact_relpath).read_bytes() == jpg2
+            assert (settings.data_root / f2.contact_thumb_relpath).is_file()
+            assert json.loads(f2.params_json)["exposure_ev"] == 0.3

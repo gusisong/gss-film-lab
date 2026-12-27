@@ -1,8 +1,49 @@
 /* ==========================================================================
- * Offline Local-First Badges, Hydrator Card & Sync Dock (ADR-049)
+ * Offline Local-First Micro-Signifiers, Core Pack Gate, 3-Tab Console,
+ * Roll Data Sheet & Hairline Transfer Bars (ADR-049 / ADR-050)
  * Strictly uses --app-vh & darkroom color tokens; zero horizontal overflow.
  * ========================================================================== */
 
+/* --- Borderless etched micro-glyph (primary surfaces) --- */
+.offline-mode-glyph {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  line-height: 1;
+  color: rgba(180, 170, 154, 0.56);
+  pointer-events: none;
+  flex-shrink: 0;
+}
+
+.offline-mode-glyph.is-cloud {
+  color: rgba(158, 149, 134, 0.52);
+}
+
+.offline-mode-glyph.is-local {
+  color: #c2a679;
+}
+
+.offline-mode-glyph.is-offline {
+  color: #d98a2b;
+}
+
+.offline-mode-glyph.is-sync {
+  color: #f0b35a;
+}
+
+.offline-mode-glyph.is-packing {
+  color: #d9b675;
+}
+
+.offline-glyph-count {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- Compact pill badge (secondary drawers / sheets only) --- */
 .offline-mode-badge {
   display: inline-flex;
   align-items: center;
@@ -62,6 +103,7 @@
   border-radius: 50%;
   background: #d98a2b;
   animation: offlinePulse 1s ease-in-out infinite;
+  flex-shrink: 0;
 }
 
 @keyframes offlinePulse {
@@ -69,38 +111,231 @@
   50% { opacity: 1; transform: scale(1.1); }
 }
 
-/* TopBar compact pill */
+/* --- TopBar conditional icon-only glyph & hairline transfer rail --- */
 .topbar-offline-btn {
   display: inline-flex;
   align-items: center;
-  padding: 0;
+  justify-content: center;
+  padding: 0 4px;
   background: transparent;
   border: 0;
   cursor: pointer;
+  min-width: 28px;
   min-height: 28px;
+  border-radius: 4px;
+  transition: background 140ms ease;
 }
 
-/* Dry Cabinet Canister micro-badge */
+.topbar-offline-btn:active {
+  background: rgba(194, 166, 121, 0.12);
+}
+
+.topbar-transfer-rail {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: rgba(194, 166, 121, 0.14);
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.topbar-transfer-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, #c2a679, #f0b35a);
+  transform-origin: left center;
+  transition: transform 140ms ease-out;
+}
+
+/* --- Dry Cabinet Canister top-left borderless micro-glyph --- */
 .canister-offline-corner {
   position: absolute;
-  top: 4px;
-  left: 4px;
+  top: 5px;
+  left: 5px;
   z-index: 4;
   pointer-events: none;
-  opacity: 0.9;
+  opacity: 0.92;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.75));
 }
 
-/* Roll Workspace topbar pill */
-.ws-offline-pill-btn {
+.canister-telemetry-strip.is-transfer .canister-telemetry-dot {
+  background: #c2a679;
+}
+
+.canister-telemetry-fill.is-brass {
+  background: linear-gradient(90deg, #c2a679, #f0b35a);
+}
+
+/* --- Roll Workspace right-side glyph button & hairline transfer bar --- */
+.ws-offline-glyph-btn {
   display: inline-flex;
   align-items: center;
-  padding: 0;
+  justify-content: center;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0 4px;
   background: transparent;
   border: 0;
+  border-radius: 4px;
   cursor: pointer;
 }
 
-/* Hydrator panel inside LabStatusPage */
+.ws-offline-glyph-btn:active {
+  background: rgba(194, 166, 121, 0.12);
+}
+
+.ws-transfer-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px 14px 5px;
+  background: rgba(14, 13, 11, 0.9);
+  border-bottom: 1px solid rgba(194, 166, 121, 0.18);
+}
+
+.ws-transfer-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  color: #c2a679;
+  font-variant-numeric: tabular-nums;
+}
+
+.ws-transfer-track {
+  height: 2px;
+  width: 100%;
+  background: rgba(194, 166, 121, 0.14);
+  border-radius: 1px;
+  overflow: hidden;
+}
+
+.ws-transfer-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, #c2a679, #f0b35a);
+  transform-origin: left center;
+  transition: transform 140ms ease-out;
+}
+
+.ws-download-pack-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  width: 100%;
+  font-size: 12px;
+  letter-spacing: 0.1em;
+}
+
+/* --- Mandatory Core Pack Gate (ADR-050) --- */
+.core-pack-gate {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--app-vh);
+  z-index: 950;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background:
+    radial-gradient(circle at 50% 42%, rgba(42, 34, 24, 0.42), rgba(10, 9, 8, 0.96) 66%),
+    #0a0908;
+}
+
+.core-pack-gate-card {
+  width: min(320px, 100%);
+  padding: 24px 20px;
+  border-radius: 6px;
+  border: 1px solid rgba(194, 166, 121, 0.28);
+  background: rgba(18, 17, 15, 0.94);
+  box-shadow: 0 20px 52px rgba(0, 0, 0, 0.68);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+}
+
+.core-pack-gate-mark {
+  width: 44px;
+  height: 30px;
+  color: #c2a679;
+}
+
+.core-pack-gate-title {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--text-primary, #eae3d2);
+}
+
+.core-pack-gate-sub {
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text-secondary, #b4aa9a);
+  word-break: break-word;
+}
+
+.core-pack-gate-track {
+  width: 100%;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(194, 166, 121, 0.14);
+  overflow: hidden;
+  border: 1px solid rgba(194, 166, 121, 0.2);
+}
+
+.core-pack-gate-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, #c2a679, #f0b35a);
+  transform-origin: left center;
+  transition: transform 160ms ease-out;
+}
+
+.core-pack-gate-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin-top: 4px;
+}
+
+.core-pack-gate-icon {
+  color: #d98a2b;
+}
+
+.core-pack-gate-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 40px;
+  letter-spacing: 0.12em;
+}
+
+/* --- 3-Tab Lab Console Pinned SegmentedSwitch --- */
+.status-drawer-tabs {
+  flex: 0 0 auto;
+  padding: 10px 14px 8px;
+  border-bottom: 1px solid rgba(194, 166, 121, 0.14);
+  background: rgba(18, 17, 15, 0.96);
+}
+
+/* --- Hydrator panel inside LabStatusPage (LOCAL tab) --- */
 .offline-hydrator-panel {
   display: flex;
   flex-direction: column;
@@ -247,6 +482,11 @@
   gap: 8px;
 }
 
+.offline-sync-counts.is-four {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
 .offline-metrics > div,
 .offline-sync-counts > div {
   background: rgba(18, 17, 15, 0.65);
@@ -256,12 +496,16 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
 }
 
 .offline-metrics .metric-k,
 .offline-sync-counts .metric-k {
-  font-size: 10px;
+  font-size: 9.5px;
   color: var(--text-secondary, #b4aa9a);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .offline-metrics .metric-v,
@@ -269,6 +513,7 @@
   font-size: 12px;
   color: var(--text-primary, #eae3d2);
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .offline-actions {
@@ -290,65 +535,46 @@
   border-color: rgba(201, 59, 43, 0.42);
 }
 
-.offline-roll-list {
+/* --- 2-Step Inline Confirmation Box (Clear Roll / Clear All) --- */
+.offline-confirm-box {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  max-height: 220px;
-  overflow-y: auto;
-  border-top: 1px solid rgba(194, 166, 121, 0.12);
-  padding-top: 8px;
-}
-
-.offline-roll-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   gap: 8px;
-  padding: 4px 0;
+  padding: 12px;
+  border: 1px solid rgba(201, 59, 43, 0.48);
+  background: rgba(34, 16, 14, 0.56);
+  border-radius: 5px;
 }
 
-.offline-roll-info {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.offline-roll-title {
+.offline-confirm-title {
   font-size: 12px;
-  color: var(--text-primary, #eae3d2);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-weight: 600;
+  color: #f0a499;
 }
 
-.offline-roll-sub {
-  font-size: 10.5px;
+.offline-confirm-note {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
   color: var(--text-secondary, #b4aa9a);
 }
 
-.offline-roll-right {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-}
-
-.offline-mini-btn {
-  height: 24px;
-  padding: 0 8px;
-  font-size: 11px;
-}
-
-/* Offline Sync Dock Drawer */
-.offline-sync-panel {
-  max-height: calc(var(--app-vh, 1vh) * 76);
+/* --- Offline Sync Dock & Roll Data Sheet Drawers --- */
+.offline-sync-panel,
+.roll-data-sheet-panel {
+  max-height: calc(var(--app-vh) * 0.76);
 }
 
 .offline-sync-body {
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.roll-data-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .offline-sync-empty {
@@ -411,11 +637,38 @@
   align-items: center;
   justify-content: center;
   gap: 5px;
+  width: 100%;
   color: #e07d6f;
   border-color: rgba(201, 59, 43, 0.35);
 }
 
-/* Client-side share-export button inside Z-4 LoupeEnlargerInspectLayer (ADR-049 M3) */
+/* --- Loupe L2 Control Deck (Retired BRK & PROOF, widened EV wheel) --- */
+.l2-deck-row-wide {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.l2-deck-row-wide > .knurled-ev-wheel,
+.l2-deck-row-wide > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.l2-deck-icon-inspect-btn {
+  flex: 0 0 auto;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-color: rgba(194, 166, 121, 0.32);
+  color: #eae3d2;
+}
+
+/* --- Client-side share-export button & iOS fallback sheet (Z-4 Inspect) --- */
 .inspect-export-btn {
   flex: 0 0 auto;
   height: 38px;
@@ -430,4 +683,73 @@
   border-color: rgba(143, 209, 166, 0.58);
   background: rgba(143, 209, 166, 0.14);
   color: #a9e2bc;
+}
+
+.inspect-export-error {
+  margin: 0 12px 6px;
+  padding: 6px 10px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: #f0a499;
+  background: rgba(68, 22, 18, 0.85);
+  border: 1px solid rgba(201, 59, 43, 0.5);
+  text-align: center;
+}
+
+.inspect-export-sheet-backdrop {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--app-vh);
+  z-index: 680;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(6, 6, 5, 0.86);
+  backdrop-filter: blur(8px);
+}
+
+.inspect-export-sheet-card {
+  width: min(350px, 100%);
+  max-height: calc(var(--app-vh) * 0.86);
+  padding: 14px;
+  border-radius: 8px;
+  border: 1px solid rgba(194, 166, 121, 0.34);
+  background: #141311;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: 0 22px 56px rgba(0, 0, 0, 0.72);
+}
+
+.inspect-export-sheet-img {
+  width: 100%;
+  max-height: calc(var(--app-vh) * 0.6);
+  object-fit: contain;
+  border-radius: 4px;
+  background: #0a0908;
+  -webkit-touch-callout: default;
+  user-select: auto;
+}
+
+.inspect-export-sheet-meta {
+  font-size: 10.5px;
+  text-align: center;
+  letter-spacing: 0.06em;
+  color: var(--text-secondary, #b4aa9a);
+}
+
+.inspect-export-sheet-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.inspect-export-sheet-actions > .btn {
+  flex: 1 1 0;
+  min-height: 40px;
+  justify-content: center;
 }

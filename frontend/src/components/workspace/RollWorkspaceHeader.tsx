@@ -6,7 +6,6 @@ import { playMechanicalSound } from "../../utils/mechanicalAudio";
 import {
   IconBack,
   IconMore,
-  IconPackDownload,
   IconPeelCorner,
   IconPencil,
   IconPlus,
@@ -14,6 +13,7 @@ import {
   IconTrash,
 } from "../icons/EtchedIcons";
 import { OfflineModeBadge } from "../offline/OfflineModeBadge";
+import { PackProgress } from "../../offline/offlineManager";
 
 interface RollWorkspaceHeaderProps {
   roll: RollDetail;
@@ -37,11 +37,10 @@ interface RollWorkspaceHeaderProps {
   onOpenPeelRoll?: () => void;
   isPackedLocal?: boolean;
   isPacking?: boolean;
+  packingProgress?: PackProgress | null;
   isOnline?: boolean;
   pendingSyncCount?: number;
-  onPackRoll?: () => void;
-  onUnpackRoll?: () => void;
-  onOpenSyncDock?: () => void;
+  onOpenRollDataSheet?: () => void;
 }
 
 export function RollWorkspaceHeader({
@@ -66,11 +65,10 @@ export function RollWorkspaceHeader({
   onOpenPeelRoll,
   isPackedLocal = false,
   isPacking = false,
+  packingProgress = null,
   isOnline = true,
   pendingSyncCount = 0,
-  onPackRoll,
-  onUnpackRoll,
-  onOpenSyncDock,
+  onOpenRollDataSheet,
 }: RollWorkspaceHeaderProps) {
   const overflowWrapRef = useRef<HTMLDivElement | null>(null);
 
@@ -108,51 +106,6 @@ export function RollWorkspaceHeader({
             </div>
 
             <div className="ws-topbar-center mono">
-              {(roll.total_frames > 0 || pendingSyncCount > 0 || !isOnline) && (
-                <button
-                  type="button"
-                  className="ws-offline-pill-btn"
-                  data-testid="workspace-offline-badge"
-                  disabled={isPacking}
-                  onClick={() => {
-                    playMechanicalSound("detent");
-                    if (pendingSyncCount > 0 && onOpenSyncDock) {
-                      onOpenSyncDock();
-                    } else if (isPackedLocal && onUnpackRoll) {
-                      onUnpackRoll();
-                    } else if (roll.total_frames > 0 && isOnline && onPackRoll) {
-                      onPackRoll();
-                    } else if (onOpenSyncDock) {
-                      onOpenSyncDock();
-                    }
-                  }}
-                  aria-label={
-                    pendingSyncCount > 0
-                      ? `${pendingSyncCount} pending sync items`
-                      : isPackedLocal
-                        ? "Roll cached locally — Tap to unpack"
-                        : isOnline
-                          ? "Cloud-only roll — Tap to pack for offline use"
-                          : "Offline mode"
-                  }
-                >
-                  <OfflineModeBadge
-                    compact
-                    mode={
-                      pendingSyncCount > 0
-                        ? "sync"
-                        : isPacking
-                          ? "packing"
-                          : !isOnline && !isPackedLocal
-                            ? "offline"
-                            : isPackedLocal
-                              ? "local"
-                              : "cloud"
-                    }
-                    label={pendingSyncCount > 0 ? `SYNC ${pendingSyncCount}` : undefined}
-                  />
-                </button>
-              )}
               {roll.print_ready_count > 0 && (
                 <span className="ws-topbar-print-pip" aria-hidden="true">
                   <span className="ws-topbar-pip-dot" />
@@ -164,6 +117,47 @@ export function RollWorkspaceHeader({
             </div>
 
             <div className="ws-topbar-right">
+              {(roll.total_frames > 0 || pendingSyncCount > 0 || !isOnline) && (
+                <button
+                  type="button"
+                  className="topbar-icon-btn ws-offline-glyph-btn"
+                  data-testid="workspace-offline-badge"
+                  onClick={() => {
+                    blurActiveElement();
+                    playMechanicalSound("detent");
+                    onOpenRollDataSheet?.();
+                  }}
+                  aria-label={
+                    pendingSyncCount > 0
+                      ? `${pendingSyncCount} pending changes — Open Roll Data`
+                      : isPacking
+                        ? "Transferring roll data — Open Roll Data"
+                        : isPackedLocal
+                          ? "Local roll pack ready — Open Roll Data"
+                          : isOnline
+                            ? "Cloud-only roll — Tap to download pack"
+                            : "Offline roll data"
+                  }
+                  title="ROLL DATA"
+                >
+                  <OfflineModeBadge
+                    variant="glyph"
+                    size={16}
+                    mode={
+                      pendingSyncCount > 0
+                        ? "sync"
+                        : isPacking
+                          ? "packing"
+                          : !isOnline && !isPackedLocal
+                            ? "offline"
+                            : isPackedLocal
+                              ? "local"
+                              : "cloud"
+                    }
+                    count={pendingSyncCount}
+                  />
+                </button>
+              )}
               <div ref={overflowWrapRef} className="overflow-menu-wrap">
                 <button
                   type="button"
@@ -177,25 +171,6 @@ export function RollWorkspaceHeader({
 
                 {showOverflow && (
                   <div className="overflow-menu mono" role="menu">
-                    {roll.total_frames > 0 && (onPackRoll || onUnpackRoll) && (
-                      <button
-                        type="button"
-                        className="overflow-item"
-                        disabled={isPacking || (!isPackedLocal && !isOnline)}
-                        onClick={() => {
-                          onCloseOverflow();
-                          blurActiveElement();
-                          playMechanicalSound("detent");
-                          if (isPackedLocal) onUnpackRoll?.();
-                          else onPackRoll?.();
-                        }}
-                      >
-                        <IconPackDownload size={14} />
-                        <span>
-                          {isPacking ? "PACKING..." : isPackedLocal ? "UNPACK LOCAL" : "PACK LOCAL"}
-                        </span>
-                      </button>
-                    )}
                     {!roll.raw_purged && (
                       <button
                         type="button"
@@ -247,6 +222,33 @@ export function RollWorkspaceHeader({
               </div>
             </div>
           </div>
+          {packingProgress && packingProgress.total > 0 && (
+            <div className="ws-transfer-bar mono" aria-live="polite">
+              <div className="ws-transfer-meta">
+                <span>
+                  {packingProgress.phase === "preparing"
+                    ? "PREPARING PROXIES"
+                    : packingProgress.phase === "syncing"
+                      ? "SYNCING"
+                      : "DOWNLOADING PACK"}
+                </span>
+                <span>
+                  {packingProgress.done}/{packingProgress.total}
+                </span>
+              </div>
+              <div className="ws-transfer-track">
+                <span
+                  className="ws-transfer-fill"
+                  style={{
+                    transform: `scaleX(${Math.max(
+                      0.03,
+                      Math.min(1, packingProgress.done / packingProgress.total)
+                    )})`,
+                  }}
+                />
+              </div>
+            </div>
+          )}
         </header>
 
         <div className="darkroom-desk-header">

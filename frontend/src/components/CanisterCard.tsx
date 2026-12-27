@@ -19,6 +19,8 @@ interface CanisterCardProps {
   edgeSide?: "left" | "right" | "both" | null;
   isPackedLocal?: boolean;
   isPacking?: boolean;
+  pendingSyncCount?: number;
+  transferProgress?: { done: number; total: number; label: string } | null;
 }
 
 export function isRollUndeveloped(roll: RollSummary): boolean {
@@ -68,6 +70,8 @@ export function CanisterCard({
   edgeSide = null,
   isPackedLocal = false,
   isPacking = false,
+  pendingSyncCount = 0,
+  transferProgress = null,
 }: CanisterCardProps) {
   const unexposed = isRollUndeveloped(roll);
   const stockMeta = getStockMeta(roll.default_stock);
@@ -223,9 +227,20 @@ export function CanisterCard({
         )}
         {roll.total_frames > 0 && (
           <OfflineModeBadge
+            variant="glyph"
             compact
+            size={11}
             className="canister-offline-corner"
-            mode={isPacking ? "packing" : isPackedLocal ? "local" : "cloud"}
+            mode={
+              pendingSyncCount > 0
+                ? "sync"
+                : isPacking
+                  ? "packing"
+                  : isPackedLocal
+                    ? "local"
+                    : "cloud"
+            }
+            count={pendingSyncCount}
             testId={`canister-mode-${roll.id}`}
           />
         )}
@@ -317,7 +332,27 @@ export function CanisterCard({
         <div className="canister-line-title" title={roll.title}>
           {roll.title}
         </div>
-        {activity ? (
+        {transferProgress && transferProgress.total > 0 ? (
+          <div className="canister-telemetry-strip is-transfer" aria-live="polite">
+            <div className="canister-telemetry-row mono">
+              <span className="canister-telemetry-dot" aria-hidden="true" />
+              <span className="canister-telemetry-label">
+                {transferProgress.label} {transferProgress.done}/{transferProgress.total}
+              </span>
+            </div>
+            <div className="canister-telemetry-track" aria-hidden="true">
+              <span
+                className="canister-telemetry-fill is-brass"
+                style={{
+                  transform: `scaleX(${Math.max(
+                    0.04,
+                    Math.min(1, transferProgress.done / transferProgress.total)
+                  ).toFixed(4)})`,
+                }}
+              />
+            </div>
+          </div>
+        ) : activity ? (
           <div
             className={`canister-telemetry-strip is-${activity.mode}`}
             aria-live="polite"

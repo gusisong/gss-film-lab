@@ -5,7 +5,9 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import contextlib
 import json
+import shutil
 from collections import defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
@@ -22,14 +24,19 @@ from app.deps import get_immich_sync, get_render_queue
 from app.models import Frame, Roll
 from app.schemas import (
     DarkroomParams,
+    LensFilterParams,
     OfflineFrameAsset,
     OfflineSyncBatchRequest,
     OfflineSyncBatchResponse,
     RollOfflineManifestResponse,
 )
 from app.serializers import parse_ai_recommendation, serialize_frame, to_utc_iso_z
+from app.services.border import unlink_cached_borders
 from app.services.dng_validator import generate_thumb_jpeg
+from app.services.donor_shells import discover_available_shell_ids, sync_roll_donor_shell
+from app.services.immich_client import ImmichLinkResolver
 from app.services.render_queue import ensure_frame_baseline_before_mutation
+from app.services.storage import remove_immich_print_hardlink
 
 _MAX_CONTACT_JPEG_BYTES = 4 * 1024 * 1024  # 4 MiB ceiling for 1200px local contact write-back
 
@@ -149,13 +156,16 @@ async def sync_offline_batch(
 ) -> OfflineSyncBatchResponse:
     """Apply collapsed offline edits and optionally enqueue explicitly confirmed 24MP prints."""
     applied_renames = 0
+    applied_roll_recipes = 0
     applied_selections = 0
     applied_proofs = 0
     queued_24mp_jobs: list[str] = []
     updated_roll_ids: set[str] = set()
+    rerolled_roll_ids: set[str] = set()
     errors: list[str] = []
 
     immich_sync = get_immich_sync(request)
+    resolver: ImmichLinkResolver | None = getattr(request.app.state, "immich_resolver", None)
 
     # 1. Roll renames
     for item in payload.roll_renames:
@@ -175,6 +185,75 @@ async def sync_offline_batch(
             if immich_sync is not None and has_prints:
                 db.commit()
                 immich_sync.schedule_roll_rename(roll.id, old_title, new_title)
+
+    # 1.5 Roll recipes (local-first DEV / RE-ROLL at $0 Modal cost)
+    for item in payload.roll_recipes:
+        roll = db.scalar(
+            select(Roll).options(selectinload(Roll.frames)).where(Roll.id == item.roll_id)
+        )
+        if roll is None:
+            errors.append(f"roll_recipe:{item.roll_id}: roll not found")
+            continue
+        if roll.raw_purged:
+            errors.append(f"roll_recipe:{item.roll_id}: raw DNGs purged")
+            continue
+
+        norm_roll = DarkroomParams(
+            stock=item.stock,
+            exposure_rating=item.exposure_rating,
+            process_mode=item.process_mode,
+        ).normalized()
+        req_auto_exposure = bool(item.auto_exposure)
+        roll.default_stock = norm_roll.stock
+        roll.stock_locked = True
+        roll.exposure_rating = norm_roll.exposure_rating
+        roll.process_mode = norm_roll.process_mode
+        roll.auto_exposure = req_auto_exposure
+        sync_roll_donor_shell(roll, discover_available_shell_ids(settings))
+
+        for frame in sorted(roll.frames, key=lambda x: x.frame_index):
+            for rel in (
+                frame.print_relpath,
+                frame.print_paper_relpath,
+                frame.print_35mm_relpath,
+                frame.recipe_relpath,
+                frame.baseline_contact_relpath,
+            ):
+                if rel:
+                    with contextlib.suppress(FileNotFoundError):
+                        (settings.data_root / rel).unlink()
+            if frame.print_relpath:
+                unlink_cached_borders(settings.data_root / frame.print_relpath)
+            remove_immich_print_hardlink(settings, roll.slug, frame.frame_number)
+            shutil.rmtree(settings.rolls_dir / roll.slug / "brackets" / frame.id, ignore_errors=True)
+            frame.baseline_contact_relpath = None
+            frame.baseline_generation = 0
+            frame.print_relpath = None
+            frame.print_paper_relpath = None
+            frame.print_35mm_relpath = None
+            frame.immich_paper_enabled = False
+            frame.immich_35mm_enabled = False
+            frame.recipe_relpath = None
+            frame.border_35mm_status = "none"
+            frame.print_dirty = False
+            frame.params_json = (
+                DarkroomParams(
+                    stock=norm_roll.stock,
+                    exposure_rating=norm_roll.exposure_rating,
+                    process_mode=norm_roll.process_mode,
+                    lens_filter=LensFilterParams(diffusion="none", color_temp="none"),
+                    exposure_ev=0.0,
+                    auto_exposure=req_auto_exposure,
+                )
+                .normalized()
+                .model_dump_json()
+            )
+
+        if resolver is not None:
+            resolver.invalidate(roll.slug)
+        applied_roll_recipes += 1
+        updated_roll_ids.add(roll.id)
+        rerolled_roll_ids.add(roll.id)
 
     # 2. Frame print selections (CULL red grease pencil)
     for item in payload.frame_selections:
@@ -212,7 +291,8 @@ async def sync_offline_batch(
                 errors.append(f"proof:{item.frame_id}: {exc}")
                 continue
 
-            ensure_frame_baseline_before_mutation(frame, settings.data_root)
+            if frame.roll_id not in rerolled_roll_ids:
+                ensure_frame_baseline_before_mutation(frame, settings.data_root)
             orig_stem = Path(frame.original_filename).stem
             out_path = settings.rolls_dir / roll.slug / "contact" / f"{orig_stem}.jpg"
             thumb_path = settings.rolls_dir / roll.slug / "contact" / f"{orig_stem}_thumb.jpg"
@@ -308,6 +388,7 @@ async def sync_offline_batch(
 
     return OfflineSyncBatchResponse(
         applied_renames=applied_renames,
+        applied_roll_recipes=applied_roll_recipes,
         applied_selections=applied_selections,
         applied_proofs=applied_proofs,
         queued_24mp_jobs=queued_24mp_jobs,

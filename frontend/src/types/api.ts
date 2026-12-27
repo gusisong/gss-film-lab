@@ -784,6 +784,14 @@ export interface SyncRollRenameItem {
   title: string;
 }
 
+export interface SyncRollRecipeItem {
+  roll_id: string;
+  stock: StockId;
+  exposure_rating: ExposureRating;
+  process_mode: ProcessMode;
+  auto_exposure: boolean;
+}
+
 export interface SyncFrameSelectionItem {
   frame_id: string;
   selected_for_print: boolean;
@@ -799,6 +807,7 @@ export interface SyncFrameProofItem {
 
 export interface OfflineSyncBatchRequest {
   roll_renames: SyncRollRenameItem[];
+  roll_recipes?: SyncRollRecipeItem[];
   frame_selections: SyncFrameSelectionItem[];
   frame_proofs: SyncFrameProofItem[];
   queue_24mp_frame_ids: string[];
@@ -806,6 +815,7 @@ export interface OfflineSyncBatchRequest {
 
 export interface OfflineSyncBatchResponse {
   applied_renames: number;
+  applied_roll_recipes?: number;
   applied_selections: number;
   applied_proofs: number;
   queued_24mp_jobs: string[];

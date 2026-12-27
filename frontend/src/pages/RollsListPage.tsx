@@ -45,8 +45,11 @@ interface RollsListPageProps {
   ) => Promise<void>;
   packedRollIds?: Set<string>;
   packingRollId?: string | null;
+  packingProgress?: { done: number; total: number; label: string; phase?: string } | null;
+  pendingCountByRoll?: Record<string, number>;
   onPackRoll?: (rollId: string) => Promise<void>;
   onUnpackRoll?: (rollId: string) => Promise<void>;
+  onSyncRoll?: (rollId: string) => Promise<void>;
 }
 
 function formatYearMonthDisplay(ym: string): string {
@@ -72,8 +75,11 @@ export function RollsListPage({
   onApplyRollStockById,
   packedRollIds,
   packingRollId = null,
+  packingProgress = null,
+  pendingCountByRoll,
   onPackRoll,
   onUnpackRoll,
+  onSyncRoll,
 }: RollsListPageProps) {
   const [showCreate, setShowCreate] = useState(false);
   const [showJumpOverlay, setShowJumpOverlay] = useState(false);
@@ -385,6 +391,21 @@ export function RollsListPage({
                                     edgeSide={edgeSide}
                                     isPackedLocal={Boolean(packedRollIds?.has(roll.id))}
                                     isPacking={packingRollId === roll.id}
+                                    pendingSyncCount={pendingCountByRoll?.[roll.id] ?? 0}
+                                    transferProgress={
+                                      packingRollId === roll.id && packingProgress
+                                        ? {
+                                            done: packingProgress.done,
+                                            total: packingProgress.total,
+                                            label:
+                                              packingProgress.phase === "preparing"
+                                                ? "PREP"
+                                                : packingProgress.phase === "syncing"
+                                                  ? "SYNC"
+                                                  : "DL",
+                                          }
+                                        : null
+                                    }
                                   />
                                 );
                               })}
@@ -488,8 +509,10 @@ export function RollsListPage({
         onOpenPeelRoll={onOpenPeelRoll}
         packedRollIds={packedRollIds}
         packingRollId={packingRollId}
+        pendingCountByRoll={pendingCountByRoll}
         onPackRoll={onPackRoll}
         onUnpackRoll={onUnpackRoll}
+        onSyncRoll={onSyncRoll}
       />
 
       <RollCreateModal

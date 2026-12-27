@@ -16,6 +16,8 @@ interface TopBarProps {
   storageStatus: StorageStatusResponse | null;
   offlineBadgeMode?: OfflineBadgeMode;
   pendingSyncCount?: number;
+  isOnline?: boolean;
+  transferProgress?: { done: number; total: number } | null;
   onToggleHomeView: () => void;
   onToggleShadowboxDisplayMode?: () => void;
   onOpenStatusDrawer: () => void;
@@ -32,6 +34,8 @@ export function TopBar({
   storageStatus,
   offlineBadgeMode = "cloud",
   pendingSyncCount = 0,
+  isOnline = true,
+  transferProgress = null,
   onToggleHomeView,
   onToggleShadowboxDisplayMode,
   onOpenStatusDrawer,
@@ -177,47 +181,56 @@ export function TopBar({
 
           {homeView === "shelf" && (
             <>
-              <button
-                type="button"
-                className="topbar-offline-btn"
-                data-testid="topbar-offline-badge"
-                onClick={() => {
-                  playMechanicalSound("detent");
-                  if (pendingSyncCount > 0 && onOpenSyncDock) {
-                    onOpenSyncDock();
-                  } else if (onOpenOfflineSettings) {
-                    onOpenOfflineSettings();
-                  } else {
-                    onOpenStatusDrawer();
+              {(!isOnline || pendingSyncCount > 0 || offlineBadgeMode === "packing") && (
+                <button
+                  type="button"
+                  className="topbar-offline-btn"
+                  data-testid="topbar-offline-badge"
+                  onClick={() => {
+                    playMechanicalSound("detent");
+                    if (pendingSyncCount > 0 && onOpenSyncDock) {
+                      onOpenSyncDock();
+                    } else if (onOpenOfflineSettings) {
+                      onOpenOfflineSettings();
+                    } else {
+                      onOpenStatusDrawer();
+                    }
+                  }}
+                  aria-label={
+                    pendingSyncCount > 0
+                      ? `${pendingSyncCount} pending changes — Open Sync Dock`
+                      : !isOnline
+                        ? "Offline mode — Open Local Settings"
+                        : "Syncing data"
                   }
-                }}
-                aria-label={
-                  pendingSyncCount > 0
-                    ? `${pendingSyncCount} pending offline changes — Open Sync Dock`
-                    : offlineBadgeMode === "offline"
-                      ? "Offline mode active — Open Offline Lab"
-                      : offlineBadgeMode === "local"
-                        ? "Local offline base pack ready — Open Offline Lab"
-                        : "Cloud online mode — Open Offline Lab"
-                }
-                title={
-                  pendingSyncCount > 0
-                    ? `SYNC ${pendingSyncCount}`
-                    : offlineBadgeMode.toUpperCase()
-                }
-              >
-                <OfflineModeBadge
-                  compact
-                  mode={pendingSyncCount > 0 ? "sync" : offlineBadgeMode}
-                  label={pendingSyncCount > 0 ? `SYNC ${pendingSyncCount}` : undefined}
-                />
-              </button>
+                  title={
+                    pendingSyncCount > 0
+                      ? `SYNC ${pendingSyncCount}`
+                      : !isOnline
+                        ? "OFFLINE"
+                        : "SYNCING"
+                  }
+                >
+                  <OfflineModeBadge
+                    variant="glyph"
+                    size={15}
+                    mode={
+                      pendingSyncCount > 0
+                        ? "sync"
+                        : !isOnline
+                          ? "offline"
+                          : "packing"
+                    }
+                    count={pendingSyncCount}
+                  />
+                </button>
+              )}
               <button
                 type="button"
                 className="topbar-lamp-btn"
                 data-testid="topbar-status-lamp"
                 onClick={onOpenStatusDrawer}
-                aria-label="Modal Channel & Ledger"
+                aria-label="Lab Settings & Status"
                 title={hasAlert ? "ALERT" : "STATUS"}
               >
                 <span className={`lamp-dot ${ledTone}`} aria-hidden="true" />
@@ -226,6 +239,19 @@ export function TopBar({
           )}
         </div>
       </div>
+      {transferProgress && transferProgress.total > 0 && (
+        <div className="topbar-transfer-rail" aria-hidden="true">
+          <span
+            className="topbar-transfer-fill"
+            style={{
+              transform: `scaleX(${Math.max(
+                0.03,
+                Math.min(1, transferProgress.done / transferProgress.total)
+              )})`,
+            }}
+          />
+        </div>
+      )}
     </header>
   );
 }

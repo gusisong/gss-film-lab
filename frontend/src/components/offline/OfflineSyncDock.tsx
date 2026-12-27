@@ -17,8 +17,8 @@ interface OfflineSyncDockProps {
 }
 
 /**
- * Explicit user-confirmed Outbox Sync Dock (ADR-049).
- * Separates $0 metadata / local-1200px JPEG sync from paid 24MP Modal prints.
+ * Explicit user-confirmed Outbox Sync Dock (ADR-049 / ADR-050).
+ * Separates $0 metadata / RE-ROLL / local-1200px JPEG sync from paid 24MP Modal prints.
  */
 export function OfflineSyncDock({
   open,
@@ -54,10 +54,11 @@ export function OfflineSyncDock({
   if (!open) return null;
 
   const renameCount = outboxItems.filter((i) => i.kind === "rename").length;
+  const recipeCount = outboxItems.filter((i) => i.kind === "roll_recipe").length;
   const selectionCount = outboxItems.filter((i) => i.kind === "selection").length;
   const proofCount = outboxItems.filter((i) => i.kind === "proof").length;
   const print24mCount = outboxItems.filter((i) => i.kind === "queue_24mp").length;
-  const freeCount = renameCount + selectionCount + proofCount;
+  const freeCount = renameCount + recipeCount + selectionCount + proofCount;
 
   const handleSync = async (include24mp: boolean) => {
     if (syncing || !isOnline || outboxItems.length === 0) return;
@@ -76,7 +77,7 @@ export function OfflineSyncDock({
       className="status-drawer-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label="Offline Sync Dock"
+      aria-label="Sync Dock"
       data-testid="offline-sync-dock"
       onClick={(e) => {
         if (e.target === e.currentTarget) dismissAnimated();
@@ -84,7 +85,7 @@ export function OfflineSyncDock({
     >
       <aside ref={sheetRef} className="status-drawer-panel offline-sync-panel">
         <DrawerHeader
-          title="OFFLINE SYNC DOCK"
+          title="SYNC DOCK"
           actions={<OfflineModeBadge mode={isOnline ? "local" : "offline"} compact />}
         />
         <div ref={bodyRef} className="status-drawer-body offline-sync-body">
@@ -97,20 +98,24 @@ export function OfflineSyncDock({
             <>
               <div className="panel offline-sync-section">
                 <div className="offline-sync-sec-head mono">
-                  <span>METADATA &amp; LOCAL 1200PX</span>
+                  <span>LOCAL EDITS &amp; 1200PX</span>
                   <span className="offline-free-tag">$0</span>
                 </div>
-                <div className="offline-sync-counts mono">
+                <div className="offline-sync-counts is-four mono">
                   <div>
-                    <span className="metric-k">RENAMES</span>
+                    <span className="metric-k">RENAME</span>
                     <span className="metric-v">{renameCount}</span>
+                  </div>
+                  <div>
+                    <span className="metric-k">RE-ROLL</span>
+                    <span className="metric-v">{recipeCount}</span>
                   </div>
                   <div>
                     <span className="metric-k">CULL</span>
                     <span className="metric-v">{selectionCount}</span>
                   </div>
                   <div>
-                    <span className="metric-k">PROOFS</span>
+                    <span className="metric-k">EV</span>
                     <span className="metric-v">{proofCount}</span>
                   </div>
                 </div>
@@ -122,7 +127,11 @@ export function OfflineSyncDock({
                     onClick={() => void handleSync(false)}
                   >
                     <IconSync size={14} />
-                    <span>{syncing ? "SYNCING..." : `SYNC ${freeCount} LOCAL CHANGE${freeCount > 1 ? "S" : ""}`}</span>
+                    <span>
+                      {syncing
+                        ? "SYNCING..."
+                        : `SYNC ${freeCount} LOCAL CHANGE${freeCount > 1 ? "S" : ""}`}
+                    </span>
                   </button>
                 )}
               </div>
@@ -144,9 +153,7 @@ export function OfflineSyncDock({
                     onClick={() => void handleSync(true)}
                   >
                     <span>
-                      {syncing
-                        ? "DISPATCHING..."
-                        : `SYNC & ENLARGE ${print24mCount} × 24M`}
+                      {syncing ? "DISPATCHING..." : `SYNC & ENLARGE ${print24mCount} × 24M`}
                     </span>
                   </button>
                 </div>

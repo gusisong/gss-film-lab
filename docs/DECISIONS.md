@@ -4,7 +4,7 @@
 
 ---
 
-## ADR 状态总览索引（`ADR-001` – `ADR-049`）
+## ADR 状态总览索引（`ADR-001` – `ADR-050`）
 
 > 历史 ADR 正文保持不可变；后续版本对既有决策的覆写或演进，统一在此索引与对应 ADR 状态行标注 `Partially Superseded` / `Superseded by`。
 
@@ -14,7 +14,7 @@
 | ADR-002 | Modal Proxy Auth 边缘鉴权 | Active |
 | ADR-003 | React/TS/Vite 解耦 + Tokens + 60s 西德图录基线 | Partially Superseded (`ADR-036/040/041/043/044`) |
 | ADR-004 | 统一 `sRGB` ICC Profile | Active |
-| ADR-005 | 反功能膨胀与引擎纯净（物理控制项收敛与胶卷库） | Partially Superseded (`ADR-036/038/043`) |
+| ADR-005 | 反功能膨胀与引擎纯净（物理控制项收敛与胶卷库） | Partially Superseded (`ADR-036/038/043/050`) |
 | ADR-006 | 原生 `as_shot` WB 基线、36.0mm 锁定与 `ExifTool` 闭环 | Partially Superseded (`ADR-038` T 卷 2850K) |
 | ADR-007 | Modal Volume v2 两段式传图（零 GPU 空转） | Partially Superseded (`ADR-041` 退役前端分片上传) |
 | ADR-008 | 零定时探活、三层预算防线与防烧钱参数锁定 | Active |
@@ -35,7 +35,7 @@
 | ADR-023 | Stage 2F 27 卷横向标定、CNR 与 1:1 检视 | Partially Superseded (`ADR-034/035/037/038/041`) |
 | ADR-024 | Stage 2G M10 `prep.exposure_ev` 对齐与去灰雾 | Partially Superseded (`ADR-035/037`) |
 | ADR-025 | Immich 只读 External Library 与 `inotify` 自动入册 | Superseded by `ADR-042` |
-| ADR-026 | Stage 2I 单源 Prompt、`sha256` 缓存、三联试条与联系表导出 | Partially Superseded (`ADR-041` 退役联系表导出) |
+| ADR-026 | Stage 2I 单源 Prompt、`sha256` 缓存、三联试条与联系表导出 | Partially Superseded (`ADR-041/050` 退役联系表与试条) |
 | ADR-027 | Stage 2J Portal 隔离、120Hz 棉纸手记与 PrintFile 解耦 | Partially Superseded (`ADR-041`) |
 | ADR-028 | Stage 2K 收藏柜 `OPTICS` 年鉴与 Immich 封面 | Partially Superseded (`ADR-041` 退役联系表封面) |
 | ADR-029 | Stage 2L 前端 CSS/组件拆分与 `390×844` Playwright E2E | Active（`test-strip-and-bracket.css` 见 `ADR-045`） |
@@ -45,7 +45,7 @@
 | ADR-033 | iOS PWA Web Push 锁屏推送与全链路后台异步化 | Partially Superseded (`ADR-049` SW 安全分层缓存) |
 | ADR-034 | Stage 2N 24MP MTF 修复与官方手册颗粒 / `CNR` 基线 | Active（叠加 `ADR-035/037/038/043`） |
 | ADR-035 | Stage 2O 染料云团形态、自然锐度与 E-6 `+0.95 EV` | Active（叠加 `ADR-037/038/043`） |
-| ADR-036 | Stage 2P 嵌入式 EV 控制台、7 档包围试条、`AUTO METER` 与 `--app-vh` | Active |
+| ADR-036 | Stage 2P 嵌入式 EV 控制台、7 档包围试条、`AUTO METER` 与 `--app-vh` | Partially Superseded (`ADR-050` 退役 `BRK`) |
 | ADR-037 | Stage 2Q `AE=ON` 统一 `+0.45 EV` 与全局 `EI` 零放印提亮 | Active |
 | ADR-038 | Stage 2R 灯光电影卷纯红光晕、黑位保留与 2850K WB 分治 | Active |
 | ADR-039 | 分装电影卷回收暗盒开盲盒（Peel-to-Reveal）与 40 原壳图鉴 | Active（几何由 `ADR-040` 重标定） |
@@ -58,7 +58,8 @@
 | ADR-046 | Stage 3A 前端 5 个暗房拟物 UI 原语统一与 5 大单文件拆解 | Active |
 | ADR-047 | SSOT 双层参数化 35mm 齿孔与边字引擎 v2（12 家族模板、4 卷灯箱实拍锚点，退役 `negs` WebP 与 Rust `film35`） | Active |
 | ADR-048 | Stage 3C 胶卷扩容（29 → 39 款高可信手册卷，含 `K-14`）与盲盒原壳扩至 `49 / 50` | Active |
-| ADR-049 | Local-First Apple Silicon Darkroom PWA（M0 实测验证、SW 安全分层缓存、OPFS/IDB 离线仓、`CLOUD`/`LOCAL` 徽章与批量同步） | Active |
+| ADR-049 | Local-First Apple Silicon Darkroom PWA（M0 实测验证、SW 安全分层缓存、OPFS/IDB 离线仓、`CLOUD`/`LOCAL` 徽章与批量同步） | Partially Superseded (`ADR-050`) |
+| ADR-050 | Pure Local-First 解耦暗房、IndexedDB 代理仓、强制核心包门禁、三段控制台与拟物微标识规范 | Active |
 
 ---
 
@@ -637,3 +638,34 @@
   3. 长边封顶 `3000px` 严守 iOS Safari 16MP Canvas 内存红线；同源/Cookie 媒体经 `credentials: "include"` → Blob URL 规避 Canvas 污染；
   4. 优先调用 Web Share API Level 2（`navigator.share({ files })` 唤起原生共享面板直达微信/隔空投送/存相册），不支持时自动降级 `<a download>`。
 * **UI 入口**：在 Z-4 `LoupeEnlargerInspectLayer` 操作行新增蚀刻 **`EXPORT`** 按钮（`data-testid="inspect-local-export-btn"`），与 `SYNC PAPER/35MM`、`IMMICH` 同排零溢出共存于 `390×844`。
+
+---
+
+### ADR-050：Pure Local-First 解耦暗房、IndexedDB 线性代理仓、强制核心包门禁、三段控制台与拟物微标识规范
+* **日期**：2026-12-27
+* **状态**：Accepted（Active）
+* **背景**：iPhone 17 Pro 飞行模式实机验收暴露多项核心断链：
+  1. `opfsStore.ts` 使用 iOS Safari WebKit 尚未支持的 `FileSystemFileHandle.createWritable()`，导致静默写失败、本机实际保留 `0` 个 `.flp.gz` 代理却被错误标记为 `LOCAL`；
+  2. `getBasePackUrls()` 漏掉 Vite 编译后的 `darkroomWorker-*.js` 与 7 枚边字字体；
+  3. 离线 `RE-ROLL` / `DEV` 被硬阻断，临时 `blob:` URL 被写入快照刷新后失效；
+  4. Z-4 离线导出强依赖未缓存 `print_url`、未内联 SVG 字体、保留 `feTurbulence` 且异步 `navigator.share` 丢失手势令牌；
+  5. `CLOUD` / `LOCAL` / `SYNC` 文字胶囊视觉臃肿且在顶栏挤占 `• 36/36`，配置抽屉内嵌全量卷列表无法随卷数扩展。
+* **决策**：
+  1. **根因修复与离线持久化底座**：
+     - `offlineDb.ts` 升级 `DB_VERSION = 2` 新增 **`flp_blobs`** IndexedDB 仓库（`by_rollId` 索引，完全规避 Safari OPFS `createWritable()`），装袋流程改为 `preparing → downloading` 双阶段并严格校验 `savedProxyCount`；
+     - `vite.config.ts` 启用 `worker: { format: "es" }`，`localDarkroomEngine.ts` 通过 `?worker&url` 共享唯一编译后 ES Module Worker URL 供预缓存与 `new Worker` 共用；`darkroomWorker.ts` 优先读 Cache Storage 并内置运行期 WebGPU → CPU 自动回退；
+     - 本地即时渲染的 1200px JPEG 持久化写入 `filmlab-media-v1`，彻底告别临时 `blob:` 快照；
+     - `sw.js` 对 `/engine/engine-manifest.json` 启用 Network-First + Cache 回退以检测核心包更新；
+     - `borderExport.ts` 剥离 `feTurbulence`、将缓存边字字体以 base64 `@font-face` 内联至 `data:image/svg+xml;base64,...`，在 Z-4 离线时自动回退至已缓存接触印相，并对 iOS Standalone PWA 提供零 `await` 同步 `SHARE` 预览面板（`inspect-export-sheet`）。
+  2. **强制核心包门禁与 `roll_recipes` 批量同步**：
+     - PIN 解锁后经 **`CorePackGateOverlay`** 强制校检并下载最新核心暗房引擎包；
+     - 后端 `/api/v1/sync/batch` 新增 **`roll_recipes`**（在 `frame_proofs` 之前执行，归一化配方、同步盲盒壳、清理旧 24MP 成片/硬链接并失效 `immich_resolver`）；联网状态下 `$0` 本地改动 `1.5s` 防抖静默回传，离线时折叠入队 Outbox，付费 24MP 放大始终严禁自动触发。
+  3. **纯本地计算解耦与历史控件退役**：
+     - 装卷/选片/调参/`RE-ROLL`/1200px 渲染/带边框分享图导出（发出 24MP 指令前的全部操作）100% 依赖本地数据包运行；未装袋卷允许进入 `PrintFile` 只读预览并在底部 Dock 提供 **`DOWNLOAD PACK`**；
+     - 正式退役 **`PROOF`** 按钮、**`EvBracketModal`（`BRK`）** 与 **`TestStripModal`（`TEST STRIP`）**；4× 观片器改为加宽 `KnurledEvWheel` 实时拖动即时渲染 + 紧凑 `1:1` 图标按钮 + `200ms` 长按 A/B 基准对比。
+  4. **三段控制台与空间化卷数据管理**：
+     - `ModalStatusDrawer` / `LabStatusPage` 收口为顶部固定分段 **`LOCAL | CLOUD | PREFS`**；移除抽屉内全量卷列表与基础包自动开关，保留 `联网自动下载新卷数据包`（默认关闭）；
+     - 每卷数据包下载/同步/清理回归空间载体：干燥箱暗盒长按快捷条与 PrintFile **`RollDataSheet`**，清理操作强制二次确认。
+  5. **全局拟物微标识规范（Skeuomorphic Micro-Signifier System）**：
+     - 主界面一律采用无边框 `11px–14px` 蚀刻微图标（顶栏在线且零待同步时默认隐藏），配合统一配色语义（空心云灰 `#9E9586` / 本机黄铜 `#C2A679` / 离线待同步琥珀 `#D98A2B` / 危险红 `#C93B2B`）与 `2px` 细线传输进度条；带文字徽章与指标统一收口于二级抽屉。
+* **影响**：彻底打通 iPhone 飞行模式离线暗房全闭环，消除主界面文字噪声与控件拥堵，并在不牺牲付费防烧钱边界的前提下实现零延迟本地暗房交互。
