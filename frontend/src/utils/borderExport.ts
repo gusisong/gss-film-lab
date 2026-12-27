@@ -19,9 +19,8 @@ const REBATE_FONT_URLS = [
   "/fonts/rebate/Montserrat-SemiBold.otf",
   "/fonts/rebate/LiberationSans-Regular.ttf",
   "/fonts/rebate/LiberationSans-Bold.ttf",
-  "/fonts/rebate/SourceCodePro-Regular.otf",
-  "/fonts/rebate/SourceCodePro-Medium.otf",
-  "/fonts/rebate/SourceCodePro-Semibold.otf",
+  "/fonts/rebate/ChakraPetch-Medium.ttf",
+  "/fonts/rebate/ChakraPetch-SemiBold.ttf",
 ] as const;
 
 export const PAPER_BG_HEX = "#F6F4EE";
@@ -92,25 +91,32 @@ const REBATE_FONT_FACES: Array<{
     mime: "font/ttf",
   },
   {
-    family: "RebateMono",
+    family: "RebateCine",
     weight: "400",
     url: REBATE_FONT_URLS[4],
-    format: "opentype",
-    mime: "font/otf",
+    format: "truetype",
+    mime: "font/ttf",
   },
   {
-    family: "RebateMono",
+    family: "RebateCine",
     weight: "500",
-    url: REBATE_FONT_URLS[5],
-    format: "opentype",
-    mime: "font/otf",
+    url: REBATE_FONT_URLS[4],
+    format: "truetype",
+    mime: "font/ttf",
   },
   {
-    family: "RebateMono",
+    family: "RebateCine",
     weight: "600",
-    url: REBATE_FONT_URLS[6],
-    format: "opentype",
-    mime: "font/otf",
+    url: REBATE_FONT_URLS[5],
+    format: "truetype",
+    mime: "font/ttf",
+  },
+  {
+    family: "RebateCine",
+    weight: "700",
+    url: REBATE_FONT_URLS[5],
+    format: "truetype",
+    mime: "font/ttf",
   },
 ];
 

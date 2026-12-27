@@ -357,6 +357,9 @@ export function IsoFilmStripSvg({
               frameNumber={frame.frame_number}
               fallbackIndex={slot.slotNumber}
               seed={frame.id}
+              stockId={frame.params.stock}
+              rollSeed={frame.roll_id}
+              capturedAt={frame.captured_at}
               xOffsetMm={offset * slotWidthMm}
               glowFilterId={slotSpec.glow_alpha > 0.01 ? glowFilterId : undefined}
             />

@@ -50,13 +50,13 @@
   * 顶部状态灯 / 底部除湿底座唤起 **3-Tab 实验室控制台（`LOCAL | CLOUD | PREFS`）**：`LOCAL` 收口为极简 **`LocalEnginePanel`**（`WebGPU / WASM CPU`、`negs_commit`、`calibration_version`、`WASM SIMD` 与预热检测按钮，零离线缓存列表与开关噪音）；`CLOUD` 收口 Modal 通道与账本；`PREFS` 收口推送与声效偏好。
 * **收藏盒（Collector's Shadowbox）**：
   * 单页零滚动动态扩格（$C_{\min}=5, R(C)=\operatorname{round}(C/0.78)$，横屏转置），加载 `160×204` WebP；
-  * 默认 **`shells`** 剥皮原壳视图（`28 / 40` 已激活），顶栏一键切回 **`labels`**；
+  * 默认 **`shells`** 剥皮原壳视图（`49 / 50` 已激活），顶栏一键切回 **`labels`**；
   * Zero-Scroll Scrub 指尖掠过实时刷新底部蚀刻档案铭牌（双指立即中断交还 Pinch）；
   * 上拉抽屉内含全宽独立分段条 **`EMULSIONS | OPTICS | SHELLS`**（`SHELLS` 未解锁槽位为黑曜石轮廓光剪影防剧透）。
 
 ### 2.3 3D 暗盒标本托盘选卷台（`FilmStockDrawer` · `ADR-043`）
 * 三段固定 Flex（顶栏吸顶 + 中部 3D 暗盒托盘独立滚动 + 底部滚花 `EI`/`PUSH` 拨轮与击发键永久吸底可见）。
-* 工艺锚点速跳：`C-41`（11）· `E-6`（4）· `CINE`（7）· `B&W`（7）；顶栏右侧等高 `40px` **`◉ AUTO METER`** 开关（新卷默认 `ON`）。
+* 工艺锚点速跳：`C-41`（17）· `E-6`（8，含 `K-14`）· `CINE`（7）· `B&W`（7）；顶栏右侧等高 `40px` **`◉ AUTO METER`** 开关（新卷默认 `ON`）。
 * 滚花拨轮：`pointer` 捕获、`0.90` 油压惯性衰减、`1.8px` 滚珠落槽回吸、动态香槟斜向高光；反转片滑下 `E-6 LOCK` 机械锁片。
 * *已退役*：原 `film-tabs/` 2D 机背纸盒标墙已正式下线。
 
@@ -72,9 +72,9 @@
 
 ### 2.5 统一 4× ISO 1007 观片器 → 内嵌 Z-4 1:1 24MP 监看层（`ADR-036/041/044/050`）
 * **4× 光学观片器（`FilmStripModal`）**：
-  * 整条零 `<mask>` 连续 ISO 1007 / SMPTE 93（KS/BH）SSOT SVG 齿孔轨（`38:35` 槽宽比、每槽 `8` 孔、跨帧零缝错位、双层 SSOT `shared/film_rebate_specs.json` 12 家族模板与实拍校准边字、连体梳状 ISO 1007 DX 码与 64 孔连续 Keykode，与 Z-4 24MP 监看及后端导出 100% 同源）；**竖拍照片在片门内维持 `is-portrait-ccw` 90° 横躺**；
+  * 整条零 `<mask>` 连续 ISO 1007 / SMPTE 93（KS/BH，`0.352mm` 拱高 + D50 外散射晕影）SSOT SVG 齿孔轨（`38:35` 槽宽比、每槽 `8` 孔、跨帧零缝错位、双层 SSOT `shared/film_rebate_specs.json` 12 家族模板与实拍校准边字、连体梳状 ISO 1007 DX 码、64 孔连续 Keykode 开放零 `ChakraPetch` + `5×7` 实心像素小字与按卷动态序列号/实拍年份，与 Z-4 24MP 监看及后端导出 100% 同源）；**竖拍照片在片门内维持 `is-portrait-ccw` 90° 横躺**；
   * 两行无冗余徕卡顶栏 + 镜筒 12 点钟光学宝石灯 + 6×6 小地图；
-  * **统一阳极氧化铝盲操控制台（`ADR-052`）**：加宽 `KnurledEvWheel`（`48px` 步距 / `40px` 高 / 金属扫光）为唯一 EV 读数源，左侧 `36px` `±` 归零键；底行固定 50/50 双键 **`CULL / KEEP` | 常驻 `IMMICH`**（5 叶旋转旋涡官方同款图标，亮起/置灰双态）；彻底移除 `PROOF`、`BRK`、`1:1 INSPECT` 与 `ENLARGE 24M`；调 EV 采用离屏 `img.decode()` + 双缓冲 `140ms` 柔滑叠化零闪烁；整卷 `DEV`/`RE-ROLL` 由 4 帧微批异步流水线驱动并包裹居中 `DevelopingTankOverlay` 显影罐仪式。
+  * **统一阳极氧化铝盲操控制台（`ADR-052`）**：加宽 `KnurledEvWheel`（`48px` 步距 / `40px` 高 / 金属扫光）为唯一 EV 读数源，左侧 `36px` `±` 归零键；底行固定 50/50 双键 **`CULL / KEEP` | 常驻 `IMMICH`**（5 叶旋转旋涡官方同款图标，亮起/置灰双态）；彻底移除 `PROOF`、`BRK`、`1:1 INSPECT` 与 `ENLARGE 24M`；调 EV 采用离屏 `img.decode()` + 双缓冲 `140ms` 柔滑叠化零闪烁；镜筒 12 点钟光学宝石灯采用纯透明度呼吸动画（`loupe-jewel-breathe` + `transform-box: fill-box; transform-origin: center`），绝不绕 SVG 原点摆动；整卷 `DEV`/`RE-ROLL` 由 4 帧微批异步流水线驱动并包裹 120Hz 纯 GPU 合成器 `DevelopingTankOverlay`（零 `backdrop-filter`、`translate3d/rotate3d/scaleX` 液面与波纹、`ref` 直写秒表、异步 `FileReader` Base64）。
 * **内嵌 Z-4 1:1 24MP 监看层（`LoupeEnlargerInspectLayer`）**：
   * 在观片器内 **双击或双指张开** 直潜 Z-4（已彻底取消独立 24MP 晾片室与 `PrintLightboxModal`）；
   * 3 槽连续轮播、`L0→L1→L2` 持久底图（peek 槽位零黑闪）、`settledZoom` 重采样（**严禁 `will-change: transform`**）、Clean Mode 与最高 `8×` 缩放（`5.5×` ≈ iPhone 1:1 原生像素）；

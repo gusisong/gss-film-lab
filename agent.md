@@ -3,7 +3,7 @@
 > **强制前置规则**：任何 AI Agent（或人类开发者）在本仓库开展编码、重构、配置或部署前，**必须先完整阅读**：
 > 1. 本文件（`agent.md`）
 > 2. [`docs/DECISIONS.md`](./docs/DECISIONS.md)（先看顶部 ADR 状态索引，防止跨会话架构漂移）
-> 3. [`docs/PRD.md`](./docs/PRD.md)（当前生效范围、29+1 胶卷表与 REST v1 唯一契约）
+> 3. [`docs/PRD.md`](./docs/PRD.md)（当前生效范围、39+1 胶卷表与 REST v1 唯一契约）
 > 4. [`docs/PWA_UX_AND_QA_GUIDE.md`](./docs/PWA_UX_AND_QA_GUIDE.md)（现行前端光学规范、手势矩阵与验收门禁）
 
 ---
@@ -27,10 +27,10 @@
 
 | 层级 | 技术栈 | 核心职责 |
 | :--- | :--- | :--- |
-| **`shared/`** | JSON Schema SSOT | **单一事实来源**：`stock_catalog.json`（29 款胶卷、`upstream_name`、`process_group`、`drawer_group`、`is_tungsten`、`is_respooled`、能力位）、`donor_shells_catalog.json`（40 枚原壳元数据）、`film_rebate_specs.json`（v2.0.0 双层 12 家族模板 + 29+1 胶卷实拍校准边字）及 `fonts/rebate/`（7 枚 SIL OFL 边字字体）。由 `modal_worker`、`backend`、`frontend` 统一加载，严禁再在多处手抄目录。 |
-| **`modal_worker/`** | Modal App + Python + `LibRaw`/`rawpy` + `noahhaasis/negs` (`91bf26d8`) | 无状态云端 T4 GPU / 8 vCPU 渲染 Worker（`WORKER_VERSION 0.12.0`），29 款官方 Profile + `house_calibration.json` `0.16.0`，`requires_proxy_auth=True`，通过 `add_local_file` 打包 `shared/stock_catalog.json`。 |
-| **`backend/`** | Python 3.12+ / FastAPI（`--workers 1`）+ SQLAlchemy + Alembic (`0011`) + SQLite WAL + `httpx` + `pywebpush` + `exiftool` | 纯暗房控制面（**已退役**设备直传 `/uploads/*`、`raw.zip`、`prints.zip`、用户侧联系表导出；保留历史 `upload_sessions` 表以遵循 `ADR-009`）。通过 `app/deps.py` 共享依赖、`RenderQueue` 公开并发槽（`render_slot()` / `border_slot()`）、Path A `os.nice(19)` 子进程 `linear_proxy.py` 提取半分辨率 `FLP1` 线性代理、`offline_sync.py` `/api/v1/sync/batch`（支持 `roll_recipes` / 选片 / 调参 / `$0` 1200px JPEG 回写及显式确认后的 `queue_24mp_frame_ids`）、`RAW LIBRARY` `_Inbox` 归档与 SHA-256 1:1 去重、`ai_advisor.py`、`BackgroundJobManager`、`PushService`（VAPID ES256），以及 Immich `v3.3.6` 15 项最小权限联动（`ImmichLinkResolver` + `ImmichSyncService` + `.jpg.xmp` 生命周期）。生产容器经 `FRONTEND_DIST_DIR=/app/frontend_dist` 托管 SPA，`/sw.js` 显式 `Cache-Control: no-cache`，静态资源与 `/engine` 启用 `immutable`。 |
-| **`frontend/`** | React 19 + TypeScript + Vite 6 + `negs-wasm` + Playwright (`390×844` E2E) | 无持久缓存的本地实时计算暗房 PWA（`ADR-051`：Push-Only `/sw.js` 零 `fetch` 拦截且启动自动清理旧缓存、3 帧纯内存 `.flp.gz` LRU、4 帧微批流式回写、ES Module `darkroomWorker`）。含 `DryCabinetDoorOverlay`（4 位 PIN 自动解锁）、干燥箱 ↔ 收藏盒连续 Z 轴空间舞台（状态灯独属干燥箱，无离线角标）、3-Tab 实验室控制台（`LOCAL` 精简 `LocalEnginePanel` \| `CLOUD` \| `PREFS`）、3D 暗盒标本托盘选卷台（`FilmStockDrawer` + `AUTO METER` + 滚花拨轮）、Peel-to-Reveal 开盲盒撕标台、PrintFile 35-6B（`loading="eager"` 单层缩略图 + `onError` 自愈）+ `PRINTER'S NOTE` 棉纸手记（已退役 `TEST STRIP`）、统一 4× ISO 1007 观片器（加宽 `KnurledEvWheel` 实时本地渲染 + `CULL` + `1:1` 图标按钮 + 200ms Hold-A/B，已退役 `PROOF` 与 `BRK`）→ **双击/捏开下潜 Z-4 1:1 24MP 监看层**（3 槽轮播、`L0→L1→L2` 持久底图、`settledZoom` 重采样、`FULL\|PAPER\|35MM` 客户端 `EXPORT`、iOS Standalone 同步 `SHARE` 预览层与 `immich://` 直跳）。`tokens.css` 预置 `LeicaSans`/`LG1050` 本地插槽并默认 `D-DIN`。 |
+| **`shared/`** | JSON Schema SSOT | **单一事实来源**：`stock_catalog.json`（39 款胶卷、`upstream_name`、`process_group`、`drawer_group`、`is_tungsten`、`is_respooled`、能力位）、`donor_shells_catalog.json`（50 枚原壳元数据）、`film_rebate_specs.json`（v2.0.0 双层 12 家族模板 + 39+1 胶卷实拍校准边字 + `5×7` 电影小字实心像素表）及 `fonts/rebate/`（SIL OFL 开放零边字字体）。由 `modal_worker`、`backend`、`frontend` 统一加载，严禁再在多处手抄目录。 |
+| **`modal_worker/`** | Modal App + Python + `LibRaw`/`rawpy` + `noahhaasis/negs` (`91bf26d8`) | 无状态云端 T4 GPU / 8 vCPU 渲染 Worker（`WORKER_VERSION 0.13.0`），39 款官方 Profile + `house_calibration.json` `0.17.0`，`requires_proxy_auth=True`，通过 `add_local_file` 打包 `shared/stock_catalog.json`。 |
+| **`backend/`** | Python 3.12+ / FastAPI（`--workers 1`）+ SQLAlchemy + Alembic (`0011`) + SQLite WAL + `httpx` + `pywebpush` + `exiftool` | 纯暗房控制面（**已退役**设备直传 `/uploads/*`、`raw.zip`、`prints.zip`、用户侧联系表导出；保留历史 `upload_sessions` 表以遵循 `ADR-009`）。通过 `app/deps.py` 共享依赖、`RenderQueue` 公开并发槽（`render_slot()` / `border_slot()`）、Path A `os.nice(19)` 子进程 `linear_proxy.py` 提取半分辨率 `FLP1` 线性代理、`offline_sync.py` `/api/v1/sync/batch`（支持 `roll_recipes` / 选片 / 调参 / `$0` 1200px JPEG 回写及显式确认后的 `queue_24mp_frame_ids`）、`RAW LIBRARY` `_Inbox` 归档与 SHA-256 1:1 去重、`ai_advisor.py`（Gemini `hydrogen → helium → 3.8-flash → 3-flash-preview`、`medium`、`55s`）、`BackgroundJobManager`、`PushService`（VAPID ES256），以及 Immich `v3.3.6` 15 项最小权限联动（`ImmichLinkResolver` + `ImmichSyncService` + `.jpg.xmp` 生命周期）。生产容器经 `FRONTEND_DIST_DIR=/app/frontend_dist` 托管 SPA，`/sw.js` 显式 `Cache-Control: no-cache`，静态资源与 `/engine` 启用 `immutable`。 |
+| **`frontend/`** | React 19 + TypeScript + Vite 6 + `negs-wasm` + Playwright (`390×844` E2E) | 无持久缓存的本地实时计算暗房 PWA（`ADR-051/052`：Push-Only `/sw.js` 零 `fetch` 拦截且启动自动清理旧缓存、3 帧纯内存 `.flp.gz` LRU、1-in-flight 4 帧微批流水线 + 120Hz GPU `DevelopingTankOverlay` 显影罐仪式、ES Module `darkroomWorker`）。全站底栏统一 `FilmStockDrawer` 通栏阳极氧化黑铝底座（`40px` 等高按钮、`0.12em` 字距），含 `DryCabinetDoorOverlay`（4 位 PIN 自动解锁）、干燥箱 ↔ 收藏盒连续 Z 轴空间舞台（状态灯独属干燥箱，无离线角标）、3-Tab 实验室控制台（`LOCAL` 精简 `LocalEnginePanel` \| `CLOUD` \| `PREFS`）、3D 暗盒标本托盘选卷台（`FilmStockDrawer` + `AUTO METER` + 滚花拨轮）、Peel-to-Reveal 开盲盒撕标台、PrintFile 35-6B（`brightness(1)`、`loading="eager"` 单层缩略图、`onError` 自愈，且 **`ENLARGE · N` 仅驻留于 PrintFile 右下角**）+ `PRINTER'S NOTE` 棉纸手记（已退役 `TEST STRIP`）、统一 4× ISO 1007 观片器（宽幅 `KnurledEvWheel` 实时双缓冲零闪 EV 渲染 + `±` 归零 + 固定 50/50 `CULL` \| 常驻 5 叶旋涡 `IMMICH` 亮/灰键 + 200ms Hold-A/B + 12 点钟光学宝石灯纯透明度呼吸，已退役 `PROOF`、`BRK` 与 `1:1 INSPECT`）→ **双击/捏开下潜 Z-4 1:1 24MP 监看层**（3 槽轮播、`L0→L1→L2` 持久底图、`settledZoom` 重采样、`FULL\|PAPER\|35MM` + 固定三等分 `SYNC/BASE \| SAVE \| IMMICH`、Safari Canvas 物理极限 0ms 预合成直呼 iOS 分享栏与竖拍 `-90°` 对齐）。`tokens.css` 预置 `LeicaSans`/`LG1050` 本地插槽并默认 `D-DIN`。 |
 | **`scripts/`** | Python + Bash + systemd | `validate_catalog_sync.py`（12 处 SSOT 校验）、`validate_canister_palettes.py`、`normalize_canisters.py`（`ADR-040` `~13.5°` 白底无损抠图 + `--shells`）、`render_rebate_qc.py`（实拍 vs 渲染 1:1 边字对比质检板）、`generate_pwa_icons.py`（仅生产 `canister` 图标）、`backup_db.sh` + `systemd/film-lab-backup.{service,timer}`。 |
 
 ```text
@@ -38,19 +38,19 @@ gss-film-lab/
 ├── agent.md
 ├── README.md / README.zh-CN.md
 ├── .env.example / .dockerignore / docker-compose.yml
-├── shared/                          # SSOT：stock_catalog.json (29), donor_shells_catalog.json (40), film_rebate_specs.json (v2), fonts/rebate/ (7)
+├── shared/                          # SSOT：stock_catalog.json (39), donor_shells_catalog.json (50), film_rebate_specs.json (v2), fonts/rebate/ (6)
 ├── docs/
 │   ├── PRD.md                       # 当前生效产品规格与 REST v1 唯一契约
 │   ├── DECISIONS.md                 # 不可变 ADR 历史账本（含状态索引表）
 │   ├── PWA_UX_AND_QA_GUIDE.md       # 现行前端光学设计、手势矩阵与工程 QA Gate
 │   ├── REAL_DEVICE_TEST_MANUAL.md   # 摄影师视角 iPhone / iPad 实机验收手册
-│   ├── FILM_STOCK_BASELINE_AUDIT.md # 29 款胶卷标定基线（顶部现行速查 + 历史档案）
-│   ├── DONOR_SHELL_CATALOG_SPEC.md  # 40 枚盲盒原壳清单与 ADR-040 白底归一化规范
+│   ├── FILM_STOCK_BASELINE_AUDIT.md # 39 款胶卷标定基线（顶部现行速查 + 历史档案）
+│   ├── DONOR_SHELL_CATALOG_SPEC.md  # 50 枚盲盒原壳清单与 ADR-040 白底归一化规范
 │   ├── ROADMAP.md                   # Stage 3A/3B/3C 统一路线图（含前端拆解蓝图）
 │   ├── references/                  # 阶段标定矩阵报告与 negs 91bf26d8 快照
 │   └── archive/                     # 只读历史归档（Stage 2E 交接、2D-7 规格、早期生图清单）
-├── modal_worker/                    # 云端无状态渲染 Worker (WORKER_VERSION 0.12.0)
-├── backend/                         # FastAPI 控制面、Alembic (0010)、Tests、多阶段 Dockerfile
+├── modal_worker/                    # 云端无状态渲染 Worker (WORKER_VERSION 0.13.0)
+├── backend/                         # FastAPI 控制面、Alembic (0011)、Tests、多阶段 Dockerfile
 ├── frontend/                        # React + TS + Vite PWA、e2e/ Playwright 套件
 └── scripts/                         # SSOT 校验、暗盒归一化、图标管线、SQLite 热备
 ```

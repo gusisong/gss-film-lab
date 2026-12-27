@@ -372,9 +372,19 @@ async def get_print_jpeg(
     v: str | None = Query(default=None),
     settings: Settings = Depends(get_settings),
 ) -> Response:
-    def _load_print_meta() -> tuple[str | None, str | None, str | None, str, str, str]:
+    def _load_print_meta() -> tuple[
+        str | None, str | None, str | None, str, str, str, str | None, str | None
+    ]:
         with request.app.state.session_factory() as db:
             frame = _get_frame_or_404(db, frame_id)
+            roll_seed_val: str | None = None
+            captured_at_val: str | None = None
+            if border == "35mm":
+                roll = db.get(Roll, frame.roll_id)
+                roll_seed_val = frame.roll_id
+                captured_at_val = frame.captured_at or (
+                    roll.created_at.isoformat() if roll else None
+                )
             return (
                 frame.print_relpath,
                 frame.print_35mm_relpath,
@@ -382,6 +392,8 @@ async def get_print_jpeg(
                 frame.frame_number,
                 frame.id,
                 frame.status,
+                roll_seed_val,
+                captured_at_val,
             )
 
     (
@@ -391,6 +403,8 @@ async def get_print_jpeg(
         frame_number,
         fid,
         frame_status,
+        roll_seed,
+        captured_at,
     ) = await asyncio.to_thread(_load_print_meta)
     if not print_relpath:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="24MP print not ready.")
@@ -415,6 +429,8 @@ async def get_print_jpeg(
         stock_id=stock_id,
         frame_number=frame_number,
         frame_seed=fid,
+        roll_seed=roll_seed,
+        captured_at=captured_at,
     )
     if border == "paper" and serving_path != master_path:
         suffix = "_paper"
@@ -794,6 +810,8 @@ async def update_frame_immich_edition(
                     stock_id=stock_id,
                     frame_number=frame.frame_number,
                     frame_seed=frame.id,
+                    roll_seed=frame.roll_id,
+                    captured_at=frame.captured_at or roll.created_at.isoformat(),
                     exif_runner=queue.exif_runner,
                 )
                 if status_tag == "fallback-master" or bordered_path == master_path:

@@ -56,7 +56,7 @@
 | ADR-044 | 120Hz WAAPI 速度继承弹簧、光学落焦与 24MP 3 槽连续轮播 | Active |
 | ADR-045 | 顶层设计对齐：`shared/` SSOT、5 层文档、Service 收口与残留清理 | Active |
 | ADR-046 | Stage 3A 前端 5 个暗房拟物 UI 原语统一与 5 大单文件拆解 | Active |
-| ADR-047 | SSOT 双层参数化 35mm 齿孔与边字引擎 v2（12 家族模板、4 卷灯箱实拍锚点，退役 `negs` WebP 与 Rust `film35`） | Active |
+| ADR-047 | SSOT 双层参数化 35mm 齿孔与边字引擎 v2.1（12 家族模板、4 卷灯箱锚点、SMPTE 93 BH-1866 `0.352mm` + D50 散射、开放零 `ChakraPetch` + `5×7` Keykode、按卷动态序列号/实拍年份） | Active |
 | ADR-048 | Stage 3C 胶卷扩容（29 → 39 款高可信手册卷，含 `K-14`）与盲盒原壳扩至 `49 / 50` | Active |
 | ADR-049 | Local-First Apple Silicon Darkroom PWA（M0 实测验证、SW 安全分层缓存、OPFS/IDB 离线仓、`CLOUD`/`LOCAL` 徽章与批量同步） | Partially Superseded (`ADR-050`) |
 | ADR-050 | Pure Local-First 解耦暗房、IndexedDB 代理仓、强制核心包门禁、三段控制台与拟物微标识规范 | Active |
@@ -582,6 +582,15 @@
   3. **可持续升级入口**：`backend/app/services/border.py` 自动比对 `max(master.mtime, film_rebate_specs.mtime)` 触发缓存刷新；新增 `scripts/render_rebate_qc.py` 支持任意新实拍图一键生成“实拍 vs 渲染”1:1 对比板；`scripts/validate_catalog_sync.py` 强化 v2 schema、模板引用、字体同步与关键物理不变量校验。
 * **约束**：仍严格保持 `modal_worker/` 核心光谱引擎纯净、前端零 `<mask>` / 零缩放态 `will-change`、后端纯 Pillow 零 NumPy 依赖。
 
+### ADR-047 v2.1 微距校订升级（2026-12-27）：开放零电影字体、SMPTE 93 齿孔散射与按卷动态年份批次
+
+* **背景**：对 4 卷灯箱 3024×4032 原始微距照片与 SMPTE 93 标准进行 3× 复核后，发现三处仿真可显著提升的细节：(1) `SourceCodePro` 属编程等宽体，将数字 `0` 渲染为中心带圆点（真实底片均为纯净开放 `0`），且 15 款开源字体实测表明 `EJ/EN` 主 Keykode 行更接近带 45° 微切角、斜线平滑的 `ChakraPetch`，而小号 `EASTMAN` / `+32` 行呈 `5×7` 实心像素块感；(2) BH-1866 电影齿孔原 `arc_sagitta_mm=0.28` 偏平，且前后端口洞缺少灯箱 D50 向外光散射晕影；(3) `EASTMAN` 批次号与年份此前写死在 JSON（如固定 `2024`），未随不同卷与拍摄时间变化。
+* **决策**：
+  1. **退场 `SourceCodePro`，引入 `ChakraPetch-{Medium,SemiBold}.ttf`（SIL OFL 1.1）+ `5×7` 实心像素小字表**：双端（`shared/fonts/rebate/` 与 `frontend/public/fonts/rebate/`）精简同步为 **6 枚开放零字体**（`Montserrat` / `LiberationSans` / `ChakraPetch`）；`EJ/EN` 大字主 Keykode 行使用 `ChakraPetch-SemiBold`（开放 `0`、`1` 无底衬线、平滑斜杠 `7/4/N`），Match Check 符号（`▽ # * $ [ ↑`）原生覆盖于 `ChakraPetch-Medium`（零豆腐块）；`EASTMAN` 乳剂信息与 `+32` 半尺号使用 SSOT `shared/film_rebate_specs.json` 中的 `keykode_pixel_glyphs_5x7` 实心融合像素表（后端按行合并矩形，前端单条 `<path>` 渲染，零额外 DOM）。
+  2. **严格 SMPTE 93 BH-1866 几何与 D50 齿孔光散射**：`geometry.bh.arc_sagitta_mm` 由 `0.28` 校订为严格理论值 **`0.352`**（$R = 1.397\text{ mm}$），`PrintFileSleeveView.tsx` 移除硬编码统一继承 SSOT；后端 `_build_perforation_stamp` 移除暗色外阴影圈，改为双层暖白 D50 向外散射晕影；前端 `PerforationPatternDefs` 在 `<pattern>` 内使用 3 层低透明同心描边模拟外散射（严守零 `<filter>` / 零 `<mask>` / 零 `<clipPath>` 红线）。
+  3. **按卷确定性派生 Keykode 序列号与实拍年份**：前后端同构实现 `resolve_cinema_roll_identity` / `resolveCinemaRollIdentity`——同一 `(stock_id, roll_id)` 经 `FNV-1a + mulberry32` 派生全卷一致且跨卷唯一的批次号、Keykode 前缀、起算尺数、乳剂号、卷段号、分切条号与边字机号；制造年份直接取底片真实拍摄时间 `captured_at` 的年份（缺省回退 `roll.created_at`，Vision3 下限保护 `2008`、Double-X 5222 下限 `1990`）；后端 `frames.py` / `render_queue.py` / `border.py` 与前端 `IsoFilmStripSvg` / `FilmFrameBorderOverlay` / `LoupeEnlargerInspectLayer` 全链路透传。
+  4. **开放零防回归护栏**：`scripts/validate_catalog_sync.py` 强制校验 6 字体同步、禁止 `SourceCodePro*` 残留、`bh.arc_sagitta_mm` 区间与 `5×7` `"0"` 内部全空；`backend/tests/test_border_35mm.py` 新增 64px `"0"` 中心 5×5 像素全 `0` 断言、Match Check 符号覆盖断言与跨卷动态序列号/实拍年份单测。
+
 ---
 
 ### ADR-048：Stage 3C — 胶卷扩容（29 → 39 款）与盲盒原壳扩至 `49 / 50`
@@ -709,4 +718,7 @@
   6. **竖拍 35mm 边框修正 & Safari Canvas 物理极限 0ms 预合成导出（方案 B）**：
      - `borderExport.ts` 竖拍旋转由 `+Math.PI / 2` 修正为 `-Math.PI / 2`，与实时预览及后端 Pillow `ROTATE_90` 三端 100% 一致；
      - 含边框总成品按 Safari Canvas 安全物理上限（长边 `≤ 4096px`、面积 `≤ 14.8 MP`）精确缩放，`LoupeEnlargerInspectLayer` 复用已解码 `<img>` 在后台静默预合成 1 份即用 `File`；点击 `SAVE` 时在同步栈内零 `await` 直呼 iOS 原生 Share Sheet（彻底移除 `exportSheet` 丑陋预览弹窗）。
+  7. **120Hz GPU 合成器显影罐与 Loupe 12 点钟宝石灯原点修复（补丁）**：
+     - `DevelopingTankOverlay` 移除整屏 `backdrop-filter: blur(8px)`，将静态 SVG 外壳（`React.memo`）与纯 HTML 视窗层解耦，液面/波纹/晃动/进度轨全部改用 `translate3d` / `rotate3d` / `scaleX` 纯 GPU 合成器动画，秒表改为 `ref` 直写 DOM 零 React 重渲染，`blobToBase64()` 切换为原生异步 `FileReader.readAsDataURL`；
+     - `.l2-loupe-jewel-core` 改用纯透明度呼吸动画 `loupe-jewel-breathe` 并锁死 `transform-box: fill-box; transform-origin: center`（根治 SVG `<circle>` 套用 `scale(0.8)` 时绕画布 `(0, 0)` 左摆出槽的 Bug）；`.inspect-loading-tag` 同步改用纯透明度呼吸消除字形缩放抖动。
 * **影响**：全站控件语言高度统一、暗房看片与盲操手感大幅提升；零后端接口破坏、零数据库迁移。

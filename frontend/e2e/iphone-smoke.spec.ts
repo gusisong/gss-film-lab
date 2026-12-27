@@ -217,6 +217,19 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
     const evWheel = deck.locator(".ev-wheel-window, [role='slider']").first();
     await expect(evWheel).toBeVisible();
 
+    // 12-o'clock Loupe jewel stays locked inside its circular bezel (no SVG origin swing bug)
+    const jewelStats = await stripModal.locator(".l2-loupe-jewel-core").evaluate((el) => {
+      const cs = getComputedStyle(el);
+      return {
+        transformBox: cs.transformBox,
+        animName: cs.animationName,
+        transform: cs.transform,
+      };
+    });
+    expect(jewelStats.transformBox).toBe("fill-box");
+    expect(jewelStats.animName).not.toContain("pilot-lamp-pulse");
+    expect(jewelStats.transform).toBe("none");
+
     await page.getByRole("button", { name: "Close Strip View" }).click();
     await expect(stripModal).toBeHidden();
     errors.assertZeroErrors();
