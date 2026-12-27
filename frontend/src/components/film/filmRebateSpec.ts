@@ -9,7 +9,7 @@ import rawSpecs from "../../../../shared/film_rebate_specs.json";
 export type PerfType = "ks" | "bh";
 export type RebateFontStyle =
   | "kodak_still"
-  | "fuji_wide"
+  | "fuji_pixel_led"
   | "ilford_grotesque"
   | "cine_keykode"
   | "cinestill_clean";
@@ -105,6 +105,12 @@ const MATCH_CHECK_SYMBOLS = ["▽", "#", "*", "$", "[", "↑"] as const;
 export const REBATE_GEOMETRY: RebateGeometry = rawSpecs.geometry as RebateGeometry;
 export const KEYKODE_PIXEL_GLYPHS_5X7: Record<string, string[]> =
   (rawSpecs.keykode_pixel_glyphs_5x7 as Record<string, string[]>) ?? {};
+export const FUJI_LED_THIN_7R: Record<string, string[]> =
+  (rawSpecs.fuji_led_thin_7r as Record<string, string[]>) ?? {};
+export const FUJI_LED_BOLD_10R: Record<string, string[]> =
+  (rawSpecs.fuji_led_bold_10r as Record<string, string[]>) ?? {};
+export const FUJI_LED_ARROW_22X11: string[] =
+  (rawSpecs.fuji_led_arrow_22x11 as string[]) ?? [];
 
 const REBATE_TEMPLATES = rawSpecs.templates as unknown as Record<
   string,
@@ -183,17 +189,31 @@ export function parseAuthenticFrameNumber(
   };
 }
 
-export function resolveTopText(spec: StockRebateSpec, frameNum: number): string {
+export function resolveTopText(
+  spec: StockRebateSpec,
+  frameNum: number,
+  stockId?: string | null,
+  rollSeed?: string | null
+): string {
   const baseText = spec.top_text || "";
   const altText = spec.top_alt_text || "";
   if (!altText) return baseText;
+  let useAlt = false;
   if (spec.top_cycle_period > 0 && frameNum % spec.top_cycle_period === spec.top_cycle_phase) {
-    return altText;
+    useAlt = true;
+  } else if (spec.top_alternating && frameNum % 2 === 0) {
+    useAlt = true;
   }
-  if (spec.top_alternating && frameNum % 2 === 0) {
-    return altText;
+  if (!useAlt) return baseText;
+
+  const cleanSeed = (rollSeed ?? "").trim();
+  if (cleanSeed && /-\d{3}$/.test(altText)) {
+    const seedKey = `FUJI_ROLL:${(stockId ?? "").trim() || spec.template}:${cleanSeed}`;
+    const rng = mulberry32(fnv1a32(seedKey));
+    const batch = 1 + Math.floor(rng() * 99);
+    return altText.replace(/-\d{3}$/, `-${String(batch).padStart(3, "0")}`);
   }
-  return baseText;
+  return altText;
 }
 
 function fnv1a32(seed: string): number {
@@ -347,31 +367,92 @@ export function resolveCinemaRollIdentity(
 }
 
 /**
- * Build a single merged SVG `<path d="..." />` string for solid-pixel 5x7 Keykode text.
+ * Tokenize uppercase text into glyph keys, optionally folding 'III' into 'Ⅲ'.
+ * Identical to backend `_tokenize_pixel_text` in border_35mm.py.
+ */
+export function tokenizePixelText(
+  text: string,
+  glyphs: Record<string, string[]>,
+  tokenizeRomanIii = false
+): string[] {
+  const upper = text.toUpperCase();
+  if (!tokenizeRomanIii || !("Ⅲ" in glyphs)) {
+    return upper.split("");
+  }
+  const tokens: string[] = [];
+  let i = 0;
+  while (i < upper.length) {
+    if (upper.slice(i, i + 3) === "III") {
+      tokens.push("Ⅲ");
+      i += 3;
+    } else {
+      tokens.push(upper[i]);
+      i += 1;
+    }
+  }
+  return tokens;
+}
+
+/**
+ * Measure exact width in mm for a solid-pixel string (supports variable glyph widths).
+ * Identical to backend `_measure_solid_pixel_width_mm` in border_35mm.py.
+ */
+export function measurePixelGridTextWidthMm(
+  glyphs: Record<string, string[]>,
+  text: string,
+  heightMm: number,
+  aspectX = 0.88,
+  charGapCells = 1.25,
+  tokenizeRomanIii = false
+): number {
+  const keys = Object.keys(glyphs);
+  if (!text || keys.length === 0) return 0;
+  const rows = glyphs[keys[0]].length;
+  const cellH = heightMm / rows;
+  const cellW = cellH * aspectX;
+  const spaceGrid = glyphs[" "] ?? Array(rows).fill("...");
+  const tokens = tokenizePixelText(text, glyphs, tokenizeRomanIii);
+  let totalCells = 0;
+  for (const tok of tokens) {
+    const grid = glyphs[tok] ?? spaceGrid;
+    const cols = grid[0]?.length ?? 3;
+    totalCells += cols + charGapCells;
+  }
+  if (tokens.length > 0) {
+    totalCells -= charGapCells;
+  }
+  return totalCells * cellW;
+}
+
+/**
+ * Build a single merged SVG `<path d="..." />` string for any solid-pixel glyph table.
  * Identical geometry to backend `_draw_solid_pixel_text` in border_35mm.py.
  */
-export function buildSolidPixelPathD(
+export function buildPixelGridTextPathD(
+  glyphs: Record<string, string[]>,
   text: string,
   xMm: number,
   yCenterMm: number,
   heightMm: number,
   aspectX = 0.88,
   charGapCells = 1.25,
-  overlap = 1.06
+  overlap = 1.06,
+  tokenizeRomanIii = false
 ): string {
-  if (!text) return "";
-  const rows = 7;
+  const keys = Object.keys(glyphs);
+  if (!text || keys.length === 0) return "";
+  const rows = glyphs[keys[0]].length;
   const cellH = heightMm / rows;
   const cellW = cellH * aspectX;
   const y0Mm = yCenterMm - heightMm / 2;
   const padX = cellW * (overlap - 1) * 0.5;
   const padY = cellH * (overlap - 1) * 0.5;
-  const spaceGrid = KEYKODE_PIXEL_GLYPHS_5X7[" "] ?? ["...", "...", "...", "...", "...", "...", "..."];
+  const spaceGrid = glyphs[" "] ?? Array(rows).fill("...");
   const parts: string[] = [];
   let cx = xMm;
-  const upper = text.toUpperCase();
-  for (let idx = 0; idx < upper.length; idx += 1) {
-    const grid = KEYKODE_PIXEL_GLYPHS_5X7[upper[idx]] ?? spaceGrid;
+  const tokens = tokenizePixelText(text, glyphs, tokenizeRomanIii);
+  for (const tok of tokens) {
+    const grid = glyphs[tok] ?? spaceGrid;
     const cols = grid[0]?.length ?? 3;
     for (let r = 0; r < grid.length; r += 1) {
       const row = grid[r];
@@ -395,6 +476,76 @@ export function buildSolidPixelPathD(
     cx += (cols + charGapCells) * cellW;
   }
   return parts.join("");
+}
+
+/**
+ * Build a single merged SVG `<path d="..." />` for a 2D pixel-LED bitmap (e.g. Fuji arrow).
+ * Identical geometry to backend `_draw_solid_pixel_bitmap` in border_35mm.py.
+ */
+export function buildPixelBitmapPathD(
+  grid: string[],
+  xMm: number,
+  yCenterMm: number,
+  wMm: number,
+  hMm: number,
+  overlap = 1.04
+): string {
+  if (!grid || grid.length === 0) return "";
+  const rows = grid.length;
+  const cols = grid[0]?.length ?? 0;
+  if (rows === 0 || cols === 0) return "";
+  const cellW = wMm / cols;
+  const cellH = hMm / rows;
+  const y0Mm = yCenterMm - hMm / 2;
+  const padX = cellW * (overlap - 1) * 0.5;
+  const padY = cellH * (overlap - 1) * 0.5;
+  const parts: string[] = [];
+  for (let r = 0; r < rows; r += 1) {
+    const row = grid[r];
+    let c = 0;
+    while (c < cols) {
+      if (row[c] === "#") {
+        const c0 = c;
+        while (c < cols && row[c] === "#") c += 1;
+        const rx0 = xMm + c0 * cellW - padX;
+        const rx1 = xMm + c * cellW + padX;
+        const ry0 = y0Mm + r * cellH - padY;
+        const ry1 = y0Mm + (r + 1) * cellH + padY;
+        parts.push(
+          `M${rx0.toFixed(3)} ${ry0.toFixed(3)}h${(rx1 - rx0).toFixed(3)}v${(ry1 - ry0).toFixed(3)}h-${(rx1 - rx0).toFixed(3)}Z`
+        );
+      } else {
+        c += 1;
+      }
+    }
+  }
+  return parts.join("");
+}
+
+/**
+ * Build a single merged SVG `<path d="..." />` string for solid-pixel 5x7 Keykode text.
+ * Identical geometry to backend `_draw_solid_pixel_text` in border_35mm.py.
+ */
+export function buildSolidPixelPathD(
+  text: string,
+  xMm: number,
+  yCenterMm: number,
+  heightMm: number,
+  aspectX = 0.88,
+  charGapCells = 1.25,
+  overlap = 1.06
+): string {
+  return buildPixelGridTextPathD(
+    KEYKODE_PIXEL_GLYPHS_5X7,
+    text,
+    xMm,
+    yCenterMm,
+    heightMm,
+    aspectX,
+    charGapCells,
+    overlap,
+    false
+  );
 }
 
 export interface CinemaSlotLayout {

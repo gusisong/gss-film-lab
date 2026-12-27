@@ -36,22 +36,6 @@
 }
 
 @font-face {
-  font-family: "RebateFuji";
-  font-style: normal;
-  font-weight: 500;
-  font-display: swap;
-  src: url("/fonts/rebate/Montserrat-Medium.otf") format("opentype");
-}
-
-@font-face {
-  font-family: "RebateFuji";
-  font-style: normal;
-  font-weight: 600;
-  font-display: swap;
-  src: url("/fonts/rebate/Montserrat-SemiBold.otf") format("opentype");
-}
-
-@font-face {
   font-family: "RebateIlford";
   font-style: normal;
   font-weight: 400;
