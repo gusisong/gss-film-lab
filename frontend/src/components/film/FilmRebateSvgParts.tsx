@@ -5,6 +5,7 @@ import {
   StockRebateSpec,
   buildBhPerfPath,
   buildCinemaSlotLayout,
+  buildSolidPixelPathD,
   generateDxBits,
   generateMicroDust,
   getHoleD50Rgb,
@@ -32,14 +33,13 @@ export function PerforationPatternDefs({
 }: PerforationPatternDefsProps) {
   const holeRgb = getHoleD50Rgb(spec);
   const rimRgb: [number, number, number] = [
-    Math.round(holeRgb[0] * 0.82 + spec.base_rgb[0] * 0.18),
-    Math.round(holeRgb[1] * 0.82 + spec.base_rgb[1] * 0.18),
-    Math.round(holeRgb[2] * 0.82 + spec.base_rgb[2] * 0.18),
+    Math.round(holeRgb[0] * 0.9 + spec.base_rgb[0] * 0.1),
+    Math.round(holeRgb[1] * 0.9 + spec.base_rgb[1] * 0.1),
+    Math.round(holeRgb[2] * 0.9 + spec.base_rgb[2] * 0.1),
   ];
   const holeHex = rgbTupleToHex(holeRgb);
   const rimHex = rgbTupleToHex(rimRgb);
   const isUnexposed = spec.template === "unexposed";
-  const strokeBevel = isUnexposed ? "rgba(0,0,0,0.32)" : "rgba(4,3,2,0.38)";
   const pitch = REBATE_GEOMETRY.perf_pitch_mm;
   const stripH = REBATE_GEOMETRY.strip_height_mm;
 
@@ -48,11 +48,27 @@ export function PerforationPatternDefs({
   const ksX = (pitch - ks.width_mm) / 2;
   const bhX = (pitch - bh.width_mm) / 2;
 
+  const bhTopD = buildBhPerfPath(bhX, bh.top_y_mm, bh.width_mm, bh.height_mm, bh.arc_sagitta_mm);
+  const bhBotD = buildBhPerfPath(
+    bhX,
+    bh.bottom_y_mm,
+    bh.width_mm,
+    bh.height_mm,
+    bh.arc_sagitta_mm
+  );
+
+  // Zero-<filter>, zero-<mask> D50 outward light scatter via 3 concentric translucent strokes
+  const scatterLayers = [
+    { strokeWidth: 0.44, strokeOpacity: 0.075 },
+    { strokeWidth: 0.22, strokeOpacity: 0.14 },
+    { strokeWidth: 0.09, strokeOpacity: 0.26 },
+  ];
+
   return (
     <>
       <radialGradient id={gradId} cx="50%" cy="50%" r="68%" fx="46%" fy="44%">
         <stop offset="0%" stopColor={holeHex} />
-        <stop offset="82%" stopColor={holeHex} />
+        <stop offset="86%" stopColor={holeHex} />
         <stop offset="100%" stopColor={rimHex} />
       </radialGradient>
       <pattern
@@ -63,21 +79,61 @@ export function PerforationPatternDefs({
       >
         {perfType === "bh" ? (
           <>
+            {!isUnexposed &&
+              scatterLayers.map((sl, i) => (
+                <g
+                  key={`bhs${i}`}
+                  fill="none"
+                  stroke={holeHex}
+                  strokeWidth={sl.strokeWidth}
+                  strokeOpacity={sl.strokeOpacity}
+                  strokeLinejoin="round"
+                >
+                  <path d={bhTopD} />
+                  <path d={bhBotD} />
+                </g>
+              ))}
             <path
-              d={buildBhPerfPath(bhX, bh.top_y_mm, bh.width_mm, bh.height_mm, bh.arc_sagitta_mm)}
+              d={bhTopD}
               fill={`url(#${gradId})`}
-              stroke={strokeBevel}
-              strokeWidth={0.065}
+              stroke={isUnexposed ? "rgba(0,0,0,0.32)" : "none"}
+              strokeWidth={isUnexposed ? 0.065 : 0}
             />
             <path
-              d={buildBhPerfPath(bhX, bh.bottom_y_mm, bh.width_mm, bh.height_mm, bh.arc_sagitta_mm)}
+              d={bhBotD}
               fill={`url(#${gradId})`}
-              stroke={strokeBevel}
-              strokeWidth={0.065}
+              stroke={isUnexposed ? "rgba(0,0,0,0.32)" : "none"}
+              strokeWidth={isUnexposed ? 0.065 : 0}
             />
           </>
         ) : (
           <>
+            {!isUnexposed &&
+              scatterLayers.map((sl, i) => (
+                <g
+                  key={`kss${i}`}
+                  fill="none"
+                  stroke={holeHex}
+                  strokeWidth={sl.strokeWidth}
+                  strokeOpacity={sl.strokeOpacity}
+                  strokeLinejoin="round"
+                >
+                  <rect
+                    x={ksX}
+                    y={ks.top_y_mm}
+                    width={ks.width_mm}
+                    height={ks.height_mm}
+                    rx={ks.radius_mm}
+                  />
+                  <rect
+                    x={ksX}
+                    y={ks.bottom_y_mm}
+                    width={ks.width_mm}
+                    height={ks.height_mm}
+                    rx={ks.radius_mm}
+                  />
+                </g>
+              ))}
             <rect
               x={ksX}
               y={ks.top_y_mm}
@@ -85,8 +141,8 @@ export function PerforationPatternDefs({
               height={ks.height_mm}
               rx={ks.radius_mm}
               fill={`url(#${gradId})`}
-              stroke={strokeBevel}
-              strokeWidth={0.065}
+              stroke={isUnexposed ? "rgba(0,0,0,0.32)" : "none"}
+              strokeWidth={isUnexposed ? 0.065 : 0}
             />
             <rect
               x={ksX}
@@ -95,8 +151,8 @@ export function PerforationPatternDefs({
               height={ks.height_mm}
               rx={ks.radius_mm}
               fill={`url(#${gradId})`}
-              stroke={strokeBevel}
-              strokeWidth={0.065}
+              stroke={isUnexposed ? "rgba(0,0,0,0.32)" : "none"}
+              strokeWidth={isUnexposed ? 0.065 : 0}
             />
           </>
         )}
@@ -223,7 +279,7 @@ function KodakUnderArrowSvg({
 function getFontFamily(fontStyle: StockRebateSpec["font_style"]): string {
   if (fontStyle === "fuji_wide") return '"RebateFuji", sans-serif';
   if (fontStyle === "ilford_grotesque") return '"RebateIlford", sans-serif';
-  if (fontStyle === "cine_keykode") return '"RebateMono", monospace';
+  if (fontStyle === "cine_keykode") return '"RebateCine", sans-serif';
   return '"RebateKodak", sans-serif';
 }
 
@@ -232,12 +288,15 @@ interface RebateFrameMarkingsSvgProps {
   frameNumber: string | null | undefined;
   fallbackIndex: number;
   seed: string;
+  stockId?: string | null;
+  rollSeed?: string | null;
+  capturedAt?: string | null;
   xOffsetMm?: number;
   glowFilterId?: string;
 }
 
 /**
- * Single 38x35mm frame-bay edge markings (real-photo calibrated ADR-047 v2)
+ * Single 38x35mm frame-bay edge markings (real-photo calibrated ADR-047 v2.1)
  * mirroring backend/app/services/border_35mm.py in physical mm units.
  * Strictly zero <mask> and zero <clipPath>.
  */
@@ -246,6 +305,9 @@ export function RebateFrameMarkingsSvg({
   frameNumber,
   fallbackIndex,
   seed,
+  stockId,
+  rollSeed,
+  capturedAt,
   xOffsetMm = 0,
   glowFilterId,
 }: RebateFrameMarkingsSvgProps) {
@@ -279,8 +341,9 @@ export function RebateFrameMarkingsSvg({
         : 8.4;
 
   const cineLayout = useMemo(
-    () => (isCine ? buildCinemaSlotLayout(spec, parts.numeric) : null),
-    [isCine, spec, parts.numeric]
+    () =>
+      isCine ? buildCinemaSlotLayout(spec, parts.numeric, stockId, rollSeed, capturedAt) : null,
+    [isCine, spec, parts.numeric, stockId, rollSeed, capturedAt]
   );
 
   const dxCode = spec.dx_code ?? "017534";
@@ -293,20 +356,27 @@ export function RebateFrameMarkingsSvg({
         <g filter={filterAttr} opacity={0.96}>
           {isCine && cineLayout ? (
             <g fill={color}>
-              {cineLayout.texts.map((item, idx) => (
-                <text
-                  key={`ct${idx}`}
-                  x={item.x}
-                  y={botY}
-                  fontFamily='"RebateMono", monospace'
-                  fontSize={item.sizeMm}
-                  fontWeight={item.weight}
-                  letterSpacing={0.02}
-                  dominantBaseline="central"
-                >
-                  {item.text}
-                </text>
-              ))}
+              {cineLayout.texts.map((item, idx) =>
+                item.renderMode === "pixel_5x7" ? (
+                  <path
+                    key={`cp${idx}`}
+                    d={buildSolidPixelPathD(item.text, item.x, botY, item.sizeMm)}
+                  />
+                ) : (
+                  <text
+                    key={`ct${idx}`}
+                    x={item.x}
+                    y={botY}
+                    fontFamily='"RebateCine", sans-serif'
+                    fontSize={item.sizeMm}
+                    fontWeight={item.weight}
+                    letterSpacing={item.trackingMm}
+                    dominantBaseline="central"
+                  >
+                    {item.text}
+                  </text>
+                )
+              )}
               {cineLayout.dots.map((dot, idx) => (
                 <circle key={`cd${idx}`} cx={dot.cx} cy={botY} r={dot.r} />
               ))}
@@ -333,9 +403,9 @@ export function RebateFrameMarkingsSvg({
                   key={`cs${idx}`}
                   x={sym.x}
                   y={botY}
-                  fontFamily='"RebateMono", monospace'
-                  fontSize={1.06}
-                  fontWeight={400}
+                  fontFamily='"RebateCine", sans-serif'
+                  fontSize={1.08}
+                  fontWeight={500}
                   dominantBaseline="central"
                 >
                   {sym.symbol}

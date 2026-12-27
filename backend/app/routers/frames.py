@@ -348,11 +348,17 @@ async def get_print_jpeg(
         settings.data_root / frame.print_35mm_relpath if frame.print_35mm_relpath else None
     )
     stock_id: str | None = None
-    if border == "35mm" and frame.params_json:
-        try:
-            stock_id = str(json.loads(frame.params_json).get("stock") or "") or None
-        except Exception:
-            stock_id = None
+    roll_seed: str | None = None
+    captured_at: str | None = None
+    if border == "35mm":
+        if frame.params_json:
+            try:
+                stock_id = str(json.loads(frame.params_json).get("stock") or "") or None
+            except Exception:
+                stock_id = None
+        roll = db.get(Roll, frame.roll_id)
+        roll_seed = frame.roll_id
+        captured_at = frame.captured_at or (roll.created_at.isoformat() if roll else None)
     serving_path, border_status = await asyncio.to_thread(
         resolve_print_serving_path,
         master_path,
@@ -361,6 +367,8 @@ async def get_print_jpeg(
         stock_id=stock_id,
         frame_number=frame.frame_number,
         frame_seed=frame.id,
+        roll_seed=roll_seed,
+        captured_at=captured_at,
     )
     jpg_bytes = await asyncio.to_thread(serving_path.read_bytes)
     if border == "paper" and serving_path != master_path:
@@ -737,6 +745,8 @@ async def update_frame_immich_edition(
                     stock_id=stock_id,
                     frame_number=frame.frame_number,
                     frame_seed=frame.id,
+                    roll_seed=frame.roll_id,
+                    captured_at=frame.captured_at or roll.created_at.isoformat(),
                     exif_runner=queue.exif_runner,
                 )
                 if status_tag == "fallback-master" or bordered_path == master_path:

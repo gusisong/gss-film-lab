@@ -6,12 +6,15 @@ import tempfile
 import time
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageFont
 
 from app.schemas import STOCK_CATALOG
 from app.services import border as border_service
 from app.services.border import ensure_35mm_border
 from app.services.border_35mm import (
+    _FONT_FILE_MAP,
+    _MATCH_CHECK_SYMBOLS,
+    _load_font,
     build_cinema_slot_layout,
     composite_35mm_strip,
     format_keykode,
@@ -20,6 +23,7 @@ from app.services.border_35mm import (
     get_stock_rebate_spec,
     load_rebate_specs,
     parse_authentic_frame_number,
+    resolve_cinema_roll_identity,
     resolve_top_text,
 )
 
@@ -118,10 +122,10 @@ def test_frame_number_64perf_keykode_dx_and_dust_determinism() -> None:
     s3 = build_cinema_slot_layout(v500t, 4)
     s4 = build_cinema_slot_layout(v500t, 5)
     s8 = build_cinema_slot_layout(v500t, 9)
-    assert s0["slot_idx"] == 0 and s0["texts"][0]["text"].endswith("4749") and len(s0["dots"]) == 1 and len(s0["bars"]) > 10
+    assert s0["slot_idx"] == 0 and s0["texts"][0]["text"].endswith("4749") and s0["texts"][0]["render_mode"] == "font" and s0["dots"][0]["cx"] == 16.0 and len(s0["bars"]) > 10
     assert s1["slot_idx"] == 1 and len(s1["bars"]) > 10 and s1["hyphens"] == [36.0]
-    assert s3["slot_idx"] == 3 and "EASTMAN  5219" in s3["texts"][0]["text"]
-    assert s4["slot_idx"] == 4 and "+32" in s4["texts"][0]["text"] and len(s4["dots"]) == 1 and len(s4["bars"]) > 10
+    assert s3["slot_idx"] == 3 and "EASTMAN  5219" in s3["texts"][0]["text"] and s3["texts"][0]["render_mode"] == "pixel_5x7"
+    assert s4["slot_idx"] == 4 and "+32" in s4["texts"][0]["text"] and s4["texts"][0]["render_mode"] == "pixel_5x7" and s4["dots"][0]["cx"] == 12.2 and len(s4["bars"]) > 10
     assert s8["slot_idx"] == 0 and s8["foot_num"] == 4750
 
     dx_p400_1 = generate_dx_bits("017534", 1, 0, 24)
@@ -245,3 +249,77 @@ def test_ensure_35mm_border_invalidates_on_newer_specs_mtime(monkeypatch) -> Non
         out3, st3 = ensure_35mm_border(master, stock_id="ilford_hp5_plus", frame_number="09A")
         assert st3 == "ssot-35mm-composited"
         assert out3 == out1 == out2
+
+
+def test_all_rebate_fonts_and_pixel_glyphs_have_clean_open_zero_and_no_tofu() -> None:
+    # 1. Every bundled TrueType/OpenType font must render an open '0' (no dotted/slashed zero)
+    for font_file in sorted(set(_FONT_FILE_MAP.values())):
+        assert "SourceCodePro" not in font_file
+        font = _load_font(font_file, 64)
+        assert isinstance(font, ImageFont.FreeTypeFont), font_file
+        mask = font.getmask("0")
+        mw, mh = mask.size
+        cx, cy = mw // 2, mh // 2
+        center_max = max(
+            mask.getpixel((x, y))
+            for x in range(max(0, cx - 2), min(mw, cx + 3))
+            for y in range(max(0, cy - 2), min(mh, cy + 3))
+        )
+        assert center_max == 0, f"{font_file} rendered a dotted/slashed '0' (center_max={center_max})"
+
+    # 2. ChakraPetch-Medium must natively cover every cinema Match Check symbol (no .notdef tofu)
+    sym_font = _load_font("ChakraPetch-Medium.ttf", 48)
+    notdef = bytes(sym_font.getmask("\uFFFF"))
+    for ch in _MATCH_CHECK_SYMBOLS:
+        assert bytes(sym_font.getmask(ch)) != notdef, f"Missing symbol {ch!r} in ChakraPetch-Medium.ttf"
+
+    # 3. 5x7 solid-pixel glyph '0' interior must remain completely open
+    glyphs = load_rebate_specs()["keykode_pixel_glyphs_5x7"]
+    zero_grid = glyphs["0"]
+    assert len(zero_grid) == 7
+    assert all(row[1:4] == "..." for row in zero_grid[1:6])
+
+
+def test_cinema_roll_identity_dynamic_serial_and_shooting_year() -> None:
+    specs = load_rebate_specs()
+    assert abs(float(specs["geometry"]["bh"]["arc_sagitta_mm"]) - 0.352) < 1e-6
+
+    v500t = get_stock_rebate_spec("kodak_vision3_500t")
+    id_a1 = resolve_cinema_roll_identity(
+        v500t, "kodak_vision3_500t", roll_seed="roll-aaa", captured_at="2026-08-15T10:00:00Z"
+    )
+    id_a2 = resolve_cinema_roll_identity(
+        v500t, "kodak_vision3_500t", roll_seed="roll-aaa", captured_at="2026-08-15T10:00:00Z"
+    )
+    id_b = resolve_cinema_roll_identity(
+        v500t, "kodak_vision3_500t", roll_seed="roll-bbb", captured_at="2025-03-01"
+    )
+    id_old = resolve_cinema_roll_identity(
+        v500t, "kodak_vision3_500t", roll_seed="roll-ccc", captured_at="2002-01-01"
+    )
+
+    assert id_a1 == id_a2
+    assert id_a1[0] != id_b[0]
+    assert id_a1[1] != id_b[1]
+    assert id_a1[0].startswith("EJ  ")
+    assert id_b[0].startswith("EJ  ")
+    assert "EASTMAN  5219 " in id_a1[1]
+    assert id_a1[1].endswith(" 2026")
+    assert id_b[1].endswith(" 2025")
+    assert id_old[1].endswith(" 2008")  # Vision3 clamped >= 2008
+
+    # Double-X 5222 supports pre-2008 shooting years (>= 1990)
+    dx5222 = get_stock_rebate_spec("kodak_double_x_5222")
+    id_dx = resolve_cinema_roll_identity(
+        dx5222, "kodak_double_x_5222", roll_seed="roll-dx", captured_at="1999-07-04"
+    )
+    assert id_dx[0].startswith("KE  ")
+    assert "EASTMAN  5222 " in id_dx[1]
+    assert id_dx[1].endswith(" 1999")
+
+    # End-to-end slot 3 & slot 4 emit matching roll identity and shooting year
+    s3 = build_cinema_slot_layout(
+        v500t, 4, stock_id="kodak_vision3_500t", roll_seed="roll-aaa", captured_at="2026-08-15"
+    )
+    assert s3["texts"][0]["text"] == id_a1[1]
+    assert s3["texts"][0]["text"].endswith(" 2026")

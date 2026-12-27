@@ -46,7 +46,13 @@ def _parse_frames(raw: str) -> list[int]:
     return frames or [1, 2, 3, 4]
 
 
-def _render_strip(stock_id: str, frames: list[int], ppm: float) -> Image.Image:
+def _render_strip(
+    stock_id: str,
+    frames: list[int],
+    ppm: float,
+    roll_seed: str | None = None,
+    captured_at: str | None = None,
+) -> Image.Image:
     gate_w = max(360, round(36.0 * ppm))
     gate_h = max(240, round(24.0 * ppm))
     spec = get_stock_rebate_spec(stock_id)
@@ -69,6 +75,8 @@ def _render_strip(stock_id: str, frames: list[int], ppm: float) -> Image.Image:
             stock_id=stock_id,
             frame_number=f"{fnum:02d}A",
             frame_seed=f"qc:{stock_id}:{fnum}:{idx}",
+            roll_seed=roll_seed,
+            captured_at=captured_at,
         )
         tiles.append(tile)
 
@@ -83,9 +91,11 @@ def _render_strip(stock_id: str, frames: list[int], ppm: float) -> Image.Image:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Render ADR-047 v2 35mm rebate QC plates.")
+    parser = argparse.ArgumentParser(description="Render ADR-047 v2.1 35mm rebate QC plates.")
     parser.add_argument("--stock", required=True, help="Stock ID in shared/film_rebate_specs.json")
     parser.add_argument("--frames", default="1,2,3,4", help="Comma/range list of frame numbers (e.g. 1-8)")
+    parser.add_argument("--roll-seed", default=None, help="Optional roll ID seed for dynamic cinema serials")
+    parser.add_argument("--captured-at", default=None, help="Optional ISO/EXIF capture timestamp for cinema year")
     parser.add_argument("--ref", default=None, help="Optional real photo reference image path")
     parser.add_argument("--invert", action="store_true", help="Invert reference image (for raw negative scans)")
     parser.add_argument("--ppm", type=float, default=22.0, help="Pixels per mm (default: 22)")
@@ -95,7 +105,7 @@ def main() -> int:
 
     frames = _parse_frames(args.frames)
     spec = get_stock_rebate_spec(args.stock)
-    strip = _render_strip(args.stock, frames, args.ppm)
+    strip = _render_strip(args.stock, frames, args.ppm, roll_seed=args.roll_seed, captured_at=args.captured_at)
 
     if strip.width > args.max_width:
         ratio = args.max_width / strip.width
@@ -128,9 +138,11 @@ def main() -> int:
     sub_font = _load_label_font(16)
 
     title = (
-        f"ADR-047 v2 QC | {args.stock} | template={spec['template']} | "
+        f"ADR-047 v2.1 QC | {args.stock} | template={spec['template']} | "
         f"tier={spec['calibration_tier']} | anchor={spec['calibration_anchor']}"
     )
+    if args.roll_seed or args.captured_at:
+        title += f" | seed={args.roll_seed or '-'} | date={args.captured_at or '-'}"
     draw.text((pad, 16), title, fill=(236, 224, 198), font=title_font)
 
     y = header_h
@@ -144,7 +156,7 @@ def main() -> int:
 
     draw.text(
         (pad, y + 6),
-        f"RENDERED v2 (frames {frames[0]}..{frames[-1]}, perf={spec['perf_type'].upper()}, dx={spec['barcode_type']}, arrow={spec['arrow_style']})",
+        f"RENDERED v2.1 (frames {frames[0]}..{frames[-1]}, perf={spec['perf_type'].upper()}, dx={spec['barcode_type']}, arrow={spec['arrow_style']})",
         fill=(166, 206, 164),
         font=sub_font,
     )

@@ -118,6 +118,8 @@ def ensure_35mm_border(
     stock_id: str | None = None,
     frame_number: str | None = None,
     frame_seed: str | None = None,
+    roll_seed: str | None = None,
+    captured_at: str | None = None,
     exif_runner: ExifRunner | None = None,
 ) -> tuple[Path, str]:
     """Composite and cache native 24MP JPEG with SSOT ISO 1007 / SMPTE 93 35mm strip border."""
@@ -139,6 +141,8 @@ def ensure_35mm_border(
                 stock_id=stock_id,
                 frame_number=frame_number,
                 frame_seed=frame_seed,
+                roll_seed=roll_seed,
+                captured_at=captured_at,
             )
             save_kwargs: dict[str, object] = {
                 "format": "JPEG",
@@ -170,6 +174,8 @@ def resolve_print_serving_path(
     stock_id: str | None = None,
     frame_number: str | None = None,
     frame_seed: str | None = None,
+    roll_seed: str | None = None,
+    captured_at: str | None = None,
     exif_runner: ExifRunner | None = None,
 ) -> tuple[Path, str]:
     """Static file lookup / cached border composition for single-frame download & edition sync."""
@@ -189,5 +195,7 @@ def resolve_print_serving_path(
         stock_id=stock_id,
         frame_number=frame_number,
         frame_seed=frame_seed,
+        roll_seed=roll_seed,
+        captured_at=captured_at,
         exif_runner=exif_runner,
     )

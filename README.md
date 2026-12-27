@@ -131,7 +131,7 @@ Powered by [`noahhaasis/negs`](https://github.com/noahhaasis/negs) (`91bf26d8`) 
 └───────────────────────────┘                          └───────────────────────────────┘  └────────────────────┘
 ```
 
-* **`shared/`**: Single-source-of-truth JSON catalogs (`stock_catalog.json`, `donor_shells_catalog.json`, `film_rebate_specs.json` v2.0.0) and bundled SIL OFL rebate fonts (`fonts/rebate/`).
+* **`shared/`**: Single-source-of-truth JSON catalogs (`stock_catalog.json`, `donor_shells_catalog.json`, `film_rebate_specs.json` v2.0.0 with `5×7` cinema solid-pixel glyph map) and 6 bundled open-zero SIL OFL rebate fonts (`fonts/rebate/`).
 * **`frontend/`**: React 19 + TypeScript + Vite 6 SPA, `tokens.css`, `EtchedIcons`, zero-`<mask>` KS/BH SSOT SVG strip (`components/film/` + `shared/film_rebate_specs.json`), `VITE_DEMO_MODE=true`, and 12 Playwright `390×844` E2E tests.
 * **`backend/`**: FastAPI + SQLAlchemy 2.0 + Alembic (`0010`) + SQLite WAL + `ExifTool` + `RenderQueue` + `ImmichSyncService` + pure-Pillow SSOT 35mm border compositor (`border_35mm.py`).
 * **`modal_worker/`**: Stateless Modal app (`WORKER 0.12.0`, `house_calibration.json v0.16.0`) compiling `noahhaasis/negs` with `requires_proxy_auth=True`.
@@ -180,6 +180,6 @@ docker compose build
 | **ADR-039 – 044** | Peel-to-Reveal blind-box shells (`28/40`), 38 `~13.5°` white-studio canisters, 3D tray + `Velvia 100` / `CineStill 50D` (`v0.16.0`), pure darkroom Z-4 1:1 inspect, Immich `v3.3.6` 15-scope sync & 120Hz WAAPI springs | **Completed (Live)** |
 | **ADR-045** | Top-level design alignment: `shared/` SSOT catalogs, 5-layer orthogonal docs, service dedup, P0 bug fixes (E-6 Immich tags, fallback index, AE test-strip) & retired upload/asset cleanup | **Completed** |
 | **ADR-046** | Stage 3A: 5 unified darkroom UI primitives & decomposition of 5 monolithic frontend files | **Completed** |
-| **ADR-047** | Dual-layer SSOT 35mm perforation & real-photo calibrated rebate engine (12 family templates, 4 lightbox anchors, comb ISO 1007 DX, 64-perf Keykode; retired `negs` WebPs & Rust `film35`) | **Completed** |
+| **ADR-047** | Dual-layer SSOT 35mm perforation & real-photo calibrated rebate engine v2.1 (12 family templates, 4 lightbox anchors, comb ISO 1007 DX, exact SMPTE 93 BH-1866 `0.352mm` + D50 light scatter, open-zero `ChakraPetch` + `5×7` Keykode, dynamic per-roll serial/shooting year) | **Completed** |
 | **Stage 2C** | Final iPhone / iPad real-device QA & Immich backfill → **`v1.0.0` Tag** | **QA Ready** |
 | **Stage 3B–3C** | Multi-camera RAW calibration (`A7R3/A7M2/X100V`), remaining 2020+ stocks & cold archiving ([`docs/ROADMAP.md`](./docs/ROADMAP.md)) | Planned |
