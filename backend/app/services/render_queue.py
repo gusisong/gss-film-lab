@@ -815,6 +815,8 @@ class RenderQueue:
                 if roll is None:
                     return
                 roll_slug = roll.slug
+                roll_id = frame.roll_id
+                captured_at = frame.captured_at or roll.created_at.isoformat()
                 want_paper = bool(frame.immich_paper_enabled)
                 want_35mm = bool(frame.immich_35mm_enabled)
 
@@ -835,6 +837,8 @@ class RenderQueue:
                     stock_id=stock_id,
                     frame_number=frame_number,
                     frame_seed=frame_id,
+                    roll_seed=roll_id,
+                    captured_at=captured_at,
                     exif_runner=self.exif_runner,
                 )
 

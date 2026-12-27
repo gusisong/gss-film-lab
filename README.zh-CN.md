@@ -131,7 +131,7 @@
 └───────────────────────────┘                          └───────────────────────────────┘  └────────────────────┘
 ```
 
-* **`shared/`**：胶卷、盲盒原壳与 35mm 边字单一事实来源（`stock_catalog.json`、`donor_shells_catalog.json`、`film_rebate_specs.json` v2.0.0）及 7 枚 SIL OFL 边字字体（`fonts/rebate/`）。
+* **`shared/`**：胶卷、盲盒原壳与 35mm 边字单一事实来源（`stock_catalog.json`、`donor_shells_catalog.json`、`film_rebate_specs.json` v2.0.0 + `5×7` 电影实心像素小字表）及 6 枚 SIL OFL 开放零边字字体（`fonts/rebate/`）。
 * **`frontend/`**：React 19 + TypeScript + Vite 6 SPA、`tokens.css`、`EtchedIcons`、零 `<mask>` KS/BH SSOT SVG 齿孔轨（`components/film/` + `shared/film_rebate_specs.json`）、`VITE_DEMO_MODE=true` 与 12 项 Playwright `390×844` E2E 测试。
 * **`backend/`**：FastAPI + SQLAlchemy 2.0 + Alembic (`0010`) + SQLite WAL + `ExifTool` + `RenderQueue` + `ImmichSyncService` + 纯 Pillow SSOT 35mm 边框合成器（`border_35mm.py`）。
 * **`modal_worker/`**：无状态 Modal 算力应用（`WORKER 0.12.0`、`house_calibration.json v0.16.0`），编译 `noahhaasis/negs` 并强制 `requires_proxy_auth=True`。
@@ -180,6 +180,6 @@ docker compose build
 | **ADR-039 – 044** | 分装卷盲盒撕标（`28/40`）、38 枚 `~13.5°` 白底暗盒、3D 托盘与 `Velvia 100` / `CineStill 50D`（`v0.16.0`）、纯暗房 Z-4 1:1 监看、Immich `v3.3.6` 15 权限联动与 120Hz WAAPI 弹簧 | **已完成（已上线）** |
 | **ADR-045** | 顶层设计对齐：`shared/` SSOT、5 层正交文档、Service 解耦去重、3 处 P0 Bug 修复（E-6 标签/回退下标/AE 试条）与退役残留清理 | **已完成** |
 | **ADR-046** | Stage 3A：统一 5 个暗房拟物 UI 原语并拆解 5 个前端超大单文件 | **已完成** |
-| **ADR-047** | 双层 SSOT 35mm 齿孔与实拍校准边字引擎（12 家族模板、4 卷灯箱锚点、连体梳状 ISO 1007 DX、64 孔 Keykode；退役 `negs` WebP 与 Rust `film35`） | **已完成** |
+| **ADR-047** | 双层 SSOT 35mm 齿孔与实拍校准边字引擎 v2.1（12 家族模板、4 卷灯箱锚点、连体梳状 ISO 1007 DX、严格 SMPTE 93 BH-1866 `0.352mm` + D50 齿孔散射、开放零 `ChakraPetch` + `5×7` Keykode、按卷动态批次与实拍年份） | **已完成** |
 | **阶段 2C** | 最终 iPhone / iPad 真机 QA 与 Immich 历史回填 → 发布 **`v1.0.0`** Tag | **待真机 QA** |
 | **阶段 3B–3C** | 多机身 RAW 标定（`A7R3/A7M2/X100V`）、其余 2020+ 胶卷与冷归档（[`docs/ROADMAP.md`](./docs/ROADMAP.md)） | 规划预留 |

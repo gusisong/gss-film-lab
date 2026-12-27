@@ -172,7 +172,7 @@ export function PrintFileSleeveView({
                         >
                           {rollPerfType === "bh" ? (
                             <path
-                              d={buildBhPerfPath(1.448, 0.703, 1.854, 2.794, 0.28)}
+                              d={buildBhPerfPath(1.448, 0.703, 1.854, 2.794)}
                               className="mini-perf-hole"
                             />
                           ) : (

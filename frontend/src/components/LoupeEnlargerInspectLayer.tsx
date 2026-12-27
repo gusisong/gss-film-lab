@@ -261,6 +261,8 @@ function InspectSlideCard({
               stockId={slideFrame.params.stock}
               frameNumber={slideFrame.frame_number}
               frameSeed={slideFrame.id}
+              rollSeed={slideFrame.roll_id}
+              capturedAt={slideFrame.captured_at}
               isPortrait={isPortrait}
             />
           </div>

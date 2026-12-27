@@ -3,14 +3,14 @@ Bundled Rebate Fonts — Open-Source Licenses
 1. Montserrat-Medium.otf / Montserrat-SemiBold.otf
    Copyright (c) 2011 Julieta Ulanovsky (Montserrat Project Authors)
    License: SIL Open Font License 1.1 (https://scripts.sil.org/OFL)
-   Usage: Fujifilm wide geometric sans edge markings (fuji_wide, including U+2162 barred Roman numeral III).
+   Usage: Fujifilm wide geometric sans edge markings (fuji_wide; RDPIII barred Roman numeral III uses ASCII with vector serif cap bars).
 
 2. LiberationSans-Regular.ttf / LiberationSans-Bold.ttf
    Copyright (c) 2012 Red Hat, Inc. (Liberation Fonts Authors)
    License: SIL Open Font License 1.1 (https://scripts.sil.org/OFL)
    Usage: Kodak still, CineStill clean, and Ilford / Harman grotesque edge markings & frame numbers.
 
-3. SourceCodePro-Regular.otf / SourceCodePro-Medium.otf / SourceCodePro-Semibold.otf
-   Copyright (c) 2010-2022 Adobe Systems Incorporated
+3. ChakraPetch-Medium.ttf / ChakraPetch-SemiBold.ttf
+   Copyright (c) 2018 Cadson Demak (Theerawat Pojvibulsiri, Chakra Petch Project Authors)
    License: SIL Open Font License 1.1 (https://scripts.sil.org/OFL)
-   Usage: Kodak cinema Keykode optical markings, manufacturing info, and match check symbols.
+   Usage: Kodak cinema Keykode primary edge numbers (open-zero, chamfered corners) and Match Check symbols (cine_keykode). Small EASTMAN manufacturing & +32 mid-foot lines use the SSOT 5x7 solid-pixel matrix in shared/film_rebate_specs.json.

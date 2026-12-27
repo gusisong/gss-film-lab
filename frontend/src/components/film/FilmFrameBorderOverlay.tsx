@@ -11,6 +11,8 @@ interface FilmFrameBorderOverlayProps {
   stockId?: StockId | null;
   frameNumber?: string | null;
   frameSeed: string;
+  rollSeed?: string | null;
+  capturedAt?: string | null;
   isPortrait?: boolean;
 }
 
@@ -24,6 +26,8 @@ export function FilmFrameBorderOverlay({
   stockId,
   frameNumber,
   frameSeed,
+  rollSeed,
+  capturedAt,
   isPortrait = false,
 }: FilmFrameBorderOverlayProps) {
   const rawId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
@@ -125,6 +129,9 @@ export function FilmFrameBorderOverlay({
         frameNumber={frameNumber}
         fallbackIndex={1}
         seed={frameSeed}
+        stockId={stockId}
+        rollSeed={rollSeed}
+        capturedAt={capturedAt}
         xOffsetMm={0}
         glowFilterId={spec.glow_alpha > 0.01 ? glowId : undefined}
       />

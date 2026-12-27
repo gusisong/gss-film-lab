@@ -59,6 +59,7 @@ export interface StockRebateSpec {
   keykode_prefix: string | null;
   keykode_emulsion: string | null;
   keykode_base_foot: number | null;
+  keykode_min_year?: number | null;
   dust_intensity: number;
 }
 
@@ -102,6 +103,8 @@ interface RawStockEntry {
 const MATCH_CHECK_SYMBOLS = ["▽", "#", "*", "$", "[", "↑"] as const;
 
 export const REBATE_GEOMETRY: RebateGeometry = rawSpecs.geometry as RebateGeometry;
+export const KEYKODE_PIXEL_GLYPHS_5X7: Record<string, string[]> =
+  (rawSpecs.keykode_pixel_glyphs_5x7 as Record<string, string[]>) ?? {};
 
 const REBATE_TEMPLATES = rawSpecs.templates as unknown as Record<
   string,
@@ -281,10 +284,132 @@ export function generateKeykodeBars(
   return bars;
 }
 
+export function parseYearFromTimestamp(raw?: string | null): number | null {
+  if (!raw) return null;
+  const m = String(raw).match(/\b((?:19|20)\d{2})\b/);
+  return m ? Number.parseInt(m[1], 10) : null;
+}
+
+/**
+ * Deterministically derive per-roll cinema Keykode prefix, EASTMAN serial line & base foot.
+ * Exact 1:1 mirror of backend `resolve_cinema_roll_identity` in border_35mm.py.
+ */
+export function resolveCinemaRollIdentity(
+  spec: StockRebateSpec,
+  stockId?: string | null,
+  rollSeed?: string | null,
+  capturedAt?: string | null
+): { prefix: string; emulsion: string; baseFoot: number } {
+  const defaultPrefix = spec.keykode_prefix ?? "EJ  05  9548";
+  const defaultEmulsion = spec.keykode_emulsion ?? "EASTMAN  5219 456  01801 28 177 2022";
+  const defaultBaseFoot = spec.keykode_base_foot ?? 4749;
+
+  const prefTokens = defaultPrefix.trim().split(/\s+/);
+  const filmCode = prefTokens[0] || "EJ";
+  const emTokens = defaultEmulsion.trim().split(/\s+/);
+  const productCode = emTokens.length >= 2 ? emTokens[1] : "5219";
+  const lastTok = emTokens[emTokens.length - 1] ?? "";
+  const defaultYear = /^\d{4}$/.test(lastTok) ? Number.parseInt(lastTok, 10) : 2024;
+  const minYear = spec.keykode_min_year ?? (productCode === "5222" ? 1990 : 2008);
+
+  const parsedYear = parseYearFromTimestamp(capturedAt);
+  const year =
+    parsedYear !== null ? Math.max(minYear, Math.min(2099, parsedYear)) : defaultYear;
+
+  const cleanSeed = (rollSeed ?? "").trim();
+  if (!cleanSeed) {
+    if (parsedYear !== null && /^\d{4}$/.test(lastTok)) {
+      return {
+        prefix: defaultPrefix,
+        emulsion: defaultEmulsion.replace(/\d{4}$/, String(year).padStart(4, "0")),
+        baseFoot: defaultBaseFoot,
+      };
+    }
+    return { prefix: defaultPrefix, emulsion: defaultEmulsion, baseFoot: defaultBaseFoot };
+  }
+
+  const seedKey = `CINE_ROLL:${(stockId ?? "").trim() || productCode}:${cleanSeed}`;
+  const rng = mulberry32(fnv1a32(seedKey));
+  const batch2 = 1 + Math.floor(rng() * 9);
+  const roll4 = 1000 + Math.floor(rng() * 9000);
+  const baseFoot = 1200 + Math.floor(rng() * 8200);
+  const emulsion3 = 101 + Math.floor(rng() * 599);
+  const rollPart5 = 1001 + Math.floor(rng() * 8999);
+  const strip2 = 1 + Math.floor(rng() * 38);
+  const printer3 = 101 + Math.floor(rng() * 199);
+
+  const pad = (n: number, w: number) => String(n).padStart(w, "0");
+  return {
+    prefix: `${filmCode}  ${pad(batch2, 2)}  ${pad(roll4, 4)}`,
+    emulsion: `EASTMAN  ${productCode} ${pad(emulsion3, 3)}  ${pad(rollPart5, 5)} ${pad(strip2, 2)} ${pad(printer3, 3)} ${pad(year, 4)}`,
+    baseFoot,
+  };
+}
+
+/**
+ * Build a single merged SVG `<path d="..." />` string for solid-pixel 5x7 Keykode text.
+ * Identical geometry to backend `_draw_solid_pixel_text` in border_35mm.py.
+ */
+export function buildSolidPixelPathD(
+  text: string,
+  xMm: number,
+  yCenterMm: number,
+  heightMm: number,
+  aspectX = 0.88,
+  charGapCells = 1.25,
+  overlap = 1.06
+): string {
+  if (!text) return "";
+  const rows = 7;
+  const cellH = heightMm / rows;
+  const cellW = cellH * aspectX;
+  const y0Mm = yCenterMm - heightMm / 2;
+  const padX = cellW * (overlap - 1) * 0.5;
+  const padY = cellH * (overlap - 1) * 0.5;
+  const spaceGrid = KEYKODE_PIXEL_GLYPHS_5X7[" "] ?? ["...", "...", "...", "...", "...", "...", "..."];
+  const parts: string[] = [];
+  let cx = xMm;
+  const upper = text.toUpperCase();
+  for (let idx = 0; idx < upper.length; idx += 1) {
+    const grid = KEYKODE_PIXEL_GLYPHS_5X7[upper[idx]] ?? spaceGrid;
+    const cols = grid[0]?.length ?? 3;
+    for (let r = 0; r < grid.length; r += 1) {
+      const row = grid[r];
+      let c = 0;
+      while (c < cols) {
+        if (row[c] === "#") {
+          const c0 = c;
+          while (c < cols && row[c] === "#") c += 1;
+          const rx0 = cx + c0 * cellW - padX;
+          const rx1 = cx + c * cellW + padX;
+          const ry0 = y0Mm + r * cellH - padY;
+          const ry1 = y0Mm + (r + 1) * cellH + padY;
+          parts.push(
+            `M${rx0.toFixed(3)} ${ry0.toFixed(3)}h${(rx1 - rx0).toFixed(3)}v${(ry1 - ry0).toFixed(3)}h-${(rx1 - rx0).toFixed(3)}Z`
+          );
+        } else {
+          c += 1;
+        }
+      }
+    }
+    cx += (cols + charGapCells) * cellW;
+  }
+  return parts.join("");
+}
+
 export interface CinemaSlotLayout {
   slotIdx: number;
   footNum: number;
-  texts: Array<{ text: string; x: number; sizeMm: number; weight: number }>;
+  prefix: string;
+  emulsion: string;
+  texts: Array<{
+    text: string;
+    x: number;
+    sizeMm: number;
+    weight: number;
+    trackingMm: number;
+    renderMode: "font" | "pixel_5x7";
+  }>;
   dots: Array<{ cx: number; r: number }>;
   bars: Array<{ x: number; w: number }>;
   hyphens: number[];
@@ -297,11 +422,17 @@ export interface CinemaSlotLayout {
  */
 export function buildCinemaSlotLayout(
   spec: StockRebateSpec,
-  frameNum: number
+  frameNum: number,
+  stockId?: string | null,
+  rollSeed?: string | null,
+  capturedAt?: string | null
 ): CinemaSlotLayout {
-  const prefix = spec.keykode_prefix ?? "EJ  05  9548";
-  const emulsion = spec.keykode_emulsion ?? "EASTMAN  5219 456  01801 28 177 2022";
-  const baseFoot = spec.keykode_base_foot ?? 4749;
+  const { prefix, emulsion, baseFoot } = resolveCinemaRollIdentity(
+    spec,
+    stockId,
+    rollSeed,
+    capturedAt
+  );
   const idx = Math.max(0, frameNum - 1);
   const slotIdx = idx % 8;
   const footNum = baseFoot + Math.floor(idx / 8);
@@ -331,10 +462,10 @@ export function buildCinemaSlotLayout(
   };
 
   if (slotIdx === 0 || slotIdx === 1) {
-    clipBars(generateKeykodeBars(emulsion, `${prefix} ${footNum}`, 21.0, 50.5));
+    clipBars(generateKeykodeBars(emulsion, `${prefix} ${footNum}`, 17.6, 52.0));
   }
   if (slotIdx === 4 || slotIdx === 5) {
-    clipBars(generateKeykodeBars(emulsion, `${prefix} ${footNum}+32`, 172.6, 50.5));
+    clipBars(generateKeykodeBars(emulsion, `${prefix} ${footNum}+32`, 165.8, 52.0));
   }
 
   const symAt = (salt: number) =>
@@ -344,10 +475,12 @@ export function buildCinemaSlotLayout(
     texts.push({
       text: `${prefix}  ${footNum}`,
       x: 1.2,
-      sizeMm: spec.num_size_mm || 1.24,
-      weight: spec.num_weight || 500,
+      sizeMm: spec.num_size_mm || 1.36,
+      weight: spec.num_weight || 600,
+      trackingMm: 0.08,
+      renderMode: "font",
     });
-    dots.push({ cx: 19.6, r: 0.23 });
+    dots.push({ cx: 16.0, r: 0.24 });
   } else if (slotIdx === 1) {
     hyphens.push(36.0);
   } else if (slotIdx === 2) {
@@ -357,17 +490,21 @@ export function buildCinemaSlotLayout(
     texts.push({
       text: emulsion,
       x: 2.5,
-      sizeMm: spec.half_size_mm || 0.74,
-      weight: 400,
+      sizeMm: spec.half_size_mm || 0.76,
+      weight: 500,
+      trackingMm: 0,
+      renderMode: "pixel_5x7",
     });
   } else if (slotIdx === 4) {
     texts.push({
       text: `${compactPrefix} ${footNum}+32`,
       x: 1.2,
-      sizeMm: spec.half_size_mm || 0.74,
-      weight: 400,
+      sizeMm: spec.half_size_mm || 0.76,
+      weight: 500,
+      trackingMm: 0,
+      renderMode: "pixel_5x7",
     });
-    dots.push({ cx: 19.2, r: 0.19 });
+    dots.push({ cx: 12.2, r: 0.19 });
   } else if (slotIdx === 5) {
     hyphens.push(36.0);
   } else if (slotIdx === 6) {
@@ -378,7 +515,7 @@ export function buildCinemaSlotLayout(
     symbols.push({ symbol: symAt(3), x: 27.5 });
   }
 
-  return { slotIdx, footNum, texts, dots, bars, hyphens, symbols };
+  return { slotIdx, footNum, prefix, emulsion, texts, dots, bars, hyphens, symbols };
 }
 
 function isInsideHole(xMm: number, yMm: number): boolean {

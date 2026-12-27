@@ -19,7 +19,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 _MATCH_CHECK_SYMBOLS = ("▽", "#", "*", "$", "[", "↑")
 
@@ -40,10 +40,10 @@ _FONT_FILE_MAP: dict[tuple[str, int], str] = {
     ("cinestill_clean", 500): "LiberationSans-Regular.ttf",
     ("cinestill_clean", 600): "LiberationSans-Bold.ttf",
     ("cinestill_clean", 700): "LiberationSans-Bold.ttf",
-    ("cine_keykode", 400): "SourceCodePro-Regular.otf",
-    ("cine_keykode", 500): "SourceCodePro-Medium.otf",
-    ("cine_keykode", 600): "SourceCodePro-Semibold.otf",
-    ("cine_keykode", 700): "SourceCodePro-Semibold.otf",
+    ("cine_keykode", 400): "ChakraPetch-Medium.ttf",
+    ("cine_keykode", 500): "ChakraPetch-Medium.ttf",
+    ("cine_keykode", 600): "ChakraPetch-SemiBold.ttf",
+    ("cine_keykode", 700): "ChakraPetch-SemiBold.ttf",
 }
 
 
@@ -112,11 +112,9 @@ def _select_font_file(font_style: str, weight: int) -> str:
         if font_style == "fuji_wide" and weight < 600
         else "Montserrat-SemiBold.otf"
         if font_style == "fuji_wide"
-        else "SourceCodePro-Regular.otf"
-        if font_style == "cine_keykode" and weight < 500
-        else "SourceCodePro-Medium.otf"
+        else "ChakraPetch-Medium.ttf"
         if font_style == "cine_keykode" and weight < 600
-        else "SourceCodePro-Semibold.otf"
+        else "ChakraPetch-SemiBold.ttf"
         if font_style == "cine_keykode"
         else "LiberationSans-Regular.ttf"
         if weight < 600
@@ -163,11 +161,79 @@ def resolve_top_text(spec: dict[str, Any], frame_num: int) -> str:
     return base_text
 
 
-def format_keykode(spec: dict[str, Any], frame_num: int) -> tuple[str, str]:
+def parse_year_from_timestamp(raw: str | None) -> int | None:
+    """Extract first valid 4-digit year (19xx/20xx) from EXIF/ISO timestamp string."""
+    if not raw:
+        return None
+    m = re.search(r"\b((?:19|20)\d{2})\b", str(raw))
+    return int(m.group(1)) if m else None
+
+
+def resolve_cinema_roll_identity(
+    spec: dict[str, Any],
+    stock_id: str | None = None,
+    *,
+    roll_seed: str | None = None,
+    captured_at: str | None = None,
+) -> tuple[str, str, int]:
+    """Deterministically derive per-roll cinema Keykode prefix, EASTMAN serial line & base foot.
+
+    - Same `(stock_id, roll_seed)` yields identical identity across all 36 frames of a roll.
+    - Different `roll_seed` values yield distinct batch/roll/emulsion/part/strip/printer IDs.
+    - Manufacturing year follows the real shooting year from `captured_at` (clamped >= min_year).
+    - Without `roll_seed`, falls back to the SSOT anchor defaults (still honoring `captured_at`).
+    """
+    default_prefix = str(spec.get("keykode_prefix") or "EJ  05  9548")
+    default_emulsion = str(spec.get("keykode_emulsion") or "EASTMAN  5219 456  01801 28 177 2022")
+    default_base_foot = int(spec.get("keykode_base_foot") or 4749)
+
+    pref_tokens = default_prefix.split()
+    film_code = pref_tokens[0] if pref_tokens else "EJ"
+    em_tokens = default_emulsion.split()
+    product_code = em_tokens[1] if len(em_tokens) >= 2 else "5219"
+    default_year = int(em_tokens[-1]) if em_tokens and em_tokens[-1].isdigit() else 2024
+    min_year = int(spec.get("keykode_min_year") or (1990 if product_code == "5222" else 2008))
+
+    parsed_year = parse_year_from_timestamp(captured_at)
+    year = max(min_year, min(2099, parsed_year)) if parsed_year is not None else default_year
+
+    clean_seed = (roll_seed or "").strip()
+    if not clean_seed:
+        if parsed_year is not None and em_tokens and em_tokens[-1].isdigit():
+            emulsion_out = re.sub(r"\d{4}$", f"{year:04d}", default_emulsion)
+            return default_prefix, emulsion_out, default_base_foot
+        return default_prefix, default_emulsion, default_base_foot
+
+    seed_key = f"CINE_ROLL:{(stock_id or '').strip() or product_code}:{clean_seed}"
+    rng = _mulberry32(_fnv1a_32(seed_key))
+    batch_2 = 1 + int(rng() * 9)
+    roll_4 = 1000 + int(rng() * 9000)
+    base_foot = 1200 + int(rng() * 8200)
+    emulsion_3 = 101 + int(rng() * 599)
+    roll_part_5 = 1001 + int(rng() * 8999)
+    strip_2 = 1 + int(rng() * 38)
+    printer_3 = 101 + int(rng() * 199)
+
+    prefix = f"{film_code}  {batch_2:02d}  {roll_4:04d}"
+    emulsion = (
+        f"EASTMAN  {product_code} {emulsion_3:03d}  "
+        f"{roll_part_5:05d} {strip_2:02d} {printer_3:03d} {year:04d}"
+    )
+    return prefix, emulsion, base_foot
+
+
+def format_keykode(
+    spec: dict[str, Any],
+    frame_num: int,
+    *,
+    stock_id: str | None = None,
+    roll_seed: str | None = None,
+    captured_at: str | None = None,
+) -> tuple[str, str]:
     """Return (footage_line, emulsion_line) aligned to Kodak 64-perf (8-frame = 1 ft) rhythm."""
-    prefix = str(spec.get("keykode_prefix") or "EJ  05  9548")
-    emulsion = str(spec.get("keykode_emulsion") or "EASTMAN  5219 456  01801 28 177 2022")
-    base_foot = int(spec.get("keykode_base_foot") or 4749)
+    prefix, emulsion, base_foot = resolve_cinema_roll_identity(
+        spec, stock_id=stock_id, roll_seed=roll_seed, captured_at=captured_at
+    )
     idx = max(0, frame_num - 1)
     foot_num = base_foot + (idx // 8)
     perf_offset = (idx % 8) * 8
@@ -244,11 +310,18 @@ def generate_keykode_bars(
     return bars
 
 
-def build_cinema_slot_layout(spec: dict[str, Any], frame_num: int) -> dict[str, Any]:
+def build_cinema_slot_layout(
+    spec: dict[str, Any],
+    frame_num: int,
+    *,
+    stock_id: str | None = None,
+    roll_seed: str | None = None,
+    captured_at: str | None = None,
+) -> dict[str, Any]:
     """Slice Kodak 64-perf (8 still frames = 304.0mm = 1 ft) Keykode timeline for a frame."""
-    prefix = str(spec.get("keykode_prefix") or "EJ  05  9548")
-    emulsion = str(spec.get("keykode_emulsion") or "EASTMAN  5219 456  01801 28 177 2022")
-    base_foot = int(spec.get("keykode_base_foot") or 4749)
+    prefix, emulsion, base_foot = resolve_cinema_roll_identity(
+        spec, stock_id=stock_id, roll_seed=roll_seed, captured_at=captured_at
+    )
     idx = max(0, frame_num - 1)
     slot_idx = idx % 8
     foot_num = base_foot + (idx // 8)
@@ -277,13 +350,13 @@ def build_cinema_slot_layout(spec: dict[str, Any], frame_num: int) -> dict[str, 
                     }
                 )
 
-    # Full-foot Keykode + zero-frame dot + USS-128 spanning slots 0..1 (global 21.0..71.5mm)
+    # Full-foot Keykode + zero-frame dot + USS-128 spanning slots 0..1 (global 17.6..69.6mm)
     if slot_idx in (0, 1):
-        full_bars = generate_keykode_bars(emulsion, f"{prefix} {foot_num}", 21.0, 50.5)
+        full_bars = generate_keykode_bars(emulsion, f"{prefix} {foot_num}", 17.6, 52.0)
         _clip_bars(full_bars)
-    # Mid-foot (+32 perfs) Keykode + dot + USS-128 spanning slots 4..5 (global 172.6..223.1mm)
+    # Mid-foot (+32 perfs) Keykode + dot + USS-128 spanning slots 4..5 (global 165.8..217.8mm)
     if slot_idx in (4, 5):
-        mid_bars = generate_keykode_bars(emulsion, f"{prefix} {foot_num}+32", 172.6, 50.5)
+        mid_bars = generate_keykode_bars(emulsion, f"{prefix} {foot_num}+32", 165.8, 52.0)
         _clip_bars(mid_bars)
 
     def _sym_at(salt: int) -> str:
@@ -294,11 +367,13 @@ def build_cinema_slot_layout(spec: dict[str, Any], frame_num: int) -> dict[str, 
             {
                 "text": f"{prefix}  {foot_num}",
                 "x": 1.2,
-                "size_mm": float(spec.get("num_size_mm") or 1.24),
-                "weight": int(spec.get("num_weight") or 500),
+                "size_mm": float(spec.get("num_size_mm") or 1.36),
+                "weight": int(spec.get("num_weight") or 600),
+                "tracking_mm": 0.08,
+                "render_mode": "font",
             }
         )
-        dots.append({"cx": 19.6, "r": 0.23})
+        dots.append({"cx": 16.0, "r": 0.24})
     elif slot_idx == 1:
         hyphens.append(36.0)
     elif slot_idx == 2:
@@ -309,8 +384,10 @@ def build_cinema_slot_layout(spec: dict[str, Any], frame_num: int) -> dict[str, 
             {
                 "text": emulsion,
                 "x": 2.5,
-                "size_mm": float(spec.get("half_size_mm") or 0.74),
-                "weight": 400,
+                "size_mm": float(spec.get("half_size_mm") or 0.76),
+                "weight": 500,
+                "tracking_mm": 0.0,
+                "render_mode": "pixel_5x7",
             }
         )
     elif slot_idx == 4:
@@ -318,11 +395,13 @@ def build_cinema_slot_layout(spec: dict[str, Any], frame_num: int) -> dict[str, 
             {
                 "text": f"{compact_prefix} {foot_num}+32",
                 "x": 1.2,
-                "size_mm": float(spec.get("half_size_mm") or 0.74),
-                "weight": 400,
+                "size_mm": float(spec.get("half_size_mm") or 0.76),
+                "weight": 500,
+                "tracking_mm": 0.0,
+                "render_mode": "pixel_5x7",
             }
         )
-        dots.append({"cx": 19.2, "r": 0.19})
+        dots.append({"cx": 12.2, "r": 0.19})
     elif slot_idx == 5:
         hyphens.append(36.0)
     elif slot_idx == 6:
@@ -335,6 +414,8 @@ def build_cinema_slot_layout(spec: dict[str, Any], frame_num: int) -> dict[str, 
     return {
         "slot_idx": slot_idx,
         "foot_num": foot_num,
+        "prefix": prefix,
+        "emulsion": emulsion,
         "texts": texts,
         "dots": dots,
         "bars": bars,
@@ -391,7 +472,7 @@ def generate_micro_dust(
 
 
 def _bh_polygon_points(
-    x: float, y: float, w: float, h: float, sagitta: float = 0.28, arc_steps: int = 16
+    x: float, y: float, w: float, h: float, sagitta: float = 0.352, arc_steps: int = 22
 ) -> list[tuple[float, float]]:
     """Build exact SMPTE 93 BH perforation polygon for a horizontal 35mm strip."""
     cx = x + w / 2.0
@@ -423,11 +504,11 @@ def _build_perforation_stamp(
     geom: dict[str, Any],
     is_unexposed: bool,
 ) -> tuple[Image.Image, int, int]:
-    """Render a 2x-supersampled softly beveled D50 backlit perforation stamp (RGBA)."""
+    """Render a 2x-supersampled D50 backlit perforation stamp with authentic outward light scatter."""
     spec = geom["bh"] if perf_type == "bh" else geom["ks"]
     w_mm = float(spec["width_mm"])
     h_mm = float(spec["height_mm"])
-    pad_mm = 0.36
+    pad_mm = 0.68
     ss = 2
     sw = max(8, round((w_mm + pad_mm * 2) * ppm * ss))
     sh = max(8, round((h_mm + pad_mm * 2) * ppm * ss))
@@ -444,7 +525,7 @@ def _build_perforation_stamp(
         if perf_type == "bh":
             sag = float(spec["arc_sagitta_mm"]) * ppm * ss
             sag = max(1.0, min(sag, ih * 0.22))
-            pts = _bh_polygon_points(ix, iy, iw, ih, sagitta=sag, arc_steps=18)
+            pts = _bh_polygon_points(ix, iy, iw, ih, sagitta=sag, arc_steps=22)
             draw.polygon(pts, fill=fill)
         else:
             rad = max(1.0, float(spec["radius_mm"]) * ppm * ss - inset * 0.5)
@@ -452,43 +533,57 @@ def _build_perforation_stamp(
 
     stamp = Image.new("RGBA", (sw, sh), (0, 0, 0, 0))
 
-    # 1. Soft film-thickness outer bevel shadow (lighter than v1 to eliminate heavy dark ring)
-    bevel_mask = Image.new("L", (sw, sh), 0)
-    _draw_shape(ImageDraw.Draw(bevel_mask), inset=-0.045 * ppm * ss, fill=95)
-    bevel_mask = bevel_mask.filter(ImageFilter.GaussianBlur(radius=max(1.0, 0.10 * ppm * ss)))
-    bevel_layer = Image.new("RGBA", (sw, sh), (4, 3, 2, 0))
-    bevel_layer.putalpha(bevel_mask)
-    stamp = Image.alpha_composite(stamp, bevel_layer)
+    if is_unexposed:
+        # Unexposed dark slot: subtle matte bevel shadow, no backlit scatter
+        bevel_mask = Image.new("L", (sw, sh), 0)
+        _draw_shape(ImageDraw.Draw(bevel_mask), inset=-0.04 * ppm * ss, fill=80)
+        bevel_mask = bevel_mask.filter(ImageFilter.GaussianBlur(radius=max(1.0, 0.10 * ppm * ss)))
+        bevel_layer = Image.new("RGBA", (sw, sh), (4, 3, 2, 0))
+        bevel_layer.putalpha(bevel_mask)
+        stamp = Image.alpha_composite(stamp, bevel_layer)
+    else:
+        # 1. Wide soft D50 outward light-scatter halo blooming onto dark celluloid edge
+        wide_mask = Image.new("L", (sw, sh), 0)
+        _draw_shape(ImageDraw.Draw(wide_mask), inset=-0.04 * ppm * ss, fill=72)
+        wide_mask = wide_mask.filter(ImageFilter.GaussianBlur(radius=max(1.5, 0.25 * ppm * ss)))
+        wide_layer = Image.new(
+            "RGBA", (sw, sh), (hole_rgb[0], hole_rgb[1], max(0, hole_rgb[2] - 8), 0)
+        )
+        wide_layer.putalpha(wide_mask)
+        stamp = Image.alpha_composite(stamp, wide_layer)
 
-    # 2. Inner hole cutout mask
+        # 2. Tight bright lip light-leak scatter right at the punched celluloid rim
+        tight_mask = Image.new("L", (sw, sh), 0)
+        _draw_shape(ImageDraw.Draw(tight_mask), inset=-0.02 * ppm * ss, fill=128)
+        tight_mask = tight_mask.filter(ImageFilter.GaussianBlur(radius=max(1.0, 0.09 * ppm * ss)))
+        tight_layer = Image.new(
+            "RGBA",
+            (sw, sh),
+            (min(255, hole_rgb[0] + 8), min(255, hole_rgb[1] + 8), min(255, hole_rgb[2] + 6), 0),
+        )
+        tight_layer.putalpha(tight_mask)
+        stamp = Image.alpha_composite(stamp, tight_layer)
+
+    # 3. Inner hole cutout mask with micro-softened optical edge
     inner_mask = Image.new("L", (sw, sh), 0)
     _draw_shape(ImageDraw.Draw(inner_mask), inset=0.0, fill=255)
+    edge_soft = inner_mask.filter(ImageFilter.GaussianBlur(radius=max(0.4, 0.016 * ppm * ss)))
 
-    # 3. Gentle inner rim falloff (0.82/0.18 mix for clean D50 appearance)
+    # 4. Gentle translucent inner rim blend (0.90/0.10)
     rim_rgb = (
-        max(0, min(255, int(hole_rgb[0] * 0.82 + base_rgb[0] * 0.18))),
-        max(0, min(255, int(hole_rgb[1] * 0.82 + base_rgb[1] * 0.18))),
-        max(0, min(255, int(hole_rgb[2] * 0.82 + base_rgb[2] * 0.18))),
+        max(0, min(255, int(hole_rgb[0] * 0.90 + base_rgb[0] * 0.10))),
+        max(0, min(255, int(hole_rgb[1] * 0.90 + base_rgb[1] * 0.10))),
+        max(0, min(255, int(hole_rgb[2] * 0.90 + base_rgb[2] * 0.10))),
     )
     core_mask = Image.new("L", (sw, sh), 0)
-    inset_px = max(1.0, 0.07 * ppm * ss)
+    inset_px = max(1.0, 0.06 * ppm * ss)
     _draw_shape(ImageDraw.Draw(core_mask), inset=inset_px, fill=255)
-    core_mask = core_mask.filter(ImageFilter.GaussianBlur(radius=max(1.0, 0.055 * ppm * ss)))
+    core_mask = core_mask.filter(ImageFilter.GaussianBlur(radius=max(1.0, 0.05 * ppm * ss)))
 
     hole_fill = Image.new("RGBA", (sw, sh), (*rim_rgb, 255))
     bright_layer = Image.new("RGBA", (sw, sh), (*hole_rgb, 255))
     hole_fill = Image.composite(bright_layer, hole_fill, core_mask)
-
-    if not is_unexposed:
-        edge_hi = Image.new("L", (sw, sh), 0)
-        _draw_shape(ImageDraw.Draw(edge_hi), inset=-0.015 * ppm * ss, fill=40)
-        edge_hi = ImageChops.subtract(edge_hi, inner_mask)
-        edge_hi = edge_hi.filter(ImageFilter.GaussianBlur(radius=max(0.5, 0.03 * ppm * ss)))
-        hi_layer = Image.new("RGBA", (sw, sh), (244, 238, 224, 0))
-        hi_layer.putalpha(edge_hi)
-        stamp = Image.alpha_composite(stamp, hi_layer)
-
-    hole_fill.putalpha(inner_mask)
+    hole_fill.putalpha(edge_soft)
     stamp = Image.alpha_composite(stamp, hole_fill)
 
     out_w = max(4, round(sw / ss))
@@ -768,6 +863,52 @@ def _composite_top_band(
     return _apply_optical_latent_glow(band, float(spec.get("glow_alpha", 0.24)), ppm)
 
 
+def _draw_solid_pixel_text(
+    draw: ImageDraw.ImageDraw,
+    glyphs: dict[str, list[str]],
+    text: str,
+    x_mm: float,
+    y_center_mm: float,
+    height_mm: float,
+    ppm: float,
+    color: tuple[int, int, int, int],
+    *,
+    aspect_x: float = 0.88,
+    char_gap_cells: float = 1.25,
+    overlap: float = 1.06,
+) -> float:
+    """Draw solid-pixel LED-array text (5x7) by merging contiguous horizontal runs."""
+    if not text or not glyphs:
+        return x_mm
+    rows = 7
+    cell_h = height_mm / rows
+    cell_w = cell_h * aspect_x
+    y0_mm = y_center_mm - height_mm / 2.0
+    pad_x = cell_w * (overlap - 1.0) * 0.5
+    pad_y = cell_h * (overlap - 1.0) * 0.5
+    cx = x_mm
+    space_grid = glyphs.get(" ", ["..."] * rows)
+    for ch in text.upper():
+        grid = glyphs.get(ch, space_grid)
+        cols = len(grid[0]) if grid else 3
+        for r, row in enumerate(grid):
+            c = 0
+            while c < cols:
+                if row[c] == "#":
+                    c0 = c
+                    while c < cols and row[c] == "#":
+                        c += 1
+                    rx0 = (cx + c0 * cell_w - pad_x) * ppm
+                    rx1 = (cx + c * cell_w + pad_x) * ppm
+                    ry0 = (y0_mm + r * cell_h - pad_y) * ppm
+                    ry1 = (y0_mm + (r + 1) * cell_h + pad_y) * ppm
+                    draw.rectangle([rx0, ry0, rx1, ry1], fill=color)
+                else:
+                    c += 1
+        cx += (cols + char_gap_cells) * cell_w
+    return cx
+
+
 def _composite_bottom_band(
     spec: dict[str, Any],
     plain_num: str,
@@ -776,6 +917,10 @@ def _composite_bottom_band(
     canvas_w: int,
     band_h: int,
     ppm: float,
+    *,
+    stock_id: str | None = None,
+    roll_seed: str | None = None,
+    captured_at: str | None = None,
 ) -> Image.Image:
     band = Image.new("RGBA", (canvas_w, band_h), (0, 0, 0, 0))
     frame_style = str(spec.get("frame_number_style") or "none")
@@ -791,21 +936,41 @@ def _composite_bottom_band(
     y_center_px = y_center_mm * ppm
 
     if barcode_type == "keykode":
-        layout = build_cinema_slot_layout(spec, frame_num)
+        layout = build_cinema_slot_layout(
+            spec,
+            frame_num,
+            stock_id=stock_id,
+            roll_seed=roll_seed,
+            captured_at=captured_at,
+        )
+        pixel_glyphs: dict[str, list[str]] = load_rebate_specs().get("keykode_pixel_glyphs_5x7", {})
         for item in layout["texts"]:
-            ff = _select_font_file("cine_keykode", int(item["weight"]))
-            fsize = max(8, round(float(item["size_mm"]) * ppm))
-            _draw_scaled_text(
-                band,
-                str(item["text"]),
-                x_px=float(item["x"]) * ppm,
-                y_center_px=y_center_px,
-                font_file=ff,
-                size_px=fsize,
-                scale_x=1.0,
-                color=color,
-                tracking_px=0.02 * ppm,
-            )
+            if item.get("render_mode") == "pixel_5x7":
+                _draw_solid_pixel_text(
+                    draw,
+                    pixel_glyphs,
+                    str(item["text"]),
+                    x_mm=float(item["x"]),
+                    y_center_mm=y_center_mm,
+                    height_mm=float(item["size_mm"]),
+                    ppm=ppm,
+                    color=color,
+                )
+            else:
+                ff = _select_font_file("cine_keykode", int(item["weight"]))
+                fsize = max(8, round(float(item["size_mm"]) * ppm))
+                tracking_mm = float(item.get("tracking_mm", 0.08))
+                _draw_scaled_text(
+                    band,
+                    str(item["text"]),
+                    x_px=float(item["x"]) * ppm,
+                    y_center_px=y_center_px,
+                    font_file=ff,
+                    size_px=fsize,
+                    scale_x=1.0,
+                    color=color,
+                    tracking_px=tracking_mm * ppm,
+                )
         for dot in layout["dots"]:
             cx = float(dot["cx"]) * ppm
             r = max(1.2, float(dot["r"]) * ppm)
@@ -824,8 +989,8 @@ def _composite_bottom_band(
                 [hx0, y_center_px - hy_h / 2.0, hx0 + hy_w, y_center_px + hy_h / 2.0],
                 fill=color,
             )
-        sym_font = _select_font_file("cine_keykode", 400)
-        sym_size = max(8, round(1.06 * ppm))
+        sym_font = _select_font_file("cine_keykode", 500)
+        sym_size = max(8, round(1.08 * ppm))
         for sym in layout["symbols"]:
             _draw_scaled_text(
                 band,
@@ -965,6 +1130,8 @@ def composite_35mm_strip(
     stock_id: str | None = None,
     frame_number: str | None = None,
     frame_seed: str | None = None,
+    roll_seed: str | None = None,
+    captured_at: str | None = None,
 ) -> Image.Image:
     """Composite an upright RGB photo into an authentic ISO 1007 / SMPTE 93 35mm film strip."""
     specs = load_rebate_specs()
@@ -1035,7 +1202,16 @@ def composite_35mm_strip(
         canvas.paste(top_band.convert("RGB"), (0, 0), mask=top_band.getchannel("A"))
 
     bot_band = _composite_bottom_band(
-        stock_spec, plain_num, half_num, frame_num, canvas_w, band_h, ppm
+        stock_spec,
+        plain_num,
+        half_num,
+        frame_num,
+        canvas_w,
+        band_h,
+        ppm,
+        stock_id=stock_id,
+        roll_seed=roll_seed,
+        captured_at=captured_at,
     )
     if bot_band.getbbox() is not None:
         bot_y = canvas_h - band_h

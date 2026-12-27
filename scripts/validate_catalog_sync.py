@@ -177,14 +177,36 @@ def main() -> int:
                 f"{len(rebate_stocks)} stocks validated (KS/BH/prefixes/DX/tiers)"
             )
 
+    # Validate exact SMPTE 93 BH-1866 arc sagitta & open-zero 5x7 solid-pixel glyph map (ADR-047 v2.1)
+    bh_sagitta = float(rebate_specs.get("geometry", {}).get("bh", {}).get("arc_sagitta_mm", 0.0))
+    if not (0.34 <= bh_sagitta <= 0.37):
+        _fail(errors, f"geometry.bh.arc_sagitta_mm must be ~0.352 (SMPTE 93 BH-1866), got {bh_sagitta}")
+    else:
+        _ok(f"geometry.bh.arc_sagitta_mm={bh_sagitta:.3f}mm (SMPTE 93 BH-1866)")
+
+    pixel_glyphs = rebate_specs.get("keykode_pixel_glyphs_5x7", {})
+    required_glyph_chars = set("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ+ ")
+    missing_glyphs = sorted(required_glyph_chars - set(pixel_glyphs.keys()))
+    zero_grid = pixel_glyphs.get("0", [])
+    zero_interior_open = (
+        len(zero_grid) == 7
+        and all(row[1:4] == "..." for row in zero_grid[1:6])
+    )
+    if missing_glyphs or not zero_interior_open:
+        _fail(
+            errors,
+            f"keykode_pixel_glyphs_5x7 invalid: missing={missing_glyphs}, open_zero={zero_interior_open}",
+        )
+    else:
+        _ok(f"keykode_pixel_glyphs_5x7: {len(pixel_glyphs)} glyphs verified (clean open '0')")
+
     required_fonts = (
         "Montserrat-Medium.otf",
         "Montserrat-SemiBold.otf",
         "LiberationSans-Regular.ttf",
         "LiberationSans-Bold.ttf",
-        "SourceCodePro-Regular.otf",
-        "SourceCodePro-Medium.otf",
-        "SourceCodePro-Semibold.otf",
+        "ChakraPetch-Medium.ttf",
+        "ChakraPetch-SemiBold.ttf",
     )
     missing_fonts = [
         f"{label}/{fname}"
@@ -192,10 +214,18 @@ def main() -> int:
         for fname in required_fonts
         if not (fdir / fname).is_file()
     ]
-    if missing_fonts:
-        _fail(errors, f"Missing bundled rebate fonts: {missing_fonts}")
+    stale_fonts = [
+        f"{label}/{p.name}"
+        for label, fdir in (("shared", shared_fonts_dir), ("frontend", public_fonts_dir))
+        for p in sorted(fdir.glob("SourceCodePro*"))
+    ]
+    if missing_fonts or stale_fonts:
+        _fail(
+            errors,
+            f"Rebate font check failed: missing={missing_fonts}, stale={stale_fonts}",
+        )
     else:
-        _ok(f"rebate fonts: {len(required_fonts)} fonts synced in shared/ & frontend/public/")
+        _ok(f"rebate fonts: {len(required_fonts)} fonts synced in shared/ & frontend/public/ (zero SourceCodePro)")
 
     # 8. demoRenderer.ts coverage
 
