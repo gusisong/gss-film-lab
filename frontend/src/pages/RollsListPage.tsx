@@ -205,10 +205,17 @@ export function RollsListPage({
     const rect = anchorEl.getBoundingClientRect();
     const vw = window.innerWidth;
     const vh = window.innerHeight;
-    const barW = 224;
-    const left = clampNumber(rect.left + rect.width / 2 - barW / 2, 12, Math.max(12, vw - barW - 12));
+    const estW = 280;
+    const left = clampNumber(rect.left + rect.width / 2 - estW / 2, 12, Math.max(12, vw - estW - 12));
     const preferTop = rect.top > 130 ? rect.top - 52 : Math.min(vh - 64, rect.bottom + 8);
-    setQuickMenu({ roll, left, top: preferTop });
+    setQuickMenu({
+      roll,
+      left,
+      top: preferTop,
+      anchorX: rect.left + rect.width / 2,
+      anchorTop: rect.top,
+      anchorBottom: rect.bottom,
+    });
   }, []);
 
   const handleQuickRenameSubmit = async (e: FormEvent) => {

@@ -97,6 +97,15 @@ function isAbortError(err: unknown): boolean {
   );
 }
 
+function createTimeoutSignal(ms: number): { signal: AbortSignal; cleanup: () => void } {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), ms);
+  return {
+    signal: controller.signal,
+    cleanup: () => window.clearTimeout(timer),
+  };
+}
+
 export function App() {
   const [homeView, setHomeView] = useState<HomeViewMode>("shelf");
   const [shadowboxDisplayMode, setShadowboxDisplayMode] =
@@ -133,6 +142,9 @@ export function App() {
   const [outboxItems, setOutboxItems] = useState<OutboxRecord[]>([]);
   const [syncDockOpen, setSyncDockOpen] = useState(false);
   const autoSyncTimerRef = useRef<number | null>(null);
+  const syncInFlightRef = useRef<boolean>(false);
+  const outboxItemsRef = useRef<OutboxRecord[]>([]);
+  outboxItemsRef.current = outboxItems;
   const autoPackAttemptedRef = useRef<Set<string>>(new Set());
   const coreGateCheckedRef = useRef<boolean>(false);
   const pendingDeepLinkRef = useRef<ParsedDeepLink | null>(null);
@@ -464,6 +476,8 @@ export function App() {
 
   const handleBatchSync = useCallback(
     async (include24mp: boolean, rollId?: string) => {
+      if (syncInFlightRef.current) return;
+      syncInFlightRef.current = true;
       if (rollId) setPackingRollId(rollId);
       try {
         await executeBatchSync(filmLabApi, {
@@ -484,6 +498,7 @@ export function App() {
           await refreshGlobals();
         }
       } finally {
+        syncInFlightRef.current = false;
         if (rollId) setPackingRollId(null);
         setPackingProgress(null);
       }
@@ -499,17 +514,37 @@ export function App() {
       }
       autoSyncTimerRef.current = window.setTimeout(() => {
         autoSyncTimerRef.current = null;
+        if (syncInFlightRef.current) return;
+        syncInFlightRef.current = true;
         void executeBatchSync(filmLabApi, { include24mp: false, rollId })
           .then(async () => {
             await refreshOfflineState();
           })
           .catch(() => {
             // Keep changes safely inside IndexedDB outbox if network drops.
+          })
+          .finally(() => {
+            syncInFlightRef.current = false;
           });
       }, 1500);
     },
     [isOnline, refreshOfflineState]
   );
+
+  // Automatic $0 outbox sync after reconnecting from Airplane Mode (never triggers paid 24MP jobs).
+  useEffect(() => {
+    if (!isOnline || !authenticated || loading || filmLabApi.isDemoMode) return;
+    const hasFreePending = outboxItems.some((item) => item.kind !== "queue_24mp");
+    if (!hasFreePending || syncInFlightRef.current) return;
+    const timer = window.setTimeout(() => {
+      if (!syncInFlightRef.current && navigator.onLine) {
+        void handleBatchSync(false).catch(() => {
+          // Retain outbox items cleanly for retry.
+        });
+      }
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [authenticated, handleBatchSync, isOnline, loading, outboxItems]);
 
   useEffect(() => {
     return () => {
@@ -668,11 +703,18 @@ export function App() {
     refreshGlobals,
   ]);
 
-  // Immediate refresh when returning from iOS screen lock / background
+  // Immediate refresh & reconnect $0 sync when returning from iOS screen lock / background
   useEffect(() => {
     if (!authenticated) return;
     const onVisibilityChange = () => {
       if (document.visibilityState === "visible") {
+        if (navigator.onLine) {
+          setIsOnline(true);
+          const hasFreePending = outboxItemsRef.current.some((item) => item.kind !== "queue_24mp");
+          if (!filmLabApi.isDemoMode && hasFreePending && !syncInFlightRef.current) {
+            void handleBatchSync(false).catch(() => {});
+          }
+        }
         if (activeRollId) {
           void refreshActiveRoll(activeRollId);
         } else {
@@ -682,7 +724,7 @@ export function App() {
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
     return () => document.removeEventListener("visibilitychange", onVisibilityChange);
-  }, [authenticated, activeRollId, refreshActiveRoll, refreshGlobals]);
+  }, [authenticated, activeRollId, handleBatchSync, refreshActiveRoll, refreshGlobals]);
 
   const handleVerifyPin = useCallback(
     async (pin: string): Promise<boolean> => {
@@ -700,29 +742,45 @@ export function App() {
     [refreshGlobals]
   );
 
-  const handleOpenRoll = useCallback(async (rollId: string) => {
-    navigationEpochRef.current += 1;
-    const epoch = navigationEpochRef.current;
-    pollAbortRef.current?.abort();
-    pollAbortRef.current = null;
-    activeRollIdRef.current = rollId;
-    try {
-      const detail = await filmLabApi.getRoll(rollId);
-      void putSnapshot(`roll:${rollId}`, detail);
-      if (navigationEpochRef.current === epoch && activeRollIdRef.current === rollId) {
-        setActiveRoll(detail);
-      }
-    } catch (err) {
+  const handleOpenRoll = useCallback(
+    async (rollId: string) => {
+      navigationEpochRef.current += 1;
+      const epoch = navigationEpochRef.current;
+      pollAbortRef.current?.abort();
+      pollAbortRef.current = null;
+      activeRollIdRef.current = rollId;
+
+      // Instant SWR open: show cached snapshot immediately so canister taps feel instantaneous.
       const cachedDetail = await getSnapshot<RollDetail>(`roll:${rollId}`);
-      if (cachedDetail) {
-        if (navigationEpochRef.current === epoch && activeRollIdRef.current === rollId) {
-          setActiveRoll(cachedDetail);
-        }
+      if (
+        cachedDetail &&
+        navigationEpochRef.current === epoch &&
+        activeRollIdRef.current === rollId
+      ) {
+        setActiveRoll(cachedDetail);
+      }
+
+      const hasPendingForRoll = outboxItemsRef.current.some((item) => item.rollId === rollId);
+      if (cachedDetail && (!isOnline || hasPendingForRoll)) {
         return;
       }
-      throw err;
-    }
-  }, []);
+
+      const { signal, cleanup } = createTimeoutSignal(cachedDetail ? 8000 : 10000);
+      try {
+        const detail = await filmLabApi.getRoll(rollId, signal);
+        void putSnapshot(`roll:${rollId}`, detail);
+        if (navigationEpochRef.current === epoch && activeRollIdRef.current === rollId) {
+          setActiveRoll(detail);
+        }
+      } catch (err) {
+        if (cachedDetail) return;
+        throw err;
+      } finally {
+        cleanup();
+      }
+    },
+    [isOnline]
+  );
 
   const applyDeepLink = useCallback(
     async (link: ParsedDeepLink) => {

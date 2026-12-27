@@ -145,8 +145,19 @@ export function getBasePackUrls(): string[] {
     "/icons/canister-180.png?v=2",
     "/icons/canister-192.png?v=2",
     "/icons/canister-512.png?v=2",
+    "/fonts/kinghwa/result.css",
     ...REBATE_FONT_URLS,
   ]);
+  if (typeof document !== "undefined") {
+    document
+      .querySelectorAll<HTMLScriptElement | HTMLLinkElement>(
+        'script[src^="/assets/"], link[rel="stylesheet"][href^="/assets/"]'
+      )
+      .forEach((el) => {
+        const raw = el instanceof HTMLScriptElement ? el.getAttribute("src") : el.getAttribute("href");
+        if (raw && raw.startsWith("/assets/")) urls.add(raw);
+      });
+  }
   const workerPath = getWorkerPathname();
   if (workerPath && !workerPath.endsWith(".ts")) {
     urls.add(workerPath);

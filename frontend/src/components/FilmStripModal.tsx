@@ -131,6 +131,8 @@ export function FilmStripModal({
   const previewSeqRef = useRef(0);
   const livePreviewUrlRef = useRef<string | null>(null);
   const pendingCommitRef = useRef<{ frame: FrameRecord; params: DarkroomParams } | null>(null);
+  const onCommitLocalParamsRef = useRef(onCommitLocalParams);
+  onCommitLocalParamsRef.current = onCommitLocalParams;
 
   const setComparingAB = useCallback((next: boolean) => {
     if (isComparingABRef.current === next) return;
@@ -166,13 +168,13 @@ export function FilmStripModal({
     const pending = pendingCommitRef.current;
     pendingCommitRef.current = null;
     if (!pending) return;
-    void onCommitLocalParams(pending.frame, pending.params).catch((err) => {
+    void onCommitLocalParamsRef.current(pending.frame, pending.params).catch((err) => {
       setLoupeNotice({
         kind: "warn",
         text: err instanceof Error ? err.message : "LOCAL RENDER FAILED",
       });
     });
-  }, [onCommitLocalParams]);
+  }, []);
 
   const activeSlot =
     activeStripSlots[Math.min(activeOffset, Math.max(0, activeStripSlots.length - 1))] ?? null;

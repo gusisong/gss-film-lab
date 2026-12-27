@@ -129,12 +129,26 @@ async function handleCacheFirst(request, cacheName, maxEntries) {
   return res;
 }
 
+async function fetchWithTimeout(request, options, timeoutMs) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(request, { ...(options || {}), signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function handleNetworkFirst(request, cacheName) {
   const cache = await caches.open(cacheName);
   try {
-    const res = await fetch(request, { cache: "no-cache" });
+    const res = await fetchWithTimeout(request, { cache: "no-cache" }, 3000);
     if (isCacheableResponse(res)) {
       await cache.put(request, res.clone()).catch(() => {});
+    }
+    if (res.status >= 500) {
+      const cached = await cache.match(request);
+      if (cached) return cached;
     }
     return res;
   } catch {
@@ -147,9 +161,17 @@ async function handleNetworkFirst(request, cacheName) {
 async function handleNavigate(request) {
   const cache = await caches.open(STATIC_CACHE);
   try {
-    const res = await fetch(request);
-    if (isCacheableResponse(res)) {
-      await cache.put("/index.html", res.clone()).catch(() => {});
+    const res = await fetchWithTimeout(request, undefined, 2500);
+    if (res.ok && isCacheableResponse(res)) {
+      await Promise.all([
+        cache.put("/index.html", res.clone()).catch(() => {}),
+        cache.put("/", res.clone()).catch(() => {}),
+      ]);
+      return res;
+    }
+    if (res.status >= 500) {
+      const fallback = (await cache.match("/index.html")) || (await cache.match("/"));
+      if (fallback) return fallback;
     }
     return res;
   } catch {

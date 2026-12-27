@@ -569,6 +569,34 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
     await page.keyboard.press("Escape");
     await expect(statusDialog).toBeHidden();
 
+    // Long-press the 3rd (right-column) canister and assert quick bar stays clamped inside 390px viewport
+    const thirdCard = page.locator(".canister-card").nth(2);
+    const thirdBox = await thirdCard.boundingBox();
+    expect(thirdBox).not.toBeNull();
+    await thirdCard.evaluate((el, coords) => {
+      const touch = new Touch({
+        identifier: 1,
+        target: el,
+        clientX: coords.x,
+        clientY: coords.y,
+        pageX: coords.x,
+        pageY: coords.y,
+      });
+      el.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, cancelable: true, touches: [touch], targetTouches: [touch], changedTouches: [touch] }));
+    }, { x: thirdBox!.x + thirdBox!.width / 2, y: thirdBox!.y + thirdBox!.height / 2 });
+    const quickBar = page.locator(".canister-quick-bar");
+    await expect(quickBar).toBeVisible({ timeout: 3000 });
+    await page.waitForTimeout(80);
+    const qbBox = await quickBar.boundingBox();
+    expect(qbBox).not.toBeNull();
+    expect(qbBox!.x).toBeGreaterThanOrEqual(10);
+    expect(qbBox!.x + qbBox!.width).toBeLessThanOrEqual(380);
+    await thirdCard.evaluate((el) => {
+      el.dispatchEvent(new TouchEvent("touchend", { bubbles: true, cancelable: true, touches: [], targetTouches: [], changedTouches: [] }));
+    });
+    await page.locator(".canister-quick-backdrop").click({ position: { x: 10, y: 10 } });
+    await expect(quickBar).toBeHidden();
+
     // Enter Kyoto roll: header center • 36/36 and right-side glyph button must not overlap
     await openFirstDevelopedRoll(page, { pack: false });
     const headerCollision = await page.evaluate(() => {

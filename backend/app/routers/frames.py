@@ -236,19 +236,21 @@ def print_single_frame(
 
 
 @router.get("/{frame_id}/linear-proxy")
-async def get_linear_proxy(
+def get_linear_proxy(
     frame_id: str,
     v: str | None = Query(default=None),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> Response:
     frame = _get_frame_or_404(db, frame_id)
-    if not frame.linear_proxy_relpath:
+    rel = frame.linear_proxy_relpath
+    db.close()
+    if not rel:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Linear proxy not ready.",
         )
-    path = settings.data_root / frame.linear_proxy_relpath
+    path = settings.data_root / rel
     if not path.is_file():
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -262,7 +264,7 @@ async def get_linear_proxy(
 
 
 @router.get("/{frame_id}/latent")
-async def get_latent_jpeg(
+def get_latent_jpeg(
     frame_id: str,
     size: Literal["full", "thumb"] = Query(default="full"),
     v: str | None = Query(default=None),
@@ -275,16 +277,19 @@ async def get_latent_jpeg(
         if size == "thumb" and frame.latent_thumb_relpath
         else frame.latent_relpath
     )
+    fallback_rel = frame.latent_relpath
+    frame_status = frame.status
+    db.close()
     if not rel:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Latent image not ready.")
     path = settings.data_root / rel
-    if not path.exists() and frame.latent_relpath:
-        path = settings.data_root / frame.latent_relpath
+    if not path.exists() and fallback_rel:
+        path = settings.data_root / fallback_rel
     if not path.exists():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Latent file missing.")
     cache_control = (
         "private, no-store"
-        if frame.status in ("uploading", "contact_queued")
+        if frame_status in ("uploading", "contact_queued")
         else _cache_control_for_version(v)
     )
     return FileResponse(
@@ -295,7 +300,7 @@ async def get_latent_jpeg(
 
 
 @router.get("/{frame_id}/contact")
-async def get_contact_jpeg(
+def get_contact_jpeg(
     frame_id: str,
     size: Literal["full", "thumb"] = Query(default="full"),
     v: str | None = Query(default=None),
@@ -308,16 +313,19 @@ async def get_contact_jpeg(
         if size == "thumb" and frame.contact_thumb_relpath
         else frame.contact_relpath
     )
+    fallback_rel = frame.contact_relpath
+    frame_status = frame.status
+    db.close()
     if not rel:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Contact sheet not ready.")
     path = settings.data_root / rel
-    if not path.exists() and frame.contact_relpath:
-        path = settings.data_root / frame.contact_relpath
+    if not path.exists() and fallback_rel:
+        path = settings.data_root / fallback_rel
     if not path.exists():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Contact file missing.")
     cache_control = (
         "private, no-store"
-        if frame.status in ("uploading", "contact_queued")
+        if frame_status in ("uploading", "contact_queued")
         else _cache_control_for_version(v)
     )
     return FileResponse(
@@ -328,7 +336,7 @@ async def get_contact_jpeg(
 
 
 @router.get("/{frame_id}/contact-baseline")
-async def get_contact_baseline_jpeg(
+def get_contact_baseline_jpeg(
     frame_id: str,
     v: str | None = Query(default=None),
     db: Session = Depends(get_db),
@@ -336,12 +344,14 @@ async def get_contact_baseline_jpeg(
 ) -> Response:
     """Serve the persisted unadjusted baseline contact JPEG for A/B comparison."""
     frame = _get_frame_or_404(db, frame_id)
-    if not frame.baseline_contact_relpath:
+    rel = frame.baseline_contact_relpath
+    db.close()
+    if not rel:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Baseline contact image not available.",
         )
-    path = settings.data_root / frame.baseline_contact_relpath
+    path = settings.data_root / rel
     if not path.is_file():
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -357,25 +367,44 @@ async def get_contact_baseline_jpeg(
 @router.get("/{frame_id}/print")
 async def get_print_jpeg(
     frame_id: str,
+    request: Request,
     border: BorderMode = Query(default="none"),
     v: str | None = Query(default=None),
-    db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> Response:
-    frame = _get_frame_or_404(db, frame_id)
-    if not frame.print_relpath:
+    def _load_print_meta() -> tuple[str | None, str | None, str | None, str, str, str]:
+        with request.app.state.session_factory() as db:
+            frame = _get_frame_or_404(db, frame_id)
+            return (
+                frame.print_relpath,
+                frame.print_35mm_relpath,
+                frame.params_json,
+                frame.frame_number,
+                frame.id,
+                frame.status,
+            )
+
+    (
+        print_relpath,
+        print_35mm_relpath,
+        params_json,
+        frame_number,
+        fid,
+        frame_status,
+    ) = await asyncio.to_thread(_load_print_meta)
+    if not print_relpath:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="24MP print not ready.")
-    master_path = settings.data_root / frame.print_relpath
+    master_path = settings.data_root / print_relpath
     if not master_path.exists():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Print file missing.")
 
     bordered_path: Path | None = (
-        settings.data_root / frame.print_35mm_relpath if frame.print_35mm_relpath else None
+        settings.data_root / print_35mm_relpath if print_35mm_relpath else None
     )
     stock_id: str | None = None
-    if border == "35mm" and frame.params_json:
+    if border == "35mm" and params_json:
         try:
-            stock_id = str(json.loads(frame.params_json).get("stock") or "") or None
+            stock_id = str(json.loads(params_json).get("stock") or "") or None
         except Exception:
             stock_id = None
     serving_path, border_status = await asyncio.to_thread(
@@ -384,8 +413,8 @@ async def get_print_jpeg(
         bordered_path,
         border,
         stock_id=stock_id,
-        frame_number=frame.frame_number,
-        frame_seed=frame.id,
+        frame_number=frame_number,
+        frame_seed=fid,
     )
     if border == "paper" and serving_path != master_path:
         suffix = "_paper"
@@ -396,7 +425,7 @@ async def get_print_jpeg(
     download_name = f"{master_path.stem}{suffix}.jpg"
     cache_control = (
         "private, no-store"
-        if frame.status in ("uploading", "print_queued")
+        if frame_status in ("uploading", "print_queued")
         else _cache_control_for_version(v)
     )
     return FileResponse(
@@ -489,7 +518,7 @@ async def render_frame_test_strip(
 
 
 @router.get("/{frame_id}/test-strip/{variant_key}")
-async def get_frame_test_strip_image(
+def get_frame_test_strip_image(
     frame_id: str,
     variant_key: str,
     db: Session = Depends(get_db),
@@ -503,10 +532,13 @@ async def get_frame_test_strip_image(
         )
     frame = _get_frame_or_404(db, frame_id)
     roll = db.get(Roll, frame.roll_id)
-    if roll is None:
+    fid = frame.id
+    roll_slug = roll.slug if roll is not None else None
+    db.close()
+    if roll_slug is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Roll not found.")
 
-    strip_dir = (settings.rolls_dir / roll.slug / "test_strips" / frame.id).resolve()
+    strip_dir = (settings.rolls_dir / roll_slug / "test_strips" / fid).resolve()
     target = (strip_dir / f"{variant_key}.jpg").resolve()
     if not target.is_relative_to(strip_dir) or not target.is_file():
         raise HTTPException(
@@ -570,7 +602,7 @@ def get_latest_frame_ev_bracket_job(
 
 
 @router.get("/{frame_id}/ev-bracket/{variant_key}")
-async def get_frame_ev_bracket_image(
+def get_frame_ev_bracket_image(
     frame_id: str,
     variant_key: str,
     db: Session = Depends(get_db),
@@ -584,10 +616,13 @@ async def get_frame_ev_bracket_image(
         )
     frame = _get_frame_or_404(db, frame_id)
     roll = db.get(Roll, frame.roll_id)
-    if roll is None:
+    fid = frame.id
+    roll_slug = roll.slug if roll is not None else None
+    db.close()
+    if roll_slug is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Roll not found.")
 
-    brackets_dir = (settings.rolls_dir / roll.slug / "brackets" / frame.id).resolve()
+    brackets_dir = (settings.rolls_dir / roll_slug / "brackets" / fid).resolve()
     target = (brackets_dir / f"{variant_key}.jpg").resolve()
     if not target.is_relative_to(brackets_dir) or not target.is_file():
         raise HTTPException(

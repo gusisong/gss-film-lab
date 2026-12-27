@@ -1,4 +1,4 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useLayoutEffect, useRef, useState } from "react";
 import { ExposureRating, ProcessMode, RollSummary, StockId } from "../../types/api";
 import { blurActiveElement } from "../../utils/dom";
 import { playMechanicalSound } from "../../utils/mechanicalAudio";
@@ -17,6 +17,9 @@ export interface QuickMenuState {
   roll: RollSummary;
   left: number;
   top: number;
+  anchorX?: number;
+  anchorTop?: number;
+  anchorBottom?: number;
 }
 
 interface CanisterQuickActionsProps {
@@ -79,16 +82,45 @@ export function CanisterQuickActions({
 }: CanisterQuickActionsProps) {
   const [confirmClearRoll, setConfirmClearRoll] = useState<RollSummary | null>(null);
   const [clearBusy, setClearBusy] = useState(false);
+  const barRef = useRef<HTMLDivElement | null>(null);
+  const [menuPos, setMenuPos] = useState<{ left: number; top: number } | null>(null);
+
+  useLayoutEffect(() => {
+    if (!quickMenu) {
+      setMenuPos(null);
+      return;
+    }
+    const el = barRef.current;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const margin = 12;
+    const realW = el ? el.offsetWidth : 240;
+    const realH = el ? el.offsetHeight : 40;
+    const anchorX = quickMenu.anchorX ?? quickMenu.left + realW / 2;
+    const anchorTop = quickMenu.anchorTop ?? quickMenu.top + realH + 10;
+    const anchorBottom = quickMenu.anchorBottom ?? anchorTop + 120;
+    const clampedLeft = Math.max(margin, Math.min(vw - realW - margin, Math.round(anchorX - realW / 2)));
+    const clampedTop =
+      anchorTop > realH + 68
+        ? Math.round(anchorTop - realH - 10)
+        : Math.max(margin, Math.min(vh - realH - 24, Math.round(anchorBottom + 8)));
+    setMenuPos({ left: clampedLeft, top: clampedTop });
+  }, [quickMenu]);
 
   return (
     <>
       {quickMenu && (
         <div className="canister-quick-backdrop" onClick={onCloseMenu}>
           <div
+            ref={barRef}
             className="canister-quick-bar mono"
             role="menu"
             aria-label={quickMenu.roll.title}
-            style={{ left: `${quickMenu.left}px`, top: `${quickMenu.top}px` }}
+            style={{
+              left: `${menuPos?.left ?? quickMenu.left}px`,
+              top: `${menuPos?.top ?? quickMenu.top}px`,
+              visibility: menuPos ? "visible" : "hidden",
+            }}
             onClick={(e) => e.stopPropagation()}
           >
             <button

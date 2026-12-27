@@ -353,3 +353,33 @@ def test_offline_sync_batch_roll_recipe_and_proofs_zero_modal(tmp_path: Path) ->
             assert (settings.data_root / f2.contact_relpath).read_bytes() == jpg2
             assert (settings.data_root / f2.contact_thumb_relpath).is_file()
             assert json.loads(f2.params_json)["exposure_ev"] == 0.3
+
+
+def test_concurrent_media_fetches_no_queuepool_deadlock(tmp_path: Path) -> None:
+    """25 concurrent media & roll requests must all return 200 without QueuePool timeout."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    with _seed_roll_with_frame(tmp_path) as (settings, client, _roll_id, frame_id):
+        manifest_file = settings.frontend_dist_dir / "engine" / "engine-manifest.json"
+        manifest_file.write_text('{"negs_commit":"test"}', encoding="utf-8")
+        manifest_resp = client.get("/engine/engine-manifest.json")
+        assert manifest_resp.status_code == 200
+        assert manifest_resp.headers["cache-control"] == "no-cache"
+
+        urls = [
+            f"/api/v1/frames/{frame_id}/contact?size=thumb&v=1"
+            if i % 3 == 0
+            else f"/api/v1/frames/{frame_id}/latent?v=1"
+            if i % 3 == 1
+            else "/api/v1/rolls"
+            for i in range(25)
+        ]
+
+        def _fetch(url: str) -> int:
+            return client.get(url).status_code
+
+        with ThreadPoolExecutor(max_workers=25) as ex:
+            codes = list(ex.map(_fetch, urls))
+
+        assert codes == [200] * 25
+

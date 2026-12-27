@@ -456,8 +456,10 @@
 .canister-quick-bar {
   position: fixed;
   width: max-content;
-  min-width: 212px;
-  height: 40px;
+  max-width: calc(100vw - 24px);
+  min-width: 196px;
+  min-height: 40px;
+  height: auto;
   padding: 4px 5px;
   border-radius: var(--radius-md);
   background: linear-gradient(180deg, #27231e 0%, #181613 100%);
@@ -466,9 +468,10 @@
     inset 0 1px 0 rgba(234, 227, 210, 0.12),
     0 12px 28px rgba(0, 0, 0, 0.84);
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 4px;
+  justify-content: center;
+  gap: 3px;
   animation: drawerSlideUp 160ms var(--ease-mechanical) both;
 }
 
@@ -477,14 +480,14 @@
   flex-shrink: 0;
   white-space: nowrap;
   height: 30px;
-  padding: 0 11px;
+  padding: 0 9px;
   border-radius: var(--radius-sm);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  font-size: 12px;
-  letter-spacing: 0.1em;
+  gap: 4px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
   color: var(--text-primary);
   transition: background var(--duration-fast) var(--ease-detent);
 }
