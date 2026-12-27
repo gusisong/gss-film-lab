@@ -21,8 +21,6 @@ import { RollDangerModals } from "./RollDangerModals";
 interface RollWorkspaceDrawersProps {
   roll: RollDetail;
   isDemoMode: boolean;
-  isOnline: boolean;
-  isPackedLocal: boolean;
   isUnexposed: boolean;
   busyLabel: string | null;
   maxFrameIndex: number;
@@ -103,8 +101,6 @@ interface RollWorkspaceDrawersProps {
 export function RollWorkspaceDrawers({
   roll,
   isDemoMode,
-  isOnline,
-  isPackedLocal,
   isUnexposed,
   busyLabel,
   maxFrameIndex,
@@ -199,8 +195,6 @@ export function RollWorkspaceDrawers({
           strips={populatedStrips}
           stripIndex={stripIndex}
           isDemoMode={isDemoMode}
-          isOnline={isOnline}
-          isPackedLocal={isPackedLocal}
           isUnexposed={isUnexposed}
           rawPurged={roll.raw_purged}
           initialFrameId={stripFocusFrameId}

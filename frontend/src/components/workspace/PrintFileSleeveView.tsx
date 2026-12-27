@@ -1,10 +1,9 @@
-import { RefObject } from "react";
+import { RefObject, useEffect, useState } from "react";
 import { ChinaRedSlash } from "../ChinaRedSlash";
 import { StripSlot } from "../FilmStripModal";
 import { HoldToEnlargeButton } from "../HoldToEnlargeButton";
 import { buildBhPerfPath, getFilmRebateSpec } from "../film/filmRebateSpec";
-import { IconDevTank, IconPackDownload, IconPlus, IconPrinterNote } from "../icons/EtchedIcons";
-import { PackProgress } from "../../offline/offlineManager";
+import { IconDevTank, IconPlus, IconPrinterNote } from "../icons/EtchedIcons";
 import { RollDetail, StockMeta, isFrameAdjusted } from "../../types/api";
 import { blurActiveElement } from "../../utils/dom";
 import { preloadImage } from "../../utils/imagePreload";
@@ -37,12 +36,6 @@ interface PrintFileSleeveViewProps {
   onOpenDevStockDrawer: () => void;
   onDevPlusN: () => void;
   onPrintRoll: () => void;
-  isPackedLocal?: boolean;
-  isPacking?: boolean;
-  packingProgress?: PackProgress | null;
-  isOnline?: boolean;
-  isDemoMode?: boolean;
-  onDownloadPack?: () => void;
 }
 
 /**
@@ -69,16 +62,15 @@ export function PrintFileSleeveView({
   onOpenDevStockDrawer,
   onDevPlusN,
   onPrintRoll,
-  isPackedLocal = true,
-  isPacking = false,
-  packingProgress = null,
-  isOnline = true,
-  isDemoMode = false,
-  onDownloadPack,
 }: PrintFileSleeveViewProps) {
-  const needsPack = !isDemoMode && !roll.raw_purged && roll.total_frames > 0 && !isPackedLocal;
+  const [failedStageByFrameId, setFailedStageByFrameId] = useState<Record<string, number>>({});
+  const frameGenKey = roll.frames.map((f) => `${f.id}:${f.render_generation}`).join(",");
+
+  useEffect(() => {
+    setFailedStageByFrameId({});
+  }, [roll.id, frameGenKey]);
+
   const showDock =
-    needsPack ||
     (roll.total_frames > 0 && (!roll.raw_purged || hasAiRecommendation)) ||
     (!roll.raw_purged &&
       (roll.latent_count > 0 || (!isUnexposed && selectedPendingPrintCount > 0)));
@@ -282,7 +274,8 @@ export function PrintFileSleeveView({
                             />
                           );
                         }
-                        const contactSrc = frame.contact_thumb_url ?? frame.contact_url ?? "";
+                        const contactThumb = frame.contact_thumb_url ?? "";
+                        const contactFull = frame.contact_url ?? "";
                         const latentSrc = frame.latent_thumb_url ?? frame.latent_url ?? "";
                         const isQueued =
                           frame.status === "uploading" ||
@@ -292,9 +285,15 @@ export function PrintFileSleeveView({
                           frame.status === "uploading" ||
                           frame.status === "latent_ready" ||
                           frame.status === "contact_queued";
-                        const thumbSrc = isReDeveloping
-                          ? latentSrc || contactSrc
-                          : contactSrc || latentSrc;
+                        const candidates = isReDeveloping
+                          ? [latentSrc, contactThumb, contactFull]
+                          : [contactThumb, contactFull, latentSrc];
+                        const uniqueCandidates: string[] = [];
+                        for (const u of candidates) {
+                          if (u && !uniqueCandidates.includes(u)) uniqueCandidates.push(u);
+                        }
+                        const failStage = failedStageByFrameId[frame.id] ?? 0;
+                        const thumbSrc = uniqueCandidates[failStage] ?? "";
                         const isCulled = !frame.selected_for_print;
                         const isPrintReady = frame.status === "print_ready" && !frame.print_dirty;
                         const isDirty = frame.print_dirty || frame.status === "print_dirty";
@@ -345,14 +344,15 @@ export function PrintFileSleeveView({
                               }
                             }}
                           >
-                            {latentSrc && contactSrc && !isReDeveloping && (
+                            {isEmerging && latentSrc && thumbSrc && thumbSrc !== latentSrc && !isReDeveloping && (
                               <img
                                 src={latentSrc}
                                 alt=""
                                 className={`sleeve-thumb-img sleeve-latent-underlay ${
                                   isPortrait ? "is-portrait-ccw" : ""
                                 }`}
-                                loading="lazy"
+                                loading="eager"
+                                decoding="async"
                                 draggable={false}
                               />
                             )}
@@ -363,8 +363,16 @@ export function PrintFileSleeveView({
                                 className={`sleeve-thumb-img ${isPortrait ? "is-portrait-ccw" : ""} ${
                                   isReDeveloping ? "is-latent-preview" : ""
                                 } ${isEmerging ? "is-emerging" : ""}`}
-                                loading="lazy"
+                                loading="eager"
+                                decoding="async"
                                 draggable={false}
+                                onError={() => {
+                                  setFailedStageByFrameId((prev) => {
+                                    const current = prev[frame.id] ?? 0;
+                                    if (current + 1 >= uniqueCandidates.length) return prev;
+                                    return { ...prev, [frame.id]: current + 1 };
+                                  });
+                                }}
                               />
                             )}
                             {isCulled && <ChinaRedSlash />}
@@ -436,30 +444,7 @@ export function PrintFileSleeveView({
       {/* Explicit Bottom Action Dock (Never auto-renders paid 24MP) */}
       {showDock && (
         <div className="ws-bottom-dock">
-          {needsPack && onDownloadPack && (
-            <button
-              type="button"
-              className="btn btn-primary mono ws-download-pack-btn"
-              data-testid="printfile-download-pack-btn"
-              disabled={isPacking || !isOnline}
-              onClick={() => {
-                playMechanicalSound("switch");
-                blurActiveElement();
-                onDownloadPack();
-              }}
-            >
-              <IconPackDownload size={16} />
-              <span>
-                {isPacking && packingProgress && packingProgress.total > 0
-                  ? `${packingProgress.phase === "preparing" ? "PREP" : "DL"} ${packingProgress.done}/${packingProgress.total}`
-                  : isOnline
-                    ? "DOWNLOAD PACK"
-                    : "OFFLINE · PACK MISSING"}
-              </span>
-            </button>
-          )}
-
-          {!needsPack && roll.total_frames > 0 && (!roll.raw_purged || hasAiRecommendation) && (
+          {roll.total_frames > 0 && (!roll.raw_purged || hasAiRecommendation) && (
             <button
               type="button"
               className="btn btn-primary printer-note-trigger-btn mono"
@@ -482,7 +467,7 @@ export function PrintFileSleeveView({
             </button>
           )}
 
-          {!needsPack && !roll.raw_purged && isUnexposed && roll.latent_count > 0 && (
+          {!roll.raw_purged && isUnexposed && roll.latent_count > 0 && (
             <button
               type="button"
               className="btn btn-primary dock-dev-btn mono"
@@ -498,7 +483,7 @@ export function PrintFileSleeveView({
             </button>
           )}
 
-          {!needsPack && !roll.raw_purged && !isUnexposed && roll.latent_count > 0 && (
+          {!roll.raw_purged && !isUnexposed && roll.latent_count > 0 && (
             <button
               type="button"
               className="btn btn-primary mono"
@@ -510,7 +495,7 @@ export function PrintFileSleeveView({
             </button>
           )}
 
-          {!needsPack && !roll.raw_purged && !isUnexposed && selectedPendingPrintCount > 0 && (
+          {!roll.raw_purged && !isUnexposed && selectedPendingPrintCount > 0 && (
             <HoldToEnlargeButton
               count={selectedPendingPrintCount}
               disabled={!!busyLabel}

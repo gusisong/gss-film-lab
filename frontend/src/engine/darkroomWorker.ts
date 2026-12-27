@@ -87,14 +87,6 @@ let cachedFrame: {
 } | null = null;
 
 async function fetchStaticCached(url: string): Promise<Response> {
-  if (typeof self.caches !== "undefined") {
-    try {
-      const hit = await self.caches.match(url);
-      if (hit && hit.ok) return hit;
-    } catch {
-      // Fallback to network fetch below.
-    }
-  }
   return await fetch(url, { credentials: "same-origin" });
 }
 

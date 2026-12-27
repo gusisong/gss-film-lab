@@ -1,12 +1,9 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DevelopRollOptions } from "../api/client";
 import { StripSlot } from "../components/FilmStripModal";
-import { RollDataSheet } from "../components/offline/RollDataSheet";
 import { PrintFileSleeveView } from "../components/workspace/PrintFileSleeveView";
 import { RollWorkspaceDrawers } from "../components/workspace/RollWorkspaceDrawers";
-import { RollWorkspaceHeader } from "../components/workspace/RollWorkspaceHeader";
-import { PackedRollRecord } from "../offline/offlineDb";
-import { PackProgress } from "../offline/offlineManager";
+import { RollComputeProgress, RollWorkspaceHeader } from "../components/workspace/RollWorkspaceHeader";
 import { usePinchHierarchy } from "../hooks/usePinchHierarchy";
 import { useRollBackgroundTasks } from "../hooks/useRollBackgroundTasks";
 import { useWorkspaceSwipeGestures } from "../hooks/useWorkspaceSwipeGestures";
@@ -73,15 +70,7 @@ interface RollWorkspacePageProps {
   onDeleteRollRaw: () => Promise<void>;
   onOpenPeelRoll?: () => void;
   onVaultImported: (result: VaultImportResponse) => Promise<void>;
-  packedRecord?: PackedRollRecord | null;
-  isPackedLocal?: boolean;
-  isPacking?: boolean;
-  packingProgress?: PackProgress | null;
-  isOnline?: boolean;
-  pendingSyncCount?: number;
-  onPackRoll?: () => void;
-  onUnpackRoll?: () => Promise<void>;
-  onSyncRoll?: () => Promise<void>;
+  computeProgress?: RollComputeProgress | null;
 }
 
 export function RollWorkspacePage({
@@ -108,15 +97,7 @@ export function RollWorkspacePage({
   onDeleteRollRaw,
   onOpenPeelRoll,
   onVaultImported,
-  packedRecord = null,
-  isPackedLocal = false,
-  isPacking = false,
-  packingProgress = null,
-  isOnline = true,
-  pendingSyncCount = 0,
-  onPackRoll,
-  onUnpackRoll,
-  onSyncRoll,
+  computeProgress = null,
 }: RollWorkspacePageProps) {
   const [stripIndex, setStripIndex] = useState<number | null>(null);
   const [stripFocusFrameId, setStripFocusFrameId] = useState<string | null>(null);
@@ -131,7 +112,6 @@ export function RollWorkspacePage({
     process_mode: ProcessMode;
   } | null>(null);
   const [showPrinterNote, setShowPrinterNote] = useState(false);
-  const [showRollDataSheet, setShowRollDataSheet] = useState(false);
   const [showServerVault, setShowServerVault] = useState(false);
   const [showRenameModal, setShowRenameModal] = useState(false);
   const [renameValue, setRenameValue] = useState(roll.title);
@@ -176,7 +156,6 @@ export function RollWorkspacePage({
     stripIndex !== null ||
     stockDrawerMode !== null ||
     showPrinterNote ||
-    showRollDataSheet ||
     showServerVault ||
     showRenameModal ||
     showPurgeConfirm ||
@@ -317,7 +296,6 @@ export function RollWorkspacePage({
     if (!deepLinkIntent || deepLinkIntent.rollId !== roll.id) return;
     setStockDrawerMode(null);
     setShowServerVault(false);
-    setShowRollDataSheet(false);
     setShowRenameModal(false);
     setShowPurgeConfirm(false);
     setShowDiscardConfirm(false);
@@ -397,12 +375,6 @@ export function RollWorkspacePage({
     exposure_rating: ExposureRating;
     process_mode: ProcessMode;
   }) => {
-    if (!isDemoMode && !isPackedLocal && !roll.raw_purged) {
-      setShowPrinterNote(false);
-      setShowRollDataSheet(true);
-      setNotice({ kind: "warn", text: "DOWNLOAD ROLL PACK FIRST" });
-      return;
-    }
     const shortName = getStockMeta(payload.stock).shortName.toUpperCase();
     const labelBase = isUnexposed ? "DEV" : "RE-ROLL";
     setBusyLabel(`${labelBase} · ${shortName}`);
@@ -438,13 +410,6 @@ export function RollWorkspacePage({
     process_mode: ProcessMode;
     auto_exposure: boolean;
   }) => {
-    if (!isDemoMode && !isPackedLocal && !roll.raw_purged) {
-      setStockDrawerMode(null);
-      setStockDrawerPrefill(null);
-      setShowRollDataSheet(true);
-      setNotice({ kind: "warn", text: "DOWNLOAD ROLL PACK FIRST" });
-      return;
-    }
     const mode = stockDrawerMode;
     const labelBase = mode === "dev" ? "DEV" : "RE-ROLL";
     setBusyLabel(`${labelBase} · ${getStockMeta(payload.stock).shortName.toUpperCase()}`);
@@ -477,11 +442,6 @@ export function RollWorkspacePage({
 
   const handleDevPlusN = async () => {
     if (roll.latent_count === 0 || roll.raw_purged) return;
-    if (!isDemoMode && !isPackedLocal) {
-      setShowRollDataSheet(true);
-      setNotice({ kind: "warn", text: "DOWNLOAD ROLL PACK FIRST" });
-      return;
-    }
     playMechanicalSound("switch");
     setBusyLabel(`DEV +${roll.latent_count}`);
     setNotice(null);
@@ -625,20 +585,10 @@ export function RollWorkspacePage({
           setShowRenameModal(true);
         }}
         onOpenStockDrawer={() => {
-          if (!isDemoMode && !isPackedLocal && !roll.raw_purged) {
-            setShowRollDataSheet(true);
-            setNotice({ kind: "warn", text: "DOWNLOAD ROLL PACK FIRST" });
-            return;
-          }
           setStockDrawerMode(isUnexposed ? "dev" : "reroll");
         }}
         onOpenPeelRoll={onOpenPeelRoll}
-        isPackedLocal={isPackedLocal}
-        isPacking={isPacking}
-        packingProgress={packingProgress}
-        isOnline={isOnline}
-        pendingSyncCount={pendingSyncCount}
-        onOpenRollDataSheet={() => setShowRollDataSheet(true)}
+        computeProgress={computeProgress}
       />
 
       <PrintFileSleeveView
@@ -656,14 +606,6 @@ export function RollWorkspacePage({
         emergingIds={emergingIds}
         lightboxPlateRef={lightboxPlateRef}
         transitionClass="is-entering-desk"
-        isPackedLocal={isPackedLocal}
-        isPacking={isPacking}
-        packingProgress={packingProgress}
-        isOnline={isOnline}
-        isDemoMode={isDemoMode}
-        onDownloadPack={() => {
-          onPackRoll?.();
-        }}
         onOpenFileInput={() => {
           blurActiveElement();
           playMechanicalSound("detent");
@@ -682,8 +624,6 @@ export function RollWorkspacePage({
       <RollWorkspaceDrawers
         roll={roll}
         isDemoMode={isDemoMode}
-        isOnline={isOnline}
-        isPackedLocal={isPackedLocal}
         isUnexposed={isUnexposed}
         busyLabel={busyLabel}
         maxFrameIndex={maxFrameIndex}
@@ -749,25 +689,6 @@ export function RollWorkspacePage({
         onCloseServerVault={() => setShowServerVault(false)}
         notice={notice}
         onDismissNotice={() => setNotice(null)}
-      />
-      <RollDataSheet
-        open={showRollDataSheet}
-        roll={roll}
-        packedRecord={packedRecord}
-        isPacking={isPacking}
-        packingProgress={packingProgress}
-        isOnline={isOnline}
-        rollPendingSyncCount={pendingSyncCount}
-        onDownloadPack={() => {
-          onPackRoll?.();
-        }}
-        onSyncRoll={async () => {
-          await onSyncRoll?.();
-        }}
-        onClearRollData={async () => {
-          await onUnpackRoll?.();
-        }}
-        onClose={() => setShowRollDataSheet(false)}
       />
     </section>
   );

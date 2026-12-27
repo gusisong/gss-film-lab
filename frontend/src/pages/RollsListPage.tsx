@@ -43,13 +43,8 @@ interface RollsListPageProps {
     scope: "all",
     opts?: { exposure_rating?: ExposureRating; process_mode?: ProcessMode; auto_exposure?: boolean }
   ) => Promise<void>;
-  packedRollIds?: Set<string>;
-  packingRollId?: string | null;
-  packingProgress?: { done: number; total: number; label: string; phase?: string } | null;
-  pendingCountByRoll?: Record<string, number>;
-  onPackRoll?: (rollId: string) => Promise<void>;
-  onUnpackRoll?: (rollId: string) => Promise<void>;
-  onSyncRoll?: (rollId: string) => Promise<void>;
+  computeRollId?: string | null;
+  computeProgress?: { done: number; total: number; label: string; phase?: string } | null;
 }
 
 function formatYearMonthDisplay(ym: string): string {
@@ -73,13 +68,8 @@ export function RollsListPage({
   onDevelopRollById,
   onOpenPeelRoll,
   onApplyRollStockById,
-  packedRollIds,
-  packingRollId = null,
-  packingProgress = null,
-  pendingCountByRoll,
-  onPackRoll,
-  onUnpackRoll,
-  onSyncRoll,
+  computeRollId = null,
+  computeProgress = null,
 }: RollsListPageProps) {
   const [showCreate, setShowCreate] = useState(false);
   const [showJumpOverlay, setShowJumpOverlay] = useState(false);
@@ -396,20 +386,17 @@ export function RollsListPage({
                                     onLongPress={handleCardLongPress}
                                     isQuickMenuOpen={quickMenu?.roll.id === roll.id}
                                     edgeSide={edgeSide}
-                                    isPackedLocal={Boolean(packedRollIds?.has(roll.id))}
-                                    isPacking={packingRollId === roll.id}
-                                    pendingSyncCount={pendingCountByRoll?.[roll.id] ?? 0}
                                     transferProgress={
-                                      packingRollId === roll.id && packingProgress
+                                      computeRollId === roll.id && computeProgress
                                         ? {
-                                            done: packingProgress.done,
-                                            total: packingProgress.total,
+                                            done: computeProgress.done,
+                                            total: computeProgress.total,
                                             label:
-                                              packingProgress.phase === "preparing"
+                                              computeProgress.phase === "preparing"
                                                 ? "PREP"
-                                                : packingProgress.phase === "syncing"
+                                                : computeProgress.phase === "syncing"
                                                   ? "SYNC"
-                                                  : "DL",
+                                                  : "DEV",
                                           }
                                         : null
                                     }
@@ -514,12 +501,6 @@ export function RollsListPage({
         onSubmitStock={handleQuickStockSubmit}
         onCloseStock={() => setQuickStockModal(null)}
         onOpenPeelRoll={onOpenPeelRoll}
-        packedRollIds={packedRollIds}
-        packingRollId={packingRollId}
-        pendingCountByRoll={pendingCountByRoll}
-        onPackRoll={onPackRoll}
-        onUnpackRoll={onUnpackRoll}
-        onSyncRoll={onSyncRoll}
       />
 
       <RollCreateModal

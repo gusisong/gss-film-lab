@@ -2,7 +2,6 @@ import { useRef } from "react";
 import { ModalStatusResponse, StorageStatusResponse } from "../types/api";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
 import { IconShellDisplayToggle } from "./icons/EtchedIcons";
-import { OfflineBadgeMode, OfflineModeBadge } from "./offline/OfflineModeBadge";
 
 export type HomeViewMode = "shelf" | "shadowbox";
 export type ShadowboxDisplayMode = "shells" | "labels";
@@ -14,15 +13,10 @@ interface TopBarProps {
   isDemoMode: boolean;
   modalStatus: ModalStatusResponse | null;
   storageStatus: StorageStatusResponse | null;
-  offlineBadgeMode?: OfflineBadgeMode;
-  pendingSyncCount?: number;
-  isOnline?: boolean;
   transferProgress?: { done: number; total: number } | null;
   onToggleHomeView: () => void;
   onToggleShadowboxDisplayMode?: () => void;
   onOpenStatusDrawer: () => void;
-  onOpenSyncDock?: () => void;
-  onOpenOfflineSettings?: () => void;
 }
 
 export function TopBar({
@@ -32,15 +26,10 @@ export function TopBar({
   isDemoMode,
   modalStatus,
   storageStatus,
-  offlineBadgeMode = "cloud",
-  pendingSyncCount = 0,
-  isOnline = true,
   transferProgress = null,
   onToggleHomeView,
   onToggleShadowboxDisplayMode,
   onOpenStatusDrawer,
-  onOpenSyncDock,
-  onOpenOfflineSettings,
 }: TopBarProps) {
   const depthTrackTouchXRef = useRef<number | null>(null);
   const suppressTrackClickRef = useRef(false);
@@ -180,62 +169,16 @@ export function TopBar({
           )}
 
           {homeView === "shelf" && (
-            <>
-              {(!isOnline || pendingSyncCount > 0 || offlineBadgeMode === "packing") && (
-                <button
-                  type="button"
-                  className="topbar-offline-btn"
-                  data-testid="topbar-offline-badge"
-                  onClick={() => {
-                    playMechanicalSound("detent");
-                    if (pendingSyncCount > 0 && onOpenSyncDock) {
-                      onOpenSyncDock();
-                    } else if (onOpenOfflineSettings) {
-                      onOpenOfflineSettings();
-                    } else {
-                      onOpenStatusDrawer();
-                    }
-                  }}
-                  aria-label={
-                    pendingSyncCount > 0
-                      ? `${pendingSyncCount} pending changes — Open Sync Dock`
-                      : !isOnline
-                        ? "Offline mode — Open Local Settings"
-                        : "Syncing data"
-                  }
-                  title={
-                    pendingSyncCount > 0
-                      ? `SYNC ${pendingSyncCount}`
-                      : !isOnline
-                        ? "OFFLINE"
-                        : "SYNCING"
-                  }
-                >
-                  <OfflineModeBadge
-                    variant="glyph"
-                    size={15}
-                    mode={
-                      pendingSyncCount > 0
-                        ? "sync"
-                        : !isOnline
-                          ? "offline"
-                          : "packing"
-                    }
-                    count={pendingSyncCount}
-                  />
-                </button>
-              )}
-              <button
-                type="button"
-                className="topbar-lamp-btn"
-                data-testid="topbar-status-lamp"
-                onClick={onOpenStatusDrawer}
-                aria-label="Lab Settings & Status"
-                title={hasAlert ? "ALERT" : "STATUS"}
-              >
-                <span className={`lamp-dot ${ledTone}`} aria-hidden="true" />
-              </button>
-            </>
+            <button
+              type="button"
+              className="topbar-lamp-btn"
+              data-testid="topbar-status-lamp"
+              onClick={onOpenStatusDrawer}
+              aria-label="Lab Settings & Status"
+              title={hasAlert ? "ALERT" : "STATUS"}
+            >
+              <span className={`lamp-dot ${ledTone}`} aria-hidden="true" />
+            </button>
           )}
         </div>
       </div>

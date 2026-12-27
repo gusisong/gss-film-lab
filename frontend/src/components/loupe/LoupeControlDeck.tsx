@@ -21,7 +21,6 @@ interface LoupeControlDeckProps {
   canInspectActiveFrame: boolean;
   canPrintFrame: boolean;
   isSinglePrinting: boolean;
-  isPackedLocal?: boolean;
   immichLink: ImmichLinkResponse | null;
   onResetEv: () => void;
   onChangeDraftEv: (ev: number) => void;
@@ -31,9 +30,9 @@ interface LoupeControlDeckProps {
 }
 
 /**
- * Pure Local-First 4× Loupe Control Deck (ADR-050):
+ * Stateless Local-Compute 4× Loupe Control Deck (ADR-051):
  * - Historical `PROOF` and `EV BRK` buttons are retired; turning `KnurledEvWheel`
- *   triggers instant local `negs-wasm` preview and auto-commits 1200px JPEG on settle.
+ *   triggers instant local `negs-wasm` preview and streams the 1200px JPEG on settle.
  * - Full-width EV wheel leaves room for future optical filters (e.g. Black Pro-Mist).
  * - `1:1 INSPECT` is always reachable for local bordered share exports (FULL/PAPER/35MM).
  */
@@ -49,7 +48,6 @@ export function LoupeControlDeck({
   canInspectActiveFrame,
   canPrintFrame,
   isSinglePrinting,
-  isPackedLocal = true,
   immichLink,
   onResetEv,
   onChangeDraftEv,
@@ -114,9 +112,7 @@ export function LoupeControlDeck({
             )}
           </>
         ) : (
-          <span className="l2-ev-zero">
-            {isPackedLocal ? "0.0 EV" : "READ-ONLY · PACK TO ADJUST"}
-          </span>
+          <span className="l2-ev-zero">0.0 EV</span>
         )}
       </div>
 
@@ -138,7 +134,7 @@ export function LoupeControlDeck({
 
             <KnurledEvWheel
               value={draft.exposure_ev}
-              disabled={rawPurged || !isPackedLocal}
+              disabled={rawPurged}
               onChange={onChangeDraftEv}
             />
           </div>

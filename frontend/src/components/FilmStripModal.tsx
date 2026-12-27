@@ -37,7 +37,6 @@ interface FilmStripModalProps {
   stripIndex: number;
   isDemoMode?: boolean;
   isOnline?: boolean;
-  isPackedLocal?: boolean;
   isUnexposed?: boolean;
   rawPurged?: boolean;
   initialFrameId?: string | null;
@@ -66,7 +65,6 @@ export function FilmStripModal({
   stripIndex,
   isDemoMode = false,
   isOnline = true,
-  isPackedLocal = true,
   isUnexposed = false,
   rawPurged = false,
   initialFrameId = null,
@@ -461,10 +459,6 @@ export function FilmStripModal({
 
   const scheduleInstantEvRender = useCallback(
     (frame: FrameRecord, nextEv: number) => {
-      if (!isDemoMode && !isPackedLocal) {
-        setLoupeNotice({ kind: "warn", text: "DOWNLOAD ROLL PACK TO ADJUST EV" });
-        return;
-      }
       const nextParams: DarkroomParams = {
         ...frame.params,
         exposure_ev: nextEv,
@@ -540,7 +534,6 @@ export function FilmStripModal({
     [
       clearPendingEvTimers,
       isDemoMode,
-      isPackedLocal,
       onCommitLocalParams,
       onLocalEvLivePreview,
       replaceLivePreviewUrl,
@@ -805,7 +798,6 @@ export function FilmStripModal({
           canInspectActiveFrame={canInspectActiveFrame}
           canPrintFrame={Boolean(onPrintFrame)}
           isSinglePrinting={isSinglePrinting}
-          isPackedLocal={isDemoMode || isPackedLocal}
           immichLink={immichLink}
           onResetEv={() => {
             if (activeFrame && Math.abs(draft.exposure_ev) >= 0.05) {

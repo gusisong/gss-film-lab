@@ -26,20 +26,12 @@ async function openDryCabinet(page: Page) {
   await expect(page.locator(".canister-card").first()).toBeVisible();
 }
 
-async function openFirstDevelopedRoll(page: Page, options: { pack?: boolean } = {}) {
-  const { pack = true } = options;
+async function openFirstDevelopedRoll(page: Page) {
   await openDryCabinet(page);
   const kyotoCanister = page.locator(".canister-card", { hasText: /KYOTO/i }).first();
   await expect(kyotoCanister).toBeVisible();
   await kyotoCanister.click();
   await expect(page.locator('[data-testid="sleeve-frame-01A"]')).toBeVisible();
-  if (pack) {
-    const dlBtn = page.locator('[data-testid="printfile-download-pack-btn"]');
-    if (await dlBtn.isVisible().catch(() => false)) {
-      await dlBtn.click();
-      await expect(dlBtn).toBeHidden({ timeout: 6000 });
-    }
-  }
 }
 
 test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
@@ -530,37 +522,29 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
     errors.assertZeroErrors();
   });
 
-  test("ADR-050 pure local micro-signifiers, 3-tab Console, RollDataSheet & 2-step Clear", async ({
+  test("ADR-051 stateless local engine panel, zero offline badges, clamped quick bar & eager PrintFile thumbs", async ({
     page,
   }) => {
     const errors = attachErrorGuards(page);
     await openDryCabinet(page);
 
-    // TopBar stays clean (hides offline glyph) when online with 0 pending syncs
+    // Zero offline/cloud/sync badges on TopBar or Dry Cabinet canisters
     await expect(page.locator('[data-testid="topbar-offline-badge"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid^="canister-mode-"]')).toHaveCount(0);
+    await expect(page.locator(".core-pack-gate")).toHaveCount(0);
 
-    // Canister corner shows borderless icon-only glyph with zero CLOUD/LOCAL/SYNC text clutter
-    const kyotoMode = page.locator('[data-testid="canister-mode-roll-kyoto-01"]');
-    await expect(kyotoMode).toBeVisible();
-    await expect(kyotoMode).toHaveAttribute("data-offline-mode", "cloud");
-    expect((await kyotoMode.innerText()).trim()).toBe("");
-
-    // Open 3-Tab Lab Console -> switch to LOCAL tab: no base-pack switch & no per-roll list inside drawer
+    // Open 3-Tab Lab Console -> default LOCAL tab renders lean LocalEnginePanel (no cache hydrator)
     await page.locator('[data-testid="topbar-status-lamp"]').click();
     const statusDialog = page.getByRole("dialog", { name: "Modal Channel and Ledger" });
     await expect(statusDialog).toBeVisible();
-    await statusDialog.getByRole("button", { name: "LOCAL", exact: true }).click();
-    const hydrator = statusDialog.locator('[data-testid="offline-lab-hydrator"]');
-    await expect(hydrator).toBeVisible();
-    await expect(hydrator.locator('[data-testid="toggle-auto-base-pack"]')).toHaveCount(0);
-    await expect(hydrator.locator(".offline-roll-row")).toHaveCount(0);
+    const enginePanel = statusDialog.locator('[data-testid="local-engine-panel"]');
+    await expect(enginePanel).toBeVisible();
+    await expect(enginePanel).toContainText("STATELESS RAM");
+    await expect(statusDialog.locator('[data-testid="offline-lab-hydrator"]')).toHaveCount(0);
 
-    const rollToggle = hydrator.locator('[data-testid="toggle-auto-roll-packs"]');
-    await expect(rollToggle).toHaveAttribute("aria-checked", "false");
-    await rollToggle.click();
-    await expect(rollToggle).toHaveAttribute("aria-checked", "true");
-    await rollToggle.click();
-    await expect(rollToggle).toHaveAttribute("aria-checked", "false");
+    const warmBtn = enginePanel.locator('[data-testid="local-engine-warm-btn"]');
+    await warmBtn.click();
+    await expect(enginePanel).toContainText("DEMO");
 
     const drawerOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth <= window.innerWidth
@@ -569,7 +553,7 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
     await page.keyboard.press("Escape");
     await expect(statusDialog).toBeHidden();
 
-    // Long-press the 3rd (right-column) canister and assert quick bar stays clamped inside 390px viewport
+    // Long-press the 3rd (right-column) canister: quick bar clamps cleanly & omits DOWNLOAD/CLEAR/SYNC
     const thirdCard = page.locator(".canister-card").nth(2);
     const thirdBox = await thirdCard.boundingBox();
     expect(thirdBox).not.toBeNull();
@@ -586,6 +570,7 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
     }, { x: thirdBox!.x + thirdBox!.width / 2, y: thirdBox!.y + thirdBox!.height / 2 });
     const quickBar = page.locator(".canister-quick-bar");
     await expect(quickBar).toBeVisible({ timeout: 3000 });
+    await expect(quickBar).not.toContainText(/DOWNLOAD|CLEAR|SYNC/i);
     await page.waitForTimeout(80);
     const qbBox = await quickBar.boundingBox();
     expect(qbBox).not.toBeNull();
@@ -597,39 +582,29 @@ test.describe("iPhone 390x844 Darkroom Workflow Smoke Suite", () => {
     await page.locator(".canister-quick-backdrop").click({ position: { x: 10, y: 10 } });
     await expect(quickBar).toBeHidden();
 
-    // Enter Kyoto roll: header center • 36/36 and right-side glyph button must not overlap
-    await openFirstDevelopedRoll(page, { pack: false });
-    const headerCollision = await page.evaluate(() => {
-      const c = document.querySelector<HTMLElement>(".ws-topbar-center")?.getBoundingClientRect();
-      const r = document.querySelector<HTMLElement>('[data-testid="workspace-offline-badge"]')?.getBoundingClientRect();
-      if (!c || !r) return false;
-      return c.right > r.left + 1;
+    // Enter Kyoto roll: no DOWNLOAD PACK gate, no offline badge, eager single-layer thumbnails
+    await openFirstDevelopedRoll(page);
+    await expect(page.locator('[data-testid="printfile-download-pack-btn"]')).toHaveCount(0);
+    await expect(page.locator('[data-testid="workspace-offline-badge"]')).toHaveCount(0);
+
+    const thumbCheck = await page.evaluate(() => {
+      const imgs = Array.from(document.querySelectorAll<HTMLImageElement>(".sleeve-thumb-img"));
+      const lazyCount = imgs.filter((i) => i.loading === "lazy").length;
+      const underlayCount = document.querySelectorAll(".sleeve-latent-underlay").length;
+      return { total: imgs.length, lazyCount, underlayCount };
     });
-    expect(headerCollision).toBe(false);
+    expect(thumbCheck.total).toBeGreaterThan(0);
+    expect(thumbCheck.lazyCount).toBe(0);
+    expect(thumbCheck.underlayCount).toBe(0);
 
-    // Open RollDataSheet via right-side glyph button, download pack, verify metrics & 2-step Clear confirmation
-    await page.locator('[data-testid="workspace-offline-badge"]').click();
-    const dataSheet = page.locator('[data-testid="roll-data-sheet"]');
-    await expect(dataSheet).toBeVisible();
-    await expect(dataSheet.getByText("PROXIES")).toBeVisible();
-    await expect(dataSheet.getByText("LOCAL")).toBeVisible();
-    await expect(dataSheet.getByText("PENDING")).toBeVisible();
-
-    await dataSheet.locator('[data-testid="roll-data-download-btn"]').click();
-    await expect(
-      page.locator('[data-testid="workspace-offline-badge"] [data-offline-mode]')
-    ).toHaveAttribute("data-offline-mode", "local", { timeout: 6000 });
-
-    await dataSheet.locator('[data-testid="roll-data-clear-btn"]').click();
-    await expect(dataSheet.locator('[data-testid="roll-data-clear-confirm"]')).toBeVisible();
-    await dataSheet.locator('[data-testid="roll-data-clear-confirm-btn"]').click();
-    await expect(dataSheet.locator('[data-testid="roll-data-clear-confirm"]')).toBeHidden();
-    await expect(
-      page.locator('[data-testid="workspace-offline-badge"] [data-offline-mode]')
-    ).toHaveAttribute("data-offline-mode", "cloud");
-
+    // Loupe EV wheel is immediately usable without packing
+    await page.locator('[data-testid="sleeve-frame-01A"]').click();
+    const stripModal = page.locator(".strip-modal-backdrop");
+    await expect(stripModal).toBeVisible();
+    await expect(stripModal).not.toContainText(/PACK TO ADJUST/i);
     await page.keyboard.press("Escape");
-    await expect(dataSheet).toBeHidden();
+    await expect(stripModal).toBeHidden();
+
     errors.assertZeroErrors();
   });
 

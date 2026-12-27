@@ -803,6 +803,7 @@ export interface SyncFrameProofItem {
   contact_jpeg_base64?: string;
   engine_commit?: string;
   calibration_version?: string;
+  reset_baseline?: boolean;
 }
 
 export interface OfflineSyncBatchRequest {

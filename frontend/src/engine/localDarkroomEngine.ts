@@ -94,14 +94,6 @@ class LocalDarkroomEngineClient {
     } catch {
       res = null;
     }
-    if ((!res || !res.ok) && typeof window !== "undefined" && "caches" in window) {
-      try {
-        const cached = await window.caches.match("/engine/engine-manifest.json");
-        if (cached && cached.ok) res = cached;
-      } catch {
-        // Ignore cache errors.
-      }
-    }
     if (!res || !res.ok) {
       this.status.packInstalled = false;
       return null;

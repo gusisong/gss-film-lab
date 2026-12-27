@@ -383,3 +383,107 @@ def test_concurrent_media_fetches_no_queuepool_deadlock(tmp_path: Path) -> None:
 
         assert codes == [200] * 25
 
+
+def test_chunked_roll_recipe_reset_baseline(tmp_path: Path) -> None:
+    """Subsequent micro-batch chunks with reset_baseline=True must not capture stale baselines."""
+    with _seed_roll_with_frame(tmp_path, with_print=True) as (settings, client, roll_id, frame_id_1):
+        sf = client.app.state.session_factory  # type: ignore[attr-defined]
+        extra_ids: list[str] = []
+        with sf() as db:
+            roll = db.get(Roll, roll_id)
+            for idx in (2, 3, 4):
+                raw_path = settings.rolls_dir / roll.slug / "raw" / f"L100000{idx}.DNG"
+                raw_path.write_bytes(b"II\x2a\x00dummy-dng")
+                contact_path = settings.rolls_dir / roll.slug / "contact" / f"L100000{idx}.jpg"
+                contact_path.write_bytes(_make_jpeg_bytes((90, 95, 100)))
+                fr = Frame(
+                    roll_id=roll_id,
+                    frame_index=idx,
+                    frame_number=f"0{idx}A",
+                    original_filename=f"L100000{idx}.DNG",
+                    sha256=str(idx) * 64,
+                    file_size_bytes=raw_path.stat().st_size,
+                    selected_for_print=True,
+                    params_json=DarkroomParams(stock="kodak_portra_400").normalized().model_dump_json(),
+                    status="contact_ready",
+                    render_generation=2,
+                    raw_relpath=str(raw_path.relative_to(settings.data_root)),
+                    contact_relpath=str(contact_path.relative_to(settings.data_root)),
+                )
+                db.add(fr)
+                db.flush()
+                extra_ids.append(fr.id)
+            db.commit()
+
+        f2, f3, f4 = extra_ids
+        jpg = base64.b64encode(_make_jpeg_bytes((180, 120, 70), (320, 214))).decode("ascii")
+        recipe = {
+            "roll_id": roll_id,
+            "stock": "kodak_gold_200",
+            "exposure_rating": "box",
+            "process_mode": "normal",
+            "auto_exposure": False,
+        }
+        base_params = {
+            "stock": "kodak_gold_200",
+            "exposure_rating": "box",
+            "process_mode": "normal",
+            "exposure_ev": 0.0,
+            "auto_exposure": False,
+        }
+
+        # Chunk 1: roll_recipes + frames 1..2 with reset_baseline=True
+        r1 = client.post(
+            "/api/v1/sync/batch",
+            json={
+                "roll_recipes": [recipe],
+                "frame_proofs": [
+                    {"frame_id": frame_id_1, "params": base_params, "contact_jpeg_base64": jpg, "reset_baseline": True},
+                    {"frame_id": f2, "params": base_params, "contact_jpeg_base64": jpg, "reset_baseline": True},
+                ],
+            },
+        )
+        assert r1.status_code == 200
+        assert r1.json()["errors"] == []
+
+        # Chunk 2: frames 3..4 with reset_baseline=True (no roll_recipes)
+        r2 = client.post(
+            "/api/v1/sync/batch",
+            json={
+                "frame_proofs": [
+                    {"frame_id": f3, "params": base_params, "contact_jpeg_base64": jpg, "reset_baseline": True},
+                    {"frame_id": f4, "params": base_params, "contact_jpeg_base64": jpg, "reset_baseline": True},
+                ],
+            },
+        )
+        assert r2.status_code == 200
+        assert r2.json()["errors"] == []
+
+        with sf() as db:
+            for fid in (frame_id_1, f2, f3, f4):
+                fr = db.get(Frame, fid)
+                assert fr.baseline_contact_relpath is None, f"Frame {fid} unexpectedly saved stale baseline"
+
+        # Single-frame EV tweak with reset_baseline=False must still capture baseline
+        jpg_ev = base64.b64encode(_make_jpeg_bytes((220, 180, 130), (320, 214))).decode("ascii")
+        r3 = client.post(
+            "/api/v1/sync/batch",
+            json={
+                "frame_proofs": [
+                    {
+                        "frame_id": f3,
+                        "params": {**base_params, "exposure_ev": 0.7},
+                        "contact_jpeg_base64": jpg_ev,
+                        "reset_baseline": False,
+                    }
+                ],
+            },
+        )
+        assert r3.status_code == 200
+        assert r3.json()["errors"] == []
+        with sf() as db:
+            fr3 = db.get(Frame, f3)
+            assert fr3.baseline_contact_relpath is not None
+            assert (settings.data_root / fr3.baseline_contact_relpath).is_file()
+
+

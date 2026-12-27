@@ -67,7 +67,40 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryS
   }
 }
 
+function purgeLegacyOfflineStorage(): void {
+  try {
+    if (typeof indexedDB !== "undefined") {
+      indexedDB.deleteDatabase("filmlab-offline-db");
+    }
+  } catch {
+    // Ignore restricted storage contexts.
+  }
+  try {
+    for (const key of [
+      "filmlab_offline_prefs_v1",
+      "filmlab_offline_prefs_v2",
+      "filmlab_base_pack_meta_v1",
+      "filmlab_base_pack_meta_v2",
+    ]) {
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore localStorage restrictions.
+  }
+  try {
+    if (typeof navigator !== "undefined" && typeof navigator.storage?.getDirectory === "function") {
+      void navigator.storage
+        .getDirectory()
+        .then((root) => root.removeEntry("rolls", { recursive: true }))
+        .catch(() => {});
+    }
+  } catch {
+    // Ignore OPFS restrictions.
+  }
+}
+
 initIosStandaloneViewportFix();
+purgeLegacyOfflineStorage();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

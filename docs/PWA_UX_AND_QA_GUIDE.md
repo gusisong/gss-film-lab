@@ -1,7 +1,7 @@
 # GSS Personal Film Lab（`Film Lab`）前端光学规范、手势矩阵与 QA Gate
 
 > **文档定位**：本文件定义 `Film Lab` **现行生效的前端视觉体系、交互手势仲裁矩阵、120Hz 物理动效红线与工程验收门禁**（已移除 Stage 2D-1..2G 历史施工流水账与退役界面）。
-> **对应决策**：`ADR-003`、`ADR-017`–`ADR-021`、`ADR-030`、`ADR-033`、`ADR-036`、`ADR-039`–`ADR-050`。
+> **对应决策**：`ADR-003`、`ADR-017`–`ADR-021`、`ADR-030`、`ADR-033`、`ADR-036`、`ADR-039`–`ADR-051`。
 > **摄影师真机操作剧本**：请见 [`REAL_DEVICE_TEST_MANUAL.md`](./REAL_DEVICE_TEST_MANUAL.md)。
 
 ---
@@ -26,7 +26,7 @@
 ### 1.3 Leica 双层字体栈与 60s 西德图录色板
 * **字体栈（`frontend/src/tokens/tokens.css`）**：预置私有官方字体 `LeicaSans` / `LG1050` 本地 `.gitignore` 插槽，默认开箱加载开源 `D-DIN` / `DINish`（`tabular-nums`）；暗房手记与卡片采用自托管 `KingHwaOldSong` 与 `@fontsource/kalam`。
 * **核心色板**：暖硫化橡胶炭黑 `#12110F`（基底）/ `#1A1816`（面板）/ `#1C1A17`（观片台）/ `#221F1C`（浮层）、典藏象牙白 `#EAE3D2`、暖铅灰 `#B4AA9A` / `#756E63`、暖香槟黄铜 `#C2A679`、安全灯琥珀 `#D98A2B`、复古暗红 `#C93B2B`、`2.8%` 静态微颗粒层。
-* **Standalone PWA 规范**：桌面图标仅保留现行生产版平视 35mm 黑铬暗盒（`canister-{180,192,512}.png?v=2`），直角纯正方形 RGB `#0D0D0F`（严禁自带圆角）；`sw.js` 采用 **Push + 分层安全缓存**（`ADR-049/050`，`filmlab-static-v1` / `filmlab-media-v1` / `filmlab-print-v1`，`/engine/engine-manifest.json` 走 Network-First + 离线回退，严禁缓存 `no-store` 响应，`Cache-Control: no-cache`）；PIN 解锁后执行强制 **`CorePackGateOverlay`** 检查确保核心引擎包与 `darkroomWorker` / 边字字体就绪；**全屏 `position: fixed` 容器严禁硬编码 `100dvh` 或 `inset: 0`，统一使用 `--app-vh` Token（`ADR-036`）**。
+* **Standalone PWA 规范**：桌面图标仅保留现行生产版平视 35mm 黑铬暗盒（`canister-{180,192,512}.png?v=2`），直角纯正方形 RGB `#0D0D0F`（严禁自带圆角）；`sw.js` 采用 **Push-Only 极简模式**（`ADR-051`，零 `fetch` 拦截、零持久化媒体缓存，`activate` 自动清除历史 `filmlab-static-*` / `filmlab-media-*` / `filmlab-print-*`，仅保留 `filmlab-nav-v1` 深链 intent 与 Web Push；静态资源及 `?v=N` 图片交由 Safari 原生 HTTP 缓存可靠管理）；启动时静默清理旧 IndexedDB 与 OPFS；**全屏 `position: fixed` 容器严禁硬编码 `100dvh` 或 `inset: 0`，统一使用 `--app-vh` Token（`ADR-036`）**。
 
 ---
 
@@ -46,8 +46,8 @@
   * `ADR-040` `~13.5°` 白底无损暗盒（`51.4%` 光轴、0px 贴底、3 层接触接地影、自遮罩柱面受光、左右柜壁暗角）；
   * **6 态物理层板金属嵌条（零文字状态编码）**：空 / 潜影微点 / 进行中无前缀比例条 / 已冲样 / 部分成片银条+脏帧琥珀尖点 / 全完成或已清底；
   * 显影/精冲中叠加 20° 纯 SVG 真圆柱硼硅玻璃显影缸（`BorosilicateTankOverlay`）；
-  * 分装电影卷未撕标时标签右上缘呈现微翘贴纸角（`Peel-to-Reveal`）；暗盒左上角提供无边框 `11px` 蚀刻数据微标（低对比空心云朵=未装袋、暖香槟存储图标=本机就绪、琥珀双向箭头+数字=待同步）；长按 `400ms` 原位浮出快捷条（含 `RENAME · DEV/RE-ROLL/DISCARD` 及卷级离线操作 `DOWNLOAD` / `SYNC N` / `CLEAR`，其中 `CLEAR` 强制二次确认）；
-  * 顶部状态灯 / 底部除湿底座唤起 **3-Tab 实验室控制台（`LOCAL | CLOUD | PREFS`）**：`LOCAL` 收口核心引擎状态、代理体积、`联网自动下载新卷数据包` 开关（已移除基础包自动开关）与全清二次确认，不再在抽屉内堆砌卷列表；`CLOUD` 收口 Modal 通道与账本；`PREFS` 收口推送与声效偏好。
+  * 分装电影卷未撕标时标签右上缘呈现微翘贴纸角（`Peel-to-Reveal`）；暗盒保持纯粹视觉，**移除一切 `CLOUD/LOCAL/SYNC` 离线角标**；长按 `400ms` 原位浮出视口防遮挡快捷条（仅保留 `RENAME · DEV/RE-ROLL/DISCARD · PEEL/SHELL`）；
+  * 顶部状态灯 / 底部除湿底座唤起 **3-Tab 实验室控制台（`LOCAL | CLOUD | PREFS`）**：`LOCAL` 收口为极简 **`LocalEnginePanel`**（`WebGPU / WASM CPU`、`negs_commit`、`calibration_version`、`WASM SIMD` 与预热检测按钮，零离线缓存列表与开关噪音）；`CLOUD` 收口 Modal 通道与账本；`PREFS` 收口推送与声效偏好。
 * **收藏盒（Collector's Shadowbox）**：
   * 单页零滚动动态扩格（$C_{\min}=5, R(C)=\operatorname{round}(C/0.78)$，横屏转置），加载 `160×204` WebP；
   * 默认 **`shells`** 剥皮原壳视图（`28 / 40` 已激活），顶栏一键切回 **`labels`**；
@@ -66,14 +66,14 @@
   * 已显影小样：内敛明度；
   * 已精冲 24MP：全亮 + **四角裁切准星** + **左下 `3.5px` 琥珀蜡点**（重改待重放大区分）+ **右下几何形态微标**；
   * 硬删除中间帧保留物理 **`CUT` 剪片空槽**（帧号永久冻结不重排）。
-* **未装袋预览与顶栏数据入口（`ADR-050`）**：允许进入未装袋卷的 PrintFile 只读预览态，底部 Dock 显著展示 `DOWNLOAD PACK` 主按钮解锁完整本地暗房；顶栏居中仅保留 `• 36/36`，右侧布置无边框状态微标按钮点击唤起 **`RollDataSheet`**（查看 `PROXIES / LOCAL / PENDING`、一键下载/同步或二次确认清理）及 `2px` 细线传输进度条。
+* **缩略图稳健加载与顶栏精简（`ADR-051`）**：全部 36 格缩略图使用 `loading="eager"` + `decoding="async"`（消除 CSS `transform` 动画容器内的 WebKit 懒加载黑图），仅在 `isEmerging` 显影动画期间挂载 `sleeve-latent-underlay`（并发请求 `72 → 36`），并支持单格 `onError` 降级自愈；无 `DOWNLOAD PACK` 阻断门与离线角标，顶栏居中仅保留 `• N/M`，本地整卷 `DEV`/`RE-ROLL` 期间显示 `2px` 细线进度条。
 * **底部 `PRINTER'S NOTE`**：三张横向吸附推荐卡（`CHARACTER | ★ BEST MATCH | CONTRAST`，严格适配 iPhone 17 首屏零纵向溢出）+ 120Hz 三折痕 `240gsm` 棉纸 `PRINT LOG`（`KingHwaOldSong`）；已按 `ADR-050` 退役异步 `TEST STRIP` 三卷试条弹窗。
 
 ### 2.5 统一 4× ISO 1007 观片器 → 内嵌 Z-4 1:1 24MP 监看层（`ADR-036/041/044/050`）
 * **4× 光学观片器（`FilmStripModal`）**：
   * 整条零 `<mask>` 连续 ISO 1007 / SMPTE 93（KS/BH）SSOT SVG 齿孔轨（`38:35` 槽宽比、每槽 `8` 孔、跨帧零缝错位、双层 SSOT `shared/film_rebate_specs.json` 12 家族模板与实拍校准边字、连体梳状 ISO 1007 DX 码与 64 孔连续 Keykode，与 Z-4 24MP 监看及后端导出 100% 同源）；**竖拍照片在片门内维持 `is-portrait-ccw` 90° 横躺**；
   * 两行无冗余徕卡顶栏 + 镜筒 12 点钟光学宝石灯 + 6×6 小地图；
-  * **纯本地实时控制台（`ADR-050` 退役 `BRK` 与 `PROOF`）**：加宽 `KnurledEvWheel` 实时拖动触发本地 `negs-wasm` 即时渲染（`100ms` 防抖预览、`420ms` 落定持久化写入 `filmlab-media-v1` 与 Outbox），移除历史产物 `PROOF` 按钮与 `EvBracketModal`（`BRK`），保留 `CULL`、`ENLARGE 24M` 旁的紧凑 `1:1` 图标按钮及静止长按底片 `200ms` 持久化 A/B 基准对比。
+  * **无状态实时本地控制台（`ADR-050/051` 退役 `BRK` 与 `PROOF`）**：加宽 `KnurledEvWheel` 实时拖动按需从 3 帧纯内存 `.flp.gz` LRU 触发本地 `negs-wasm` 即时渲染（`100ms` 防抖预览、`420ms` 落定后直传单帧 1200px JPEG 至 `mac-server`），整卷 `DEV`/`RE-ROLL` 采用 **4 帧微批流式回写**（`reset_baseline: true`）严控内存峰值；移除历史产物 `PROOF` 按钮与 `EvBracketModal`（`BRK`），保留 `CULL`、`ENLARGE 24M` 旁的紧凑 `1:1` 图标按钮及静止长按底片 `200ms` 持久化 A/B 基准对比。
 * **内嵌 Z-4 1:1 24MP 监看层（`LoupeEnlargerInspectLayer`）**：
   * 在观片器内 **双击或双指张开** 直潜 Z-4（已彻底取消独立 24MP 晾片室与 `PrintLightboxModal`）；
   * 3 槽连续轮播、`L0→L1→L2` 持久底图（peek 槽位零黑闪）、`settledZoom` 重采样（**严禁 `will-change: transform`**）、Clean Mode 与最高 `8×` 缩放（`5.5×` ≈ iPhone 1:1 原生像素）；

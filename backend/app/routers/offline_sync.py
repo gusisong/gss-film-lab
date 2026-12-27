@@ -291,7 +291,7 @@ async def sync_offline_batch(
                 errors.append(f"proof:{item.frame_id}: {exc}")
                 continue
 
-            if frame.roll_id not in rerolled_roll_ids:
+            if frame.roll_id not in rerolled_roll_ids and not item.reset_baseline:
                 ensure_frame_baseline_before_mutation(frame, settings.data_root)
             orig_stem = Path(frame.original_filename).stem
             out_path = settings.rolls_dir / roll.slug / "contact" / f"{orig_stem}.jpg"

@@ -2,19 +2,27 @@
  * Client-side `PAPER` / `35MM` / `FULL` share-export compositor (ADR-049 / ADR-050).
  *
  * - Ordered source fallback chain (`[print_url, contact_url, contact_thumb_url]`)
- *   with Cache Storage first reads so Airplane Mode exports always succeed using
- *   local 1200px renders even when 24MP masters are uncached.
+ *   using Safari's native HTTP cache so share exports stay fast and crisp.
  * - iOS-safe 35MM SVG rasterization: strips `feTurbulence` grain filter (known
- *   WebKit canvas blank/fail trigger), inlines cached rebate font `@font-face`
+ *   WebKit canvas blank/fail trigger), inlines rebate font `@font-face`
  *   rules as base64 data URLs, and loads via `data:image/svg+xml;base64,...`.
  * - iOS standalone PWA share fallback returns `"needs_sheet"` when WebKit rejects
  *   async `navigator.share` or ignores `<a download>`.
  */
 
 import { REBATE_GEOMETRY } from "../components/film/filmRebateSpec";
-import { REBATE_FONT_URLS } from "../offline/offlineManager";
 import { BorderMode, FrameRecord } from "../types/api";
 import { isIosDevice, isStandalonePwa } from "./pushNotifications";
+
+const REBATE_FONT_URLS = [
+  "/fonts/rebate/Montserrat-Medium.otf",
+  "/fonts/rebate/Montserrat-SemiBold.otf",
+  "/fonts/rebate/LiberationSans-Regular.ttf",
+  "/fonts/rebate/LiberationSans-Bold.ttf",
+  "/fonts/rebate/SourceCodePro-Regular.otf",
+  "/fonts/rebate/SourceCodePro-Medium.otf",
+  "/fonts/rebate/SourceCodePro-Semibold.otf",
+] as const;
 
 export const PAPER_BG_HEX = "#F6F4EE";
 export const PAPER_HAIRLINE_HEX = "#E2DED5";
@@ -121,15 +129,7 @@ function utf8ToBase64(str: string): string {
   return arrayBufferToBase64(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
 }
 
-async function fetchWithCacheFirst(url: string): Promise<Response | null> {
-  if (typeof window !== "undefined" && "caches" in window) {
-    try {
-      const hit = await window.caches.match(url);
-      if (hit && hit.ok) return hit;
-    } catch {
-      // Fall through to network fetch.
-    }
-  }
+async function fetchAsset(url: string): Promise<Response | null> {
   try {
     const res = await fetch(url, { credentials: "include" });
     return res.ok ? res : null;
@@ -144,7 +144,7 @@ async function getInlineRebateFontStyle(): Promise<string> {
   for (const face of REBATE_FONT_FACES) {
     let dataUri = fontDataUriCache.get(face.url);
     if (!dataUri) {
-      const res = await fetchWithCacheFirst(face.url);
+      const res = await fetchAsset(face.url);
       if (res) {
         try {
           const ab = await res.arrayBuffer();
@@ -195,9 +195,9 @@ export async function loadImageElement(url: string): Promise<HTMLImageElement> {
   if (url.startsWith("data:") || url.startsWith("blob:")) {
     return decodeImageUrl(url);
   }
-  const res = await fetchWithCacheFirst(url);
+  const res = await fetchAsset(url);
   if (!res) {
-    throw new Error(`Image unavailable offline: ${url}`);
+    throw new Error(`Image unavailable: ${url}`);
   }
   const blob = await res.blob();
   const objUrl = URL.createObjectURL(blob);

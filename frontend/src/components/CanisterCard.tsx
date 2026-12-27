@@ -8,7 +8,6 @@ import {
 import { formatRollMonthDay } from "../utils/dateFormat";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
 import { RollTaskIndicators } from "../utils/taskIndicators";
-import { OfflineModeBadge } from "./offline/OfflineModeBadge";
 
 interface CanisterCardProps {
   roll: RollSummary;
@@ -17,9 +16,6 @@ interface CanisterCardProps {
   onLongPress?: (roll: RollSummary, anchorEl: HTMLElement) => void;
   isQuickMenuOpen?: boolean;
   edgeSide?: "left" | "right" | "both" | null;
-  isPackedLocal?: boolean;
-  isPacking?: boolean;
-  pendingSyncCount?: number;
   transferProgress?: { done: number; total: number; label: string } | null;
 }
 
@@ -68,9 +64,6 @@ export function CanisterCard({
   onLongPress,
   isQuickMenuOpen = false,
   edgeSide = null,
-  isPackedLocal = false,
-  isPacking = false,
-  pendingSyncCount = 0,
   transferProgress = null,
 }: CanisterCardProps) {
   const unexposed = isRollUndeveloped(roll);
@@ -223,25 +216,6 @@ export function CanisterCard({
           <span
             className={`canister-optical-spill is-${activity?.mode ?? "developing"}`}
             aria-hidden="true"
-          />
-        )}
-        {roll.total_frames > 0 && (
-          <OfflineModeBadge
-            variant="glyph"
-            compact
-            size={11}
-            className="canister-offline-corner"
-            mode={
-              pendingSyncCount > 0
-                ? "sync"
-                : isPacking
-                  ? "packing"
-                  : isPackedLocal
-                    ? "local"
-                    : "cloud"
-            }
-            count={pendingSyncCount}
-            testId={`canister-mode-${roll.id}`}
           />
         )}
         {indicators?.canisterLamp &&

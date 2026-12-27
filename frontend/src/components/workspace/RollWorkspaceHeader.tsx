@@ -12,8 +12,13 @@ import {
   IconShieldAlert,
   IconTrash,
 } from "../icons/EtchedIcons";
-import { OfflineModeBadge } from "../offline/OfflineModeBadge";
-import { PackProgress } from "../../offline/offlineManager";
+
+export interface RollComputeProgress {
+  done: number;
+  total: number;
+  label: string;
+  phase?: "preparing" | "rendering" | "syncing";
+}
 
 interface RollWorkspaceHeaderProps {
   roll: RollDetail;
@@ -35,12 +40,7 @@ interface RollWorkspaceHeaderProps {
   onOpenRename: () => void;
   onOpenStockDrawer: () => void;
   onOpenPeelRoll?: () => void;
-  isPackedLocal?: boolean;
-  isPacking?: boolean;
-  packingProgress?: PackProgress | null;
-  isOnline?: boolean;
-  pendingSyncCount?: number;
-  onOpenRollDataSheet?: () => void;
+  computeProgress?: RollComputeProgress | null;
 }
 
 export function RollWorkspaceHeader({
@@ -63,12 +63,7 @@ export function RollWorkspaceHeader({
   onOpenRename,
   onOpenStockDrawer,
   onOpenPeelRoll,
-  isPackedLocal = false,
-  isPacking = false,
-  packingProgress = null,
-  isOnline = true,
-  pendingSyncCount = 0,
-  onOpenRollDataSheet,
+  computeProgress = null,
 }: RollWorkspaceHeaderProps) {
   const overflowWrapRef = useRef<HTMLDivElement | null>(null);
 
@@ -117,47 +112,6 @@ export function RollWorkspaceHeader({
             </div>
 
             <div className="ws-topbar-right">
-              {(roll.total_frames > 0 || pendingSyncCount > 0 || !isOnline) && (
-                <button
-                  type="button"
-                  className="topbar-icon-btn ws-offline-glyph-btn"
-                  data-testid="workspace-offline-badge"
-                  onClick={() => {
-                    blurActiveElement();
-                    playMechanicalSound("detent");
-                    onOpenRollDataSheet?.();
-                  }}
-                  aria-label={
-                    pendingSyncCount > 0
-                      ? `${pendingSyncCount} pending changes — Open Roll Data`
-                      : isPacking
-                        ? "Transferring roll data — Open Roll Data"
-                        : isPackedLocal
-                          ? "Local roll pack ready — Open Roll Data"
-                          : isOnline
-                            ? "Cloud-only roll — Tap to download pack"
-                            : "Offline roll data"
-                  }
-                  title="ROLL DATA"
-                >
-                  <OfflineModeBadge
-                    variant="glyph"
-                    size={16}
-                    mode={
-                      pendingSyncCount > 0
-                        ? "sync"
-                        : isPacking
-                          ? "packing"
-                          : !isOnline && !isPackedLocal
-                            ? "offline"
-                            : isPackedLocal
-                              ? "local"
-                              : "cloud"
-                    }
-                    count={pendingSyncCount}
-                  />
-                </button>
-              )}
               <div ref={overflowWrapRef} className="overflow-menu-wrap">
                 <button
                   type="button"
@@ -222,18 +176,18 @@ export function RollWorkspaceHeader({
               </div>
             </div>
           </div>
-          {packingProgress && packingProgress.total > 0 && (
+          {computeProgress && computeProgress.total > 0 && (
             <div className="ws-transfer-bar mono" aria-live="polite">
               <div className="ws-transfer-meta">
                 <span>
-                  {packingProgress.phase === "preparing"
+                  {computeProgress.phase === "preparing"
                     ? "PREPARING PROXIES"
-                    : packingProgress.phase === "syncing"
+                    : computeProgress.phase === "syncing"
                       ? "SYNCING"
-                      : "DOWNLOADING PACK"}
+                      : computeProgress.label || "RENDERING"}
                 </span>
                 <span>
-                  {packingProgress.done}/{packingProgress.total}
+                  {computeProgress.done}/{computeProgress.total}
                 </span>
               </div>
               <div className="ws-transfer-track">
@@ -242,7 +196,7 @@ export function RollWorkspaceHeader({
                   style={{
                     transform: `scaleX(${Math.max(
                       0.03,
-                      Math.min(1, packingProgress.done / packingProgress.total)
+                      Math.min(1, computeProgress.done / computeProgress.total)
                     )})`,
                   }}
                 />

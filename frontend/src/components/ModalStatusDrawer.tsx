@@ -1,10 +1,10 @@
-import { ComponentProps, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ExternalLink } from "lucide-react";
 import { useBottomDrawerDrag } from "../hooks/useBottomDrawerDrag";
 import { LabStatusPage, LabStatusTab } from "../pages/LabStatusPage";
 import { ModalStatusResponse, StorageStatusResponse } from "../types/api";
 import { blurActiveElement } from "../utils/dom";
-import { OfflineLabHydrator } from "./offline/OfflineLabHydrator";
+import { LocalEnginePanel } from "./LocalEnginePanel";
 import { DrawerHeader, SegmentedSwitch } from "./ui";
 
 const STATUS_TAB_OPTIONS = [
@@ -24,7 +24,6 @@ interface ModalStatusDrawerProps {
   onCalibrate: (officialUsedUsd: number) => Promise<void>;
   onUnlock: () => Promise<void>;
   onSimulateBudget?: (ratio: 0.82 | 0.92) => Promise<void>;
-  offlineHydratorProps?: ComponentProps<typeof OfflineLabHydrator>;
 }
 
 export function ModalStatusDrawer({
@@ -38,7 +37,6 @@ export function ModalStatusDrawer({
   onCalibrate,
   onUnlock,
   onSimulateBudget,
-  offlineHydratorProps,
 }: ModalStatusDrawerProps) {
   const [activeTab, setActiveTab] = useState<LabStatusTab>(initialTab);
   const backdropRef = useRef<HTMLDivElement | null>(null);
@@ -123,10 +121,9 @@ export function ModalStatusDrawer({
               onCalibrate={onCalibrate}
               onUnlock={onUnlock}
               onSimulateBudget={onSimulateBudget}
-              offlineHydratorProps={offlineHydratorProps}
             />
-          ) : offlineHydratorProps && activeTab === "local" ? (
-            <OfflineLabHydrator {...offlineHydratorProps} />
+          ) : activeTab === "local" ? (
+            <LocalEnginePanel isDemoMode={isDemoMode} />
           ) : (
             <div className="panel mono" style={{ color: "var(--text-secondary)" }}>
               LOADING TELEMETRY...

@@ -14,8 +14,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import { filmLabApi } from "../api/client";
-import { ComponentProps } from "react";
-import { OfflineLabHydrator } from "../components/offline/OfflineLabHydrator";
+import { LocalEnginePanel } from "../components/LocalEnginePanel";
 import {
   ImmichStatusResponse,
   ModalStatusResponse,
@@ -67,7 +66,6 @@ interface LabStatusPageProps {
   onCalibrate: (officialUsedUsd: number) => Promise<void>;
   onUnlock: () => Promise<void>;
   onSimulateBudget?: (ratio: 0.82 | 0.92) => Promise<void>;
-  offlineHydratorProps?: ComponentProps<typeof OfflineLabHydrator>;
 }
 
 export function LabStatusPage({
@@ -79,7 +77,6 @@ export function LabStatusPage({
   onCalibrate,
   onUnlock,
   onSimulateBudget,
-  offlineHydratorProps,
 }: LabStatusPageProps) {
   const [probing, setProbing] = useState(false);
   const [calibrateInput, setCalibrateInput] = useState(
@@ -317,9 +314,7 @@ export function LabStatusPage({
 
   return (
     <section>
-      {activeTab === "local" && offlineHydratorProps && (
-        <OfflineLabHydrator {...offlineHydratorProps} />
-      )}
+      {activeTab === "local" && <LocalEnginePanel isDemoMode={isDemoMode} />}
 
       {activeTab === "cloud" && (
         <>

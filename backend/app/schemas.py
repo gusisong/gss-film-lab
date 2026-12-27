@@ -888,6 +888,7 @@ class SyncFrameProofItem(BaseModel):
     contact_jpeg_base64: str | None = None
     engine_commit: str | None = Field(default=None, max_length=64)
     calibration_version: str | None = Field(default=None, max_length=64)
+    reset_baseline: bool = False
 
 
 class OfflineSyncBatchRequest(BaseModel):

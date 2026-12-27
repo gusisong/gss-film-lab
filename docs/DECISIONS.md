@@ -669,3 +669,23 @@
   5. **全局拟物微标识规范（Skeuomorphic Micro-Signifier System）**：
      - 主界面一律采用无边框 `11px–14px` 蚀刻微图标（顶栏在线且零待同步时默认隐藏），配合统一配色语义（空心云灰 `#9E9586` / 本机黄铜 `#C2A679` / 离线待同步琥珀 `#D98A2B` / 危险红 `#C93B2B`）与 `2px` 细线传输进度条；带文字徽章与指标统一收口于二级抽屉。
 * **影响**：彻底打通 iPhone 飞行模式离线暗房全闭环，消除主界面文字噪声与控件拥堵，并在不牺牲付费防烧钱边界的前提下实现零延迟本地暗房交互。
+
+---
+
+### ADR-051：无持久缓存的本地实时计算 PWA（路线 A · 解放算力与彻底去劫持）
+* **日期**：2026-12-27
+* **状态**：Accepted（Active · Supersedes ADR-050 persistent offline cache/boot-gate/roll-pack layers）
+* **背景**：iPhone 17 Pro 联网实机测试发现，`filmlab-media-v1` 在 Service Worker `handleCacheFirst` 64 路并发 `res.clone()` + `trimCache()` 下导致 iOS WebKit Cache Storage 写入损坏，造成多个正常卷缩略图永久全黑；同时 `outbox` 缓存整卷 36 张 base64 JPEG 带来 Jetsam 内存风险，而用户核心诉求是**解放云端 Modal 算力**而非重度离线修图。
+* **决策**：
+  1. **职责彻底解耦**：`mac-server` 为唯一事实源；iPhone 17 Pro 专职做**无状态实时算力加速器**（EV/滤镜即时 WASM/WebGPU 渲染、`$0` 本地整卷 `DEV`/`RE-ROLL`、客户端 `PAPER`/`35MM` 边框分享图导出），PWA **不保留任何持久化业务/媒体缓存**。
+  2. **Push-Only Service Worker 与旧缓存自洁**：`sw.js` 移除全部 `fetch` 拦截与静态/媒体/成片缓存逻辑，图片与 `/engine/*` 交由 Safari 原生 HTTP 缓存（`immutable` + `?v=N`）可靠管理；`activate` 自动清除历史 `filmlab-static-*` / `filmlab-media-*` / `filmlab-print-*`（严格保留 `filmlab-nav-v1` 与 Web Push）；`main.tsx` 启动时静默清理旧 IndexedDB（`filmlab-offline-db`）、OPFS `rolls` 及旧 `localStorage` 键。
+  3. **纯内存 3 帧代理 LRU + 4 帧微批流式回写**：
+     - 新增 `frontend/src/engine/proxyMemoryCache.ts`（最多 3 帧纯内存 LRU，~2–3 MB 峰值），按需拉取 `.flp.gz` 线性代理；
+     - 后端 `/api/v1/sync/batch` 的 `SyncFrameProofItem` 新增 `reset_baseline: bool = False`，整卷本地 `DEV`/`RE-ROLL` 按 `4` 帧微批流式上传并立即释放临时 Blob/Base64（峰值 `< 4 MB`），严防 iOS Jetsam 强杀；
+     - 单帧 `EV` 调整松手后即时本地渲染 1200px 并直传回写，保留长按 A/B 基准对比与付费 `24M` 显式确认门禁。
+  4. **极简界面与 PrintFile 渲染加固**：
+     - 移除 `CorePackGateOverlay`、`RollDataSheet`、`OfflineSyncDock`、`OfflineModeBadge`、`OfflineLabHydrator` 及所有 `CLOUD/LOCAL/SYNC` 角标与 `DOWNLOAD PACK` 阻断门；
+     - 保留 3-Tab `LOCAL | CLOUD | PREFS` 控制台，`LOCAL` 页收口为极简 **`LocalEnginePanel`**（`WebGPU / WASM CPU`、`negs_commit`、`calibration_version`、`WASM SIMD` 与预热检测按钮）；
+     - `PrintFileSleeveView` 所有缩略图统一 `loading="eager"` + `decoding="async"`，仅在 `isEmerging` 显影动画期间挂载 `sleeve-latent-underlay`（并发请求 `72 → 36`），并增加单格 `onError` 降级自愈（`contact_thumb → contact → latent_thumb`）；
+     - 保留已退役的 `PROOF` / `BRK` / `TEST STRIP`、客户端 `PAPER`/`35MM` 导出（iOS 同步 `SHARE` 预览面板）及干燥箱长按菜单视口防遮挡钳位。
+* **影响**：从根源消除 iOS WebKit `Cache Storage` 全黑与并发卡死风险，显著降低 PWA 运行时内存峰值，并完整保留 iPhone 17 Pro 零冷启动、零 `$` 预览成本的本地暗房算力体验。
