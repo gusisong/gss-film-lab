@@ -350,8 +350,8 @@ def build_calibration_prompt_summary(calibration_path: Path | None = None) -> st
     if resolved is None:
         return (
             "3. House Lab Physical Print & Film Calibration Baseline:\n"
-            "   - Leica M10 RAW alignment & glare-free paper calibration: manual AE=OFF uses prep.exposure_ev (+0.85 EV neg, +0.95 EV E-6; Fuji C-41 +0.15 EV & Vision3 500T/200T +0.25 EV); "
-            f"AUTO METER AE=ON uses unified +0.45 EV across all {len(STOCK_CATALOG)} stocks (zero per-stock prep offsets); negative viewing glare disabled, scanner white_correction enabled.\n"
+            "   - Leica M10 RAW alignment & glare-free paper calibration: manual AE=OFF uses prep.exposure_ev (+0.85 EV neg, +0.20 EV E-6; Fuji C-41 +0.15 EV & Vision3 500T/200T +0.25 EV); "
+            f"AUTO METER AE=ON uses matrix metering (+0.45 EV neg, -0.05 EV E-6, zero per-stock prep offsets); negative viewing glare disabled, scanner white_correction enabled.\n"
             "   - Print papers & E-6 scanning: Kodak/CineStill/Harman C-41 & Vision3 500T/200T print on Kodak Portra Endura (`kodak_portra_endura`); "
             "Fujifilm C-41 negatives (fuji_pro_160ns, fuji_pro_400h, fuji_reala_ace, fuji_superia_xtra_400, fuji_superia_1600, fuji_c200) print on Fujifilm Crystal Archive Type II (`fujifilm_crystal_archive_typeii`); "
             "Vision3 50D/250D print on Kodak 2383 (`kodak_2383`); all 7 B&W stocks print on Ilford Multigrade RC Deluxe Grade 2 (`ilford_mgrc_deluxe_grade2`); E-6/K-14 slides use SCAN_FILM.\n"
@@ -372,9 +372,10 @@ def build_calibration_prompt_summary(calibration_path: Path | None = None) -> st
     neg_defaults = cal.get("negative_defaults") or {}
     pos_defaults = cal.get("positive_defaults") or {}
     neg_prep = float(neg_defaults.get("prep_exposure_ev", 0.85))
-    pos_prep = float(pos_defaults.get("prep_exposure_ev", 0.95))
+    pos_prep = float(pos_defaults.get("prep_exposure_ev", 0.20))
     neg_ae_prep = float(neg_defaults.get("ae_prep_exposure_ev", 0.45))
-    pos_ae_prep = float(pos_defaults.get("ae_prep_exposure_ev", 0.45))
+    pos_ae_prep = float(pos_defaults.get("ae_prep_exposure_ev", -0.05))
+    ae_method = str(neg_defaults.get("auto_exposure_method", "matrix"))
     ae_prep_desc = (
         f"{_format_signed_ev(neg_ae_prep)}"
         if abs(neg_ae_prep - pos_ae_prep) < 1e-6
@@ -469,8 +470,8 @@ def build_calibration_prompt_summary(calibration_path: Path | None = None) -> st
     return (
         f"3. House Lab Calibration (`{version}`):\n"
         f"   - {camera_baseline} RAW alignment: manual prep.exposure_ev ({_format_signed_ev(neg_prep)} neg, {_format_signed_ev(pos_prep)} E-6; "
-        f"offsets: {prep_offset_desc}); AE unified ({ae_prep_desc}, zero offsets), glare off, white_correction on.\n"
-        f"   - Papers & scanning: {'; '.join(paper_clauses)}; E-6 slides use direct SCAN_FILM (D50 lightbox).\n"
+        f"offsets: {prep_offset_desc}); AE {ae_method} ({ae_prep_desc}, zero offsets), glare off, white_correction on.\n"
+        f"   - Papers & scanning: {'; '.join(paper_clauses)}; E-6/K-14 slides use direct SCAN_FILM + D50 lightbox post tone.\n"
         f"   - Scatter on all {len(STOCK_CATALOG)} stocks; red halation ONLY on {', '.join(halation_stocks) or 'none'}.\n"
         f"   - EI print lift: over_2_3 ({lift_2_3}), over_1 ({lift_1}); 35mm grain ({', '.join(c41_samples)}); "
         f"CNR (C-41 {neg_cnr:g}, E-6 {pos_cnr:g}, B&W 0); push_1 ({push1_rms:.2f}x), push_2 ({push2_rms:.2f}x).\n"

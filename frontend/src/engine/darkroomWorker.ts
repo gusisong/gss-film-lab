@@ -54,6 +54,7 @@ interface InitRequest {
   id: number;
   type: "init";
   preferGpu?: boolean;
+  calibrationVersion?: string;
 }
 
 interface RenderRequest {
@@ -124,7 +125,10 @@ async function loadWasmModule(): Promise<WasmModule> {
   }
 }
 
-async function ensureInitialized(preferGpu = true): Promise<{
+async function ensureInitialized(
+  preferGpu = true,
+  calibrationVersion?: string
+): Promise<{
   backend: string;
   calibrationVersion: string;
   memoryMiB: number;
@@ -140,8 +144,14 @@ async function ensureInitialized(preferGpu = true): Promise<{
     wasm = mod;
   }
 
-  if (!calibration) {
-    const calRes = await fetchStaticCached("/engine/house_calibration.json");
+  if (!calibration || (calibrationVersion && calibration.version !== calibrationVersion)) {
+    const calUrl = calibrationVersion
+      ? `/engine/house_calibration.json?v=${encodeURIComponent(calibrationVersion)}`
+      : "/engine/house_calibration.json";
+    const calRes = await fetch(calUrl, {
+      credentials: "same-origin",
+      cache: "no-cache",
+    });
     if (!calRes.ok) {
       throw new Error(`Missing /engine/house_calibration.json: HTTP ${calRes.status}`);
     }
@@ -204,7 +214,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
   const req = event.data;
   try {
     if (req.type === "init") {
-      const info = await ensureInitialized(req.preferGpu !== false);
+      const info = await ensureInitialized(req.preferGpu !== false, req.calibrationVersion);
       self.postMessage({ id: req.id, ok: true, ...info });
       return;
     }

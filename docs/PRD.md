@@ -1,7 +1,7 @@
 # GSS Personal Film Lab（`Film Lab`）产品需求规格说明书（PRD · 现行基线）
 
 > **文档定位**：本文件为 **`Film Lab` 当前唯一生效的产品规格与 REST v1 接口契约（Living Spec）**。
-> **当前版本基线**：`WORKER_VERSION = 0.13.0` · `house_calibration.json = 0.17.0-stage3c-39stocks` · `Alembic = 0011_frame_linear_proxy` · 在编胶卷 **`39 + 1`**（SSOT：`shared/stock_catalog.json`）· 盲盒原壳 **`49 / 50`**（SSOT：`shared/donor_shells_catalog.json`）。
+> **当前版本基线**：`WORKER_VERSION = 0.14.0` · `house_calibration.json = 0.18.0-matrix-ae-e6-lightbox` · `Alembic = 0011_frame_linear_proxy` · 在编胶卷 **`39 + 1`**（SSOT：`shared/stock_catalog.json`）· 盲盒原壳 **`49 / 50`**（SSOT：`shared/donor_shells_catalog.json`）。
 > **历史演进查阅**：请见 [`DECISIONS.md`](./DECISIONS.md)（顶部含 `ADR-001`–`ADR-049` 状态索引）。后续规划见 [`ROADMAP.md`](./ROADMAP.md)。
 
 ---
@@ -38,16 +38,16 @@ SFTP / SMB (Travel SD) → ~/RawFiles/_Inbox/ → RAW LIBRARY (只读选片)
 * **现役主力**：Leica M10（14-bit 无损压缩 DNG，SubIFD `5984×3992` / 有效画面 `5976×3992`），主力镜头 Summicron-M 35mm f/2 ASPH（6-bit `11879`）。
 * **多机身索引就绪**：`RAW LIBRARY`（`dng_validator.py`）支持纯 `seek()` 零解码解析 Leica `.DNG`、Sony `.ARW` 与 Fujifilm `.RAF`（`APP1 Exif`）元数据与内嵌预览；多机身光谱标定规划见 [`ROADMAP.md`](./ROADMAP.md)。
 
-### 2.2 全量 39 + 1 款在编胶卷（SSOT：`shared/stock_catalog.json` & `house_calibration.json v0.17.0`）
+### 2.2 全量 39 + 1 款在编胶卷（SSOT：`shared/stock_catalog.json` & `house_calibration.json v0.18.0`）
 
 > 底层光谱模型与胶卷档案全部复用 **`noahhaasis/negs`**（`91bf26d8`），严禁手工伪造曲线（`ADR-014`）；35mm 齿孔与边字层由双层 SSOT **`shared/film_rebate_specs.json`**（`ADR-047`）统一驱动。所有新增/修改须首先编辑 `shared/*.json` 并通过 `scripts/validate_catalog_sync.py`。
 
 #### `E-6 · SLIDE`（8 款，含 `K-14` · 透射正片 `SCAN_FILM` D50 观片灯箱）
 | `stock_id` | 展示名称 | 上游 Profile | 默认 WB / 特殊说明 | 能力位 |
 | :--- | :--- | :--- | :--- | :--- |
-| `fuji_provia_100f` | Fujifilm Provia 100F | `fujifilm_provia_100f` | `as_shot` · `prep +0.95 EV`（AE=OFF） | 锁 `box` / `normal` |
-| `kodak_ektachrome_e100` | Kodak E100 | `kodak_ektachrome_100` | `as_shot` · `prep +0.95 EV`（AE=OFF） | 锁 `box` / `normal` |
-| `fuji_velvia_50` | Fujifilm Velvia 50 | `fujifilm_velvia_50` | `as_shot` · `prep +0.95 EV`（AE=OFF） | 锁 `box` / `normal` |
+| `fuji_provia_100f` | Fujifilm Provia 100F | `fujifilm_provia_100f` | `as_shot` · `prep +0.20 EV`（AE=OFF）/ `-0.05 EV`（AE=ON）+ D50 `post` | 锁 `box` / `normal` |
+| `kodak_ektachrome_e100` | Kodak E100 | `kodak_ektachrome_100` | `as_shot` · `prep +0.20 EV`（AE=OFF）/ `-0.05 EV`（AE=ON）+ D50 `post` | 锁 `box` / `normal` |
+| `fuji_velvia_50` | Fujifilm Velvia 50 | `fujifilm_velvia_50` | `as_shot` · `prep +0.20 EV`（AE=OFF）/ `-0.05 EV`（AE=ON）+ D50 `post` | 锁 `box` / `normal` |
 | `fuji_velvia_100` | Fujifilm Velvia 100 | `fujifilm_velvia_100` | `as_shot` · `ADR-043` 新增 | 锁 `box` / `normal` |
 | `fuji_astia_100f` | Fujifilm Astia 100F | `fujifilm_astia_100f` | `as_shot` · `ADR-048` 新增 | 锁 `box` / `normal` |
 | `fuji_provia_400x` | Fujifilm Provia 400X | `fujifilm_provia_400x` | `as_shot` · `ADR-048` 新增（原盲盒壳转正） | 锁 `box` / `normal` |
@@ -106,7 +106,7 @@ SFTP / SMB (Travel SD) → ~/RawFiles/_Inbox/ → RAW LIBRARY (只读选片)
   1. **胶卷型号（`stock`）**：上述 39 选 1，自动加载官方光谱曲线、颗粒标尺与配对相纸。
   2. **曝光定调（`exposure_rating`）**：`Box` | `+2/3` (`over_2_3`) | `+1` (`over_1`)。反转片物理锁死 `box`。依据 `ADR-037`，`exposure_rating_print_lift_ev` 全局归零——纯粹模拟暗部趾部提升与肩部高光柔压，不人为提亮整图。
   3. **迫冲工艺（`process_mode`）**：`Normal` | `Push +1` | `Push +2`。反转片物理锁死 `normal`。联动 `gamma_factor` 与原生颗粒系数（`1.25×` / `1.50×`）。
-  4. **整卷自动测光（`auto_exposure` · `AUTO METER`）**：新卷默认 `ON`（统一 `ae_prep_exposure_ev = +0.45 EV` 并清零分卷 offset）；历史旧卷保持 `OFF`（保留 Stage 2O/2R 各卷 `prep` 偏移）。
+  4. **整卷自动测光（`auto_exposure` · `AUTO METER`）**：全 39 款采用 **`matrix`（5×5 余弦矩阵测光）**；新卷默认 `ON`（负片 `ae_prep_exposure_ev = +0.45 EV`、正片 **`-0.05 EV` + D50 灯箱 `post`**，清零分卷 offset）；历史旧卷保持 `OFF`（负片保留 Stage 2O/2R 各卷 `prep` 偏移，正片 `0.20 EV` + D50 `post`）。
 * **单帧级光学微调（4× ISO 1007 观片器内嵌双行控制台）**：
   5. **放大曝光补偿（`exposure_ev`）**：`-2.0` 至 `+2.0 EV`（`0.1 EV` 机械滚花拨轮 `KnurledEvWheel`），支持 **7 档纵向包围曝光试条（`BRK`：`+1.0 → 0.0 BASE → -1.0`）** 与 `$0` 秒级应用。
 * **引擎底层保留兼容能力（当前 UI 隐藏）**：`lens_filter.diffusion`（`none | bpm_1_8 | bpm_1_4`）与 `lens_filter.color_temp`（`none | 80a | 80b | 85 | 85b`）已在 `ADR-036` 中从观片器界面移除以保持极简，但后端 Schema、历史配方与 Modal Worker 渲染协议完整保留兼容。

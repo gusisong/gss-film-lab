@@ -89,7 +89,7 @@ class LocalDarkroomEngineClient {
     try {
       res = await fetch("/engine/engine-manifest.json", {
         credentials: "same-origin",
-        cache: force ? "no-cache" : "default",
+        cache: "no-cache",
       });
     } catch {
       res = null;
@@ -171,7 +171,11 @@ class LocalDarkroomEngineClient {
         backend: string;
         calibrationVersion: string;
         memoryMiB: number;
-      }>({ type: "init", preferGpu });
+      }>({
+        type: "init",
+        preferGpu,
+        calibrationVersion: manifest.calibration_version,
+      });
       this.status = {
         ...this.status,
         packInstalled: true,

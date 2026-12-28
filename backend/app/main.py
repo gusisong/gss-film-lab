@@ -240,7 +240,7 @@ def _mount_spa_if_available(app: FastAPI, frontend_dist_dir: Path | None) -> Non
             if not candidate.is_relative_to(dist_root):
                 raise HTTPException(status_code=404, detail="Not Found")
             if candidate.is_file():
-                if normalized == "engine/engine-manifest.json":
+                if normalized in {"engine/engine-manifest.json", "engine/house_calibration.json"}:
                     cache_control = "no-cache"
                 elif normalized.startswith(("assets/", "canisters/", "fonts/", "icons/", "engine/")):
                     cache_control = "public, max-age=31536000, immutable"

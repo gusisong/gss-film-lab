@@ -1,16 +1,18 @@
-# GSS Film Lab — 在编胶卷物理基线审计与标定归档（现行 **39 款** · `v0.17.0`）
+# GSS Film Lab — 在编胶卷物理基线审计与标定归档（现行 **39 款** · `v0.18.0`）
 
-> **现行生效基线（SSOT）**：**`house_calibration.json = 0.17.0-stage3c-39stocks`** · **`WORKER_VERSION = 0.13.0`** · **`shared/stock_catalog.json`（39 + 1 款）**。
+> **现行生效基线（SSOT）**：**`house_calibration.json = 0.18.0-matrix-ae-e6-lightbox`** · **`WORKER_VERSION = 0.14.0`** · **`shared/stock_catalog.json`（39 + 1 款）**。
 > **阅读提示**：以下 **§0 现行速查**反映当前生产真实参数；**§1–§16** 为从 Stage 2F 27 款起始审计到 Stage 3C 的完整不可变标定历史记录。
 > **上游锁定版本**：`noahhaasis/negs` commit `91bf26d8420ce77f8a6cd957af82519fdc088b91`（快照见 [`references/negs_91bf26d8_baseline_snapshot.json`](./references/negs_91bf26d8_baseline_snapshot.json)）。
 
 ---
 
-## 0. 现行 39 款生效参数速查（`v0.17.0`）
+## 0. 现行 39 款生效参数速查（`v0.18.0`）
 
-* **入口曝光与 `EI` 规则（`ADR-037` / `ADR-038` / `ADR-048`）**：
-  * `AUTO METER = ON`（新卷默认）：全 39 卷统一 `ae_prep_exposure_ev = +0.45 EV`，跳过分卷 offset；
-  * `AUTO METER = OFF`（历史旧卷）：负片 `+0.85 EV`（富士 C-41 6 卷 `+1.00 EV`，`500T/200T` `+1.10 EV`），E-6 / K-14 `+0.95 EV`；
+* **入口曝光、测光策略与 `EI` 规则（`ADR-037` / `ADR-038` / `ADR-048` / `ADR-053`）**：
+  * 全 39 款默认测光策略升级为 **`matrix`（5×5 余弦矩阵测光）**；
+  * `AUTO METER = ON`（新卷默认）：负片 31 款统一 `ae_prep_exposure_ev = +0.45 EV`；E-6 / K-14 正片 8 款独立设为 **`-0.05 EV`** 并跳过分卷 offset；
+  * `AUTO METER = OFF`（历史旧卷）：负片 `+0.85 EV`（富士 C-41 6 卷 `+1.00 EV`，`500T/200T` `+1.10 EV`），E-6 / K-14 **`+0.20 EV`**；
+  * E-6 / K-14 原生 `negs` D50 灯箱后级影调：`post = {brightness: 24, contrast: 10, whites: 18, blacks: -2, saturation: 0}`（显影后保色相提亮，防染料漂白）；
   * 全局 `exposure_rating_print_lift_ev = 0.0`（纯暗部趾部/肩部高光柔压）。
 * **白平衡分治（`ADR-038`）**：仅 `cinestill_800t`、`kodak_vision3_500t`、`kodak_vision3_200t` 默认 `2850K tungsten`，其余 36 卷维持 `as_shot`。
 * **相纸配对**：E-6 / K-14（8 卷）`SCAN_FILM`；富士 C-41（6 卷）`fujifilm_crystal_archive_typeii`；`Vision3 50D / 250D` `kodak_2383`；其余 C-41、`CineStill 50D/400D/800T`、`Vision3 200T/500T` 统一 `kodak_portra_endura`（三款 T 卷开启 `black_correction=true`）；B&W（7 卷）`ilford_mgrc_deluxe_grade2`。

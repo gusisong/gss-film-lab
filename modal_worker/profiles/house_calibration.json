@@ -1,5 +1,5 @@
 {
-  "version": "0.17.0-stage3c-39stocks",
+  "version": "0.18.0-matrix-ae-e6-lightbox",
   "camera_baseline": "Leica M10",
   "lens_baseline": "Summicron-M 35mm f/2 ASPH (11879)",
   "film_format_mm": 36.0,
@@ -94,6 +94,7 @@
   },
   "negative_defaults": {
     "auto_exposure": false,
+    "auto_exposure_method": "matrix",
     "prep_exposure_ev": 0.85,
     "ae_prep_exposure_ev": 0.45,
     "print_exposure_compensation": true,
@@ -137,8 +138,16 @@
   },
   "positive_defaults": {
     "auto_exposure": false,
-    "prep_exposure_ev": 0.95,
-    "ae_prep_exposure_ev": 0.45,
+    "auto_exposure_method": "matrix",
+    "prep_exposure_ev": 0.20,
+    "ae_prep_exposure_ev": -0.05,
+    "post": {
+      "brightness": 24.0,
+      "contrast": 10.0,
+      "whites": 18.0,
+      "blacks": -2.0,
+      "saturation": 0.0
+    },
     "halation": {
       "active": true,
       "scatter_amount": 0.30,

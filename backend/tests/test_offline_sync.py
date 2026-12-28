@@ -215,7 +215,7 @@ def test_offline_manifest_and_batch_sync_writeback(tmp_path: Path) -> None:
                         "params": {"stock": "kodak_portra_400", "exposure_ev": 0.7},
                         "contact_jpeg_base64": base64.b64encode(new_jpeg).decode("ascii"),
                         "engine_commit": "91bf26d8420ce77f8a6cd957af82519fdc088b91",
-                        "calibration_version": "0.17.0-stage3c-39stocks",
+                        "calibration_version": "0.18.0-matrix-ae-e6-lightbox",
                     }
                 ],
             },
@@ -365,6 +365,12 @@ def test_concurrent_media_fetches_no_queuepool_deadlock(tmp_path: Path) -> None:
         manifest_resp = client.get("/engine/engine-manifest.json")
         assert manifest_resp.status_code == 200
         assert manifest_resp.headers["cache-control"] == "no-cache"
+
+        cal_file = settings.frontend_dist_dir / "engine" / "house_calibration.json"
+        cal_file.write_text('{"version":"0.18.0-matrix-ae-e6-lightbox"}', encoding="utf-8")
+        cal_resp = client.get("/engine/house_calibration.json")
+        assert cal_resp.status_code == 200
+        assert cal_resp.headers["cache-control"] == "no-cache"
 
         urls = [
             f"/api/v1/frames/{frame_id}/contact?size=thumb&v=1"

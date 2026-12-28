@@ -87,13 +87,13 @@
 
 ## 核心亮点
 
-### 物理光谱引擎（`noahhaasis/negs`）—— **39 + 1 款真实胶卷**（`v0.17.0` / `WORKER 0.13.0`）
+### 物理光谱引擎（`noahhaasis/negs`）—— **39 + 1 款真实胶卷**（`v0.18.0` / `WORKER 0.14.0`）
 基于 [`noahhaasis/negs`](https://github.com/noahhaasis/negs)（`91bf26d8`）16-bit LibRaw 线性解码与实测特性曲线（SSOT：[`shared/stock_catalog.json`](./shared/stock_catalog.json)）：
 - **E-6 · 反转片（8 款，含 `K-14`）**：Fujifilm Provia 100F、Velvia 50、**Velvia 100**（`ADR-043`）、**Astia 100F / Provia 400X / Velvia 100F**（`ADR-048`）、Kodak Ektachrome E100、**Kodak Kodachrome 64**（`K-14`，`ADR-048`）（透射正片 `SCAN_FILM` D50 灯箱质感）
 - **C-41 · 彩负（17 款）**：Kodak Portra 160 / 400 / 800、**Portra 400NC / 400VC / Kodacolor 100**（`ADR-048`）、Ektar 100、Gold 200、Ultramax 400、Aerocolor 2460、Harman Phoenix 200（配 `kodak_portra_endura`）；Fujifilm Pro 400H、**Pro 160NS / Reala Ace 100 / Superia 1600**（`ADR-048`，`AE=OFF +0.15 EV`）、Superia X-Tra 400、Fuji C200（Stage 2H 恢复原生 `fujifilm_crystal_archive_typeii`）
 - **CINE · 电影卷（7 款）**：**CineStill 50D**（`ADR-043`）、400D、800T（C-41 工艺，配 `kodak_portra_endura`）；Kodak Vision3 50D (5203) / 250D (5207)（ECN-2，配 `kodak_2383`）；Kodak Vision3 200T (5213) / 500T (5219)（ECN-2，配 `kodak_portra_endura` + `black_correction=true` + `base_gamma=1.15`）
 - **B&W · 黑白银盐（7 款）**：Ilford FP4 Plus / HP5 Plus / Delta 3200、Kodak T-MAX 100 / Tri-X 400 / Double-X 5222、Fujifilm Acros 100 II（配 `ilford_mgrc_deluxe_grade2`）
-- **Stage 2Q / 2R 标定（`ADR-037` / `ADR-038`）**：`AE = ON` 统一 `+0.45 EV` 入口基线且全局 `EI` 零放印提亮；仅 `800T / 500T / 200T` 默认 `2850K` 钨丝 WB（其余 36 款维持 `as_shot`）；`800T` 纯红光晕，保留碳层的 `500T`/`200T` 维持零光晕。
+- **Stage 2Q / 2R / ADR-053 标定**：全 39 款升级 **`matrix`（5×5 余弦矩阵）** 测光（`AE=ON`：负片 `+0.45 EV`、E-6/K-14 `-0.05 EV`；`AE=OFF`：E-6/K-14 `+0.20 EV` + 原生 `negs` D50 灯箱 `post` 影调），全局 `EI` 零放印提亮；仅 `800T / 500T / 200T` 默认 `2850K` 钨丝 WB。
 
 ### AI 暗房阅卷手记（`PRINTER'S NOTE` · Stage 2E）
 - **零 GPU 整卷视觉巡检**：本地提取嵌入式 DNG 预览拼装最多 4 张 `1260×840` 3×3 彩色联系表（附帧号与时间角标）。
@@ -134,7 +134,7 @@
 * **`shared/`**：胶卷、盲盒原壳与 35mm 边字单一事实来源（`stock_catalog.json`、`donor_shells_catalog.json`、`film_rebate_specs.json` v2.0.0 + `5×7` 电影实心像素小字表）及 6 枚 SIL OFL 开放零边字字体（`fonts/rebate/`）。
 * **`frontend/`**：React 19 + TypeScript + Vite 6 SPA、`tokens.css`、`EtchedIcons`、零 `<mask>` KS/BH SSOT SVG 齿孔轨（`components/film/` + `shared/film_rebate_specs.json`）、`VITE_DEMO_MODE=true` 与 12 项 Playwright `390×844` E2E 测试。
 * **`backend/`**：FastAPI + SQLAlchemy 2.0 + Alembic (`0011`) + SQLite WAL + `ExifTool` + `RenderQueue` + `ImmichSyncService` + 纯 Pillow SSOT 35mm 边框合成器（`border_35mm.py`）。
-* **`modal_worker/`**：无状态 Modal 算力应用（`WORKER 0.13.0`、`house_calibration.json v0.17.0`），编译 `noahhaasis/negs` 并强制 `requires_proxy_auth=True`。
+* **`modal_worker/`**：无状态 Modal 算力应用（`WORKER 0.14.0`、`house_calibration.json v0.18.0`），编译 `noahhaasis/negs` 并强制 `requires_proxy_auth=True`。
 * **`scripts/`**：`validate_catalog_sync.py`、`normalize_canisters.py`（`ADR-040`）、`render_rebate_qc.py`（`ADR-047`）、`generate_pwa_icons.py` 与 `backup_db.sh`（`VACUUM INTO`）。
 
 ---

@@ -87,13 +87,13 @@ Most film emulation tools fail in one of two ways: either they apply flat LUTs, 
 
 ## Core Highlights
 
-### Spectral Film Physics (`noahhaasis/negs`) — **39 + 1 Stocks** (`v0.17.0` / `WORKER 0.13.0`)
+### Spectral Film Physics (`noahhaasis/negs`) — **39 + 1 Stocks** (`v0.18.0` / `WORKER 0.14.0`)
 Powered by [`noahhaasis/negs`](https://github.com/noahhaasis/negs) (`91bf26d8`) 16-bit linear LibRaw decoding and measured film + paper curves (SSOT: [`shared/stock_catalog.json`](./shared/stock_catalog.json)):
 - **E-6 · SLIDE (8, incl. `K-14`)**: Fujifilm Provia 100F, Velvia 50, **Velvia 100** (`ADR-043`), **Astia 100F / Provia 400X / Velvia 100F** (`ADR-048`), Kodak Ektachrome E100, and **Kodak Kodachrome 64** (`K-14`, `ADR-048`) *(direct transmission `SCAN_FILM` D50 light-table curve)*
 - **C-41 · NEG (17)**: Kodak Portra 160 / 400 / 800, **Portra 400NC / 400VC / Kodacolor 100** (`ADR-048`), Ektar 100, Gold 200, Ultramax 400, Aerocolor 2460, Harman Phoenix 200 *(paired with `kodak_portra_endura`)*; Fujifilm Pro 400H, **Pro 160NS / Reala Ace 100 / Superia 1600** (`ADR-048`, `AE=OFF +0.15 EV`), Superia X-Tra 400, Fuji C200 *(paired with `fujifilm_crystal_archive_typeii` per Stage 2H)*
 - **CINE · MOTION (7)**: **CineStill 50D** (`ADR-043`), 400D, 800T *(C-41 process, `kodak_portra_endura`)*; Kodak Vision3 50D (5203) / 250D (5207) *(ECN-2, `kodak_2383`)*; Kodak Vision3 200T (5213) / 500T (5219) *(ECN-2, `kodak_portra_endura` + `black_correction=true` + `base_gamma=1.15`)*
 - **B&W · SILVER (7)**: Ilford FP4 Plus / HP5 Plus / Delta 3200, Kodak T-MAX 100 / Tri-X 400 / Double-X 5222, Fujifilm Acros 100 II *(`ilford_mgrc_deluxe_grade2`)*
-- **Stage 2Q / 2R Calibration (`ADR-037` / `ADR-038`)**: Unified `AE = ON` `+0.45 EV` entry baseline with zero `EI` print lift; selective `2850K` tungsten WB on `800T / 500T / 200T` (`as_shot` preserved on the other 36 stocks); pure red-rich halation on `800T` (carbon-backed `500T`/`200T` kept halation-free).
+- **Stage 2Q / 2R / ADR-053 Calibration**: **`matrix` (5×5 cosine)** AE across all 39 stocks (`AE=ON`: neg `+0.45 EV`, E-6/K-14 `-0.05 EV`; `AE=OFF`: E-6/K-14 `+0.20 EV` + native `negs` D50 lightbox `post`), zero `EI` print lift; selective `2850K` tungsten WB on `800T / 500T / 200T`.
 
 ### AI Darkroom Printer's Note (`PRINTER'S NOTE` · Stage 2E)
 - **Zero-GPU Whole-Roll Visual Inspection**: Extracts embedded DNG previews locally into up to four `1260×840` 3×3 color contact sheets stamped with frame numbers and `MM-DD HH:MM` timestamps.
@@ -134,7 +134,7 @@ Powered by [`noahhaasis/negs`](https://github.com/noahhaasis/negs) (`91bf26d8`) 
 * **`shared/`**: Single-source-of-truth JSON catalogs (`stock_catalog.json`, `donor_shells_catalog.json`, `film_rebate_specs.json` v2.0.0 with `5×7` cinema solid-pixel glyph map) and 6 bundled open-zero SIL OFL rebate fonts (`fonts/rebate/`).
 * **`frontend/`**: React 19 + TypeScript + Vite 6 SPA, `tokens.css`, `EtchedIcons`, zero-`<mask>` KS/BH SSOT SVG strip (`components/film/` + `shared/film_rebate_specs.json`), `VITE_DEMO_MODE=true`, and 12 Playwright `390×844` E2E tests.
 * **`backend/`**: FastAPI + SQLAlchemy 2.0 + Alembic (`0011`) + SQLite WAL + `ExifTool` + `RenderQueue` + `ImmichSyncService` + pure-Pillow SSOT 35mm border compositor (`border_35mm.py`).
-* **`modal_worker/`**: Stateless Modal app (`WORKER 0.13.0`, `house_calibration.json v0.17.0`) compiling `noahhaasis/negs` with `requires_proxy_auth=True`.
+* **`modal_worker/`**: Stateless Modal app (`WORKER 0.14.0`, `house_calibration.json v0.18.0`) compiling `noahhaasis/negs` with `requires_proxy_auth=True`.
 * **`scripts/`**: `validate_catalog_sync.py`, `normalize_canisters.py` (`ADR-040`), `render_rebate_qc.py` (`ADR-047`), `generate_pwa_icons.py`, and `backup_db.sh` (`VACUUM INTO`).
 
 ---

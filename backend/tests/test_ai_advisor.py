@@ -90,11 +90,11 @@ def test_color_contact_sheets_chunking_up_to_36_frames(tmp_path: Path) -> None:
     assert "harman_phoenix_200" in sys_prompt
     assert "prep.exposure_ev" in sys_prompt
     assert "+0.15 EV" in sys_prompt
-    assert "0.17.0-stage3c-39stocks" in sys_prompt
+    assert "0.18.0-matrix-ae-e6-lightbox" in sys_prompt
     assert "Tungsten WB (2850K):" in sys_prompt
     assert "avoid rolls with multiple dusk/daylight frames" in sys_prompt
-    assert "+0.95 EV E-6" in sys_prompt
-    assert "AE unified (+0.45 EV, zero offsets)" in sys_prompt
+    assert "+0.20 EV E-6" in sys_prompt
+    assert "AE matrix (+0.45 EV neg, -0.05 EV E-6, zero offsets)" in sys_prompt
     assert "over_2_3 (+0.00 EV), over_1 (+0.00 EV)" in sys_prompt
     assert "Measured Luminance Telemetry" in sys_prompt
     assert "340-390 characters" in sys_prompt

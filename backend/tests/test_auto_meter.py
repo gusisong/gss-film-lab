@@ -109,13 +109,15 @@ def test_modal_provider_strips_auto_exposure_and_injects_calibration_overrides(
     assert payload_on["calibration_overrides"] == {
         "negative_defaults": {
             "auto_exposure": True,
+            "auto_exposure_method": "matrix",
             "ae_prep_exposure_ev": 0.45,
             "prep_exposure_ev": 0.45,
         },
         "positive_defaults": {
             "auto_exposure": True,
-            "ae_prep_exposure_ev": 0.45,
-            "prep_exposure_ev": 0.45,
+            "auto_exposure_method": "matrix",
+            "ae_prep_exposure_ev": -0.05,
+            "prep_exposure_ev": -0.05,
         },
         "stock_prep_exposure_offsets_ev": {
             "fuji_pro_400h": 0.0,

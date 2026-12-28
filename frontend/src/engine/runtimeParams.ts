@@ -60,6 +60,7 @@ export interface HouseCalibration {
   stock_film_render_overrides?: Record<string, Record<string, unknown>>;
   stock_print_render_overrides?: Record<string, Record<string, unknown>>;
   stock_scanner_overrides?: Record<string, Record<string, unknown>>;
+  stock_post_overrides?: Record<string, Record<string, number>>;
 }
 
 export interface BuiltWasmRenderSpec {
@@ -210,6 +211,7 @@ export function buildWasmRenderSpec(
     cameraParams = {
       exposure_compensation_ev: Number((ratingEv + stockOffset).toFixed(4)),
       auto_exposure: autoExposure,
+      auto_exposure_method: String(negDefaults.auto_exposure_method ?? "center_weighted"),
       film_format_mm: LOCKED_FILM_FORMAT_MM,
       diffusion_filter: diffusionCfg,
     };
@@ -285,6 +287,7 @@ export function buildWasmRenderSpec(
     cameraParams = {
       exposure_compensation_ev: Number((Number(params.exposure_ev) + stockOffset).toFixed(4)),
       auto_exposure: autoExposure,
+      auto_exposure_method: String(posDefaults.auto_exposure_method ?? "center_weighted"),
       film_format_mm: LOCKED_FILM_FORMAT_MM,
       diffusion_filter: diffusionCfg,
     };
@@ -342,6 +345,17 @@ export function buildWasmRenderSpec(
     scan_film: isPositive,
   };
 
+  const activeDefaults = isPositive
+    ? calibration.positive_defaults
+    : calibration.negative_defaults;
+  let postParams: Record<string, unknown> = isPlainObject(activeDefaults.post)
+    ? deepMerge({}, activeDefaults.post)
+    : {};
+  const postOverrides = calibration.stock_post_overrides?.[params.stock];
+  if (postOverrides) {
+    postParams = deepMerge(postParams, postOverrides);
+  }
+
   const useLuts = options?.useLuts ?? true;
   return {
     filmName: meta.upstreamName,
@@ -359,6 +373,7 @@ export function buildWasmRenderSpec(
         use_enlarger_lut: useLuts,
         use_scanner_lut: useLuts,
       },
+      ...(Object.keys(postParams).length > 0 ? { post: postParams } : {}),
     },
   };
 }

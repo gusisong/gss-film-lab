@@ -284,6 +284,9 @@ def build_spektrafilm_runtime_params(
         camera_params: dict[str, Any] = {
             "exposure_compensation_ev": round(rating_ev + stock_offset, 4),
             "auto_exposure": auto_exposure,
+            "auto_exposure_method": str(
+                neg_defaults.get("auto_exposure_method", "center_weighted")
+            ),
             "film_format_mm": LOCKED_FILM_FORMAT_MM,
             "diffusion_filter": diffusion_cfg,
         }
@@ -354,6 +357,7 @@ def build_spektrafilm_runtime_params(
         if isinstance(print_render_overrides, dict):
             print_render = _deep_merge(print_render, print_render_overrides)
         scanner_params: dict[str, Any] = dict(neg_defaults.get("scanner", {}))
+        raw_default_post = neg_defaults.get("post")
     else:
         pos_defaults = calibration["positive_defaults"]
         auto_exposure = bool(pos_defaults.get("auto_exposure", False))
@@ -373,6 +377,9 @@ def build_spektrafilm_runtime_params(
                 float(params.exposure_ev) + stock_offset, 4
             ),
             "auto_exposure": auto_exposure,
+            "auto_exposure_method": str(
+                pos_defaults.get("auto_exposure_method", "center_weighted")
+            ),
             "film_format_mm": LOCKED_FILM_FORMAT_MM,
             "diffusion_filter": diffusion_cfg,
         }
@@ -400,6 +407,7 @@ def build_spektrafilm_runtime_params(
         }
         print_render = {}
         scanner_params = dict(pos_defaults.get("scanner", {}))
+        raw_default_post = pos_defaults.get("post")
 
     overrides = calibration.get("stock_film_render_overrides", {}).get(params.stock)
     if isinstance(overrides, dict):
@@ -428,7 +436,14 @@ def build_spektrafilm_runtime_params(
     if params.output_mode == "contact":
         io_params["photo_long_side_px"] = CONTACT_MAX_LONG_EDGE
 
-    return {
+    post_params: dict[str, Any] = (
+        _deep_merge({}, raw_default_post) if isinstance(raw_default_post, dict) else {}
+    )
+    post_overrides = calibration.get("stock_post_overrides", {}).get(params.stock)
+    if isinstance(post_overrides, dict):
+        post_params = _deep_merge(post_params, post_overrides)
+
+    runtime: dict[str, Any] = {
         "prep": {"exposure_ev": round(prep_ev, 4)},
         "camera": camera_params,
         "enlarger": enlarger_params,
@@ -441,6 +456,9 @@ def build_spektrafilm_runtime_params(
             "use_scanner_lut": bool(params.use_luts),
         },
     }
+    if post_params:
+        runtime["post"] = post_params
+    return runtime
 
 
 def resolve_paper_name(

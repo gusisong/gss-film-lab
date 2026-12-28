@@ -185,7 +185,7 @@ def test_authentic_velvia_50_profile_and_no_custom_builder() -> None:
 
 def test_house_calibration_negs_stage0_baseline() -> None:
     cal = load_calibration()
-    assert cal["version"] == "0.17.0-stage3c-39stocks"
+    assert cal["version"] == "0.18.0-matrix-ae-e6-lightbox"
     assert cal["film_format_mm"] == 36.0
     assert cal["raw_decode"]["wb_mode"] == "as_shot"
     assert cal["raw_decode"]["lens_correction_enabled"] is False
@@ -219,8 +219,17 @@ def test_house_calibration_negs_stage0_baseline() -> None:
     assert cal["negative_defaults"]["scanner"]["chroma_noise_reduction"] == 0.0
     assert cal["negative_defaults"]["scanner"]["unsharp_mask"] == [0.7, 0.45]
     assert cal["negative_defaults"]["auto_exposure"] is False
-    assert cal["positive_defaults"]["prep_exposure_ev"] == 0.95
-    assert cal["positive_defaults"]["ae_prep_exposure_ev"] == 0.45
+    assert cal["negative_defaults"]["auto_exposure_method"] == "matrix"
+    assert cal["positive_defaults"]["prep_exposure_ev"] == 0.20
+    assert cal["positive_defaults"]["ae_prep_exposure_ev"] == -0.05
+    assert cal["positive_defaults"]["auto_exposure_method"] == "matrix"
+    assert cal["positive_defaults"]["post"] == {
+        "brightness": 24.0,
+        "contrast": 10.0,
+        "whites": 18.0,
+        "blacks": -2.0,
+        "saturation": 0.0,
+    }
     assert cal["positive_defaults"]["grain"] == {
         "micro_structure": [8.0, 600.0],
         "mult_usm_amount": 1.5,
@@ -348,6 +357,8 @@ def test_build_spektrafilm_runtime_params_negs_mapping() -> None:
     neg_norm = RenderParams(stock="kodak_portra_160", output_mode="contact")
     rt_norm = build_spektrafilm_runtime_params(neg_norm, cal)
     assert rt_norm["prep"] == {"exposure_ev": 0.85}
+    assert rt_norm["camera"]["auto_exposure_method"] == "matrix"
+    assert "post" not in rt_norm
     assert rt_norm["print_render"] == {"glare": {"active": False}}
     assert rt_norm["io"]["raw_white_balance"]["mode"] == "as_shot"
     assert rt_norm["io"]["lens_correction"]["enabled"] is False
@@ -430,7 +441,15 @@ def test_build_spektrafilm_runtime_params_negs_mapping() -> None:
         output_mode="contact",
     )
     rt_provia = build_spektrafilm_runtime_params(provia, cal, as_shot_kelvin=3200.0)
-    assert rt_provia["prep"] == {"exposure_ev": 0.95}
+    assert rt_provia["prep"] == {"exposure_ev": 0.2}
+    assert rt_provia["camera"]["auto_exposure_method"] == "matrix"
+    assert rt_provia["post"] == {
+        "brightness": 24.0,
+        "contrast": 10.0,
+        "whites": 18.0,
+        "blacks": -2.0,
+        "saturation": 0.0,
+    }
     assert rt_provia["print_render"] == {}
     assert rt_provia["io"]["scan_film"] is True
     # Relative Mired shift from 3200K tungsten: -131 mireds -> ~5509K (warmer than 3200K)
@@ -575,10 +594,14 @@ def test_stage2o_dye_cloud_clumping_usm_and_e6_lightbox_baseline() -> None:
         assert sc["white_correction"] is True, stock_id
         if stock_id in pos_stocks:
             assert meta.is_positive is True, stock_id
-            assert rt["prep"]["exposure_ev"] == 0.95, stock_id
+            assert rt["prep"]["exposure_ev"] == 0.2, stock_id
+            assert rt["camera"]["auto_exposure_method"] == "matrix", stock_id
+            assert rt["post"]["brightness"] == 24.0, stock_id
             assert gr["micro_structure"] == [8.0, 600.0], stock_id
         else:
             assert meta.is_positive is False, stock_id
+            assert rt["camera"]["auto_exposure_method"] == "matrix", stock_id
+            assert "post" not in rt, stock_id
             assert gr["micro_structure"] == [8.0, 350.0], stock_id
 
 
@@ -782,7 +805,7 @@ def test_stage2g_prep_print_render_and_rating_lift_hooks() -> None:
     assert rt_def["enlarger"]["print_exposure"] == pytest.approx(1.0)
 
     rt_pos_def = build_spektrafilm_runtime_params(RenderParams(stock="fuji_provia_100f"), cal_default)
-    assert rt_pos_def["prep"] == {"exposure_ev": 0.95}
+    assert rt_pos_def["prep"] == {"exposure_ev": 0.2}
     assert rt_pos_def["print_render"] == {}
 
     cal_over = load_calibration(
@@ -845,7 +868,7 @@ def test_stage2g_prep_print_render_and_rating_lift_hooks() -> None:
 def test_stage2r_tungsten_wb_halation_bc_gamma_and_ae_compat() -> None:
     from modal_worker import WORKER_VERSION
 
-    assert WORKER_VERSION == "0.13.0"
+    assert WORKER_VERSION == "0.14.0"
     cal = load_calibration()
     cal_ae = load_calibration(
         overrides={
@@ -976,7 +999,7 @@ def test_stage2q_ae_unified_prep_and_zero_print_lift() -> None:
         }
     )
 
-    # Under AE=True, ALL 27 stocks share unified ae_prep_exposure_ev=0.45 with zero per-stock offsets
+    # Under AE=True, all stocks use matrix metering (neg: +0.45 EV, pos: -0.05 EV + D50 lightbox post, zero per-stock offsets)
     for stock_id in (
         "kodak_portra_160",
         "fuji_pro_400h",
@@ -988,7 +1011,19 @@ def test_stage2q_ae_unified_prep_and_zero_print_lift() -> None:
             cal_ae,
         )
         assert rt_ae["camera"]["auto_exposure"] is True
-        assert rt_ae["prep"] == {"exposure_ev": 0.45}, stock_id
+        assert rt_ae["camera"]["auto_exposure_method"] == "matrix"
+        if stock_id == "fuji_provia_100f":
+            assert rt_ae["prep"] == {"exposure_ev": -0.05}, stock_id
+            assert rt_ae["post"] == {
+                "brightness": 24.0,
+                "contrast": 10.0,
+                "whites": 18.0,
+                "blacks": -2.0,
+                "saturation": 0.0,
+            }
+        else:
+            assert rt_ae["prep"] == {"exposure_ev": 0.45}, stock_id
+            assert "post" not in rt_ae
 
     # Pure negative overexposure rating changes camera exposure compensation only (print_exposure stays 1.0)
     for rating, expected_ev in (("box", 0.0), ("over_2_3", 0.67), ("over_1", 1.0)):
@@ -1007,8 +1042,8 @@ def test_stage2q_ae_unified_prep_and_zero_print_lift() -> None:
         assert rt_rating_man["camera"]["exposure_compensation_ev"] == expected_ev
         assert rt_rating_man["enlarger"]["print_exposure"] == pytest.approx(1.0)
 
-    # Under AE=False, legacy Stage 2O prep baselines (0.85 / 1.0 / 0.95) stay intact
+    # Under AE=False, negative Stage 2O prep baselines (0.85 / 1.0 / 1.1) stay intact; E-6 uses ADR-053 0.20 EV
     assert build_spektrafilm_runtime_params(RenderParams(stock="kodak_portra_160"), cal)["prep"] == {"exposure_ev": 0.85}
     assert build_spektrafilm_runtime_params(RenderParams(stock="fuji_pro_400h"), cal)["prep"] == {"exposure_ev": 1.0}
     assert build_spektrafilm_runtime_params(RenderParams(stock="kodak_vision3_500t"), cal)["prep"] == {"exposure_ev": 1.1}
-    assert build_spektrafilm_runtime_params(RenderParams(stock="fuji_provia_100f"), cal)["prep"] == {"exposure_ev": 0.95}
+    assert build_spektrafilm_runtime_params(RenderParams(stock="fuji_provia_100f"), cal)["prep"] == {"exposure_ev": 0.2}

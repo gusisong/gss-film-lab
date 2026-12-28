@@ -4,7 +4,7 @@
 
 ---
 
-## ADR 状态总览索引（`ADR-001` – `ADR-050`）
+## ADR 状态总览索引（`ADR-001` – `ADR-053`）
 
 > 历史 ADR 正文保持不可变；后续版本对既有决策的覆写或演进，统一在此索引与对应 ADR 状态行标注 `Partially Superseded` / `Superseded by`。
 
@@ -44,9 +44,9 @@
 | ADR-032 | AI `medium` 档提速、Modal `.aio()` 超时与返回防闪回 | Active |
 | ADR-033 | iOS PWA Web Push 锁屏推送与全链路后台异步化 | Partially Superseded (`ADR-049` SW 安全分层缓存) |
 | ADR-034 | Stage 2N 24MP MTF 修复与官方手册颗粒 / `CNR` 基线 | Active（叠加 `ADR-035/037/038/043`） |
-| ADR-035 | Stage 2O 染料云团形态、自然锐度与 E-6 `+0.95 EV` | Active（叠加 `ADR-037/038/043`） |
+| ADR-035 | Stage 2O 染料云团形态、自然锐度与 E-6 `+0.95 EV` | Partially Superseded (`ADR-037/038/043/053`) |
 | ADR-036 | Stage 2P 嵌入式 EV 控制台、7 档包围试条、`AUTO METER` 与 `--app-vh` | Partially Superseded (`ADR-050` 退役 `BRK`) |
-| ADR-037 | Stage 2Q `AE=ON` 统一 `+0.45 EV` 与全局 `EI` 零放印提亮 | Active |
+| ADR-037 | Stage 2Q `AE=ON` 统一 `+0.45 EV` 与全局 `EI` 零放印提亮 | Partially Superseded (`ADR-053` `matrix` AE + E-6 `-0.05 EV`) |
 | ADR-038 | Stage 2R 灯光电影卷纯红光晕、黑位保留与 2850K WB 分治 | Active |
 | ADR-039 | 分装电影卷回收暗盒开盲盒（Peel-to-Reveal）与 40 原壳图鉴 | Active（几何由 `ADR-040` 重标定） |
 | ADR-040 | 全套 38 枚 `~13.5°` 白底无损暗盒与 8 枚盲盒壳激活 | Active |
@@ -60,6 +60,9 @@
 | ADR-048 | Stage 3C 胶卷扩容（29 → 39 款高可信手册卷，含 `K-14`）与盲盒原壳扩至 `49 / 50` | Active |
 | ADR-049 | Local-First Apple Silicon Darkroom PWA（M0 实测验证、SW 安全分层缓存、OPFS/IDB 离线仓、`CLOUD`/`LOCAL` 徽章与批量同步） | Partially Superseded (`ADR-050`) |
 | ADR-050 | Pure Local-First 解耦暗房、IndexedDB 代理仓、强制核心包门禁、三段控制台与拟物微标识规范 | Active |
+| ADR-051 | 无持久缓存的本地实时计算 PWA（Push-Only SW、3 帧纯内存 LRU、4 帧微批） | Active |
+| ADR-052 | 统一阳极氧化铝控制台基准、盲操固定槽位、显影罐流水线与双缓冲零闪 EV | Active |
+| ADR-053 | 全系 `matrix` 矩阵测光升级、E-6/K-14 去漂白 D50 灯箱 `post` 校准与 `house_calibration.json` `no-cache` | Active |
 
 ---
 
@@ -733,3 +736,18 @@
      - `DevelopingTankOverlay` 移除整屏 `backdrop-filter: blur(8px)`，将静态 SVG 外壳（`React.memo`）与纯 HTML 视窗层解耦，液面/波纹/晃动/进度轨全部改用 `translate3d` / `rotate3d` / `scaleX` 纯 GPU 合成器动画，秒表改为 `ref` 直写 DOM 零 React 重渲染，`blobToBase64()` 切换为原生异步 `FileReader.readAsDataURL`；
      - `.l2-loupe-jewel-core` 改用纯透明度呼吸动画 `loupe-jewel-breathe` 并锁死 `transform-box: fill-box; transform-origin: center`（根治 SVG `<circle>` 套用 `scale(0.8)` 时绕画布 `(0, 0)` 左摆出槽的 Bug）；`.inspect-loading-tag` 同步改用纯透明度呼吸消除字形缩放抖动。
 * **影响**：全站控件语言高度统一、暗房看片与盲操手感大幅提升；零后端接口破坏、零数据库迁移。
+
+---
+
+### ADR-053：全系 `matrix` 矩阵测光升级、E-6/K-14 去漂白 D50 灯箱 `post` 校准与 PWA 标定 `no-cache`
+* **日期**：2026-12-28
+* **状态**：Accepted（Active · Partially Supersedes `ADR-035` / `ADR-037`）
+* **背景**：实拍反馈 `fuji_provia_100f`（RDP III）与 `kodak_ektachrome_e100` 画面泛白、肤色失血偏黄绿；且 `AUTO METER` 仅在晴天可靠，阴雨天与阴影场景明显飘忽。对 `京都大阪`（`L1000207/211/216`）与多天气样本（`L1000072/150/164/225`）A/B 实测锁定三项根因：
+  1. `negs-wasm` 与 `FLP1` 线性代理与原生 CPU 完全一致（`bias_RGB < 0.25/255`，`AE 差 0.0065 EV`），回归源于 `ADR-035` 将 `positive_defaults.prep_exposure_ev` 抬至 `+0.95 EV` 及 `ADR-037` 将正片 `AE=ON` 并入 `+0.45 EV`——反转片无放相补偿，显影前过曝直接漂白染料层并压低 E100 肤色 `a*` 15%–20%；
+  2. 默认 `center_weighted`（$\sigma=0.2$ 窄中心高斯）在阴雨天惨白天空/中央暗物体下极易误判，而 `median` 在弱光夜景会爆炸过曝；`5×5` 余弦衰减 **`matrix`** 矩阵测光兼顾晴天、阴雨、平光与弱光；
+  3. `/engine/house_calibration.json` 此前命中 `engine/*` 的 `max-age=31536000, immutable` 且客户端拉取无版本参数，导致 iPhone Safari 长期缓存旧标定。
+* **决策**：
+  1. **全系 39 款升级 `matrix` 测光**：`negative_defaults` 与 `positive_defaults` 均设置 `"auto_exposure_method": "matrix"`，由 `modal_worker/pipeline.py`、`frontend/src/engine/runtimeParams.ts` 与 `render_provider.py` 三端同构透传。负片曝光基线（`prep 0.85` / `ae_prep 0.45`）100% 保留不动。
+  2. **E-6/K-14 反转片去漂白曝光 + 原生 `negs` D50 灯箱 `post` 影调（方案 1 `Lightbox Balanced`）**：`positive_defaults.prep_exposure_ev` 回调至 **`0.20`**（`AE=OFF`），`positive_defaults.ae_prep_exposure_ev` 回调至 **`-0.05`**（`AE=ON`）；显影后启用 `negs` 原生 `params.post = {"brightness": 24.0, "contrast": 10.0, "whites": 18.0, "blacks": -2.0, "saturation": 0.0}`，在零色相漂移与零染料漂白前提下还原 D50 灯箱立体通透观感（严格遵守 `ADR-014` 零自定义像素后处理）。
+  3. **版本推进与防缓存击穿**：`house_calibration.json` 升至 **`0.18.0-matrix-ae-e6-lightbox`**、`WORKER_VERSION` 升至 **`0.14.0`**；`backend/app/main.py` 将 `engine/house_calibration.json` 改为 `Cache-Control: no-cache`，`localDarkroomEngine.ts` + `darkroomWorker.ts` 携带 `?v=<calibration_version>` 并以 `cache: "no-cache"` 拉取。
+* **影响**：反转片黑位扎实、肤色血色自然且保持高亮度灯箱反差，全天候 `AUTO METER` 更稳健；31 款负片发色零变动，零 WASM 二进制重编、零数据库迁移。

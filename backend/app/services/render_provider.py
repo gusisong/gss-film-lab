@@ -26,7 +26,9 @@ from app.schemas import STOCK_CATALOG, DarkroomParams
 logger = logging.getLogger(__name__)
 OutputMode = Literal["contact", "print"]
 
-_AE_PREP_EXPOSURE_EV = 0.45
+_AE_NEG_PREP_EXPOSURE_EV = 0.45
+_AE_POS_PREP_EXPOSURE_EV = -0.05
+_AE_METERING_METHOD = "matrix"
 _ZERO_PRINT_LIFT_EV: dict[str, float] = {
     "box": 0.0,
     "over_2_3": 0.0,
@@ -535,13 +537,15 @@ class ModalRenderProvider(RenderProvider):
             payload["calibration_overrides"] = {
                 "negative_defaults": {
                     "auto_exposure": True,
-                    "ae_prep_exposure_ev": _AE_PREP_EXPOSURE_EV,
-                    "prep_exposure_ev": _AE_PREP_EXPOSURE_EV,
+                    "auto_exposure_method": _AE_METERING_METHOD,
+                    "ae_prep_exposure_ev": _AE_NEG_PREP_EXPOSURE_EV,
+                    "prep_exposure_ev": _AE_NEG_PREP_EXPOSURE_EV,
                 },
                 "positive_defaults": {
                     "auto_exposure": True,
-                    "ae_prep_exposure_ev": _AE_PREP_EXPOSURE_EV,
-                    "prep_exposure_ev": _AE_PREP_EXPOSURE_EV,
+                    "auto_exposure_method": _AE_METERING_METHOD,
+                    "ae_prep_exposure_ev": _AE_POS_PREP_EXPOSURE_EV,
+                    "prep_exposure_ev": _AE_POS_PREP_EXPOSURE_EV,
                 },
                 "stock_prep_exposure_offsets_ev": dict(_ZERO_STOCK_PREP_OFFSETS_EV),
                 "exposure_rating_print_lift_ev": dict(_ZERO_PRINT_LIFT_EV),
