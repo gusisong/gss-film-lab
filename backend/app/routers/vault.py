@@ -44,6 +44,7 @@ from app.services.dng_validator import (
     render_raw_preview_jpeg_fast,
 )
 from app.services.ingest import ingest_dng_file_to_roll, roll_family_ids, safe_filename
+from app.services.linear_proxy import PRIORITY_IMPORT
 from app.services.raw_library import (
     count_inbox_pending,
     extract_capture_date,
@@ -789,7 +790,7 @@ async def import_from_vault(
                 hardlinked_count += 1
             proxy_queue = getattr(request.app.state, "linear_proxy_queue", None)
             if proxy_queue is not None:
-                proxy_queue.enqueue(res.frame.id)
+                proxy_queue.enqueue(res.frame.id, priority=PRIORITY_IMPORT)
             items.append(
                 VaultImportItemResult(
                     relpath=norm,

@@ -4,7 +4,7 @@
 
 ---
 
-## ADR 状态总览索引（`ADR-001` – `ADR-053`）
+## ADR 状态总览索引（`ADR-001` – `ADR-054`）
 
 > 历史 ADR 正文保持不可变；后续版本对既有决策的覆写或演进，统一在此索引与对应 ADR 状态行标注 `Partially Superseded` / `Superseded by`。
 
@@ -63,6 +63,7 @@
 | ADR-051 | 无持久缓存的本地实时计算 PWA（Push-Only SW、3 帧纯内存 LRU、4 帧微批） | Active |
 | ADR-052 | 统一阳极氧化铝控制台基准、盲操固定槽位、显影罐流水线与双缓冲零闪 EV | Active |
 | ADR-053 | 全系 `matrix` 矩阵测光升级、E-6/K-14 去漂白 D50 灯箱 `post` 校准与 `house_calibration.json` `no-cache` | Active |
+| ADR-054 | `FLP2` 64 字节线性代理矩阵头（精确 `as_shot → daylight`）、常驻 `nice(19)` 优先级工人与异步导入/逐帧流水线 | Active |
 
 ---
 
@@ -751,3 +752,17 @@
   2. **E-6/K-14 反转片去漂白曝光 + 原生 `negs` D50 灯箱 `post` 影调（方案 1 `Lightbox Balanced`）**：`positive_defaults.prep_exposure_ev` 回调至 **`0.20`**（`AE=OFF`），`positive_defaults.ae_prep_exposure_ev` 回调至 **`-0.05`**（`AE=ON`）；显影后启用 `negs` 原生 `params.post = {"brightness": 24.0, "contrast": 10.0, "whites": 18.0, "blacks": -2.0, "saturation": 0.0}`，在零色相漂移与零染料漂白前提下还原 D50 灯箱立体通透观感（严格遵守 `ADR-014` 零自定义像素后处理）。
   3. **版本推进与防缓存击穿**：`house_calibration.json` 升至 **`0.18.0-matrix-ae-e6-lightbox`**、`WORKER_VERSION` 升至 **`0.14.0`**；`backend/app/main.py` 将 `engine/house_calibration.json` 改为 `Cache-Control: no-cache`，`localDarkroomEngine.ts` + `darkroomWorker.ts` 携带 `?v=<calibration_version>` 并以 `cache: "no-cache"` 拉取。
 * **影响**：反转片黑位扎实、肤色血色自然且保持高亮度灯箱反差，全天候 `AUTO METER` 更稳健；31 款负片发色零变动，零 WASM 二进制重编、零数据库迁移。
+
+---
+
+### ADR-054：`FLP2` 64 字节线性代理矩阵头（精确 `as_shot → daylight`）、常驻 `nice(19)` 优先级工人与异步导入/逐帧流水线
+* **日期**：2026-12-29
+* **状态**：Accepted（Active · Extends `ADR-049` Path A）
+* **背景**：实机验收暴露两项核心缺陷：
+  1. 全部灯光卷（`CineStill 800T` / `Vision3 500T` / `Vision3 200T`）在本地 WASM 下严重偏蓝（`R/B = 0.069`）：上游 `negs` 非 `as_shot` 模式先以 D65 日光系数解码 RAW，再乘 `adjustment_matrix(temp, tint)`；而 `FLP1` 代理为 `use_camera_wb=True`（As-Shot），旧 `whiteBalance.ts` 直接叠乘 `adjustmentMatrix(2850K)` 导致双重降温（同时破坏 `daylight` 与 `80A/80B/85/85B` 色温镜方向）。
+  2. 新卷点击 `DEV` 时 `PREPARING NEGATIVES` 耗时约 65s/13 帧：异步 Vault 导入 `_run_vault_import` 未入队代理提取、`LinearProxyQueue` 每帧冷启完整 ORM 子进程且采用低效 5D NumPy 缩放与 `gzip level 4`、FIFO 队列被启动回填阻塞、前端 `ensureRollProxiesReady` 等 100% 就绪才渲染第 1 帧。
+* **决策**：
+  1. **`FLP2` 64 字节格式与单次精确 WB 矩阵**：扩展 `FLP2`（`<4sHHBBHf9f12s`，文件名 `<stem>.flp2.gz`，URL 后缀 `?v={gen}-flp2` 规避 Safari `immutable` 缓存碰撞），内嵌 `M_as_shot_to_daylight = cam2rgb @ diag(w_day_target / w_cam_applied) @ rgb2cam`；前端 `composeWbMatrix` 对 `as_shot` 零开销直通，对其余模式合并为单次 `3×3` 矩阵乘法（兼容旧 `FLP1` `asShotKelvin` 回退）。
+  2. **常驻空闲回收 `nice(19)` 工人 + `asyncio.PriorityQueue`**：剥离 `linear_proxy.py` CLI 的 `sqlalchemy`/`pydantic`/`PIL` 顶层导入（严守 `rawpy` 延迟导入与 `os.nice(19)` AST 守卫）；新增 `--worker` 常驻 JSON-line 子进程（每 24 帧回收、空闲 30s 自动退出）；缩放升级为 `uint32` 2×2 切片求和 + 原地分离式 1D 双线性，`gzip` 改 `compresslevel=1`；队列支持 `PRIORITY_INTERACTIVE(0)` 抢占/提权 > `PRIORITY_IMPORT(1)` > `PRIORITY_BACKFILL(2)`（最新卷优先并自动将旧 `.flp.gz` 升级清理）。
+  3. **异步导入预热与逐帧流水线**：`BackgroundJobManager._run_vault_import` 入库即入队；打开卷静默预热缺失/旧版代理；前端 `runLocalRollRecipe` 改为逐帧 `400ms` 轮询流水线，第 1 帧就绪即启动 iPhone WebGPU 渲染与 4 帧微批回写。
+* **影响**：灯光卷及前置色温转换镜本地渲染与 Modal 24MP 基准精确对齐；导入与选卷期间后台静默完成代理提取，点击 `DEV` 几乎无感等待。

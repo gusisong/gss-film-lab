@@ -14,7 +14,7 @@ import {
   INPUT_COLOUR_LINEAR_SRGB,
   buildWasmRenderSpec,
 } from "./runtimeParams";
-import { applyWbMatrixToLinearRgb } from "./whiteBalance";
+import { applyWbMatrixToLinearRgb, type Matrix3 } from "./whiteBalance";
 
 interface WasmRenderResult {
   width: number;
@@ -83,6 +83,7 @@ let cachedFrame: {
   height: number;
   isMonochrome: boolean;
   asShotKelvin: number;
+  asShotToDaylight: Matrix3 | null;
   basePixels: Float32Array;
   lastWbKey: string;
 } | null = null;
@@ -233,6 +234,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
           height: decoded.height,
           isMonochrome: decoded.isMonochrome,
           asShotKelvin: decoded.asShotKelvin,
+          asShotToDaylight: decoded.asShotToDaylight,
           basePixels: decoded.pixelsF32,
           lastWbKey: "",
         };
@@ -252,7 +254,11 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         const wbPixels = applyWbMatrixToLinearRgb(
           cachedFrame.basePixels,
           spec.rawWhiteBalance,
-          cachedFrame.isMonochrome
+          cachedFrame.isMonochrome,
+          {
+            asShotKelvin: cachedFrame.asShotKelvin,
+            asShotToDaylight: cachedFrame.asShotToDaylight,
+          }
         );
         engine.loadDecoded(
           wbPixels,
@@ -292,7 +298,11 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
             const wbPixels = applyWbMatrixToLinearRgb(
               cachedFrame.basePixels,
               spec.rawWhiteBalance,
-              cachedFrame.isMonochrome
+              cachedFrame.isMonochrome,
+              {
+                asShotKelvin: cachedFrame.asShotKelvin,
+                asShotToDaylight: cachedFrame.asShotToDaylight,
+              }
             );
             engine.loadDecoded(
               wbPixels,

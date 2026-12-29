@@ -35,6 +35,7 @@ from app.services.border import unlink_cached_borders
 from app.services.dng_validator import generate_thumb_jpeg
 from app.services.donor_shells import discover_available_shell_ids, sync_roll_donor_shell
 from app.services.immich_client import ImmichLinkResolver
+from app.services.linear_proxy import has_rawpy_runtime, is_current_linear_proxy_relpath
 from app.services.render_queue import ensure_frame_baseline_before_mutation
 from app.services.storage import remove_immich_print_hardlink
 
@@ -74,6 +75,8 @@ def get_roll_offline_manifest(
 
     assets: list[OfflineFrameAsset] = []
     total_bytes = 0
+    rawpy_available = has_rawpy_runtime()
+    all_proxies_ready = True
     ordered_frames = sorted(roll.frames, key=lambda f: f.frame_index)
     for frame in ordered_frames:
         sf = serialize_frame(frame)
@@ -85,6 +88,14 @@ def get_roll_offline_manifest(
             + _safe_file_size(settings.data_root, frame.linear_proxy_relpath)
         )
         total_bytes += est_bytes
+        frame_proxy_ready = sf.linear_proxy_url is not None and (
+            not rawpy_available
+            or bool(roll.raw_purged)
+            or not frame.raw_relpath
+            or is_current_linear_proxy_relpath(frame.linear_proxy_relpath)
+        )
+        if not frame_proxy_ready:
+            all_proxies_ready = False
         assets.append(
             OfflineFrameAsset(
                 frame_id=frame.id,
@@ -101,7 +112,7 @@ def get_roll_offline_manifest(
             )
         )
 
-    has_linear_proxies = len(assets) > 0 and all(a.linear_proxy_url is not None for a in assets)
+    has_linear_proxies = len(assets) > 0 and all_proxies_ready
     ai_rec = parse_ai_recommendation(roll.ai_recommendation_json)
     return RollOfflineManifestResponse(
         roll_id=roll.id,

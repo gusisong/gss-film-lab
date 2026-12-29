@@ -135,16 +135,17 @@ def create_app(
             push_service=push_service,
             immich_sync=immich_sync,
         )
+        linear_proxy_queue = LinearProxyQueue(
+            settings=cfg,
+            session_factory=session_factory,
+            max_concurrent=1,
+        )
         job_manager = BackgroundJobManager(
             settings=cfg,
             session_factory=session_factory,
             render_queue=queue,
             push_service=push_service,
-        )
-        linear_proxy_queue = LinearProxyQueue(
-            settings=cfg,
-            session_factory=session_factory,
-            max_concurrent=1,
+            linear_proxy_queue=linear_proxy_queue,
         )
         running_loop = asyncio.get_running_loop()
         push_service.bind_loop(running_loop)

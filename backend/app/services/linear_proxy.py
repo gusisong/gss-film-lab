@@ -1,8 +1,13 @@
-"""Path A 1200px 16-bit Linear Proxy (`FLP1`) codec, subprocess extractor, and background queue.
+"""Path A 1200px 16-bit Linear Proxy (`FLP1`/`FLP2`) codec, persistent worker, and priority queue.
 
-Runs inside a low-priority `os.nice(19)` subprocess with `max_concurrent=1` so the 8GB `mac-server`
-control plane never suffers uvicorn RSS bloat while extracting half-res linear sRGB proxies for
-the iPhone/iPad Local-First `negs-wasm` darkroom engine (ADR-049).
+Runs inside a low-priority `os.nice(19)` persistent subprocess (`max_concurrent=1`, recycled every
+24 frames, auto-exits after 30s idle) so the 8GB `mac-server` control plane never suffers uvicorn
+RSS bloat or per-frame Python/ORM cold-start overhead while extracting half-res linear sRGB proxies
+for the iPhone/iPad Local-First `negs-wasm` darkroom engine (ADR-049 / ADR-054).
+
+`FLP2` (64-byte header) embeds the exact camera-calibrated 3x3 `as_shot_to_daylight` linear sRGB
+matrix so client-side `daylight`, `tungsten` (2850K), and `custom` Mired filter WB modes match
+upstream `noahhaasis/negs` (`white_balance::prepare` + `white_balance::finish`) to float precision.
 """
 
 from __future__ import annotations
@@ -13,32 +18,116 @@ import gzip
 import importlib.util
 import json
 import logging
+import math
 import os
 import struct
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session, sessionmaker
-
-from app.config import Settings
-from app.models import Frame, Roll
-from app.services.dng_validator import estimate_as_shot_kelvin_from_file
-
 if TYPE_CHECKING:
-    pass
+    from sqlalchemy.orm import Session, sessionmaker
+
+    from app.config import Settings
 
 logger = logging.getLogger(__name__)
 
 FLP1_MAGIC = b"FLP1"
 FLP1_HEADER_STRUCT = struct.Struct("<4sHHBBHf16s")
 FLP1_HEADER_SIZE = FLP1_HEADER_STRUCT.size  # 32 bytes
+
+FLP2_MAGIC = b"FLP2"
+FLP2_HEADER_STRUCT = struct.Struct("<4sHHBBHf9f12s")
+FLP2_HEADER_SIZE = FLP2_HEADER_STRUCT.size  # 64 bytes
+
 FLP1_FLAG_MONOCHROME = 0x0001
+FLP2_FLAG_HAS_DAYLIGHT_MATRIX = 0x0002
+
+LINEAR_PROXY_EXT_V2 = ".flp2.gz"
 DEFAULT_PROXY_MAX_LONG_EDGE = 1200
 _GZIP_MAGIC = b"\x1f\x8b"
+
+PRIORITY_INTERACTIVE = 0
+PRIORITY_IMPORT = 1
+PRIORITY_BACKFILL = 2
+
+WORKER_MAX_JOBS = 24
+WORKER_IDLE_TIMEOUT_SECONDS = 30.0
+
+_TAG_AS_SHOT_NEUTRAL = 0xC628
+_TAG_AS_SHOT_WHITE_XY = 0xC629
+
+# Exact linear sRGB -> XYZ (D65) matrix & CIE D-series 6504K whitepoint matching negs
+_SRGB_TO_XYZ_D65 = (
+    (0.4124564, 0.3575761, 0.1804375),
+    (0.2126729, 0.7151522, 0.0721750),
+    (0.0193339, 0.1191920, 0.9503041),
+)
+_WHITEPOINT_D65 = (0.95015469, 1.0, 1.08825907)
+
+
+def is_current_linear_proxy_relpath(relpath: str | None) -> bool:
+    """Return True when relpath points to a current FLP2 proxy archive."""
+    return bool(relpath and relpath.endswith(LINEAR_PROXY_EXT_V2))
+
+
+def _estimate_as_shot_kelvin_from_file(dng_path: Path) -> float | None:
+    """Stdlib-only TIFF IFD0 header reader for AsShotNeutral / AsShotWhiteXY (<= 64 KiB)."""
+    try:
+        with dng_path.open("rb") as fh:
+            head = fh.read(65536)
+    except OSError:
+        return None
+    if len(head) < 16:
+        return None
+    magic = head[:4]
+    if magic == b"II\x2a\x00":
+        endian = "<"
+    elif magic == b"MM\x00\x2a":
+        endian = ">"
+    else:
+        return None
+
+    ifd0_off = struct.unpack(f"{endian}I", head[4:8])[0]
+    if ifd0_off <= 0 or ifd0_off + 2 > len(head):
+        return None
+    num_entries = struct.unpack(f"{endian}H", head[ifd0_off : ifd0_off + 2])[0]
+    pos = ifd0_off + 2
+    for _ in range(num_entries):
+        if pos + 12 > len(head):
+            break
+        tag_id, tag_type, count, val_off = struct.unpack(f"{endian}HHII", head[pos : pos + 12])
+        pos += 12
+        if (
+            tag_id == _TAG_AS_SHOT_NEUTRAL
+            and tag_type == 5
+            and count == 3
+            and val_off + 24 <= len(head)
+        ):
+            vals = struct.unpack(f"{endian}6I", head[val_off : val_off + 24])
+            r_n = vals[0] / vals[1] if vals[1] else 0.0
+            b_n = vals[4] / vals[5] if vals[5] else 0.0
+            if r_n > 0.0 and b_n > 0.0:
+                rb_ratio = b_n / r_n
+                est = 5500.0 * (rb_ratio**0.85)
+                return round(max(2200.0, min(12000.0, est)), 0)
+        elif (
+            tag_id == _TAG_AS_SHOT_WHITE_XY
+            and tag_type == 5
+            and count == 2
+            and val_off + 16 <= len(head)
+        ):
+            vals = struct.unpack(f"{endian}4I", head[val_off : val_off + 16])
+            x = vals[0] / vals[1] if vals[1] else 0.0
+            y = vals[2] / vals[3] if vals[3] else 0.0
+            if 0.15 < x < 0.65 and 0.15 < y < 0.65:
+                n = (x - 0.3320) / (0.1858 - y)
+                cct = 449.0 * (n**3) + 3525.0 * (n**2) + 6823.3 * n + 5520.33
+                return round(max(2200.0, min(12000.0, cct)), 0)
+    return None
 
 
 @dataclass(frozen=True)
@@ -50,10 +139,20 @@ class Flp1Image:
     flags: int
     as_shot_kelvin: float
     pixels_u16_le: bytes
+    as_shot_to_daylight: tuple[float, ...] | None = None
+    format_version: int = 1
 
     @property
     def is_monochrome(self) -> bool:
         return bool(self.flags & FLP1_FLAG_MONOCHROME)
+
+    @property
+    def has_daylight_matrix(self) -> bool:
+        return bool(
+            (self.flags & FLP2_FLAG_HAS_DAYLIGHT_MATRIX)
+            and self.as_shot_to_daylight is not None
+            and len(self.as_shot_to_daylight) == 9
+        )
 
 
 def encode_flp1_gz(
@@ -64,50 +163,92 @@ def encode_flp1_gz(
     as_shot_kelvin: float = 5500.0,
     is_monochrome: bool = False,
     channels: int = 3,
-    compresslevel: int = 4,
+    compresslevel: int = 1,
+    as_shot_to_daylight: Sequence[float] | None = None,
 ) -> bytes:
-    """Encode packed little-endian uint16 linear sRGB pixels into gzipped `FLP1` payload."""
+    """Encode packed little-endian uint16 linear sRGB pixels into gzipped `FLP1`/`FLP2` payload."""
     if width <= 0 or height <= 0 or width > 65535 or height > 65535:
-        raise ValueError(f"Invalid FLP1 dimensions: {width}x{height}")
+        raise ValueError(f"Invalid FLP dimensions: {width}x{height}")
     if channels not in (1, 3):
-        raise ValueError(f"Unsupported FLP1 channel count: {channels}")
+        raise ValueError(f"Unsupported FLP channel count: {channels}")
     expected_len = width * height * channels * 2
     if len(rgb_u16_le_bytes) != expected_len:
         raise ValueError(
-            f"FLP1 pixel byte count mismatch: got {len(rgb_u16_le_bytes)}, expected {expected_len}"
+            f"FLP pixel byte count mismatch: got {len(rgb_u16_le_bytes)}, expected {expected_len}"
         )
     flags = FLP1_FLAG_MONOCHROME if is_monochrome else 0
-    header = FLP1_HEADER_STRUCT.pack(
-        FLP1_MAGIC,
-        width,
-        height,
-        channels,
-        16,
-        flags,
-        float(as_shot_kelvin),
-        b"\x00" * 16,
-    )
+    if as_shot_to_daylight is not None:
+        if len(as_shot_to_daylight) != 9:
+            raise ValueError(
+                f"FLP2 daylight matrix must contain 9 floats, got {len(as_shot_to_daylight)}"
+            )
+        mat9 = tuple(float(v) for v in as_shot_to_daylight)
+        if not all(math.isfinite(v) for v in mat9):
+            raise ValueError("FLP2 daylight matrix contains non-finite values.")
+        flags |= FLP2_FLAG_HAS_DAYLIGHT_MATRIX
+        header = FLP2_HEADER_STRUCT.pack(
+            FLP2_MAGIC,
+            width,
+            height,
+            channels,
+            16,
+            flags,
+            float(as_shot_kelvin),
+            *mat9,
+            b"\x00" * 12,
+        )
+    else:
+        header = FLP1_HEADER_STRUCT.pack(
+            FLP1_MAGIC,
+            width,
+            height,
+            channels,
+            16,
+            flags,
+            float(as_shot_kelvin),
+            b"\x00" * 16,
+        )
     return gzip.compress(header + rgb_u16_le_bytes, compresslevel=compresslevel, mtime=0)
 
 
 def decode_flp1_gz(data: bytes) -> Flp1Image:
-    """Decode raw or gzipped `FLP1` payload back into structured header + uint16 LE pixels."""
+    """Decode raw or gzipped `FLP1` (32B) or `FLP2` (64B) payload."""
     raw = gzip.decompress(data) if data[:2] == _GZIP_MAGIC else data
     if len(raw) < FLP1_HEADER_SIZE:
-        raise ValueError("FLP1 payload shorter than 32-byte header.")
-    magic, width, height, channels, bit_depth, flags, as_shot_kelvin, _reserved = (
-        FLP1_HEADER_STRUCT.unpack_from(raw, 0)
-    )
-    if magic != FLP1_MAGIC:
-        raise ValueError(f"Invalid FLP1 magic header: {magic!r}")
+        raise ValueError("FLP payload shorter than 32-byte header.")
+    magic = raw[:4]
+    if magic == FLP1_MAGIC:
+        header_size = FLP1_HEADER_SIZE
+        _, width, height, channels, bit_depth, flags, as_shot_kelvin, _reserved = (
+            FLP1_HEADER_STRUCT.unpack_from(raw, 0)
+        )
+        as_shot_to_daylight: tuple[float, ...] | None = None
+        format_version = 1
+    elif magic == FLP2_MAGIC:
+        if len(raw) < FLP2_HEADER_SIZE:
+            raise ValueError("FLP2 payload shorter than 64-byte header.")
+        header_size = FLP2_HEADER_SIZE
+        unpacked = FLP2_HEADER_STRUCT.unpack_from(raw, 0)
+        width, height, channels, bit_depth, flags, as_shot_kelvin = unpacked[1:7]
+        mat9 = tuple(float(v) for v in unpacked[7:16])
+        if flags & FLP2_FLAG_HAS_DAYLIGHT_MATRIX:
+            if not all(math.isfinite(v) for v in mat9):
+                raise ValueError("FLP2 daylight matrix contains non-finite values.")
+            as_shot_to_daylight = mat9
+        else:
+            as_shot_to_daylight = None
+        format_version = 2
+    else:
+        raise ValueError(f"Invalid FLP magic header: {magic!r}")
+
     if bit_depth != 16:
-        raise ValueError(f"Unsupported FLP1 bit depth: {bit_depth}")
+        raise ValueError(f"Unsupported FLP bit depth: {bit_depth}")
     if channels not in (1, 3):
-        raise ValueError(f"Unsupported FLP1 channel count: {channels}")
+        raise ValueError(f"Unsupported FLP channel count: {channels}")
     expected_len = width * height * channels * 2
-    pixels = raw[FLP1_HEADER_SIZE:]
+    pixels = raw[header_size:]
     if len(pixels) != expected_len:
-        raise ValueError(f"FLP1 pixel size mismatch: got {len(pixels)}, expected {expected_len}")
+        raise ValueError(f"FLP pixel size mismatch: got {len(pixels)}, expected {expected_len}")
     return Flp1Image(
         width=width,
         height=height,
@@ -116,49 +257,182 @@ def decode_flp1_gz(data: bytes) -> Flp1Image:
         flags=flags,
         as_shot_kelvin=float(as_shot_kelvin),
         pixels_u16_le=pixels,
+        as_shot_to_daylight=as_shot_to_daylight,
+        format_version=format_version,
     )
 
 
-def _resize_rgb_f32_bilinear(arr, target_w: int, target_h: int):  # type: ignore[no-untyped-def]
-    """Vectorized float32 area/bilinear downscale in pure NumPy (no OpenCV dependency)."""
+def compute_as_shot_to_daylight_matrix(
+    xyz2cam: Sequence[Sequence[float]],
+    w_cam: Sequence[float],
+    w_day: Sequence[float] | None = None,
+    *,
+    cam2rgb_override: Sequence[Sequence[float]] | None = None,
+) -> tuple[float, ...] | None:
+    """Compute exact linear sRGB 3x3 matrix mapping As-Shot WB pixels to D65 Daylight WB pixels.
+
+    Uses LibRaw's active `color_matrix` (`cmatrix`) when available so the transform matches
+    `raw.postprocess(output_color=sRGB)` to machine precision; otherwise falls back to deriving
+    `rgb2cam = normalize_rows(xyz2cam @ SRGB_TO_XYZ_D65)` matching `noahhaasis/negs`:
+        M = cam2rgb @ diag(w_day_target / w_cam_applied) @ rgb2cam
+    where `w_cam_applied` is min-normalized to match LibRaw `scale_colors` and `w_day_target`
+    defaults to `xyz2cam @ whitepoint(6504K)` (green = 1.0) for exact Modal 24MP parity.
+    """
     import numpy as np
 
-    src_h, src_w, channels = arr.shape
-    if src_w == target_w and src_h == target_h:
-        return arr
+    try:
+        mat_xyz2cam = np.asarray(xyz2cam, dtype=np.float64)
+        has_valid_xyz2cam = (
+            mat_xyz2cam.shape == (3, 3)
+            and bool(np.all(np.isfinite(mat_xyz2cam)))
+            and abs(float(np.linalg.det(mat_xyz2cam))) > 1e-9
+        )
 
-    # Box-average integer blocks first when shrinking heavily to prevent aliasing
+        cam2rgb = None
+        rgb2cam = None
+        if cam2rgb_override is not None:
+            cand_cmat = np.asarray(cam2rgb_override, dtype=np.float64)
+            if (
+                cand_cmat.shape == (3, 3)
+                and np.all(np.isfinite(cand_cmat))
+                and np.any(cand_cmat != 0.0)
+                and abs(float(np.linalg.det(cand_cmat))) > 1e-9
+            ):
+                cam2rgb = cand_cmat
+                rgb2cam = np.linalg.inv(cam2rgb)
+
+        if cam2rgb is None or rgb2cam is None:
+            if not has_valid_xyz2cam:
+                return None
+            srgb_to_xyz = np.asarray(_SRGB_TO_XYZ_D65, dtype=np.float64)
+            rgb2cam_cand = mat_xyz2cam @ srgb_to_xyz
+            row_sums = rgb2cam_cand.sum(axis=1, keepdims=True)
+            if not np.all(np.isfinite(row_sums)) or np.any(np.abs(row_sums) <= 1e-9):
+                return None
+            rgb2cam_cand = rgb2cam_cand / row_sums
+            if abs(float(np.linalg.det(rgb2cam_cand))) <= 1e-9:
+                return None
+            rgb2cam = rgb2cam_cand
+            cam2rgb = np.linalg.inv(rgb2cam)
+
+        cam_arr = np.asarray(w_cam[:3], dtype=np.float64)
+        if cam_arr.shape != (3,) or not np.all(np.isfinite(cam_arr)) or np.any(cam_arr <= 0.0):
+            return None
+        w_cam_applied = cam_arr / float(np.min(cam_arr))
+
+        day_raw: object | None = None
+        if w_day is not None and len(w_day) >= 3:
+            cand = np.asarray(w_day[:3], dtype=np.float64)
+            if cand.shape == (3,) and np.all(np.isfinite(cand)) and np.all(cand > 0.0):
+                day_raw = cand
+        if day_raw is None:
+            if not has_valid_xyz2cam:
+                return None
+            resp = mat_xyz2cam @ np.asarray(_WHITEPOINT_D65, dtype=np.float64)
+            if not np.all(np.isfinite(resp)) or np.any(resp <= 0.0):
+                return None
+            day_raw = resp[1] / resp
+        w_day_target = day_raw / day_raw[1]  # type: ignore[index]
+
+        ratio = w_day_target / w_cam_applied
+        if not np.all(np.isfinite(ratio)):
+            return None
+        m = cam2rgb @ np.diag(ratio) @ rgb2cam
+        if not np.all(np.isfinite(m)):
+            return None
+        return tuple(float(v) for v in m.reshape(-1))
+    except (ValueError, TypeError, np.linalg.LinAlgError):
+        return None
+
+
+def _compute_as_shot_to_daylight_matrix(raw) -> tuple[float, ...] | None:  # type: ignore[no-untyped-def]
+    """Extract camera calibration & WB multipliers from an opened `rawpy` object."""
+    try:
+        xyz2cam = raw.rgb_xyz_matrix[:3, :3]
+        raw_cmat = getattr(raw, "color_matrix", None)
+        cmat = raw_cmat[:3, :3] if raw_cmat is not None else None
+        auto_wb = getattr(raw, "auto_whitebalance", None)
+        w_cam = auto_wb if auto_wb is not None and len(auto_wb) >= 3 else raw.camera_whitebalance
+        # Compute D65 daylight WB from xyz2cam @ whitepoint(6504K) directly (matching negs),
+        # while transforming in LibRaw's active color_matrix (cmatrix) sRGB basis.
+        mat = compute_as_shot_to_daylight_matrix(
+            xyz2cam,
+            w_cam,
+            w_day=None,
+            cam2rgb_override=cmat,
+        )
+        if mat is not None:
+            return mat
+        return compute_as_shot_to_daylight_matrix(
+            xyz2cam,
+            w_cam,
+            w_day=getattr(raw, "daylight_whitebalance", None),
+            cam2rgb_override=cmat,
+        )
+    except Exception:
+        return None
+
+
+def _downscale_rgb_u16(rgb16, target_w: int, target_h: int):  # type: ignore[no-untyped-def]
+    """Fast uint32 box-average + separable in-place 1D bilinear downscale in pure NumPy."""
+    import numpy as np
+
+    src_h, src_w, channels = rgb16.shape
+    if src_w == target_w and src_h == target_h:
+        return np.ascontiguousarray(rgb16, dtype="<u2")
+
     scale_x = src_w / target_w
     scale_y = src_h / target_h
     if scale_x >= 2.0 and scale_y >= 2.0:
         step = max(2, int(min(scale_x, scale_y)))
         trim_h = (src_h // step) * step
         trim_w = (src_w // step) * step
-        arr = (
-            arr[:trim_h, :trim_w, :]
-            .reshape(trim_h // step, step, trim_w // step, step, channels)
-            .mean(axis=(1, 3), dtype=np.float32)
-        )
+        if step == 2:
+            # Direct uint32 slice summation avoids allocating a full-res float32 copy & 5D reshape.
+            acc = (
+                rgb16[0:trim_h:2, 0:trim_w:2].astype(np.uint32)
+                + rgb16[0:trim_h:2, 1:trim_w:2]
+                + rgb16[1:trim_h:2, 0:trim_w:2]
+                + rgb16[1:trim_h:2, 1:trim_w:2]
+            )
+            arr = acc.astype(np.float32)
+            arr *= 0.25
+        else:
+            acc = (
+                rgb16[:trim_h, :trim_w, :]
+                .reshape(trim_h // step, step, trim_w // step, step, channels)
+                .sum(axis=(1, 3), dtype=np.uint32)
+            )
+            arr = acc.astype(np.float32)
+            arr *= 1.0 / float(step * step)
         src_h, src_w, _ = arr.shape
-        if src_w == target_w and src_h == target_h:
-            return arr
+    else:
+        arr = rgb16.astype(np.float32)
 
-    xs = (np.arange(target_w, dtype=np.float32) + 0.5) * (src_w / target_w) - 0.5
-    ys = (np.arange(target_h, dtype=np.float32) + 0.5) * (src_h / target_h) - 0.5
-    xs = np.clip(xs, 0.0, max(0.0, float(src_w - 1)))
-    ys = np.clip(ys, 0.0, max(0.0, float(src_h - 1)))
+    if src_w != target_w:
+        xs = (np.arange(target_w, dtype=np.float32) + 0.5) * (src_w / target_w) - 0.5
+        xs = np.clip(xs, 0.0, max(0.0, float(src_w - 1)))
+        x0 = np.floor(xs).astype(np.int32)
+        x1 = np.minimum(x0 + 1, src_w - 1)
+        wx = (xs - x0).reshape(1, target_w, 1)
+        tmp = arr[:, x0, :]
+        tmp *= 1.0 - wx
+        tmp += arr[:, x1, :] * wx
+        arr = tmp
+        src_w = target_w
 
-    x0 = np.floor(xs).astype(np.int32)
-    y0 = np.floor(ys).astype(np.int32)
-    x1 = np.minimum(x0 + 1, src_w - 1)
-    y1 = np.minimum(y0 + 1, src_h - 1)
+    if src_h != target_h:
+        ys = (np.arange(target_h, dtype=np.float32) + 0.5) * (src_h / target_h) - 0.5
+        ys = np.clip(ys, 0.0, max(0.0, float(src_h - 1)))
+        y0 = np.floor(ys).astype(np.int32)
+        y1 = np.minimum(y0 + 1, src_h - 1)
+        wy = (ys - y0).reshape(target_h, 1, 1)
+        out = arr[y0, :, :]
+        out *= 1.0 - wy
+        out += arr[y1, :, :] * wy
+        arr = out
 
-    wx = (xs - x0).reshape(1, target_w, 1)
-    wy = (ys - y0).reshape(target_h, 1, 1)
-
-    top = arr[y0[:, None], x0[None, :]] * (1.0 - wx) + arr[y0[:, None], x1[None, :]] * wx
-    bot = arr[y1[:, None], x0[None, :]] * (1.0 - wx) + arr[y1[:, None], x1[None, :]] * wx
-    return top * (1.0 - wy) + bot * wy
+    return np.clip(np.rint(arr), 0, 65535).astype("<u2")
 
 
 def extract_linear_proxy_file(
@@ -166,11 +440,11 @@ def extract_linear_proxy_file(
     out_path: Path,
     max_long_edge: int = DEFAULT_PROXY_MAX_LONG_EDGE,
 ) -> float | None:
-    """Decode DNG at half resolution into 1200px 16-bit linear sRGB `FLP1` gzipped file."""
+    """Decode DNG at half resolution into 1200px 16-bit linear sRGB `FLP2` gzipped file."""
     import numpy as np
     import rawpy
 
-    kelvin = estimate_as_shot_kelvin_from_file(dng_path)
+    kelvin = _estimate_as_shot_kelvin_from_file(dng_path)
     as_shot_k = float(kelvin) if kelvin is not None else 5500.0
 
     with rawpy.imread(str(dng_path)) as raw:
@@ -183,19 +457,19 @@ def extract_linear_proxy_file(
             gamma=(1, 1),
             output_color=rawpy.ColorSpace.sRGB,
         )
+        as_shot_to_daylight = None if is_mono else _compute_as_shot_to_daylight_matrix(raw)
 
-    arr_f32 = rgb16.astype(np.float32)
-    src_h, src_w = arr_f32.shape[:2]
+    src_h, src_w = rgb16.shape[:2]
     long_edge = max(src_w, src_h)
     if long_edge > max_long_edge:
         ratio = max_long_edge / float(long_edge)
         dst_w = max(1, round(src_w * ratio))
         dst_h = max(1, round(src_h * ratio))
-        arr_f32 = _resize_rgb_f32_bilinear(arr_f32, dst_w, dst_h)
+        arr_u16 = _downscale_rgb_u16(rgb16, dst_w, dst_h)
     else:
         dst_w, dst_h = src_w, src_h
+        arr_u16 = np.ascontiguousarray(rgb16, dtype="<u2")
 
-    arr_u16 = np.clip(np.rint(arr_f32), 0, 65535).astype("<u2")
     payload = encode_flp1_gz(
         dst_w,
         dst_h,
@@ -203,6 +477,8 @@ def extract_linear_proxy_file(
         as_shot_kelvin=as_shot_k,
         is_monochrome=is_mono,
         channels=3,
+        compresslevel=1,
+        as_shot_to_daylight=as_shot_to_daylight,
     )
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -221,7 +497,7 @@ def has_rawpy_runtime() -> bool:
 
 
 class LinearProxyQueue:
-    """Single-worker background asyncio queue invoking low-priority subprocess extraction."""
+    """Single-worker priority asyncio queue backed by a persistent idle-expiring subprocess."""
 
     def __init__(
         self,
@@ -232,12 +508,15 @@ class LinearProxyQueue:
     ) -> None:
         self._settings = settings
         self._session_factory = session_factory
-        self._queue: asyncio.Queue[str] = asyncio.Queue()
-        self._enqueued: set[str] = set()
+        self._queue: asyncio.PriorityQueue[tuple[int, int, str]] = asyncio.PriorityQueue()
+        self._seq = 0
+        self._enqueued_priority: dict[str, int] = {}
         self._loop: asyncio.AbstractEventLoop | None = None
         self._worker_tasks: list[asyncio.Task[None]] = []
         self._max_concurrent = max(1, max_concurrent)
         self._warned_missing_rawpy = False
+        self._worker_proc: asyncio.subprocess.Process | None = None
+        self._worker_jobs = 0
 
     def bind_loop(self, loop: asyncio.AbstractEventLoop) -> None:
         self._loop = loop
@@ -248,9 +527,12 @@ class LinearProxyQueue:
         for _ in range(self._max_concurrent):
             self._worker_tasks.append(self._loop.create_task(self._worker_loop()))
 
-    def enqueue(self, frame_id: str) -> bool:
-        """Schedule a single frame for proxy extraction without blocking the request path."""
-        if not frame_id or frame_id in self._enqueued:
+    def enqueue(self, frame_id: str, *, priority: int = PRIORITY_IMPORT) -> bool:
+        """Schedule (or promote) a single frame for proxy extraction without blocking requests."""
+        if not frame_id:
+            return False
+        existing_prio = self._enqueued_priority.get(frame_id)
+        if existing_prio is not None and existing_prio <= priority:
             return False
         if not has_rawpy_runtime():
             if not self._warned_missing_rawpy:
@@ -261,36 +543,56 @@ class LinearProxyQueue:
             return False
         if self._loop is None:
             return False
-        self._enqueued.add(frame_id)
-        self._loop.call_soon_threadsafe(self._enqueue_on_loop, frame_id)
+        self._enqueued_priority[frame_id] = priority
+        self._loop.call_soon_threadsafe(self._enqueue_on_loop, priority, frame_id)
         return True
 
-    def _enqueue_on_loop(self, frame_id: str) -> None:
+    def _enqueue_on_loop(self, priority: int, frame_id: str) -> None:
         self._ensure_workers_started()
-        self._queue.put_nowait(frame_id)
+        self._seq += 1
+        self._queue.put_nowait((priority, self._seq, frame_id))
 
-    def enqueue_roll_missing(self, db: Session, roll_id: str) -> dict[str, int]:
-        """Enqueue all frames in a roll that have RAW DNGs on disk but lack linear proxies."""
-        frames = list(db.scalars(select(Frame).where(Frame.roll_id == roll_id)))
+    def enqueue_roll_missing(
+        self,
+        db: Session,
+        roll_id: str,
+        *,
+        priority: int = PRIORITY_INTERACTIVE,
+    ) -> dict[str, int]:
+        """Enqueue/promote all frames in a roll lacking a current FLP2 linear proxy."""
+        from sqlalchemy import select
+
+        from app.models import Frame
+
+        frames = list(
+            db.scalars(
+                select(Frame).where(Frame.roll_id == roll_id).order_by(Frame.frame_index.asc())
+            )
+        )
+        rawpy_available = has_rawpy_runtime()
         total = len(frames)
         ready = 0
         queued = 0
         for frame in frames:
-            if frame.linear_proxy_relpath and (
-                self._settings.data_root / frame.linear_proxy_relpath
-            ).is_file():
+            has_file = bool(
+                frame.linear_proxy_relpath
+                and (self._settings.data_root / frame.linear_proxy_relpath).is_file()
+            )
+            if has_file and (
+                not rawpy_available or is_current_linear_proxy_relpath(frame.linear_proxy_relpath)
+            ):
                 ready += 1
                 continue
             if (
                 frame.raw_relpath
                 and (self._settings.data_root / frame.raw_relpath).is_file()
-                and self.enqueue(frame.id)
+                and self.enqueue(frame.id, priority=priority)
             ):
                 queued += 1
         return {"total": total, "ready": ready, "queued": queued}
 
     def start_backfill(self) -> int:
-        """Scan for existing frames lacking linear proxies and queue them gently."""
+        """Scan for missing or legacy FLP1 frames (newest roll first) and queue at low priority."""
         if not has_rawpy_runtime():
             if not self._warned_missing_rawpy:
                 self._warned_missing_rawpy = True
@@ -298,6 +600,10 @@ class LinearProxyQueue:
                     "Path A linear proxy backfill skipped (rawpy/numpy not installed in runtime)."
                 )
             return 0
+        from sqlalchemy import or_, select
+
+        from app.models import Frame, Roll
+
         queued = 0
         with self._session_factory() as db:
             candidates = list(
@@ -307,15 +613,19 @@ class LinearProxyQueue:
                     .where(
                         Roll.raw_purged.is_(False),
                         Frame.raw_relpath.is_not(None),
-                        Frame.linear_proxy_relpath.is_(None),
+                        or_(
+                            Frame.linear_proxy_relpath.is_(None),
+                            ~Frame.linear_proxy_relpath.like(f"%{LINEAR_PROXY_EXT_V2}"),
+                        ),
                     )
+                    .order_by(Roll.created_at.desc(), Frame.frame_index.asc())
                 )
             )
             for frame in candidates:
-                if self.enqueue(frame.id):
+                if self.enqueue(frame.id, priority=PRIORITY_BACKFILL):
                     queued += 1
         if queued:
-            logger.info("Path A linear proxy backfill queued %d frame(s).", queued)
+            logger.info("Path A FLP2 linear proxy backfill queued %d frame(s).", queued)
         return queued
 
     async def shutdown(self) -> None:
@@ -325,21 +635,136 @@ class LinearProxyQueue:
             with contextlib.suppress(asyncio.CancelledError):
                 await task
         self._worker_tasks.clear()
+        await self._close_worker_proc()
+
+    async def _ensure_worker_proc(self) -> asyncio.subprocess.Process:
+        proc = self._worker_proc
+        if proc is not None and proc.returncode is None and self._worker_jobs < WORKER_MAX_JOBS:
+            return proc
+        await self._close_worker_proc()
+        proc = await asyncio.create_subprocess_exec(
+            sys.executable,
+            "-m",
+            "app.services.linear_proxy",
+            "--worker",
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        self._worker_proc = proc
+        self._worker_jobs = 0
+        return proc
+
+    async def _close_worker_proc(self) -> None:
+        proc = self._worker_proc
+        self._worker_proc = None
+        self._worker_jobs = 0
+        if proc is None:
+            return
+        with contextlib.suppress(Exception):
+            if proc.stdin is not None and not proc.stdin.is_closing():
+                proc.stdin.close()
+        if proc.returncode is None:
+            with contextlib.suppress(ProcessLookupError):
+                proc.terminate()
+            try:
+                await asyncio.wait_for(proc.wait(), timeout=3.0)
+            except TimeoutError:
+                with contextlib.suppress(ProcessLookupError):
+                    proc.kill()
+                with contextlib.suppress(Exception):
+                    await proc.wait()
+
+    async def _run_in_worker(
+        self,
+        raw_path: Path,
+        out_path: Path,
+        max_edge: int = DEFAULT_PROXY_MAX_LONG_EDGE,
+    ) -> dict[str, object] | None:
+        payload = (
+            json.dumps({"dng": str(raw_path), "out": str(out_path), "max_edge": max_edge}) + "\n"
+        ).encode("utf-8")
+
+        for attempt in range(2):
+            proc = await self._ensure_worker_proc()
+            if proc.stdin is None or proc.stdout is None:
+                await self._close_worker_proc()
+                continue
+            try:
+                proc.stdin.write(payload)
+                await proc.stdin.drain()
+                line = await proc.stdout.readline()
+            except (BrokenPipeError, ConnectionResetError, OSError) as exc:
+                logger.warning("Linear proxy worker pipe error (attempt %d): %s", attempt + 1, exc)
+                await self._close_worker_proc()
+                continue
+
+            if not line:
+                err_text = ""
+                if proc.stderr is not None:
+                    with contextlib.suppress(Exception):
+                        err_raw = await asyncio.wait_for(proc.stderr.read(), timeout=1.0)
+                        err_text = err_raw.decode("utf-8", errors="replace").strip()[:400]
+                logger.warning(
+                    "Linear proxy worker exited unexpectedly (rc=%s, attempt %d): %s",
+                    proc.returncode,
+                    attempt + 1,
+                    err_text,
+                )
+                await self._close_worker_proc()
+                continue
+
+            self._worker_jobs += 1
+            if self._worker_jobs >= WORKER_MAX_JOBS:
+                await self._close_worker_proc()
+
+            try:
+                meta = json.loads(line.decode("utf-8", errors="replace").strip() or "{}")
+            except (ValueError, TypeError, json.JSONDecodeError) as exc:
+                logger.warning("Linear proxy worker invalid JSON reply: %s", exc)
+                await self._close_worker_proc()
+                return None
+
+            if not isinstance(meta, dict) or not meta.get("ok"):
+                logger.warning(
+                    "Linear proxy extraction failed for %s: %s",
+                    raw_path.name,
+                    meta.get("error") if isinstance(meta, dict) else meta,
+                )
+                return None
+            return meta
+        return None
 
     async def _worker_loop(self) -> None:
         while True:
-            frame_id = await self._queue.get()
             try:
+                priority, _seq, frame_id = await asyncio.wait_for(
+                    self._queue.get(),
+                    timeout=WORKER_IDLE_TIMEOUT_SECONDS,
+                )
+            except TimeoutError:
+                await self._close_worker_proc()
+                continue
+
+            try:
+                # Skip duplicate queue entries left over from priority promotion.
+                cur_prio = self._enqueued_priority.get(frame_id)
+                if cur_prio is None or priority > cur_prio:
+                    continue
                 await self._process_frame(frame_id)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
                 logger.warning("Linear proxy extraction failed for %s: %s", frame_id, exc)
             finally:
-                self._enqueued.discard(frame_id)
+                cur_prio = self._enqueued_priority.get(frame_id)
+                if cur_prio is not None and priority <= cur_prio:
+                    self._enqueued_priority.pop(frame_id, None)
                 self._queue.task_done()
 
     async def _process_frame(self, frame_id: str) -> None:
+        from app.models import Frame, Roll
+
         with self._session_factory() as db:
             frame = db.get(Frame, frame_id)
             if frame is None or not frame.raw_relpath:
@@ -347,63 +772,79 @@ class LinearProxyQueue:
             roll = db.get(Roll, frame.roll_id)
             if roll is None or roll.raw_purged:
                 return
-            if frame.linear_proxy_relpath and (
-                self._settings.data_root / frame.linear_proxy_relpath
+            old_relpath = frame.linear_proxy_relpath
+            if is_current_linear_proxy_relpath(old_relpath) and (
+                self._settings.data_root / str(old_relpath)
             ).is_file():
                 return
             raw_path = self._settings.data_root / frame.raw_relpath
             if not raw_path.is_file():
                 return
             orig_stem = Path(frame.original_filename).stem
-            out_path = self._settings.rolls_dir / roll.slug / "proxy" / f"{orig_stem}.flp.gz"
-
-        proc = await asyncio.create_subprocess_exec(
-            sys.executable,
-            "-m",
-            "app.services.linear_proxy",
-            str(raw_path),
-            str(out_path),
-            str(DEFAULT_PROXY_MAX_LONG_EDGE),
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        stdout, stderr = await proc.communicate()
-        if proc.returncode != 0:
-            err_text = stderr.decode("utf-8", errors="replace").strip()[:400]
-            logger.warning(
-                "Linear proxy subprocess exited %s for %s: %s",
-                proc.returncode,
-                frame_id,
-                err_text,
+            out_path = (
+                self._settings.rolls_dir / roll.slug / "proxy" / f"{orig_stem}{LINEAR_PROXY_EXT_V2}"
             )
+
+        meta = await self._run_in_worker(raw_path, out_path, DEFAULT_PROXY_MAX_LONG_EDGE)
+        if meta is None or not out_path.is_file():
             return
 
         kelvin: float | None = None
-        with contextlib.suppress(ValueError, TypeError, json.JSONDecodeError):
-            meta = json.loads(stdout.decode("utf-8", errors="replace").strip() or "{}")
-            raw_k = meta.get("as_shot_kelvin")
-            if raw_k is not None:
-                kelvin = float(raw_k)
-
-        if not out_path.is_file():
-            return
+        raw_k = meta.get("as_shot_kelvin")
+        if raw_k is not None:
+            with contextlib.suppress(ValueError, TypeError):
+                kelvin = float(raw_k)  # type: ignore[arg-type]
 
         relpath = str(out_path.relative_to(self._settings.data_root))
+        superseded_path: Path | None = None
         with self._session_factory() as db:
             frame = db.get(Frame, frame_id)
             if frame is None:
                 with contextlib.suppress(OSError):
                     out_path.unlink()
                 return
+            prev_rel = frame.linear_proxy_relpath
             frame.linear_proxy_relpath = relpath
             if kelvin is not None:
                 frame.as_shot_kelvin = kelvin
             db.commit()
+            if prev_rel and prev_rel != relpath:
+                superseded_path = self._settings.data_root / prev_rel
+
+        if superseded_path is not None:
+            with contextlib.suppress(OSError):
+                if superseded_path.is_file():
+                    superseded_path.unlink()
+
+
+def _worker_main() -> int:
+    with contextlib.suppress(OSError, AttributeError):
+        os.nice(19)
+    for raw_line in sys.stdin:
+        line = raw_line.strip()
+        if not line:
+            continue
+        try:
+            req = json.loads(line)
+            dng_path = Path(req["dng"])
+            out_path = Path(req["out"])
+            max_edge = int(req.get("max_edge", DEFAULT_PROXY_MAX_LONG_EDGE))
+            kelvin = extract_linear_proxy_file(dng_path, out_path, max_long_edge=max_edge)
+            reply = {"ok": True, "as_shot_kelvin": kelvin}
+        except Exception as exc:
+            reply = {"ok": False, "error": str(exc)[:400]}
+        sys.stdout.write(json.dumps(reply) + "\n")
+        sys.stdout.flush()
+    return 0
 
 
 def _cli_main() -> int:
+    if len(sys.argv) >= 2 and sys.argv[1] == "--worker":
+        return _worker_main()
     if len(sys.argv) < 3:
-        sys.stderr.write("Usage: python -m app.services.linear_proxy <dng_path> <out_path> [max_edge]\n")
+        sys.stderr.write(
+            "Usage: python -m app.services.linear_proxy --worker | <dng_path> <out_path> [max_edge]\n"
+        )
         return 2
     with contextlib.suppress(OSError, AttributeError):
         os.nice(19)

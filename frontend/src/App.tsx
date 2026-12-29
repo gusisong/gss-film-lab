@@ -452,6 +452,15 @@ export function App() {
     const detail = await filmLabApi.getRoll(rollId);
     if (navigationEpochRef.current === epoch && activeRollIdRef.current === rollId) {
       setActiveRoll(detail);
+      if (
+        !filmLabApi.isDemoMode &&
+        !detail.raw_purged &&
+        detail.frames.some(
+          (f) => !f.linear_proxy_url || !f.linear_proxy_url.includes("-flp2")
+        )
+      ) {
+        void filmLabApi.prepareOfflineProxies(rollId).catch(() => undefined);
+      }
     }
   }, []);
 
@@ -623,68 +632,36 @@ export function App() {
     await refreshGlobals();
   };
 
-  const ensureRollProxiesReady = useCallback(
-    async (
-      rollId: string,
-      label: string,
-      recipeLine: string,
-      startedAt: number,
-      onProgress?: (done: number, total: number) => void
-    ) => {
-      let manifest = await filmLabApi.getRollOfflineManifest(rollId);
-      if (manifest.has_linear_proxies || manifest.total_frames === 0) {
-        return manifest;
-      }
-
-      await filmLabApi.prepareOfflineProxies(rollId).catch(() => undefined);
-      let ready = manifest.frames.filter((f) => Boolean(f.linear_proxy_url)).length;
-      setComputeProgress({
-        rollId,
-        done: ready,
-        total: manifest.total_frames,
-        label,
-        phase: "preparing",
-        recipeLine,
-        startedAt,
-      });
-      onProgress?.(ready, manifest.total_frames);
-
-      for (let attempt = 0; attempt < 90; attempt += 1) {
-        await new Promise((r) => window.setTimeout(r, 1000));
-        manifest = await filmLabApi.getRollOfflineManifest(rollId);
-        ready = manifest.frames.filter((f) => Boolean(f.linear_proxy_url)).length;
-        setComputeProgress({
-          rollId,
-          done: ready,
-          total: manifest.total_frames,
-          label,
-          phase: "preparing",
-          recipeLine,
-          startedAt,
-        });
-        onProgress?.(ready, manifest.total_frames);
-        if (manifest.has_linear_proxies) break;
-      }
-      return manifest;
-    },
-    []
-  );
-
   const ensureFrameProxyBuffer = useCallback(
     async (rollId: string, frame: FrameRecord): Promise<ArrayBuffer | null> => {
-      if (frame.linear_proxy_url) {
+      if (frame.linear_proxy_url && frame.linear_proxy_url.includes("-flp2")) {
         const buf = await fetchFrameLinearProxy(frame.id, frame.linear_proxy_url);
         if (buf) return buf;
       }
 
+      const initialManifest = await filmLabApi.getRollOfflineManifest(rollId).catch(() => null);
+      if (initialManifest?.has_linear_proxies) {
+        const match = initialManifest.frames.find((f) => f.frame_id === frame.id);
+        if (match?.linear_proxy_url) {
+          const buf = await fetchFrameLinearProxy(frame.id, match.linear_proxy_url);
+          if (buf) return buf;
+        }
+      }
+
       await filmLabApi.prepareOfflineProxies(rollId).catch(() => undefined);
-      for (let attempt = 0; attempt < 15; attempt += 1) {
-        await new Promise((r) => window.setTimeout(r, 1000));
+      for (let attempt = 0; attempt < 35; attempt += 1) {
+        await new Promise((r) => window.setTimeout(r, 400));
         const manifest = await filmLabApi.getRollOfflineManifest(rollId);
         const match = manifest.frames.find((f) => f.frame_id === frame.id);
-        if (match?.linear_proxy_url) {
+        if (
+          match?.linear_proxy_url &&
+          (manifest.has_linear_proxies || match.linear_proxy_url.includes("-flp2"))
+        ) {
           return await fetchFrameLinearProxy(frame.id, match.linear_proxy_url);
         }
+      }
+      if (frame.linear_proxy_url) {
+        return await fetchFrameLinearProxy(frame.id, frame.linear_proxy_url);
       }
       return null;
     },
@@ -737,17 +714,27 @@ export function App() {
         startedAt,
       });
 
-      const manifest = await ensureRollProxiesReady(
-        rollId,
-        detail.title,
-        recipeLine,
-        startedAt,
-        onProgress
-      );
+      let manifest = await filmLabApi.getRollOfflineManifest(rollId);
       const proxyUrlByFrameId = new Map<string, string>();
-      for (const pf of manifest.frames) {
-        if (pf.linear_proxy_url) proxyUrlByFrameId.set(pf.frame_id, pf.linear_proxy_url);
+      const syncManifestMap = (m: typeof manifest) => {
+        for (const pf of m.frames) {
+          if (pf.linear_proxy_url) proxyUrlByFrameId.set(pf.frame_id, pf.linear_proxy_url);
+        }
+      };
+      syncManifestMap(manifest);
+      const isFrameProxyReady = (frameId: string) => {
+        const url = proxyUrlByFrameId.get(frameId);
+        if (!url) return false;
+        if (!manifest.has_linear_proxies && !url.includes("-flp2")) return false;
+        return true;
+      };
+      const countReadyProxies = () =>
+        targetFrames.reduce((acc, f) => acc + (isFrameProxyReady(f.id) ? 1 : 0), 0);
+
+      if (!manifest.has_linear_proxies) {
+        await filmLabApi.prepareOfflineProxies(rollId).catch(() => undefined);
       }
+      const proxyDeadlineAt = startedAt + Math.max(90_000, targetFrames.length * 10_000);
 
       let pendingProofs: SyncFrameProofItem[] = [];
       let recipeSent = false;
@@ -814,6 +801,25 @@ export function App() {
         for (let i = 0; i < targetFrames.length; i += 1) {
           if (uploadError) throw uploadError;
           const frame = targetFrames[i];
+          while (!isFrameProxyReady(frame.id)) {
+            if (performance.now() >= proxyDeadlineAt) {
+              throw new Error(`PROXY TIMEOUT FOR FRAME ${frame.frame_number}`);
+            }
+            const ready = countReadyProxies();
+            setComputeProgress({
+              rollId,
+              done: ready,
+              total: targetFrames.length,
+              label: detail.title,
+              phase: "preparing",
+              recipeLine,
+              startedAt,
+            });
+            onProgress?.(ready, targetFrames.length);
+            await new Promise((r) => window.setTimeout(r, 400));
+            manifest = await filmLabApi.getRollOfflineManifest(rollId);
+            syncManifestMap(manifest);
+          }
           const proxyUrl = proxyUrlByFrameId.get(frame.id) ?? frame.linear_proxy_url;
           const flpBuf = await fetchFrameLinearProxy(frame.id, proxyUrl);
           if (!flpBuf) {
@@ -887,7 +893,7 @@ export function App() {
         setComputeProgress(null);
       }
     },
-    [ensureRollProxiesReady, refreshActiveRoll, refreshGlobals]
+    [refreshActiveRoll, refreshGlobals]
   );
 
   const handleDevelopRollById = async (rollId: string, opts: DevelopRollOptions) => {

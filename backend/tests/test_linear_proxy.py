@@ -16,7 +16,17 @@ from app.auth import hash_pin
 from app.config import Settings
 from app.main import create_app
 from app.models import Frame, Roll
-from app.services.linear_proxy import decode_flp1_gz, encode_flp1_gz
+from app.services.linear_proxy import (
+    FLP2_FLAG_HAS_DAYLIGHT_MATRIX,
+    PRIORITY_BACKFILL,
+    PRIORITY_IMPORT,
+    PRIORITY_INTERACTIVE,
+    LinearProxyQueue,
+    _downscale_rgb_u16,
+    compute_as_shot_to_daylight_matrix,
+    decode_flp1_gz,
+    encode_flp1_gz,
+)
 
 
 def _make_settings(tmp_path: Path) -> Settings:
@@ -185,3 +195,291 @@ def test_alembic_upgrade_head_includes_0011_linear_proxy(tmp_path: Path) -> None
         assert "as_shot_kelvin" in cols
     finally:
         engine.dispose()
+
+
+def test_flp2_codec_round_trip_and_flp2_url(tmp_path: Path) -> None:
+    mat = (1.12, -0.05, 0.01, -0.02, 1.0, 0.03, 0.01, -0.04, 0.88)
+    pixels = struct.pack("<18H", *range(100, 1900, 100))
+    encoded = encode_flp1_gz(
+        3,
+        2,
+        pixels,
+        as_shot_kelvin=3200.0,
+        is_monochrome=False,
+        as_shot_to_daylight=mat,
+    )
+    decoded = decode_flp1_gz(encoded)
+    assert decoded.format_version == 2
+    assert decoded.has_daylight_matrix is True
+    assert decoded.flags & FLP2_FLAG_HAS_DAYLIGHT_MATRIX
+    assert decoded.as_shot_to_daylight is not None
+    assert decoded.pixels_u16_le == pixels
+    for got, exp in zip(decoded.as_shot_to_daylight, mat, strict=True):
+        assert got == pytest.approx(exp, abs=1e-6)
+
+    # Reject wrong matrix length
+    with pytest.raises(ValueError):
+        encode_flp1_gz(3, 2, pixels, as_shot_to_daylight=(1.0, 0.0, 0.0))
+
+    # Serializer emits ?v=1-flp2 for .flp2.gz proxies
+    with _authed_client(tmp_path) as (client, app, settings):
+        roll_id, frame_id, _ = _seed_roll_with_frame(app, settings, with_proxy=False)
+        proxy_file = settings.rolls_dir / "2026-12-27_proxy-roll" / "proxy" / "DSC_0001.flp2.gz"
+        proxy_file.write_bytes(encoded)
+        with app.state.session_factory() as db:
+            frame = db.get(Frame, frame_id)
+            assert frame is not None
+            frame.linear_proxy_relpath = str(proxy_file.relative_to(settings.data_root))
+            db.commit()
+        manifest = client.get(f"/api/v1/rolls/{roll_id}/offline-manifest")
+        assert manifest.status_code == 200
+        assert (
+            manifest.json()["frames"][0]["linear_proxy_url"]
+            == f"/api/v1/frames/{frame_id}/linear-proxy?v=1-flp2"
+        )
+
+
+def test_as_shot_to_daylight_matrix_matches_negs_truth() -> None:
+    np = pytest.importorskip("numpy")
+
+    srgb_to_xyz = np.array(
+        [
+            [0.4124, 0.3576, 0.1805],
+            [0.2126, 0.7152, 0.0722],
+            [0.0193, 0.1192, 0.9505],
+        ],
+        dtype=np.float64,
+    )
+    cat02 = np.array(
+        [
+            [0.7328, 0.4296, -0.1624],
+            [-0.7036, 1.6975, 0.0061],
+            [0.0030, 0.0136, 0.9834],
+        ],
+        dtype=np.float64,
+    )
+    aces_to_xyz = np.array(
+        [
+            [0.9525523959, 0.0, 0.0000936786],
+            [0.3439664498, 0.7281660966, -0.0721325464],
+            [0.0, 0.0, 1.0088251844],
+        ],
+        dtype=np.float64,
+    )
+
+    def whitepoint(t: float) -> np.ndarray:
+        if t >= 4000.0:
+            if t <= 7000.0:
+                x = -4.607e9 / t**3 + 2.9678e6 / t**2 + 99.11 / t + 0.244063
+            else:
+                x = -2.0064e9 / t**3 + 1.9018e6 / t**2 + 247.48 / t + 0.237040
+            y = -3.0 * x * x + 2.87 * x - 0.275
+        else:
+            x = -0.2661239e9 / t**3 - 0.2343589e6 / t**2 + 0.8776956e3 / t + 0.179910
+            y = -0.9549476 * x**3 - 1.37418593 * x**2 + 2.09137015 * x - 0.16748867
+        return np.array([x / y, 1.0, (1.0 - x - y) / y], dtype=np.float64)
+
+    def adapt(src: np.ndarray, dst: np.ndarray) -> np.ndarray:
+        return np.linalg.inv(cat02) @ np.diag((cat02 @ dst) / (cat02 @ src)) @ cat02
+
+    def adj_mat(temp: float, tint: float = 1.0) -> np.ndarray:
+        d65 = np.array([0.3127 / 0.3290, 1.0, (1.0 - 0.3127 - 0.3290) / 0.3290])
+        d60 = np.array([0.32168 / 0.33767, 1.0, (1.0 - 0.32168 - 0.33767) / 0.33767])
+        to_aces = adapt(d65, d60)
+        tint_xyz = aces_to_xyz @ np.diag([1.0, tint, 1.0]) @ np.linalg.inv(aces_to_xyz)
+        return (
+            np.linalg.inv(srgb_to_xyz)
+            @ np.linalg.inv(to_aces)
+            @ tint_xyz
+            @ adapt(whitepoint(temp), whitepoint(6504.0))
+            @ to_aces
+            @ srgb_to_xyz
+        )
+
+    xyz2cam = np.array(
+        [
+            [0.6591, -0.1753, -0.0563],
+            [-0.3698, 1.1869, 0.2089],
+            [-0.0434, 0.1456, 0.6184],
+        ],
+        dtype=np.float64,
+    )
+    # Use the exact sRGB matrix from linear_proxy.py for camera space parity check
+    srgb_lp = np.array(
+        [
+            [0.4124564, 0.3575761, 0.1804375],
+            [0.2126729, 0.7151522, 0.0721750],
+            [0.0193339, 0.1191920, 0.9503041],
+        ],
+        dtype=np.float64,
+    )
+    rgb2cam = xyz2cam @ srgb_lp
+    rgb2cam = rgb2cam / rgb2cam.sum(axis=1, keepdims=True)
+    cam2rgb = np.linalg.inv(rgb2cam)
+    resp_day = xyz2cam @ whitepoint(6504.0)
+    w_day = resp_day[1] / resp_day
+
+    for scene_k in (2850.0, 3500.0, 4500.0, 5500.0, 6504.0):
+        sensor_white = xyz2cam @ whitepoint(scene_k)
+        w_cam = sensor_white[1] / sensor_white
+        w_cam_applied = w_cam / np.min(w_cam)
+
+        rgb_as_shot = cam2rgb @ (w_cam_applied * sensor_white)
+        rgb_day_truth = cam2rgb @ ((w_day / w_day[1]) * sensor_white)
+        rgb_tung_truth = adj_mat(2850.0, 1.0) @ rgb_day_truth
+
+        mat9 = compute_as_shot_to_daylight_matrix(xyz2cam, w_cam_applied)
+        assert mat9 is not None
+        # Round-trip through float32 header storage
+        m_f32 = np.asarray(mat9, dtype=np.float32).astype(np.float64).reshape(3, 3)
+        rgb_tung_flp2 = adj_mat(2850.0, 1.0) @ (m_f32 @ rgb_as_shot)
+        assert np.max(np.abs(rgb_tung_flp2 - rgb_tung_truth)) < 1e-5, scene_k
+
+    # Verify LibRaw cmatrix override basis and all-zero fallback
+    cmat = np.array(
+        [
+            [1.6078, -0.2468, -0.3610],
+            [-0.1675, 1.2399, -0.0724],
+            [-0.0285, -0.5077, 1.5362],
+        ],
+        dtype=np.float64,
+    )
+    sw = xyz2cam @ whitepoint(3200.0)
+    wc = sw[1] / sw
+    wc_app = wc / np.min(wc)
+    rgb_as_cmat = cmat @ (wc_app * sw)
+    rgb_day_cmat = cmat @ ((w_day / w_day[1]) * sw)
+    mat9_cmat = compute_as_shot_to_daylight_matrix(xyz2cam, wc_app, cam2rgb_override=cmat)
+    assert mat9_cmat is not None
+    m_cmat_f32 = np.asarray(mat9_cmat, dtype=np.float32).astype(np.float64).reshape(3, 3)
+    assert np.max(np.abs(m_cmat_f32 @ rgb_as_cmat - rgb_day_cmat)) < 1e-5
+
+    # All-zero cmatrix falls back cleanly to xyz2cam-derived matrix
+    mat9_zero = compute_as_shot_to_daylight_matrix(
+        xyz2cam, wc_app, cam2rgb_override=np.zeros((3, 3))
+    )
+    mat9_default = compute_as_shot_to_daylight_matrix(xyz2cam, wc_app)
+    assert mat9_zero == mat9_default
+
+
+def test_downscale_rgb_u16_matches_box_bilinear() -> None:
+    np = pytest.importorskip("numpy")
+
+    rng = np.random.default_rng(7)
+    img = rng.integers(0, 65536, size=(200, 300, 3), dtype=np.uint16)
+    got = _downscale_rgb_u16(img, 120, 80)
+    assert got.shape == (80, 120, 3)
+    assert got.dtype == np.dtype("<u2")
+
+    # Compare against reference float32 2x2 box average + 2D bilinear
+    arr = img.astype(np.float32).reshape(100, 2, 150, 2, 3).mean(axis=(1, 3))
+    xs = np.clip((np.arange(120, dtype=np.float32) + 0.5) * (150 / 120) - 0.5, 0.0, 149.0)
+    ys = np.clip((np.arange(80, dtype=np.float32) + 0.5) * (100 / 80) - 0.5, 0.0, 99.0)
+    x0, y0 = np.floor(xs).astype(np.int32), np.floor(ys).astype(np.int32)
+    x1, y1 = np.minimum(x0 + 1, 149), np.minimum(y0 + 1, 99)
+    wx, wy = (xs - x0).reshape(1, 120, 1), (ys - y0).reshape(80, 1, 1)
+    top = arr[y0[:, None], x0[None, :]] * (1 - wx) + arr[y0[:, None], x1[None, :]] * wx
+    bot = arr[y1[:, None], x0[None, :]] * (1 - wx) + arr[y1[:, None], x1[None, :]] * wx
+    ref = np.clip(np.rint(top * (1 - wy) + bot * wy), 0, 65535).astype("<u2")
+    assert int(np.max(np.abs(got.astype(int) - ref.astype(int)))) <= 1
+
+
+def test_linear_proxy_priority_queue_preemption_and_promotion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+
+    settings = _make_settings(tmp_path)
+    monkeypatch.setattr("app.services.linear_proxy.has_rawpy_runtime", lambda: True)
+
+    async def _run() -> list[str]:
+        processed: list[str] = []
+        queue = LinearProxyQueue(settings=settings, session_factory=None)  # type: ignore[arg-type]
+        queue.bind_loop(asyncio.get_running_loop())
+
+        async def fake_process(fid: str) -> None:
+            processed.append(fid)
+
+        monkeypatch.setattr(queue, "_process_frame", fake_process)
+        # Enqueue backfill first, then interactive, and promote one backfill item
+        queue.enqueue("backfill-1", priority=PRIORITY_BACKFILL)
+        queue.enqueue("backfill-2", priority=PRIORITY_BACKFILL)
+        queue.enqueue("import-1", priority=PRIORITY_IMPORT)
+        queue.enqueue("interactive-1", priority=PRIORITY_INTERACTIVE)
+        # Promote backfill-2 to interactive!
+        assert queue.enqueue("backfill-2", priority=PRIORITY_INTERACTIVE) is True
+        # Re-enqueuing at same or lower priority is ignored
+        assert queue.enqueue("backfill-2", priority=PRIORITY_BACKFILL) is False
+
+        # Allow call_soon_threadsafe callbacks to enqueue all items before join()
+        await asyncio.sleep(0)
+        await queue._queue.join()
+        await queue.shutdown()
+        return processed
+
+    order = asyncio.run(_run())
+    assert order == ["interactive-1", "backfill-2", "import-1", "backfill-1"]
+
+
+def test_vault_import_async_enqueues_linear_proxy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from app.services.dng_validator import RawFileInspection
+
+    with _authed_client(tmp_path) as (client, app, settings):
+        dng_path = settings.raw_library_dir / "L1000001.DNG"
+        dng_path.write_bytes(b"II\x2a\x00\x08\x00\x00\x00" + b"\x00" * 64)
+
+        roll_resp = client.post("/api/v1/rolls", json={"title": "Async Proxy Test"})
+        assert roll_resp.status_code in (200, 201)
+        roll_id = roll_resp.json()["id"]
+
+        enqueued: list[tuple[str, int]] = []
+        monkeypatch.setattr(
+            app.state.linear_proxy_queue,
+            "enqueue",
+            lambda frame_id, *, priority=PRIORITY_IMPORT: enqueued.append((frame_id, priority)) or True,
+        )
+        monkeypatch.setattr(
+            "app.services.background_jobs.inspect_raw_file_fast",
+            lambda _p: RawFileInspection(
+                ext="DNG",
+                importable=True,
+                unsupported_reason=None,
+                camera_model="LEICA M10",
+                captured_at="2026:12:29 10:00:00",
+                has_preview=False,
+                orientation=1,
+                preview_offset=0,
+                preview_length=0,
+            ),
+        )
+
+        def fake_ingest(db, _settings, origin_roll, _src, name, **_kwargs):
+            frame = Frame(
+                roll_id=origin_roll.id,
+                frame_index=1,
+                frame_number="01A",
+                original_filename=name,
+                sha256="b" * 64,
+                file_size_bytes=72,
+                params_json='{"stock":"kodak_portra_400","exposure_rating":"box","process_mode":"normal","lens_filter":{"diffusion":"none","color_temp":"none"},"exposure_ev":0.0,"auto_exposure":true}',
+                status="latent_ready",
+            )
+            db.add(frame)
+            db.commit()
+            db.refresh(frame)
+            return SimpleNamespace(duplicate=False, hardlinked=True, frame=frame, target_roll=origin_roll)
+
+        monkeypatch.setattr("app.services.background_jobs.ingest_dng_file_to_roll", fake_ingest)
+
+        job_resp = client.post(
+            "/api/v1/vault/import/async",
+            json={"roll_id": roll_id, "root_id": "raw_library", "paths": ["L1000001.DNG"]},
+        )
+        assert job_resp.status_code == 200
+        app.state.job_manager.wait_idle_sync(timeout=10.0)
+        assert len(enqueued) == 1
+        assert enqueued[0][1] == PRIORITY_IMPORT

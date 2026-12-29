@@ -1,11 +1,16 @@
 /**
- * Pure-browser `FLP1` (Film Lab Linear Proxy v1) codec (ADR-049 Path A).
+ * Pure-browser `FLP1`/`FLP2` (Film Lab Linear Proxy v1/v2) codec (ADR-049 / ADR-054).
  * Matches `backend/app/services/linear_proxy.py`:
- *   32-byte little-endian header `<4sHHBBHf16s` + packed uint16 LE linear sRGB pixels.
+ *   - FLP1: 32-byte little-endian header `<4sHHBBHf16s` + packed uint16 LE linear sRGB pixels.
+ *   - FLP2: 64-byte little-endian header `<4sHHBBHf9f12s` embedding exact 3x3 `as_shot_to_daylight`.
  */
 
+import type { Matrix3 } from "./whiteBalance";
+
 export const FLP1_HEADER_SIZE = 32;
+export const FLP2_HEADER_SIZE = 64;
 export const FLP1_FLAG_MONOCHROME = 0x0001;
+export const FLP2_FLAG_HAS_DAYLIGHT_MATRIX = 0x0002;
 
 export interface DecodedFlp1 {
   width: number;
@@ -13,6 +18,8 @@ export interface DecodedFlp1 {
   channels: number;
   isMonochrome: boolean;
   asShotKelvin: number;
+  formatVersion: 1 | 2;
+  asShotToDaylight: Matrix3 | null;
   pixelsF32: Float32Array;
 }
 
@@ -35,12 +42,23 @@ export async function decodeFlp1(buffer: ArrayBuffer): Promise<DecodedFlp1> {
   const incoming = new Uint8Array(buffer);
   const raw = isGzipBuffer(incoming) ? await gunzipBytes(incoming) : incoming;
   if (raw.byteLength < FLP1_HEADER_SIZE) {
-    throw new Error("FLP1 payload shorter than 32-byte header.");
+    throw new Error("FLP payload shorter than 32-byte header.");
   }
 
   const magic = String.fromCharCode(raw[0], raw[1], raw[2], raw[3]);
-  if (magic !== "FLP1") {
-    throw new Error(`Invalid FLP1 magic header: ${magic}`);
+  let headerSize = FLP1_HEADER_SIZE;
+  let formatVersion: 1 | 2 = 1;
+  if (magic === "FLP1") {
+    headerSize = FLP1_HEADER_SIZE;
+    formatVersion = 1;
+  } else if (magic === "FLP2") {
+    if (raw.byteLength < FLP2_HEADER_SIZE) {
+      throw new Error("FLP2 payload shorter than 64-byte header.");
+    }
+    headerSize = FLP2_HEADER_SIZE;
+    formatVersion = 2;
+  } else {
+    throw new Error(`Invalid FLP magic header: ${magic}`);
   }
 
   const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
@@ -51,23 +69,39 @@ export async function decodeFlp1(buffer: ArrayBuffer): Promise<DecodedFlp1> {
   const flags = view.getUint16(10, true);
   const asShotKelvin = view.getFloat32(12, true);
 
+  let asShotToDaylight: Matrix3 | null = null;
+  if (formatVersion === 2 && (flags & FLP2_FLAG_HAS_DAYLIGHT_MATRIX) !== 0) {
+    const vals: number[] = [];
+    for (let i = 0; i < 9; i += 1) {
+      vals.push(view.getFloat32(16 + i * 4, true));
+    }
+    if (!vals.every((v) => Number.isFinite(v))) {
+      throw new Error("FLP2 daylight matrix contains non-finite values.");
+    }
+    asShotToDaylight = [
+      [vals[0], vals[1], vals[2]],
+      [vals[3], vals[4], vals[5]],
+      [vals[6], vals[7], vals[8]],
+    ];
+  }
+
   if (bitDepth !== 16) {
-    throw new Error(`Unsupported FLP1 bit depth: ${bitDepth}`);
+    throw new Error(`Unsupported FLP bit depth: ${bitDepth}`);
   }
   if (channels !== 1 && channels !== 3) {
-    throw new Error(`Unsupported FLP1 channel count: ${channels}`);
+    throw new Error(`Unsupported FLP channel count: ${channels}`);
   }
 
   const sampleCount = width * height * channels;
   const expectedBytes = sampleCount * 2;
-  const pixelBytes = raw.byteLength - FLP1_HEADER_SIZE;
+  const pixelBytes = raw.byteLength - headerSize;
   if (pixelBytes !== expectedBytes) {
-    throw new Error(`FLP1 pixel size mismatch: got ${pixelBytes}, expected ${expectedBytes}`);
+    throw new Error(`FLP pixel size mismatch: got ${pixelBytes}, expected ${expectedBytes}`);
   }
 
   const inv = 1.0 / 65535.0;
   const pixelsF32 = new Float32Array(sampleCount);
-  let off = FLP1_HEADER_SIZE;
+  let off = headerSize;
   for (let i = 0; i < sampleCount; i += 1) {
     pixelsF32[i] = view.getUint16(off, true) * inv;
     off += 2;
@@ -79,6 +113,8 @@ export async function decodeFlp1(buffer: ArrayBuffer): Promise<DecodedFlp1> {
     channels,
     isMonochrome: (flags & FLP1_FLAG_MONOCHROME) !== 0,
     asShotKelvin: Number.isFinite(asShotKelvin) && asShotKelvin > 0 ? asShotKelvin : 5500.0,
+    formatVersion,
+    asShotToDaylight,
     pixelsF32,
   };
 }
@@ -87,30 +123,51 @@ export function encodeFlp1Raw(
   width: number,
   height: number,
   pixelsU16: Uint16Array,
-  options?: { asShotKelvin?: number; isMonochrome?: boolean; channels?: 1 | 3 }
+  options?: {
+    asShotKelvin?: number;
+    isMonochrome?: boolean;
+    channels?: 1 | 3;
+    asShotToDaylight?: Matrix3 | null;
+  }
 ): ArrayBuffer {
   const channels = options?.channels ?? 3;
   const expectedSamples = width * height * channels;
   if (pixelsU16.length !== expectedSamples) {
     throw new Error(
-      `FLP1 encode sample mismatch: got ${pixelsU16.length}, expected ${expectedSamples}`
+      `FLP encode sample mismatch: got ${pixelsU16.length}, expected ${expectedSamples}`
     );
   }
-  const buf = new ArrayBuffer(FLP1_HEADER_SIZE + expectedSamples * 2);
+  const hasMatrix = Boolean(options?.asShotToDaylight);
+  const headerSize = hasMatrix ? FLP2_HEADER_SIZE : FLP1_HEADER_SIZE;
+  const buf = new ArrayBuffer(headerSize + expectedSamples * 2);
   const bytes = new Uint8Array(buf);
   const view = new DataView(buf);
   bytes[0] = 0x46; // F
   bytes[1] = 0x4c; // L
   bytes[2] = 0x50; // P
-  bytes[3] = 0x31; // 1
+  bytes[3] = hasMatrix ? 0x32 : 0x31; // 2 or 1
   view.setUint16(4, width, true);
   view.setUint16(6, height, true);
   view.setUint8(8, channels);
   view.setUint8(9, 16);
-  view.setUint16(10, options?.isMonochrome ? FLP1_FLAG_MONOCHROME : 0, true);
+  const flags =
+    (options?.isMonochrome ? FLP1_FLAG_MONOCHROME : 0) |
+    (hasMatrix ? FLP2_FLAG_HAS_DAYLIGHT_MATRIX : 0);
+  view.setUint16(10, flags, true);
   view.setFloat32(12, options?.asShotKelvin ?? 5500.0, true);
+  if (hasMatrix && options?.asShotToDaylight) {
+    const m = options.asShotToDaylight;
+    const flat = [
+      m[0][0], m[0][1], m[0][2],
+      m[1][0], m[1][1], m[1][2],
+      m[2][0], m[2][1], m[2][2],
+    ];
+    for (let i = 0; i < 9; i += 1) {
+      view.setFloat32(16 + i * 4, flat[i], true);
+    }
+  }
 
-  let off = FLP1_HEADER_SIZE;
+  let off = headerSize;
   for (let i = 0; i < expectedSamples; i += 1) {
     view.setUint16(off, pixelsU16[i], true);
     off += 2;

@@ -44,6 +44,7 @@ from app.services.ai_advisor import (
 from app.services.dng_validator import inspect_raw_file_fast
 from app.services.ingest import ingest_dng_file_to_roll
 from app.services.ledger import estimate_job_cost_usd, record_ledger_entry, set_queue_halted
+from app.services.linear_proxy import PRIORITY_IMPORT, LinearProxyQueue
 from app.services.push import (
     PushService,
     build_ai_note_payload,
@@ -114,11 +115,13 @@ class BackgroundJobManager:
         session_factory: sessionmaker[Session],
         render_queue: RenderQueue,
         push_service: PushService | None = None,
+        linear_proxy_queue: LinearProxyQueue | None = None,
     ) -> None:
         self.settings = settings
         self.session_factory = session_factory
         self.render_queue = render_queue
         self.push_service = push_service
+        self.linear_proxy_queue = linear_proxy_queue
         self._loop: asyncio.AbstractEventLoop | None = None
         self._futures: set[concurrent.futures.Future[object]] = set()
 
@@ -776,6 +779,11 @@ class BackgroundJobManager:
                                 imported += 1
                                 if item_res.hardlinked:
                                     hardlinked_count += 1
+                                if self.linear_proxy_queue is not None and item_res.frame_id:
+                                    self.linear_proxy_queue.enqueue(
+                                        item_res.frame_id,
+                                        priority=PRIORITY_IMPORT,
+                                    )
                             elif item_res.status == "duplicate":
                                 skipped_duplicates += 1
                             else:

@@ -182,19 +182,58 @@ export function resolveEffectiveWb(wb: RawWhiteBalanceSpec): [number, number] | 
   return [wb.temperature, wb.tint];
 }
 
+export interface WbComposeOptions {
+  asShotKelvin?: number;
+  asShotToDaylight?: Matrix3 | null;
+}
+
 /**
- * Returns a new Float32Array with the CAT02 linear sRGB white balance adjustment applied.
+ * Compose the exact single-pass 3x3 linear sRGB transform matching upstream `noahhaasis/negs`:
+ *   - `as_shot`: identity passthrough (`null`).
+ *   - `daylight` / `tungsten` / `custom`: Step 1 (`as_shot -> daylight`) via exact `FLP2` camera
+ *     calibration matrix (or legacy `FLP1` CAT02 fallback from `asShotKelvin`), followed by
+ *     Step 2 (`adjustmentMatrix(temp, tint)`).
+ */
+export function composeWbMatrix(
+  wb: RawWhiteBalanceSpec,
+  options?: WbComposeOptions
+): Matrix3 | null {
+  if (wb.mode === "as_shot") return null;
+
+  let asToDay: Matrix3;
+  if (options?.asShotToDaylight) {
+    asToDay = options.asShotToDaylight;
+  } else {
+    const rawK = options?.asShotKelvin;
+    const baseK = rawK !== undefined && Number.isFinite(rawK) && rawK > 0 ? rawK : 5500.0;
+    // Exact inverse of adapting baseK -> 6504K in the same ACES/sRGB basis.
+    asToDay = inverse3(adjustmentMatrix(baseK, 1.0));
+  }
+
+  let finishAdj: Matrix3;
+  if (wb.mode === "daylight") {
+    finishAdj = IDENTITY;
+  } else if (wb.mode === "tungsten") {
+    finishAdj = adjustmentMatrix(2850.0, 1.0);
+  } else {
+    finishAdj = adjustmentMatrix(wb.temperature, wb.tint);
+  }
+  return mm(finishAdj, asToDay);
+}
+
+/**
+ * Returns a new Float32Array with the composed white balance matrix applied to As-Shot linear sRGB.
  * When no adjustment is required (or image is monochrome), returns the input buffer directly.
  */
 export function applyWbMatrixToLinearRgb(
   src: Float32Array,
   wb: RawWhiteBalanceSpec,
-  isMonochrome = false
+  isMonochrome = false,
+  options?: WbComposeOptions
 ): Float32Array {
   if (isMonochrome) return src;
-  const eff = resolveEffectiveWb(wb);
-  if (!eff) return src;
-  const m = adjustmentMatrix(eff[0], eff[1]);
+  const m = composeWbMatrix(wb, options);
+  if (!m) return src;
   const out = new Float32Array(src.length);
   const m00 = m[0][0], m01 = m[0][1], m02 = m[0][2];
   const m10 = m[1][0], m11 = m[1][1], m12 = m[1][2];
