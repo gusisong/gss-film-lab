@@ -350,7 +350,7 @@ def build_calibration_prompt_summary(calibration_path: Path | None = None) -> st
     if resolved is None:
         return (
             "3. House Lab Physical Print & Film Calibration Baseline:\n"
-            "   - Leica M10 RAW alignment & glare-free paper calibration: manual AE=OFF uses prep.exposure_ev (+0.85 EV neg, +0.20 EV E-6; Fuji C-41 +0.15 EV & Vision3 500T/200T +0.25 EV); "
+            "   - Leica M10 RAW alignment & glare-free paper calibration: manual AE=OFF uses prep.exposure_ev (+0.85 EV neg, +0.20 EV E-6; Fuji C-41 +0.15 EV & Vision3 500T/200T & CineStill 800T +0.25 EV); "
             f"AUTO METER AE=ON uses matrix metering (+0.45 EV neg, -0.05 EV E-6, zero per-stock prep offsets); negative viewing glare disabled, scanner white_correction enabled.\n"
             "   - Print papers & E-6 scanning: Kodak/CineStill/Harman C-41 & Vision3 500T/200T print on Kodak Portra Endura (`kodak_portra_endura`); "
             "Fujifilm C-41 negatives (fuji_pro_160ns, fuji_pro_400h, fuji_reala_ace, fuji_superia_xtra_400, fuji_superia_1600, fuji_c200) print on Fujifilm Crystal Archive Type II (`fujifilm_crystal_archive_typeii`); "

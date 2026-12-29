@@ -1,5 +1,5 @@
 {
-  "version": "0.18.0-matrix-ae-e6-lightbox",
+  "version": "0.19.0-800t-5219-crisp-halation",
   "camera_baseline": "Leica M10",
   "lens_baseline": "Summicron-M 35mm f/2 ASPH (11879)",
   "film_format_mm": 36.0,
@@ -130,11 +130,13 @@
     "fuji_superia_1600": 0.15,
     "fuji_c200": 0.15,
     "kodak_vision3_500t": 0.25,
-    "kodak_vision3_200t": 0.25
+    "kodak_vision3_200t": 0.25,
+    "cinestill_800t": 0.25
   },
   "stock_base_gamma_factors": {
     "kodak_vision3_500t": 1.15,
-    "kodak_vision3_200t": 1.15
+    "kodak_vision3_200t": 1.15,
+    "cinestill_800t": 1.15
   },
   "positive_defaults": {
     "auto_exposure": false,
@@ -312,12 +314,14 @@
     "cinestill_800t": {
       "halation": {
         "active": true,
-        "scatter_amount": 0.15,
+        "scatter_amount": 0.30,
         "halation_amount": 1.0,
-        "halation_strength": [1.5, 0.12, 0.0],
-        "halation_first_sigma_um": [200.0, 120.0, 65.0],
+        "halation_strength": [0.22, 0.015, 0.0],
+        "halation_first_sigma_um": [115.0, 75.0, 65.0],
         "halation_renormalize": true,
-        "boost_ev": 0.0
+        "boost_ev": 2.6,
+        "boost_range": 0.35,
+        "protect_ev": 2.5
       }
     },
     "harman_phoenix_200": {

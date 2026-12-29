@@ -66,7 +66,7 @@ def test_locked_thirty_nine_stocks_and_physical_param_validation() -> None:
     assert STOCK_CATALOG["kodak_vision3_50d"].upstream_name == "kodak_vision3_50d"
     assert STOCK_CATALOG["cinestill_50d"].upstream_name == "kodak_vision3_50d"
     assert STOCK_CATALOG["cinestill_400d"].upstream_name == "cinestill_400d"
-    assert STOCK_CATALOG["cinestill_800t"].upstream_name == "cinestill_800t"
+    assert STOCK_CATALOG["cinestill_800t"].upstream_name == "kodak_vision3_500t"
     assert STOCK_CATALOG["kodak_aerocolor_iv_2460"].upstream_name == "kodak_aerocolor_2460"
     assert STOCK_CATALOG["fuji_superia_xtra_400"].upstream_name == "fujifilm_xtra_400"
     assert STOCK_CATALOG["harman_phoenix_200"].upstream_name == "harman_phoenix_200"
@@ -185,7 +185,7 @@ def test_authentic_velvia_50_profile_and_no_custom_builder() -> None:
 
 def test_house_calibration_negs_stage0_baseline() -> None:
     cal = load_calibration()
-    assert cal["version"] == "0.18.0-matrix-ae-e6-lightbox"
+    assert cal["version"] == "0.19.0-800t-5219-crisp-halation"
     assert cal["film_format_mm"] == 36.0
     assert cal["raw_decode"]["wb_mode"] == "as_shot"
     assert cal["raw_decode"]["lens_correction_enabled"] is False
@@ -202,6 +202,7 @@ def test_house_calibration_negs_stage0_baseline() -> None:
         "fuji_c200": 0.15,
         "kodak_vision3_500t": 0.25,
         "kodak_vision3_200t": 0.25,
+        "cinestill_800t": 0.25,
     }
     assert cal["negative_defaults"]["print_render"] == {"glare": {"active": False}}
     assert cal["negative_defaults"]["halation"] == {
@@ -550,8 +551,8 @@ def test_stage2f_all_27_stocks_push_granularity_and_halation_gatekeeping() -> No
     )
     assert trix_p1["film_render"]["grain"]["rms_granularity"] == [21.25, 21.25, 21.25]
 
-    # Stage 2N/2R regression: 26 stocks inherit scatter_amount=0.30 @ 1.0,
-    # cinestill_800t uses red_rich scatter_amount=0.15, and back-reflection halation whitelist stays strictly intact
+    # Stage 2N/2R/ADR-055 regression: all 39 stocks inherit scatter_amount=0.30 @ 1.0,
+    # and back-reflection halation whitelist stays strictly intact
     expected_halation = {
         "cinestill_50d": 1.0,
         "cinestill_400d": 1.0,
@@ -559,12 +560,11 @@ def test_stage2f_all_27_stocks_push_granularity_and_halation_gatekeeping() -> No
         "harman_phoenix_200": 1.0,
         "kodak_aerocolor_iv_2460": 0.5,
     }
-    expected_scatter = {"cinestill_800t": 0.15}
     for stock_id in STOCK_CATALOG:
         rt = build_spektrafilm_runtime_params(RenderParams(stock=stock_id), cal)  # type: ignore[arg-type]
         hal = rt["film_render"]["halation"]
         assert hal["active"] is True
-        assert hal["scatter_amount"] == expected_scatter.get(stock_id, 0.30), stock_id
+        assert hal["scatter_amount"] == 0.30, stock_id
         assert hal["scatter_spatial_scale"] == 1.0, stock_id
         assert hal["halation_amount"] == expected_halation.get(stock_id, 0.0), stock_id
 
@@ -850,14 +850,14 @@ def test_stage2g_prep_print_render_and_rating_lift_hooks() -> None:
         )
         assert rt_fuji["prep"] == {"exposure_ev": 1.0}
 
-    for cine_t_stock in ("kodak_vision3_500t", "kodak_vision3_200t"):
+    for cine_t_stock in ("kodak_vision3_500t", "kodak_vision3_200t", "cinestill_800t"):
         rt_cine_t = build_spektrafilm_runtime_params(
             RenderParams(stock=cine_t_stock, output_mode="print"),  # type: ignore[arg-type]
             cal_default,
         )
         assert rt_cine_t["prep"] == {"exposure_ev": 1.1}
 
-    for unchanged_stock in ("cinestill_800t", "kodak_vision3_50d", "kodak_vision3_250d"):
+    for unchanged_stock in ("kodak_vision3_50d", "kodak_vision3_250d"):
         rt_base = build_spektrafilm_runtime_params(
             RenderParams(stock=unchanged_stock, output_mode="print"),  # type: ignore[arg-type]
             cal_default,
@@ -868,7 +868,7 @@ def test_stage2g_prep_print_render_and_rating_lift_hooks() -> None:
 def test_stage2r_tungsten_wb_halation_bc_gamma_and_ae_compat() -> None:
     from modal_worker import WORKER_VERSION
 
-    assert WORKER_VERSION == "0.14.0"
+    assert WORKER_VERSION == "0.15.0"
     cal = load_calibration()
     cal_ae = load_calibration(
         overrides={
@@ -925,28 +925,33 @@ def test_stage2r_tungsten_wb_halation_bc_gamma_and_ae_compat() -> None:
         "halation_first_sigma_um": [65.0, 65.0, 65.0],
     }
 
-    # CineStill 800T red_rich halation; Vision3 500T/200T stay remjet-protected (0.0)
+    # CineStill 800T (ADR-055 Option C3): 5219 base + crisp highlight-driven red halation; Vision3 500T/200T stay remjet-protected (0.0)
     rt_800t = build_spektrafilm_runtime_params(
         RenderParams(stock="cinestill_800t", output_mode="print"), cal
     )
     assert rt_800t["film_render"]["halation"] == {
         "active": True,
-        "scatter_amount": 0.15,
+        "scatter_amount": 0.30,
         "scatter_spatial_scale": 1.0,
         "halation_amount": 1.0,
-        "halation_strength": [1.5, 0.12, 0.0],
-        "halation_first_sigma_um": [200.0, 120.0, 65.0],
+        "halation_strength": [0.22, 0.015, 0.0],
+        "halation_first_sigma_um": [115.0, 75.0, 65.0],
         "halation_renormalize": True,
-        "boost_ev": 0.0,
+        "boost_ev": 2.6,
+        "boost_range": 0.35,
+        "protect_ev": 2.5,
     }
-    assert rt_800t["film_render"]["density_curves_morph"] == {"active": False}
+    assert rt_800t["film_render"]["density_curves_morph"] == {
+        "active": True,
+        "gamma_factor": 1.15,
+    }
     rt_800t_p1 = build_spektrafilm_runtime_params(
         RenderParams(stock="cinestill_800t", process_mode="push_1", output_mode="print"),
         cal,
     )
     assert rt_800t_p1["film_render"]["density_curves_morph"] == {
         "active": True,
-        "gamma_factor": 1.15,
+        "gamma_factor": 1.3225,
     }
 
     # Multiplicative base_gamma stacking & AE=ON compatibility (ADR-037: unified +0.45 EV, zero offset)

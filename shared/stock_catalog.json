@@ -721,7 +721,7 @@
     "id": "cinestill_800t",
     "display_name": "CineStill 800T",
     "short_name": "CineStill 800T",
-    "upstream_name": "cinestill_800t",
+    "upstream_name": "kodak_vision3_500t",
     "category": "negative",
     "process_group": "C-41",
     "drawer_group": "CINE",

@@ -4,7 +4,7 @@
 
 ---
 
-## ADR 状态总览索引（`ADR-001` – `ADR-054`）
+## ADR 状态总览索引（`ADR-001` – `ADR-055`）
 
 > 历史 ADR 正文保持不可变；后续版本对既有决策的覆写或演进，统一在此索引与对应 ADR 状态行标注 `Partially Superseded` / `Superseded by`。
 
@@ -47,7 +47,7 @@
 | ADR-035 | Stage 2O 染料云团形态、自然锐度与 E-6 `+0.95 EV` | Partially Superseded (`ADR-037/038/043/053`) |
 | ADR-036 | Stage 2P 嵌入式 EV 控制台、7 档包围试条、`AUTO METER` 与 `--app-vh` | Partially Superseded (`ADR-050` 退役 `BRK`) |
 | ADR-037 | Stage 2Q `AE=ON` 统一 `+0.45 EV` 与全局 `EI` 零放印提亮 | Partially Superseded (`ADR-053` `matrix` AE + E-6 `-0.05 EV`) |
-| ADR-038 | Stage 2R 灯光电影卷纯红光晕、黑位保留与 2850K WB 分治 | Active |
+| ADR-038 | Stage 2R 灯光电影卷纯红光晕、黑位保留与 2850K WB 分治 | Partially Superseded (`ADR-055`) |
 | ADR-039 | 分装电影卷回收暗盒开盲盒（Peel-to-Reveal）与 40 原壳图鉴 | Active（几何由 `ADR-040` 重标定） |
 | ADR-040 | 全套 38 枚 `~13.5°` 白底无损暗盒与 8 枚盲盒壳激活 | Active |
 | ADR-041 | 纯暗房管线、Z 轴空间过渡、观片器内嵌 1:1 监看与 `immich://` | Active |
@@ -64,6 +64,7 @@
 | ADR-052 | 统一阳极氧化铝控制台基准、盲操固定槽位、显影罐流水线与双缓冲零闪 EV | Active |
 | ADR-053 | 全系 `matrix` 矩阵测光升级、E-6/K-14 去漂白 D50 灯箱 `post` 校准与 `house_calibration.json` `no-cache` | Active |
 | ADR-054 | `FLP2` 64 字节线性代理矩阵头（精确 `as_shot → daylight`）、常驻 `nice(19)` 优先级工人与异步导入/逐帧流水线 | Active |
+| ADR-055 | `CineStill 800T` 切换至官方 Kodak 5219 底座与 `boost_highlights` 锐利红晕（方案 `C3`） | Active |
 
 ---
 
@@ -766,3 +767,17 @@
   2. **常驻空闲回收 `nice(19)` 工人 + `asyncio.PriorityQueue`**：剥离 `linear_proxy.py` CLI 的 `sqlalchemy`/`pydantic`/`PIL` 顶层导入（严守 `rawpy` 延迟导入与 `os.nice(19)` AST 守卫）；新增 `--worker` 常驻 JSON-line 子进程（每 24 帧回收、空闲 30s 自动退出）；缩放升级为 `uint32` 2×2 切片求和 + 原地分离式 1D 双线性，`gzip` 改 `compresslevel=1`；队列支持 `PRIORITY_INTERACTIVE(0)` 抢占/提权 > `PRIORITY_IMPORT(1)` > `PRIORITY_BACKFILL(2)`（最新卷优先并自动将旧 `.flp.gz` 升级清理）。
   3. **异步导入预热与逐帧流水线**：`BackgroundJobManager._run_vault_import` 入库即入队；打开卷静默预热缺失/旧版代理；前端 `runLocalRollRecipe` 改为逐帧 `400ms` 轮询流水线，第 1 帧就绪即启动 iPhone WebGPU 渲染与 4 帧微批回写。
 * **影响**：灯光卷及前置色温转换镜本地渲染与 Modal 24MP 基准精确对齐；导入与选卷期间后台静默完成代理提取，点击 `DEV` 几乎无感等待。
+
+---
+
+### ADR-055：`CineStill 800T` 切换至官方 Kodak 5219 底座与 `boost_highlights` 锐利红晕（方案 `C3`）
+* **日期**：2026-12-29
+* **状态**：Accepted（Active · Partially Supersedes `ADR-038` `cinestill_800t` profile/halation settings）
+* **背景**：`ADR-054` 修复灯光卷白平衡后，实拍样张（京都出租车 `01A / L1000056`）显示 `CineStill 800T` 与 `Vision3 500T` 差异过大：发色偏重暖棕且整图明显发糊（红通道锐度仅 `5219` 的 `11.3%`，中灰 MAE `14.20`）。根因有二：
+  1. `shared/stock_catalog.json` 中 `cinestill_800t` 指向 `negs` 内第三方 `Fotufilm`（`manufacturer_data: false`）曲线（绿通道伽马高出 `5219` `+43%`、`Dmax = 2.13`），未像 `cinestill_50d → kodak_vision3_50d` 一样复用 Kodak 官方 Datasheet；
+  2. `ADR-038` 的 `halation_strength = [1.5, 0.12, 0.0]` / `200µm` 无高光阈值，导致全图高达 `60%` 的红通道被大半径高斯模糊替换。
+* **决策**：
+  1. **同源 5219 底座与基线对齐**：`shared/stock_catalog.json` 将 `cinestill_800t.upstream_name` 改为 **`"kodak_vision3_500t"`**；`house_calibration.json` 为 `cinestill_800t` 补齐 `stock_prep_exposure_offsets_ev: 0.25` 与 `stock_base_gamma_factors: 1.15`（与 `500T/200T` 曝光/反差基线及 `push_1`/`push_2` 乘法叠层完全对齐）。
+  2. **切换方案 `C3` 锐利高光红晕**：`scatter_amount` 恢复全库统一 `0.30`，光晕参数更新为 `halation_strength: [0.22, 0.015, 0.0]`、`halation_first_sigma_um: [115.0, 75.0, 65.0]`、`halation_renormalize: true`、`boost_ev: 2.6`、`boost_range: 0.35`、`protect_ev: 2.5`（利用 `negs` 原生 `boost_highlights` 保护 `protect_ev` 以下车身/文字/中灰锐度，仅激励点光源产生纯红光晕）。
+  3. **版本推进**：`house_calibration.json` 升至 **`0.19.0-800t-5219-crisp-halation`**，`WORKER_VERSION` 升至 **`0.15.0`**，同步更新 Engine Pack 标定元数据并部署 `mac-server` 与 Modal Worker。
+* **影响**：样张 `01A` 实测中灰 MAE 由 `14.20 → 3.64`（降幅 `74%`），红通道锐度由 `11.3% → 48.9%`（提升 `4.3×`），仅顶灯/路灯/尾灯呈现干净纯红光晕，零牛奶雾、零自定义像素后处理。
