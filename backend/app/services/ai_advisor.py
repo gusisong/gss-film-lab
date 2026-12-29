@@ -356,7 +356,7 @@ def build_calibration_prompt_summary(calibration_path: Path | None = None) -> st
             "Fujifilm C-41 negatives (fuji_pro_160ns, fuji_pro_400h, fuji_reala_ace, fuji_superia_xtra_400, fuji_superia_1600, fuji_c200) print on Fujifilm Crystal Archive Type II (`fujifilm_crystal_archive_typeii`); "
             "Vision3 50D/250D print on Kodak 2383 (`kodak_2383`); all 7 B&W stocks print on Ilford Multigrade RC Deluxe Grade 2 (`ilford_mgrc_deluxe_grade2`); E-6/K-14 slides use SCAN_FILM.\n"
             f"   - Emulsion scatter is active on all {len(STOCK_CATALOG)} stocks; back-reflection red halation is enabled exclusively on un-remjet / weak-AHU stocks "
-            "(cinestill_50d, cinestill_400d, cinestill_800t, harman_phoenix_200, kodak_aerocolor_iv_2460).\n"
+            "(cinestill_50d, cinestill_400d, cinestill_800t, harman_phoenix_200, kodak_aerocolor_iv_2460, kodak_kodacolor_100, kodak_gold_200, kodak_ultramax_400, fuji_pro_160ns, fuji_reala_ace, fuji_superia_xtra_400, fuji_superia_1600, fuji_c200, fuji_velvia_50, fuji_astia_100f, kodak_kodachrome_64).\n"
             "   - Overexposure rating & print lift: over_2_3 / over_1 keep +0.00 EV print lift (pure shadow toe lift & highlight shoulder compression, unchanged exposure level).\n"
             "   - 35mm silver-halide grain follows the lab's calibrated per-stock 35mm ladder; push_1 (~1.25x) and push_2 (~1.50x) scale grain and contrast.\n"
             "   - Tungsten WB (2850K): cinestill_800t, kodak_vision3_500t, kodak_vision3_200t (night/indoor only; avoid rolls with multiple dusk/daylight frames).\n"

@@ -1,22 +1,22 @@
-# GSS Film Lab — 在编胶卷物理基线审计与标定归档（现行 **39 款** · `v0.18.0`）
+# GSS Film Lab — 在编胶卷物理基线审计与标定归档（现行 **39 款** · `v0.20.0`）
 
-> **现行生效基线（SSOT）**：**`house_calibration.json = 0.18.0-matrix-ae-e6-lightbox`** · **`WORKER_VERSION = 0.14.0`** · **`shared/stock_catalog.json`（39 + 1 款）**。
+> **现行生效基线（SSOT）**：**`house_calibration.json = 0.20.0-upstream-weak-halation`** · **`WORKER_VERSION = 0.16.0`** · **`shared/stock_catalog.json`（39 + 1 款）**。
 > **阅读提示**：以下 **§0 现行速查**反映当前生产真实参数；**§1–§16** 为从 Stage 2F 27 款起始审计到 Stage 3C 的完整不可变标定历史记录。
 > **上游锁定版本**：`noahhaasis/negs` commit `91bf26d8420ce77f8a6cd957af82519fdc088b91`（快照见 [`references/negs_91bf26d8_baseline_snapshot.json`](./references/negs_91bf26d8_baseline_snapshot.json)）。
 
 ---
 
-## 0. 现行 39 款生效参数速查（`v0.18.0`）
+## 0. 现行 39 款生效参数速查（`v0.20.0`）
 
-* **入口曝光、测光策略与 `EI` 规则（`ADR-037` / `ADR-038` / `ADR-048` / `ADR-053`）**：
+* **入口曝光、测光策略与 `EI` 规则（`ADR-037` / `ADR-038` / `ADR-048` / `ADR-053` / `ADR-055`）**：
   * 全 39 款默认测光策略升级为 **`matrix`（5×5 余弦矩阵测光）**；
   * `AUTO METER = ON`（新卷默认）：负片 31 款统一 `ae_prep_exposure_ev = +0.45 EV`；E-6 / K-14 正片 8 款独立设为 **`-0.05 EV`** 并跳过分卷 offset；
-  * `AUTO METER = OFF`（历史旧卷）：负片 `+0.85 EV`（富士 C-41 6 卷 `+1.00 EV`，`500T/200T` `+1.10 EV`），E-6 / K-14 **`+0.20 EV`**；
+  * `AUTO METER = OFF`（历史旧卷）：负片 `+0.85 EV`（富士 C-41 6 卷 `+1.00 EV`，`500T / 200T / 800T` `+1.10 EV`），E-6 / K-14 **`+0.20 EV`**；
   * E-6 / K-14 原生 `negs` D50 灯箱后级影调：`post = {brightness: 24, contrast: 10, whites: 18, blacks: -2, saturation: 0}`（显影后保色相提亮，防染料漂白）；
   * 全局 `exposure_rating_print_lift_ev = 0.0`（纯暗部趾部/肩部高光柔压）。
 * **白平衡分治（`ADR-038`）**：仅 `cinestill_800t`、`kodak_vision3_500t`、`kodak_vision3_200t` 默认 `2850K tungsten`，其余 36 卷维持 `as_shot`。
 * **相纸配对**：E-6 / K-14（8 卷）`SCAN_FILM`；富士 C-41（6 卷）`fujifilm_crystal_archive_typeii`；`Vision3 50D / 250D` `kodak_2383`；其余 C-41、`CineStill 50D/400D/800T`、`Vision3 200T/500T` 统一 `kodak_portra_endura`（三款 T 卷开启 `black_correction=true`）；B&W（7 卷）`ilford_mgrc_deluxe_grade2`。
-* **颗粒、散射与光晕**：全局 `scatter_amount = 0.30`、`grain.blur = 0.89`、`mult_usm_amount = 1.5`、`scanner.unsharp_mask = [0.7, 0.45]`；背反射光晕白名单：`cinestill_50d / 400d / 800t`、`harman_phoenix_200`、`kodak_aerocolor_iv_2460`（`800T` 采用 `red_rich` 纯红光晕）；`print` `CNR = 65.0` 仅对 7 款非对称电影卷开启，其余 32 卷 `0.0`（`contact` 全系 `0.0`）。
+* **颗粒、散射与光晕（`ADR-055` / `ADR-056`）**：全局 `scatter_amount = 0.30`、`scatter_spatial_scale = 1.0`、`grain.blur = 0.89`、`mult_usm_amount = 1.5`、`scanner.unsharp_mask = [0.7, 0.45]`；`cinestill_800t` 切换至官方 `kodak_vision3_500t`（5219）底座并启用方案 `C3` `boost_highlights` 锐利红晕（`base_gamma = 1.15`）；背反射光晕共 **16 款开启 `halation_amount = 1.0`**——含 3 款无碳层电影卷（`cinestill_50d / 400d / 800t`）与全部 **13 款上游 `antihalation = "weak"` 胶卷**（`harman_phoenix_200`、`kodak_aerocolor_iv_2460`、`fuji_velvia_50`、`fuji_astia_100f`、`kodak_kodachrome_64`、`kodak_kodacolor_100`、`kodak_gold_200`、`kodak_ultramax_400`、`fuji_pro_160ns`、`fuji_reala_ace`、`fuji_superia_xtra_400`、`fuji_superia_1600`、`fuji_c200`），其余 **23 款上游 `strong` 档胶卷维持 `0.0`**；`print` `CNR = 65.0` 仅对 7 款非对称电影卷开启，其余 32 卷 `0.0`（`contact` 全系 `0.0`）。
 
 ---
 

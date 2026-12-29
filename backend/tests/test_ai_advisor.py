@@ -90,7 +90,7 @@ def test_color_contact_sheets_chunking_up_to_36_frames(tmp_path: Path) -> None:
     assert "harman_phoenix_200" in sys_prompt
     assert "prep.exposure_ev" in sys_prompt
     assert "+0.15 EV" in sys_prompt
-    assert "0.19.0-800t-5219-crisp-halation" in sys_prompt
+    assert "0.20.0-upstream-weak-halation" in sys_prompt
     assert "Tungsten WB (2850K):" in sys_prompt
     assert "avoid rolls with multiple dusk/daylight frames" in sys_prompt
     assert "+0.20 EV E-6" in sys_prompt

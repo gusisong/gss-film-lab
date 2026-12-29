@@ -1,5 +1,5 @@
 {
-  "version": "0.19.0-800t-5219-crisp-halation",
+  "version": "0.20.0-upstream-weak-halation",
   "camera_baseline": "Leica M10",
   "lens_baseline": "Summicron-M 35mm f/2 ASPH (11879)",
   "film_format_mm": 36.0,
@@ -333,7 +333,73 @@
     "kodak_aerocolor_iv_2460": {
       "halation": {
         "active": true,
-        "halation_amount": 0.5
+        "halation_amount": 1.0
+      }
+    },
+    "fuji_velvia_50": {
+      "halation": {
+        "active": true,
+        "halation_amount": 1.0
+      }
+    },
+    "fuji_astia_100f": {
+      "halation": {
+        "active": true,
+        "halation_amount": 1.0
+      }
+    },
+    "kodak_kodachrome_64": {
+      "halation": {
+        "active": true,
+        "halation_amount": 1.0
+      }
+    },
+    "kodak_kodacolor_100": {
+      "halation": {
+        "active": true,
+        "halation_amount": 1.0
+      }
+    },
+    "kodak_gold_200": {
+      "halation": {
+        "active": true,
+        "halation_amount": 1.0
+      }
+    },
+    "kodak_ultramax_400": {
+      "halation": {
+        "active": true,
+        "halation_amount": 1.0
+      }
+    },
+    "fuji_pro_160ns": {
+      "halation": {
+        "active": true,
+        "halation_amount": 1.0
+      }
+    },
+    "fuji_reala_ace": {
+      "halation": {
+        "active": true,
+        "halation_amount": 1.0
+      }
+    },
+    "fuji_superia_xtra_400": {
+      "halation": {
+        "active": true,
+        "halation_amount": 1.0
+      }
+    },
+    "fuji_superia_1600": {
+      "halation": {
+        "active": true,
+        "halation_amount": 1.0
+      }
+    },
+    "fuji_c200": {
+      "halation": {
+        "active": true,
+        "halation_amount": 1.0
       }
     }
   },

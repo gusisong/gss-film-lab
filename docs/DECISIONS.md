@@ -4,7 +4,7 @@
 
 ---
 
-## ADR 状态总览索引（`ADR-001` – `ADR-055`）
+## ADR 状态总览索引（`ADR-001` – `ADR-056`）
 
 > 历史 ADR 正文保持不可变；后续版本对既有决策的覆写或演进，统一在此索引与对应 ADR 状态行标注 `Partially Superseded` / `Superseded by`。
 
@@ -65,6 +65,7 @@
 | ADR-053 | 全系 `matrix` 矩阵测光升级、E-6/K-14 去漂白 D50 灯箱 `post` 校准与 `house_calibration.json` `no-cache` | Active |
 | ADR-054 | `FLP2` 64 字节线性代理矩阵头（精确 `as_shot → daylight`）、常驻 `nice(19)` 优先级工人与异步导入/逐帧流水线 | Active |
 | ADR-055 | `CineStill 800T` 切换至官方 Kodak 5219 底座与 `boost_highlights` 锐利红晕（方案 `C3`） | Active |
+| ADR-056 | 恢复 13 款上游 `weak` 防光晕胶卷 `halation_amount = 1.0`（零主观调色、保留现行相纸与 23 款 `strong` 为 `0.0`） | Active |
 
 ---
 
@@ -781,3 +782,15 @@
   2. **切换方案 `C3` 锐利高光红晕**：`scatter_amount` 恢复全库统一 `0.30`，光晕参数更新为 `halation_strength: [0.22, 0.015, 0.0]`、`halation_first_sigma_um: [115.0, 75.0, 65.0]`、`halation_renormalize: true`、`boost_ev: 2.6`、`boost_range: 0.35`、`protect_ev: 2.5`（利用 `negs` 原生 `boost_highlights` 保护 `protect_ev` 以下车身/文字/中灰锐度，仅激励点光源产生纯红光晕）。
   3. **版本推进**：`house_calibration.json` 升至 **`0.19.0-800t-5219-crisp-halation`**，`WORKER_VERSION` 升至 **`0.15.0`**，同步更新 Engine Pack 标定元数据并部署 `mac-server` 与 Modal Worker。
 * **影响**：样张 `01A` 实测中灰 MAE 由 `14.20 → 3.64`（降幅 `74%`），红通道锐度由 `11.3% → 48.9%`（提升 `4.3×`），仅顶灯/路灯/尾灯呈现干净纯红光晕，零牛奶雾、零自定义像素后处理。
+
+---
+
+### ADR-056：恢复 13 款上游 `weak` 防光晕胶卷 `halation_amount = 1.0`（零主观调色、保留现行相纸与 23 款 `strong` 为 `0.0`）
+* **日期**：2026-12-29
+* **状态**：Accepted（Active）
+* **背景**：在对 `noahhaasis/negs@91bf26d8`（`v3.json`）与现行标定的全量逐项审计中确认，Kodak C-41 胶卷（如 `Gold 200` / `Ultramax 400` 与 `Portra 400`）发色接近属上游原生中性放印滤镜与共享 DIR 矩阵行为，严禁通过主观改配相纸或手调曲线强行拉开差距。唯一被我方无意削弱的上游固有物理差异是 `halation_amount`：上游 39 款均默认 `1.0` 并按 `info.antihalation` 自动分级（`no` / `weak` / `strong`），而现行配置将默认压至 `0.0`，导致 12 款 `weak` 档胶卷（11 款 `0.0` + `kodak_aerocolor_iv_2460` 的 `0.5`）丢失了原生微弱高光柔晕差异（此前实测 $\Delta E \approx 0.40\text{–}0.48$）。
+* **决策**：
+  1. **完整恢复全部 13 款上游 `antihalation = "weak"` 胶卷为 `halation_amount = 1.0`**：在 `stock_film_render_overrides` 中保持 `harman_phoenix_200`（`1.0`），将 `kodak_aerocolor_iv_2460` 由 `0.5` 恢复为 `1.0`，并新增 `fuji_velvia_50`、`fuji_astia_100f`、`kodak_kodachrome_64`、`kodak_kodacolor_100`、`kodak_gold_200`、`kodak_ultramax_400`、`fuji_pro_160ns`、`fuji_reala_ace`、`fuji_superia_xtra_400`、`fuji_superia_1600`、`fuji_c200` 共 11 款（统一 `{"halation": {"active": true, "halation_amount": 1.0}}`，全库 `scatter_amount = 0.30` 与 `scatter_spatial_scale = 1.0` 保持不变）。
+  2. **严格冻结其余配置**：完整保留 `ADR-055` 的 `cinestill_800t` 方案 `C3` 与 `cinestill_50d/400d` 配置（合计 16 款开启背反射光晕）；其余 **23 款上游 `strong` 档胶卷维持 `halation_amount = 0.0`**；`stock_default_papers`、`brand_default_papers`、`dir_couplers`、`enlarger`、`prep`、`grain`、`scanner`、`post` 全部保持不动，零主观调色。
+  3. **版本推进**：`house_calibration.json` 升至 **`0.20.0-upstream-weak-halation`**，`WORKER_VERSION` 升至 **`0.16.0`**（线上发布时需同步重建 Engine Pack 并部署 Modal Worker）。
+* **影响**：忠实还原上游 13 款弱防光晕胶卷的高光边缘柔晕（$\Delta E \approx 0.40\text{–}0.48$），零相纸变更、零自定义像素后处理、零主观色彩干预。

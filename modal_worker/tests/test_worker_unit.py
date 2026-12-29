@@ -185,7 +185,7 @@ def test_authentic_velvia_50_profile_and_no_custom_builder() -> None:
 
 def test_house_calibration_negs_stage0_baseline() -> None:
     cal = load_calibration()
-    assert cal["version"] == "0.19.0-800t-5219-crisp-halation"
+    assert cal["version"] == "0.20.0-upstream-weak-halation"
     assert cal["film_format_mm"] == 36.0
     assert cal["raw_decode"]["wb_mode"] == "as_shot"
     assert cal["raw_decode"]["lens_correction_enabled"] is False
@@ -284,6 +284,17 @@ def test_house_calibration_negs_stage0_baseline() -> None:
         "cinestill_800t",
         "harman_phoenix_200",
         "kodak_aerocolor_iv_2460",
+        "fuji_velvia_50",
+        "fuji_astia_100f",
+        "kodak_kodachrome_64",
+        "kodak_kodacolor_100",
+        "kodak_gold_200",
+        "kodak_ultramax_400",
+        "fuji_pro_160ns",
+        "fuji_reala_ace",
+        "fuji_superia_xtra_400",
+        "fuji_superia_1600",
+        "fuji_c200",
     }
 
     # Per-stock and brand-matched paper resolution
@@ -551,14 +562,26 @@ def test_stage2f_all_27_stocks_push_granularity_and_halation_gatekeeping() -> No
     )
     assert trix_p1["film_render"]["grain"]["rms_granularity"] == [21.25, 21.25, 21.25]
 
-    # Stage 2N/2R/ADR-055 regression: all 39 stocks inherit scatter_amount=0.30 @ 1.0,
-    # and back-reflection halation whitelist stays strictly intact
+    # Stage 2N/2R/ADR-055/ADR-056 regression: all 39 stocks inherit scatter_amount=0.30 @ 1.0,
+    # and back-reflection halation enables the 3 un-remjet CineStill + 13 upstream weak-AHU stocks at 1.0
+    # while keeping all 23 strong-AHU stocks at 0.0
     expected_halation = {
         "cinestill_50d": 1.0,
         "cinestill_400d": 1.0,
         "cinestill_800t": 1.0,
         "harman_phoenix_200": 1.0,
-        "kodak_aerocolor_iv_2460": 0.5,
+        "kodak_aerocolor_iv_2460": 1.0,
+        "fuji_velvia_50": 1.0,
+        "fuji_astia_100f": 1.0,
+        "kodak_kodachrome_64": 1.0,
+        "kodak_kodacolor_100": 1.0,
+        "kodak_gold_200": 1.0,
+        "kodak_ultramax_400": 1.0,
+        "fuji_pro_160ns": 1.0,
+        "fuji_reala_ace": 1.0,
+        "fuji_superia_xtra_400": 1.0,
+        "fuji_superia_1600": 1.0,
+        "fuji_c200": 1.0,
     }
     for stock_id in STOCK_CATALOG:
         rt = build_spektrafilm_runtime_params(RenderParams(stock=stock_id), cal)  # type: ignore[arg-type]
@@ -868,7 +891,7 @@ def test_stage2g_prep_print_render_and_rating_lift_hooks() -> None:
 def test_stage2r_tungsten_wb_halation_bc_gamma_and_ae_compat() -> None:
     from modal_worker import WORKER_VERSION
 
-    assert WORKER_VERSION == "0.15.0"
+    assert WORKER_VERSION == "0.16.0"
     cal = load_calibration()
     cal_ae = load_calibration(
         overrides={
