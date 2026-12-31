@@ -57,6 +57,14 @@ function getActivityState(roll: RollSummary): {
   return null;
 }
 
+const CANISTER_RETRY_DELAYS_MS = [400, 1200];
+
+function withRetryParam(url: string, retry: number): string {
+  if (retry <= 0 || !url) return url;
+  const sep = url.includes("?") ? "&" : "?";
+  return `${url}${sep}r=${retry}`;
+}
+
 export function CanisterCard({
   roll,
   indicators = null,
@@ -69,19 +77,40 @@ export function CanisterCard({
   const unexposed = isRollUndeveloped(roll);
   const stockMeta = getStockMeta(roll.default_stock);
   const canisterPng = unexposed ? UNEXPOSED_CANISTER_IMAGE : stockMeta.canisterImage;
-  const [imgFallback, setImgFallback] = useState(false);
+  const [imgStage, setImgStage] = useState<"webp" | "png" | "unexposed">("webp");
+  const [imgRetry, setImgRetry] = useState(0);
   const [reflectionHidden, setReflectionHidden] = useState(false);
+  const [reflectionRetry, setReflectionRetry] = useState(0);
   const [isPressingLong, setIsPressingLong] = useState(false);
 
   const btnRef = useRef<HTMLButtonElement | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
   const startCoordRef = useRef<{ x: number; y: number } | null>(null);
   const suppressNextClickRef = useRef(false);
+  const mainRetryTimerRef = useRef<number | null>(null);
+  const reflRetryTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    setImgFallback(false);
+    if (mainRetryTimerRef.current !== null) {
+      window.clearTimeout(mainRetryTimerRef.current);
+      mainRetryTimerRef.current = null;
+    }
+    if (reflRetryTimerRef.current !== null) {
+      window.clearTimeout(reflRetryTimerRef.current);
+      reflRetryTimerRef.current = null;
+    }
+    setImgStage("webp");
+    setImgRetry(0);
     setReflectionHidden(false);
+    setReflectionRetry(0);
   }, [canisterPng]);
+
+  useEffect(() => {
+    return () => {
+      if (mainRetryTimerRef.current !== null) window.clearTimeout(mainRetryTimerRef.current);
+      if (reflRetryTimerRef.current !== null) window.clearTimeout(reflRetryTimerRef.current);
+    };
+  }, []);
 
   const cancelLongPress = () => {
     if (longPressTimerRef.current !== null) {
@@ -94,12 +123,17 @@ export function CanisterCard({
 
   useEffect(() => () => cancelLongPress(), []);
 
-  const isUnexposedAsset = unexposed || imgFallback;
+  const isUnexposedAsset = unexposed || imgStage === "unexposed";
   const resolvedPng = isUnexposedAsset ? UNEXPOSED_CANISTER_IMAGE : canisterPng;
   const resolvedWebp = resolvedPng.replace(/\.png(?=$|\?)/i, ".webp");
   const resolvedThumbWebp = isUnexposedAsset
     ? UNEXPOSED_CANISTER_THUMB
     : stockMeta.canisterThumbImage;
+  const activeCanisterSrc = withRetryParam(
+    imgStage === "png" ? resolvedPng : resolvedWebp,
+    imgRetry
+  );
+  const activeReflectionSrc = withRetryParam(resolvedThumbWebp, reflectionRetry);
   const edgeClass =
     edgeSide === "both"
       ? "is-edge-left is-edge-right"
@@ -229,20 +263,29 @@ export function CanisterCard({
           )}
         {!reflectionHidden && (
           <img
-            src={resolvedThumbWebp}
+            src={activeReflectionSrc}
             alt=""
             aria-hidden="true"
             className="canister-deck-reflection"
             loading="eager"
             decoding="async"
             draggable={false}
-            onError={() => setReflectionHidden(true)}
+            onError={() => {
+              if (reflectionRetry < CANISTER_RETRY_DELAYS_MS.length) {
+                const delay = CANISTER_RETRY_DELAYS_MS[reflectionRetry];
+                reflRetryTimerRef.current = window.setTimeout(() => {
+                  reflRetryTimerRef.current = null;
+                  setReflectionRetry((r) => r + 1);
+                }, delay);
+              } else {
+                setReflectionHidden(true);
+              }
+            }}
           />
         )}
-        <picture key={resolvedWebp} className="canister-picture">
-          <source srcSet={resolvedWebp} type="image/webp" />
+        <div key={resolvedWebp} className="canister-picture">
           <img
-            src={resolvedPng}
+            src={activeCanisterSrc}
             alt={unexposed ? "Unexposed 35mm Canister" : stockMeta.displayName}
             className={`canister-asset ${isUnexposedAsset ? "is-unexposed-asset" : ""}`}
             data-roll-canister={roll.id}
@@ -250,7 +293,21 @@ export function CanisterCard({
             decoding="async"
             draggable={false}
             onError={() => {
-              if (!unexposed && !imgFallback) setImgFallback(true);
+              if (imgStage === "webp") {
+                if (imgRetry < CANISTER_RETRY_DELAYS_MS.length) {
+                  const delay = CANISTER_RETRY_DELAYS_MS[imgRetry];
+                  mainRetryTimerRef.current = window.setTimeout(() => {
+                    mainRetryTimerRef.current = null;
+                    setImgRetry((r) => r + 1);
+                  }, delay);
+                } else {
+                  setImgRetry(0);
+                  setImgStage("png");
+                }
+              } else if (imgStage === "png" && !unexposed) {
+                setImgRetry(0);
+                setImgStage("unexposed");
+              }
             }}
           />
           <span
@@ -277,7 +334,7 @@ export function CanisterCard({
               />
             </svg>
           )}
-        </picture>
+        </div>
         {shelfInlayState.kind !== "empty" &&
           shelfInlayState.kind !== "proofed" &&
           shelfInlayState.kind !== "active" && (

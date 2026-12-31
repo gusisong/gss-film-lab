@@ -115,11 +115,16 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
   let specSoft = pow(max(dot(N, H), 0.0), 18.0);
   let fresnel = 0.042 + (1.0 - 0.042) * pow(1.0 - NdotV, 5.0);
 
+  // Sample all textures in uniform control flow before non-uniform matId branching
+  let filmSample = textureSample(filmTex, linearSamp, in.uv).rgb;
+  let gmCode = clamp(textureSample(gainTex, linearSamp, in.uv).r, 0.0, 1.0);
+  let skinUv = vec2<f32>(in.localPos.x + 0.5, 0.5 - in.localPos.y);
+  let skinSample = textureSample(skinTex, linearSamp, skinUv).rgb;
+
   var outRgb: vec3<f32>;
 
   if (in.matId > 2.5) {
     // === EMULSION PLANE (36x24mm reversal film transmittance) ===
-    let filmSample = textureSample(filmTex, linearSamp, in.uv).rgb;
     var linRgb: vec3<f32>;
     if (sourceMode < 0.5) {
       linRgb = max(filmSample, vec3<f32>(0.0));
@@ -127,7 +132,6 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
       linRgb = srgbToLinear(clamp(filmSample, vec3<f32>(0.0), vec3<f32>(1.0)));
     } else {
       let sdr = srgbToLinear(clamp(filmSample, vec3<f32>(0.0), vec3<f32>(1.0)));
-      let gmCode = clamp(textureSample(gainTex, linearSamp, in.uv).r, 0.0, 1.0);
       let gmMin = u.gmParams.x;
       let gmMax = u.gmParams.y;
       let gmGamma = max(u.gmParams.z, 0.01);
@@ -171,8 +175,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     outRgb = transmitted + envRefl;
   } else {
     // === 50x50x1.8mm SLIDE MOUNT BODY ===
-    let skinUv = vec2<f32>(in.localPos.x + 0.5, 0.5 - in.localPos.y);
-    let skin = srgbToLinear(textureSample(skinTex, linearSamp, skinUv).rgb);
+    let skin = srgbToLinear(skinSample);
     let diff = max(dot(N, keyDir), 0.0);
     let ambient = 0.30;
 
@@ -517,7 +520,16 @@ export async function createSlideMount3DRenderer(
   }
 
   const shaderMod = device.createShaderModule({ label: "SlideMount3D_WGSL", code: SLIDE_WGSL });
-  const pipeline = device.createRenderPipeline({
+  if (typeof shaderMod.getCompilationInfo === "function") {
+    const info = await shaderMod.getCompilationInfo();
+    const errs = info.messages.filter((m) => m.type === "error");
+    if (errs.length > 0) {
+      throw new Error(
+        `SlideMount3D WGSL compile error: ${errs.map((e) => e.message).join("; ")}`
+      );
+    }
+  }
+  const pipeline = await device.createRenderPipelineAsync({
     label: "SlideMount3D_PSO",
     layout: "auto",
     vertex: {

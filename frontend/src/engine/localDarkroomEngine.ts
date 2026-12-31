@@ -88,7 +88,7 @@ interface VogelWasmModule {
     renderPipelines: Map<string, unknown>;
     renderByKey: Map<string, unknown>;
     textures: Map<number, { tex: GPUTexture }>;
-    buffers: Map<number, unknown>;
+    buffers: Map<number, { buf: GPUBuffer; size: number }>;
     samplers: Map<number, unknown>;
     nextId: number;
     enc: GPUCommandEncoder | null;
@@ -103,6 +103,171 @@ interface VogelWasmModule {
     hadError: boolean;
     lastError: string;
     submitStartMs: number;
+    copyBufToTexAligned?: (
+      srcRec: { buf: GPUBuffer; size: number },
+      offset: number,
+      bpr: number,
+      bpi: number,
+      dstRec: { tex: GPUTexture },
+      w: number,
+      h: number,
+      d: number
+    ) => void;
+    _repackPipe?: GPUComputePipeline | null;
+    _repackBuf?: GPUBuffer | null;
+    _repackBufSize?: number;
+    _repackUboRing?: GPUBuffer | null;
+    _repackUboSlot?: number;
+  };
+}
+
+export const VOGEL_REPACK_3D_WGSL = /* wgsl */ `
+struct RepackParams {
+  srcOffW: u32,
+  bprW: u32,
+  sliceStrideW: u32,
+  alignedBprW: u32,
+  h: u32,
+  d: u32,
+  totalWords: u32,
+  _pad: u32,
+};
+@group(0) @binding(0) var<uniform> p: RepackParams;
+@group(0) @binding(1) var<storage, read> srcBuf: array<u32>;
+@group(0) @binding(2) var<storage, read_write> dstBuf: array<u32>;
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let idx = gid.x;
+  if (idx >= p.totalWords) { return; }
+  let xw = idx % p.bprW;
+  let rowIdx = idx / p.bprW;
+  let y = rowIdx % p.h;
+  let z = rowIdx / p.h;
+  let srcIdx = p.srcOffW + z * p.sliceStrideW + y * p.bprW + xw;
+  let dstIdx = (z * p.h + y) * p.alignedBprW + xw;
+  dstBuf[dstIdx] = srcBuf[srcIdx];
+}
+`;
+
+export function installAlignedCopyBufToTex(
+  gpuState: NonNullable<VogelWasmModule["_vogelGpu"]>
+): void {
+  const UBO_RING_SLOTS = 64;
+  const UBO_STRIDE = 256;
+  const paramsScratch = new Uint32Array(8);
+
+  gpuState.copyBufToTexAligned = (srcRec, offset, bpr, bpi, dstRec, w, h, d) => {
+    const enc = gpuState.enc;
+    if (!enc || gpuState.hadError) return;
+    const sliceStride = d > 1 ? bpi : 0;
+
+    // Fast path: already 256B-aligned row pitch, offset, and contiguous slices
+    if ((bpr & 255) === 0 && (offset & 255) === 0 && (d === 1 || bpi === bpr * h)) {
+      enc.copyBufferToTexture(
+        { buffer: srcRec.buf, offset, bytesPerRow: bpr, rowsPerImage: h },
+        { texture: dstRec.tex },
+        [w, h, d]
+      );
+      return;
+    }
+
+    // Fallback for rare non-4B-aligned byte pitches
+    if ((bpr & 3) !== 0 || (offset & 3) !== 0 || (sliceStride & 3) !== 0) {
+      for (let z = 0; z < d; z += 1) {
+        for (let y = 0; y < h; y += 1) {
+          enc.copyBufferToTexture(
+            { buffer: srcRec.buf, offset: offset + z * sliceStride + y * bpr },
+            { texture: dstRec.tex, origin: [0, y, z] },
+            [w, 1, 1]
+          );
+        }
+      }
+      return;
+    }
+
+    // GPU compute repack into a single 256B-aligned staging buffer so Metal never
+    // truncates unaligned 3D copyBufferToTexture sourceOffset to 64B boundaries.
+    const device = gpuState.device;
+    const alignedBpr = (bpr + 255) & ~255;
+    const totalBytes = alignedBpr * h * d;
+    const bprW = bpr >>> 2;
+    const totalWords = bprW * h * d;
+    if (totalWords === 0 || totalBytes === 0) return;
+
+    if (!gpuState._repackPipe) {
+      const mod = device.createShaderModule({
+        label: "VogelRepack3D_WGSL",
+        code: VOGEL_REPACK_3D_WGSL,
+      });
+      gpuState._repackPipe = device.createComputePipeline({
+        label: "VogelRepack3D_PSO",
+        layout: "auto",
+        compute: { module: mod, entryPoint: "main" },
+      });
+    }
+
+    if (!gpuState._repackBuf || (gpuState._repackBufSize ?? 0) < totalBytes) {
+      if (gpuState._repackBuf) {
+        gpuState.retiredUbos.push(gpuState._repackBuf);
+      }
+      const nextSize = Math.max(totalBytes, 4 * 1024 * 1024);
+      gpuState._repackBuf = device.createBuffer({
+        label: "VogelRepack3D_Staging",
+        size: nextSize,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC,
+      });
+      gpuState._repackBufSize = nextSize;
+    }
+
+    if (!gpuState._repackUboRing) {
+      gpuState._repackUboRing = device.createBuffer({
+        label: "VogelRepack3D_UboRing",
+        size: UBO_RING_SLOTS * UBO_STRIDE,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+      gpuState._repackUboSlot = 0;
+    }
+
+    const slot = ((gpuState._repackUboSlot ?? 0) + 1) & (UBO_RING_SLOTS - 1);
+    gpuState._repackUboSlot = slot;
+    const uboOff = slot * UBO_STRIDE;
+
+    paramsScratch[0] = offset >>> 2;
+    paramsScratch[1] = bprW;
+    paramsScratch[2] = sliceStride >>> 2;
+    paramsScratch[3] = alignedBpr >>> 2;
+    paramsScratch[4] = h;
+    paramsScratch[5] = d;
+    paramsScratch[6] = totalWords;
+    paramsScratch[7] = 0;
+    device.queue.writeBuffer(
+      gpuState._repackUboRing,
+      uboOff,
+      paramsScratch.buffer,
+      paramsScratch.byteOffset,
+      paramsScratch.byteLength
+    );
+
+    const bindGroup = device.createBindGroup({
+      layout: gpuState._repackPipe.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: { buffer: gpuState._repackUboRing, offset: uboOff, size: 32 } },
+        { binding: 1, resource: { buffer: srcRec.buf } },
+        { binding: 2, resource: { buffer: gpuState._repackBuf } },
+      ],
+    });
+
+    const pass = enc.beginComputePass({ label: "VogelRepack3D_Pass" });
+    pass.setPipeline(gpuState._repackPipe);
+    pass.setBindGroup(0, bindGroup);
+    pass.dispatchWorkgroups(Math.ceil(totalWords / 256));
+    pass.end();
+
+    enc.copyBufferToTexture(
+      { buffer: gpuState._repackBuf, offset: 0, bytesPerRow: alignedBpr, rowsPerImage: h },
+      { texture: dstRec.tex },
+      [w, h, d]
+    );
   };
 }
 
@@ -249,6 +414,23 @@ class LocalDarkroomEngineClient {
   }
 
   private resetRuntime(): void {
+    const gpuState = this.mod?._vogelGpu;
+    if (gpuState) {
+      try {
+        gpuState._repackBuf?.destroy();
+      } catch {
+        // Ignore teardown errors
+      }
+      try {
+        gpuState._repackUboRing?.destroy();
+      } catch {
+        // Ignore teardown errors
+      }
+      gpuState._repackBuf = null;
+      gpuState._repackBufSize = 0;
+      gpuState._repackUboRing = null;
+      gpuState._repackPipe = null;
+    }
     this.handle = 0;
     this.slotPtr = 0;
     this.mod = null;
@@ -403,6 +585,7 @@ class LocalDarkroomEngineClient {
         lastError: "",
         submitStartMs: 0,
       };
+      installAlignedCopyBufToTex(mod._vogelGpu);
 
       const packPtr = mod._malloc(packBytes.byteLength);
       mod.HEAPU8.set(packBytes, packPtr);

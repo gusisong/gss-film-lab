@@ -18,6 +18,7 @@ import { FilmStripModal, StripSlot } from "../FilmStripModal";
 import { PrinterNoteDrawer } from "../PrinterNoteDrawer";
 import { ServerVaultDrawer } from "../ServerVaultDrawer";
 import { RollDangerModals } from "./RollDangerModals";
+import { useRollProxyPreparation } from "../../hooks/useRollProxyPreparation";
 
 interface RollWorkspaceDrawersProps {
   roll: RollDetail;
@@ -154,6 +155,13 @@ export function RollWorkspaceDrawers({
   notice,
   onDismissNotice,
 }: RollWorkspaceDrawersProps) {
+  // Warm persistent 1200px linear proxy cache as soon as the user enters a roll.
+  useRollProxyPreparation(
+    roll.id,
+    !roll.raw_purged && roll.frames.length > 0 && !isDemoMode,
+    isDemoMode
+  );
+
   const previewFrame =
     (lastStripPosRef.current.frameId
       ? roll.frames.find((f) => f.id === lastStripPosRef.current.frameId)
@@ -185,6 +193,7 @@ export function RollWorkspaceDrawers({
       <FilmStockDrawer
         open={stockDrawerMode !== null}
         mode={stockDrawerMode ?? "dev"}
+        rollId={roll.raw_purged ? null : roll.id}
         initialStock={stockDrawerPrefill?.stock ?? roll.default_stock}
         initialOutputMedium={roll.output_medium ?? null}
         initialRating={stockDrawerPrefill?.exposure_rating ?? roll.exposure_rating}

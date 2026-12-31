@@ -804,6 +804,20 @@ export function App() {
       };
 
       try {
+        const prefetchWindow = 4;
+        const prefetched = new Map<string, Promise<ArrayBuffer | null>>();
+        const scheduleLookahead = (startIdx: number) => {
+          for (let j = startIdx; j < Math.min(targetFrames.length, startIdx + prefetchWindow); j += 1) {
+            const f = targetFrames[j];
+            if (!prefetched.has(f.id) && isFrameProxyReady(f.id)) {
+              const url = proxyUrlByFrameId.get(f.id) ?? f.linear_proxy_url;
+              if (url) prefetched.set(f.id, fetchFrameLinearProxy(f.id, url));
+            }
+          }
+        };
+
+        scheduleLookahead(0);
+
         for (let i = 0; i < targetFrames.length; i += 1) {
           if (uploadError) throw uploadError;
           const frame = targetFrames[i];
@@ -826,8 +840,13 @@ export function App() {
             manifest = await filmLabApi.getRollOfflineManifest(rollId);
             syncManifestMap(manifest);
           }
+          scheduleLookahead(i + 1);
           const proxyUrl = proxyUrlByFrameId.get(frame.id) ?? frame.linear_proxy_url;
-          const flpBuf = await fetchFrameLinearProxy(frame.id, proxyUrl);
+          const inflight = prefetched.get(frame.id);
+          prefetched.delete(frame.id);
+          const flpBuf = inflight
+            ? await inflight
+            : await fetchFrameLinearProxy(frame.id, proxyUrl);
           if (!flpBuf) {
             throw new Error(`PROXY UNAVAILABLE FOR FRAME ${frame.frame_number}`);
           }
@@ -1288,6 +1307,7 @@ export function App() {
                 isActive={homeView === "shelf"}
                 modalStatus={modalStatus}
                 storageStatus={storageStatus}
+                isDemoMode={filmLabApi.isDemoMode}
                 rollIndicatorsById={rollIndicatorsById}
                 onOpenRoll={(id) => void handleOpenRoll(id)}
                 onCreateRoll={handleCreateRoll}

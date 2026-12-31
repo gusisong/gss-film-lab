@@ -34,6 +34,7 @@ interface CanisterQuickActionsProps {
   quickRenameValue: string;
   quickDiscardRoll: RollSummary | null;
   quickBusy: boolean;
+  isDemoMode?: boolean;
   onCloseMenu: () => void;
   onOpenRename: (roll: RollSummary) => void;
   onChangeRenameValue: (val: string) => void;
@@ -61,6 +62,7 @@ export function CanisterQuickActions({
   quickRenameValue,
   quickDiscardRoll,
   quickBusy,
+  isDemoMode = false,
   onCloseMenu,
   onOpenRename,
   onChangeRenameValue,
@@ -286,6 +288,12 @@ export function CanisterQuickActions({
       <FilmStockDrawer
         open={quickStockModal !== null}
         mode={quickStockModal?.mode ?? "dev"}
+        rollId={
+          quickStockModal && !quickStockModal.roll.raw_purged
+            ? quickStockModal.roll.id
+            : null
+        }
+        isDemoMode={isDemoMode}
         initialStock={quickStockModal?.roll.default_stock ?? "kodak_portra_400"}
         initialOutputMedium={quickStockModal?.roll.output_medium ?? null}
         initialRating={quickStockModal?.roll.exposure_rating ?? "box"}

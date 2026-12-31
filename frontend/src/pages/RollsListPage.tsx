@@ -27,6 +27,7 @@ import { RollTaskIndicators } from "../utils/taskIndicators";
 interface RollsListPageProps {
   rolls: RollSummary[];
   isActive?: boolean;
+  isDemoMode?: boolean;
   modalStatus?: ModalStatusResponse | null;
   storageStatus?: StorageStatusResponse | null;
   rollIndicatorsById?: Record<string, RollTaskIndicators>;
@@ -62,6 +63,7 @@ function formatYearMonthDisplay(ym: string): string {
 export function RollsListPage({
   rolls,
   isActive = true,
+  isDemoMode = false,
   modalStatus = null,
   storageStatus = null,
   rollIndicatorsById,
@@ -501,6 +503,7 @@ export function RollsListPage({
         quickRenameValue={quickRenameValue}
         quickDiscardRoll={quickDiscardRoll}
         quickBusy={quickBusy}
+        isDemoMode={isDemoMode}
         onCloseMenu={() => setQuickMenu(null)}
         onOpenRename={(roll) => {
           setQuickRenameValue(roll.title);

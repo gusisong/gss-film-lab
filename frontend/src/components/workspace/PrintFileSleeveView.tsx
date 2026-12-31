@@ -1,4 +1,4 @@
-import { RefObject, useEffect, useState } from "react";
+import { RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { ChinaRedSlash } from "../ChinaRedSlash";
 import { StripSlot } from "../FilmStripModal";
 import { HoldToEnlargeButton } from "../HoldToEnlargeButton";
@@ -38,6 +38,151 @@ interface PrintFileSleeveViewProps {
   onPrintRoll: () => void;
 }
 
+const SLEEVE_IMG_MAX_CONCURRENCY = 6;
+const SLEEVE_IMG_RETRY_DELAYS_MS = [500, 1500, 3000];
+
+function appendRetryParam(url: string, retry: number): string {
+  if (retry <= 0 || !url) return url;
+  const sep = url.includes("?") ? "&" : "?";
+  return `${url}${sep}retry=${retry}`;
+}
+
+interface SleeveLoaderQueue {
+  active: Set<string>;
+  waiting: Array<{ id: string; order: number; grant: () => void }>;
+  loaded: Set<string>;
+}
+
+function ThrottledSleeveImg({
+  frameKey,
+  order,
+  candidates,
+  className,
+  loaderRef,
+}: {
+  frameKey: string;
+  order: number;
+  candidates: string[];
+  className: string;
+  loaderRef: RefObject<SleeveLoaderQueue>;
+}) {
+  const candidatesKey = candidates.join("|");
+  const [stage, setStage] = useState(0);
+  const [retry, setRetry] = useState(0);
+  const [admitted, setAdmitted] = useState<boolean>(() => {
+    const first = candidates[0] ?? "";
+    return Boolean(first && loaderRef.current.loaded.has(first));
+  });
+  const retryTimerRef = useRef<number | null>(null);
+  const releasedRef = useRef(false);
+
+  const pump = useCallback(() => {
+    const q = loaderRef.current;
+    while (q.active.size < SLEEVE_IMG_MAX_CONCURRENCY && q.waiting.length > 0) {
+      q.waiting.sort((a, b) => a.order - b.order);
+      const next = q.waiting.shift()!;
+      q.active.add(next.id);
+      next.grant();
+    }
+  }, [loaderRef]);
+
+  const releaseSlot = useCallback(() => {
+    if (releasedRef.current) return;
+    releasedRef.current = true;
+    const q = loaderRef.current;
+    if (q.active.delete(frameKey)) {
+      pump();
+    } else {
+      const idx = q.waiting.findIndex((w) => w.id === frameKey);
+      if (idx >= 0) q.waiting.splice(idx, 1);
+    }
+  }, [frameKey, loaderRef, pump]);
+
+  useEffect(() => {
+    setStage(0);
+    setRetry(0);
+    releasedRef.current = false;
+    const first = candidates[0] ?? "";
+    setAdmitted(Boolean(first && loaderRef.current.loaded.has(first)));
+  }, [candidatesKey, frameKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const currentUrl = candidates[stage] ?? "";
+  const requestUrl = appendRetryParam(currentUrl, retry);
+
+  useEffect(() => {
+    if (!currentUrl || admitted) return;
+    const q = loaderRef.current;
+    if (q.loaded.has(currentUrl)) {
+      setAdmitted(true);
+      return;
+    }
+    releasedRef.current = false;
+    const existingIdx = q.waiting.findIndex((w) => w.id === frameKey);
+    if (existingIdx >= 0) q.waiting.splice(existingIdx, 1);
+    if (q.active.has(frameKey)) {
+      setAdmitted(true);
+      return;
+    }
+    q.waiting.push({
+      id: frameKey,
+      order,
+      grant: () => setAdmitted(true),
+    });
+    pump();
+    return () => {
+      if (retryTimerRef.current !== null) {
+        window.clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
+      releaseSlot();
+    };
+  }, [admitted, currentUrl, frameKey, loaderRef, order, pump, releaseSlot]);
+
+  useEffect(() => {
+    return () => {
+      if (retryTimerRef.current !== null) {
+        window.clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
+      releaseSlot();
+    };
+  }, [releaseSlot]);
+
+  if (!currentUrl || !admitted) return null;
+
+  return (
+    <img
+      src={requestUrl}
+      alt=""
+      className={className}
+      loading="eager"
+      decoding="async"
+      draggable={false}
+      onLoad={() => {
+        loaderRef.current.loaded.add(currentUrl);
+        releaseSlot();
+      }}
+      onError={() => {
+        releaseSlot();
+        if (retry < SLEEVE_IMG_RETRY_DELAYS_MS.length) {
+          const delay = SLEEVE_IMG_RETRY_DELAYS_MS[retry];
+          retryTimerRef.current = window.setTimeout(() => {
+            retryTimerRef.current = null;
+            releasedRef.current = false;
+            setAdmitted(false);
+            setRetry((r) => r + 1);
+          }, delay);
+        } else if (stage + 1 < candidates.length) {
+          releasedRef.current = false;
+          setAdmitted(false);
+          setRetry(0);
+          setStage((s) => s + 1);
+        }
+      }}
+    />
+  );
+}
+
 /**
  * Level 1 PrintFile 35-6B D50 light-table sleeve plus the pinned bottom darkroom dock.
  */
@@ -63,11 +208,15 @@ export function PrintFileSleeveView({
   onDevPlusN,
   onPrintRoll,
 }: PrintFileSleeveViewProps) {
-  const [failedStageByFrameId, setFailedStageByFrameId] = useState<Record<string, number>>({});
+  const loaderRef = useRef<SleeveLoaderQueue>({
+    active: new Set(),
+    waiting: [],
+    loaded: new Set(),
+  });
   const frameGenKey = roll.frames.map((f) => `${f.id}:${f.render_generation}`).join(",");
 
   useEffect(() => {
-    setFailedStageByFrameId({});
+    loaderRef.current.loaded.clear();
   }, [roll.id, frameGenKey]);
 
   const showDock =
@@ -292,8 +441,7 @@ export function PrintFileSleeveView({
                         for (const u of candidates) {
                           if (u && !uniqueCandidates.includes(u)) uniqueCandidates.push(u);
                         }
-                        const failStage = failedStageByFrameId[frame.id] ?? 0;
-                        const thumbSrc = uniqueCandidates[failStage] ?? "";
+                        const thumbSrc = uniqueCandidates[0] ?? "";
                         const isCulled = !frame.selected_for_print;
                         const isPrintReady = frame.status === "print_ready" && !frame.print_dirty;
                         const isDirty = frame.print_dirty || frame.status === "print_dirty";
@@ -356,23 +504,15 @@ export function PrintFileSleeveView({
                                 draggable={false}
                               />
                             )}
-                            {thumbSrc && (
-                              <img
-                                src={thumbSrc}
-                                alt=""
+                            {uniqueCandidates.length > 0 && (
+                              <ThrottledSleeveImg
+                                frameKey={`${frame.id}:${frame.render_generation}`}
+                                order={frame.frame_index}
+                                candidates={uniqueCandidates}
+                                loaderRef={loaderRef}
                                 className={`sleeve-thumb-img ${isPortrait ? "is-portrait-ccw" : ""} ${
                                   isReDeveloping ? "is-latent-preview" : ""
                                 } ${isEmerging ? "is-emerging" : ""}`}
-                                loading="eager"
-                                decoding="async"
-                                draggable={false}
-                                onError={() => {
-                                  setFailedStageByFrameId((prev) => {
-                                    const current = prev[frame.id] ?? 0;
-                                    if (current + 1 >= uniqueCandidates.length) return prev;
-                                    return { ...prev, [frame.id]: current + 1 };
-                                  });
-                                }}
                               />
                             )}
                             {isCulled && <ChinaRedSlash />}

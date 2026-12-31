@@ -155,6 +155,7 @@ int main(int argc, char** argv) {
     bool printToneGlobal = true;
     bool adaptMidgrey = false;
     bool normalizeClearBase = true;
+    bool prewarmPipelines = false;
     float sdrShoulderKnee = 0.85f;
     float labScanLook = 1.0f;
     float digitalStyle = 3.0f;
@@ -202,6 +203,7 @@ int main(int argc, char** argv) {
         else if (a == "--sdr-shoulder-knee") sdrShoulderKnee = std::stof(val());
         else if (a == "--lab-scan-look") labScanLook = std::stof(val());
         else if (a == "--digital-style") digitalStyle = std::stof(val());
+        else if (a == "--prewarm") prewarmPipelines = true;
         else {
             std::cerr << "Unknown arg: " << a << "\n";
             return 2;
@@ -225,7 +227,7 @@ int main(int argc, char** argv) {
         auto prior = ReflectancePriorRPR1::loadFile(priorPath.c_str());
         if (prior) ctx.setReflectancePrior(std::move(prior));
     }
-    if (!ctx.prewarmAllPipelines(false)) {
+    if (prewarmPipelines && !ctx.prewarmAllPipelines(false)) {
         std::cerr << "Failed to prewarm pipelines\n";
         return 2;
     }

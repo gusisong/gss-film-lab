@@ -26,6 +26,7 @@ import {
 } from "../types/api";
 import { localDarkroomEngine } from "../engine/localDarkroomEngine";
 import { fetchFrameLinearProxy } from "../engine/proxyMemoryCache";
+import { useRollProxyPreparation } from "../hooks/useRollProxyPreparation";
 import {
   IconDevTank,
   IconExposureRating,
@@ -45,6 +46,7 @@ import { ChipStrip, DrawerHeader, SegmentedSwitch } from "./ui";
 interface FilmStockDrawerProps {
   open: boolean;
   mode: "dev" | "reroll";
+  rollId?: string | null;
   initialStock: StockId;
   initialOutputMedium?: OutputMediumId | null;
   initialRating: ExposureRating;
@@ -443,6 +445,7 @@ function KnurledDrumDial<T extends string>({
 export function FilmStockDrawer({
   open,
   mode,
+  rollId = null,
   initialStock,
   initialOutputMedium = null,
   initialRating,
@@ -475,6 +478,14 @@ export function FilmStockDrawer({
     wantsExtended: boolean;
   } | null>(null);
   const [liveRenderError, setLiveRenderError] = useState(false);
+
+  const gateByPrep = Boolean(rollId) && !isDemoMode;
+  const {
+    state: prepState,
+    isReady: prepReady,
+    retry: retryPrep,
+  } = useRollProxyPreparation(rollId, open && gateByPrep, isDemoMode);
+  const submitDisabled = busy || (gateByPrep && !prepReady);
 
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const sheetRef = useRef<HTMLDivElement | null>(null);
@@ -545,7 +556,7 @@ export function FilmStockDrawer({
     };
   }, [isDemoMode, open, previewFrame]);
 
-  // Load representative frame linear proxy (.flp3.gz) once per open drawer
+  // Load representative frame linear proxy (.flp3.gz) once per open drawer (and after prep finishes)
   useEffect(() => {
     if (!open || isDemoMode || !previewFrame?.linear_proxy_url) {
       setLiveProxyBuf(null);
@@ -567,7 +578,7 @@ export function FilmStockDrawer({
     return () => {
       cancelled = true;
     };
-  }, [isDemoMode, open, previewFrame?.id, previewFrame?.linear_proxy_url]);
+  }, [isDemoMode, open, prepState.status, previewFrame?.id, previewFrame?.linear_proxy_url]);
 
   const effectiveMediumForPreview = useMemo(
     () => resolveOutputMediumForStock(selectedStock, outputMedium),
@@ -920,10 +931,56 @@ export function FilmStockDrawer({
             </div>
           )}
 
+          {gateByPrep && (
+            <div
+              className={`film-prep-bar is-${prepState.status}`}
+              data-no-drawer-drag="true"
+              aria-live="polite"
+            >
+              <div className="film-prep-row mono">
+                <span className="film-prep-status">
+                  <span className="film-prep-dot" aria-hidden="true" />
+                  <span>
+                    {prepState.status === "ready"
+                      ? `NEGATIVES READY · ${prepState.total}/${prepState.total} · CACHED`
+                      : prepState.status === "error"
+                        ? `NEGATIVES INCOMPLETE · ${prepState.ready}/${prepState.total}`
+                        : prepState.total > 0
+                          ? `PREPARING NEGATIVES · ${prepState.ready}/${prepState.total}`
+                          : "PREPARING NEGATIVES..."}
+                  </span>
+                </span>
+                {prepState.status === "error" && (
+                  <button
+                    type="button"
+                    className="film-prep-retry mono"
+                    onClick={retryPrep}
+                  >
+                    RETRY
+                  </button>
+                )}
+              </div>
+              {prepState.status !== "ready" && (
+                <div className="film-prep-track" aria-hidden="true">
+                  <div
+                    className="film-prep-fill"
+                    style={{
+                      width: `${
+                        prepState.total > 0
+                          ? Math.max(4, Math.min(100, Math.round((prepState.ready / prepState.total) * 100)))
+                          : 8
+                      }%`,
+                    }}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
           <button
             type="button"
             className="btn btn-primary film-drawer-trigger mono"
-            disabled={busy}
+            disabled={submitDisabled}
             onClick={() => void handleSubmit()}
           >
             {mode === "dev" ? <IconDevTank size={16} /> : <IconReRoll size={16} />}
@@ -932,7 +989,13 @@ export function FilmStockDrawer({
                 ? mode === "dev"
                   ? "DEV..."
                   : "RE-ROLL..."
-                : `${mode === "dev" ? "DEV" : "RE-ROLL"} · ${meta.shortName.toUpperCase()}`}
+                : gateByPrep && !prepReady
+                  ? prepState.status === "error"
+                    ? "NEGATIVES INCOMPLETE"
+                    : prepState.total > 0
+                      ? `PREPARING · ${prepState.ready}/${prepState.total}`
+                      : "PREPARING..."
+                  : `${mode === "dev" ? "DEV" : "RE-ROLL"} · ${meta.shortName.toUpperCase()}`}
             </span>
           </button>
         </div>

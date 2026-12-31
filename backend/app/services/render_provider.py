@@ -549,7 +549,8 @@ class ModalRenderProvider(RenderProvider):
             else self.settings.slide_hdr_output_default
         )
         hdr_enabled = bool(
-            medium_meta.supports_hdr
+            output_mode == "print"
+            and medium_meta.supports_hdr
             and STOCK_CATALOG[norm.stock].category == "positive"
             and slide_hdr_default
         )

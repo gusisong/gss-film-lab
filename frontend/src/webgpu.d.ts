@@ -48,13 +48,37 @@ interface GPUBindGroupLayout {}
 
 interface GPUBindGroup {}
 
-interface GPUShaderModule {}
+interface GPUCompilationMessage {
+  readonly message: string;
+  readonly type: "error" | "warning" | "info";
+  readonly lineNum: number;
+  readonly linePos: number;
+}
+
+interface GPUCompilationInfo {
+  readonly messages: ReadonlyArray<GPUCompilationMessage>;
+}
+
+interface GPUShaderModule {
+  getCompilationInfo?(): Promise<GPUCompilationInfo>;
+}
 
 interface GPURenderPipeline {
   getBindGroupLayout(index: number): GPUBindGroupLayout;
 }
 
+interface GPUComputePipeline {
+  getBindGroupLayout(index: number): GPUBindGroupLayout;
+}
+
 interface GPUCommandBuffer {}
+
+interface GPUComputePassEncoder {
+  setPipeline(pipeline: GPUComputePipeline): void;
+  setBindGroup(index: number, bindGroup: GPUBindGroup): void;
+  dispatchWorkgroups(workgroupCountX: number, workgroupCountY?: number, workgroupCountZ?: number): void;
+  end(): void;
+}
 
 interface GPURenderPassEncoder {
   setPipeline(pipeline: GPURenderPipeline): void;
@@ -73,6 +97,14 @@ interface GPUCommandEncoder {
       | readonly [number, number?, number?]
       | { width: number; height?: number; depthOrArrayLayers?: number }
   ): void;
+  copyBufferToTexture(
+    source: { buffer: GPUBuffer; offset?: number; bytesPerRow?: number; rowsPerImage?: number },
+    destination: { texture: GPUTexture; origin?: readonly [number, number?, number?] },
+    copySize:
+      | readonly [number, number?, number?]
+      | { width: number; height?: number; depthOrArrayLayers?: number }
+  ): void;
+  beginComputePass(descriptor?: { label?: string }): GPUComputePassEncoder;
   beginRenderPass(descriptor: {
     colorAttachments: Array<{
       view: GPUTextureView;
@@ -146,11 +178,20 @@ interface GPUDevice extends EventTarget {
   }): GPUSampler;
   createShaderModule(descriptor: { label?: string; code: string }): GPUShaderModule;
   createRenderPipeline(descriptor: Record<string, unknown>): GPURenderPipeline;
+  createRenderPipelineAsync(descriptor: Record<string, unknown>): Promise<GPURenderPipeline>;
+  createComputePipeline(descriptor: {
+    label?: string;
+    layout: "auto" | Record<string, unknown>;
+    compute: { module: GPUShaderModule; entryPoint: string };
+  }): GPUComputePipeline;
   createBindGroup(descriptor: {
     layout: GPUBindGroupLayout;
     entries: Array<{
       binding: number;
-      resource: { buffer: GPUBuffer } | GPUTextureView | GPUSampler;
+      resource:
+        | { buffer: GPUBuffer; offset?: number; size?: number }
+        | GPUTextureView
+        | GPUSampler;
     }>;
   }): GPUBindGroup;
   createCommandEncoder(descriptor?: { label?: string }): GPUCommandEncoder;
