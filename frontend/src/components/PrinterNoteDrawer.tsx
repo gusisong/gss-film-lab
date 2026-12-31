@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useBottomDrawerDrag } from "../hooks/useBottomDrawerDrag";
 import { AiRollRecommendation, FrameRecord, StockId, getStockMeta } from "../types/api";
@@ -58,7 +58,7 @@ function renderBoldAndFrameAnchors(
   return boldSegments.map((seg, bIdx) => {
     const isBold = seg.startsWith("**") && seg.endsWith("**") && seg.length > 4;
     const content = isBold ? seg.slice(2, -2) : seg;
-    const nodes: Array<JSX.Element | string> = [];
+    const nodes: ReactNode[] = [];
     let lastIndex = 0;
     FRAME_ANCHOR_RE.lastIndex = 0;
     let match: RegExpExecArray | null;

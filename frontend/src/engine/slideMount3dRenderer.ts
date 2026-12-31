@@ -480,7 +480,7 @@ export async function createSlideMount3DRenderer(
     isPortrait: boolean;
   }
 ): Promise<SlideMountRenderer> {
-  if (typeof navigator === "undefined" || !("gpu" in navigator)) {
+  if (typeof navigator === "undefined" || !navigator.gpu) {
     throw new Error("WebGPU unavailable");
   }
   const gpu = navigator.gpu;
