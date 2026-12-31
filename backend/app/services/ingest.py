@@ -24,7 +24,7 @@ from app.services.dng_validator import (
     validate_and_inspect_dng,
 )
 from app.services.linear_proxy import (
-    LINEAR_PROXY_EXT_V3,
+    LINEAR_PROXY_EXT_V4,
     _estimate_as_shot_kelvin_from_file,
     is_current_linear_proxy_relpath,
 )
@@ -259,7 +259,7 @@ def ingest_dng_file_to_roll(
         and is_current_linear_proxy_relpath(prewarmed_proxy_path.name)
         and prewarmed_proxy_path.is_file()
     ):
-        proxy_dest = roll_dir / "proxy" / f"{raw_dest.stem}{LINEAR_PROXY_EXT_V3}"
+        proxy_dest = roll_dir / "proxy" / f"{raw_dest.stem}{LINEAR_PROXY_EXT_V4}"
         try:
             if proxy_dest.exists():
                 proxy_dest.unlink()

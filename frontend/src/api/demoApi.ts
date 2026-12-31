@@ -10,6 +10,7 @@ import {
   ArchiveStockStat,
   BackgroundJobRecord,
   BorderMode,
+  BootstrapResponse,
   DEFAULT_EV_BRACKET_STOPS,
   DarkroomParams,
   DiffusionFilterId,
@@ -1211,6 +1212,17 @@ export class DemoFilmLabApi implements FilmLabApi {
       pending_bonus_shells: pendingBonus,
       shells: entries,
     };
+  }
+
+  async getBootstrap(signal?: AbortSignal): Promise<BootstrapResponse> {
+    const [rolls, archive_stats, modal_status, storage_status, active_jobs] = await Promise.all([
+      this.listRolls(),
+      this.getArchiveStats(),
+      this.getModalStatus(),
+      this.getStorageStatus(),
+      this.listActiveJobs(undefined, signal, { includeRecent: true }),
+    ]);
+    return { rolls, archive_stats, modal_status, storage_status, active_jobs };
   }
 
   async getRollOfflineManifest(rollId: string): Promise<RollOfflineManifestResponse> {

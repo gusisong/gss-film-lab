@@ -29,6 +29,8 @@ from app.services.linear_proxy import (
     decode_flp1_gz,
     encode_flp1_gz,
     encode_flp3_gz,
+    encode_flp4_gz,
+    transcode_flp3_to_flp4,
 )
 
 
@@ -263,7 +265,7 @@ def test_flp3_rec2020_codec_round_trip_and_flp3_url(tmp_path: Path) -> None:
     for got, exp in zip(decoded.as_shot_to_daylight or (), mat, strict=True):
         assert got == pytest.approx(exp, abs=1e-6)
 
-    # Serializer emits ?v=1-flp3 for .flp3.gz proxies
+    # Serializer emits ?v=1-flp3 for legacy .flp3.gz proxies
     with _authed_client(tmp_path) as (client, app, settings):
         roll_id, frame_id, _ = _seed_roll_with_frame(app, settings, with_proxy=False)
         proxy_file = settings.rolls_dir / "2026-12-27_proxy-roll" / "proxy" / "DSC_0001.flp3.gz"
@@ -278,6 +280,72 @@ def test_flp3_rec2020_codec_round_trip_and_flp3_url(tmp_path: Path) -> None:
         assert (
             manifest.json()["frames"][0]["linear_proxy_url"]
             == f"/api/v1/frames/{frame_id}/linear-proxy?v=1-flp3"
+        )
+        assert manifest.json()["has_linear_proxies"] is True
+
+
+def test_flp4_log10_rct_codec_round_trip_and_ev_accuracy(tmp_path: Path) -> None:
+    import math
+
+    mat = (1.05, -0.02, 0.0, -0.01, 1.0, 0.01, 0.0, -0.03, 0.96)
+    h, w = 16, 20
+    orig_u16: list[int] = []
+    for y in range(h):
+        for x in range(w):
+            r = 0.004 + 0.98 * (x / max(1, w - 1))
+            g = 0.004 + 0.98 * (y / max(1, h - 1))
+            b = 0.004 + 0.98 * (((x + y) % w) / max(1, w - 1))
+            orig_u16.extend(
+                [round(r * 65535), round(g * 65535), round(b * 65535)]
+            )
+    raw_u16 = struct.pack(f"<{len(orig_u16)}H", *orig_u16)
+
+    encoded4 = encode_flp4_gz(
+        w,
+        h,
+        raw_u16,
+        as_shot_kelvin=5200.0,
+        as_shot_to_daylight=mat,
+    )
+    dec4 = decode_flp1_gz(encoded4)
+    assert dec4.format_version == 4
+    assert dec4.is_rec2020 is True
+    assert dec4.has_daylight_matrix is True
+    assert dec4.as_shot_kelvin == pytest.approx(5200.0)
+    for got, exp in zip(dec4.as_shot_to_daylight or (), mat, strict=True):
+        assert got == pytest.approx(exp, abs=1e-6)
+
+    rec_u16 = struct.unpack(f"<{len(orig_u16)}H", dec4.pixels_u16_le)
+    max_ev = max(
+        abs(math.log2(max(r / 65535.0, 1e-7) / (o / 65535.0)))
+        for o, r in zip(orig_u16, rec_u16, strict=True)
+        if o / 65535.0 >= 0.003
+    )
+    assert max_ev < 0.01, f"FLP4 max EV error too high: {max_ev}"
+
+    # Transcode FLP3 -> FLP4
+    p3 = tmp_path / "sample.flp3.gz"
+    p4 = tmp_path / "sample.flp4.gz"
+    p3.write_bytes(encode_flp3_gz(w, h, raw_u16, as_shot_kelvin=5200.0, as_shot_to_daylight=mat))
+    assert transcode_flp3_to_flp4(p3, p4) is True
+    assert p4.is_file()
+    assert decode_flp1_gz(p4.read_bytes()).format_version == 4
+
+    # Serializer emits ?v=1-flp4 for .flp4.gz proxies
+    with _authed_client(tmp_path) as (client, app, settings):
+        roll_id, frame_id, _ = _seed_roll_with_frame(app, settings, with_proxy=False)
+        proxy_file = settings.rolls_dir / "2026-12-27_proxy-roll" / "proxy" / "DSC_0001.flp4.gz"
+        proxy_file.write_bytes(encoded4)
+        with app.state.session_factory() as db:
+            frame = db.get(Frame, frame_id)
+            assert frame is not None
+            frame.linear_proxy_relpath = str(proxy_file.relative_to(settings.data_root))
+            db.commit()
+        manifest = client.get(f"/api/v1/rolls/{roll_id}/offline-manifest")
+        assert manifest.status_code == 200
+        assert (
+            manifest.json()["frames"][0]["linear_proxy_url"]
+            == f"/api/v1/frames/{frame_id}/linear-proxy?v=1-flp4"
         )
         assert manifest.json()["has_linear_proxies"] is True
 
@@ -308,13 +376,13 @@ def test_inbox_sweep_prewarms_and_vault_import_hardlinks_flp3_without_requeue(
         # Verify inbox prewarm priority is strictly lower than frame backfill/import/interactive
         assert PRIORITY_INBOX_PREWARM > PRIORITY_BACKFILL > PRIORITY_IMPORT > PRIORITY_INTERACTIVE
 
-        # Exercise LinearProxyQueue._process_library_asset via fake worker to persist vault_proxies/*.flp3.gz
+        # Exercise LinearProxyQueue._process_library_asset via fake worker to persist vault_proxies/*.flp4.gz
         pixels = struct.pack("<12H", 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1100, 1200)
-        flp3_bytes = encode_flp3_gz(2, 2, pixels, as_shot_kelvin=5300.0)
+        flp4_bytes = encode_flp4_gz(2, 2, pixels, as_shot_kelvin=5300.0)
 
         async def _fake_run_in_worker(_src: Path, out_path: Path, _max_edge: int = 1200):
             out_path.parent.mkdir(parents=True, exist_ok=True)
-            out_path.write_bytes(flp3_bytes)
+            out_path.write_bytes(flp4_bytes)
             return {"ok": True, "as_shot_kelvin": 5300.0}
 
         queue = app.state.linear_proxy_queue
@@ -326,12 +394,12 @@ def test_inbox_sweep_prewarms_and_vault_import_hardlinks_flp3_without_requeue(
             assert asset is not None
             assert asset.linear_proxy_relpath is not None
             assert asset.linear_proxy_relpath.startswith("vault_proxies/")
-            assert asset.linear_proxy_relpath.endswith(".flp3.gz")
+            assert asset.linear_proxy_relpath.endswith(".flp4.gz")
             prewarmed_file = settings.data_root / asset.linear_proxy_relpath
             assert prewarmed_file.is_file()
             prewarmed_ino = os.stat(prewarmed_file).st_ino
 
-        # Spy on queue.enqueue to confirm vault import does NOT requeue when FLP3 is already hardlinked
+        # Spy on queue.enqueue to confirm vault import does NOT requeue when FLP4 is already hardlinked
         requeued: list[str] = []
         monkeypatch.setattr(
             queue,
@@ -353,7 +421,7 @@ def test_inbox_sweep_prewarms_and_vault_import_hardlinks_flp3_without_requeue(
 
         detail = client.get(f"/api/v1/rolls/{roll_id}").json()
         frame_data = detail["frames"][0]
-        assert "-flp3" in (frame_data["linear_proxy_url"] or "")
+        assert "-flp4" in (frame_data["linear_proxy_url"] or "")
 
         with app.state.session_factory() as db:
             fr = db.get(Frame, frame_data["id"])

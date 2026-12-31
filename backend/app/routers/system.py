@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.auth import get_settings, require_auth
 from app.config import Settings
 from app.db import get_db
-from app.deps import get_immich_sync, get_render_queue
+from app.deps import get_immich_sync, get_job_manager, get_render_queue
 from app.models import Roll, ShellCollectionRecord
 from app.schemas import (
     STOCK_CATALOG,
@@ -20,6 +20,7 @@ from app.schemas import (
     ArchiveLensTopStock,
     ArchiveStatsResponse,
     ArchiveStockStat,
+    BootstrapResponse,
     CalibrateLedgerRequest,
     HdrConfigResponse,
     HdrConfigUpdateRequest,
@@ -31,7 +32,12 @@ from app.schemas import (
     ShellCollectionStatsResponse,
     StorageStatusResponse,
 )
-from app.serializers import parse_exif_datetime, serialize_donor_shell_meta, to_utc_iso_z
+from app.serializers import (
+    parse_exif_datetime,
+    serialize_donor_shell_meta,
+    serialize_roll_summary,
+    to_utc_iso_z,
+)
 from app.services.donor_shells import DONOR_SHELL_CATALOG, discover_available_shell_ids
 from app.services.hdr_config import get_hdr_config, update_hdr_config
 from app.services.immich_sync import ImmichSyncService
@@ -59,6 +65,37 @@ def _get_immich_sync(request: Request, settings: Settings) -> ImmichSyncService:
 def system_ping() -> dict[str, str]:
     """Unauthenticated local liveness check for Docker healthcheck (zero Modal calls)."""
     return {"status": "ok", "service": "gss-film-lab"}
+
+
+@router.get(
+    "/bootstrap",
+    response_model=BootstrapResponse,
+    dependencies=[Depends(require_auth)],
+)
+def get_bootstrap(
+    request: Request,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> BootstrapResponse:
+    """Single-RTT initial & shelf-refresh payload collapsing 5 startup calls into 1."""
+    from app.routers.rolls import _roll_sort_key
+
+    rolls_orm = db.scalars(select(Roll).options(selectinload(Roll.frames))).all()
+    rolls_orm.sort(key=_roll_sort_key, reverse=True)
+    rolls = [serialize_roll_summary(r) for r in rolls_orm]
+    stats = archive_stats(db)
+    queue = _get_queue(request)
+    m_status = get_modal_status(db, settings, active_containers=queue.active_containers)
+    s_status = get_storage_status(settings)
+    manager = get_job_manager(request)
+    jobs = manager.list_active_jobs(db, include_recent=True)
+    return BootstrapResponse(
+        rolls=rolls,
+        archive_stats=stats,
+        modal_status=m_status,
+        storage_status=s_status,
+        active_jobs=jobs,
+    )
 
 
 @router.get(

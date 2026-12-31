@@ -940,3 +940,11 @@ export interface OfflineSyncBatchResponse {
   updated_roll_ids: string[];
   errors: string[];
 }
+
+export interface BootstrapResponse {
+  rolls: RollSummary[];
+  archive_stats: ArchiveStatsResponse;
+  modal_status: ModalStatusResponse;
+  storage_status: StorageStatusResponse;
+  active_jobs: BackgroundJobRecord[];
+}

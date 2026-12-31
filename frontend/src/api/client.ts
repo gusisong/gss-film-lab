@@ -7,6 +7,7 @@ import {
   ArchiveStatsResponse,
   BackgroundJobRecord,
   BorderMode,
+  BootstrapResponse,
   DarkroomParams,
   DiffusionFilterId,
   EvBracketApplyInput,
@@ -169,6 +170,7 @@ export interface FilmLabApi {
     signal?: AbortSignal,
     options?: { includeRecent?: boolean }
   ): Promise<BackgroundJobRecord[]>;
+  getBootstrap(signal?: AbortSignal): Promise<BootstrapResponse>;
   getRollOfflineManifest(rollId: string): Promise<RollOfflineManifestResponse>;
   prepareOfflineProxies(rollId: string): Promise<{
     roll_id: string;
@@ -632,6 +634,10 @@ export class HttpFilmLabApi implements FilmLabApi {
     return jsonFetch<BackgroundJobRecord[]>(`/api/v1/jobs/active${qs ? `?${qs}` : ""}`, {
       signal,
     });
+  }
+
+  getBootstrap(signal?: AbortSignal): Promise<BootstrapResponse> {
+    return jsonFetch<BootstrapResponse>("/api/v1/bootstrap", { signal });
   }
 
   getRollOfflineManifest(rollId: string): Promise<RollOfflineManifestResponse> {

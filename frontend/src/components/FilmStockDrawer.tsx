@@ -25,8 +25,7 @@ import {
   resolveOutputMediumForStock,
 } from "../types/api";
 import { localDarkroomEngine } from "../engine/localDarkroomEngine";
-import { fetchFrameLinearProxy } from "../engine/proxyMemoryCache";
-import { useRollProxyPreparation } from "../hooks/useRollProxyPreparation";
+import { countCachedRollProxies, fetchFrameLinearProxy } from "../engine/proxyMemoryCache";
 import {
   IconDevTank,
   IconExposureRating,
@@ -47,6 +46,7 @@ interface FilmStockDrawerProps {
   open: boolean;
   mode: "dev" | "reroll";
   rollId?: string | null;
+  rollFrames?: ReadonlyArray<FrameRecord>;
   initialStock: StockId;
   initialOutputMedium?: OutputMediumId | null;
   initialRating: ExposureRating;
@@ -446,6 +446,7 @@ export function FilmStockDrawer({
   open,
   mode,
   rollId = null,
+  rollFrames,
   initialStock,
   initialOutputMedium = null,
   initialRating,
@@ -478,14 +479,11 @@ export function FilmStockDrawer({
     wantsExtended: boolean;
   } | null>(null);
   const [liveRenderError, setLiveRenderError] = useState(false);
-
-  const gateByPrep = Boolean(rollId) && !isDemoMode;
-  const {
-    state: prepState,
-    isReady: prepReady,
-    retry: retryPrep,
-  } = useRollProxyPreparation(rollId, open && gateByPrep, isDemoMode);
-  const submitDisabled = busy || (gateByPrep && !prepReady);
+  const [localCacheInfo, setLocalCacheInfo] = useState<{ cached: number; total: number } | null>(
+    null
+  );
+  const showCacheBar = Boolean(rollId) && !isDemoMode && Boolean(rollFrames && rollFrames.length > 0);
+  const submitDisabled = busy;
 
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const sheetRef = useRef<HTMLDivElement | null>(null);
@@ -556,7 +554,22 @@ export function FilmStockDrawer({
     };
   }, [isDemoMode, open, previewFrame]);
 
-  // Load representative frame linear proxy (.flp3.gz) once per open drawer (and after prep finishes)
+  // Local-only (0-network) cache count so the user sees how many frames are already cached.
+  useEffect(() => {
+    if (!open || !showCacheBar || !rollFrames) {
+      setLocalCacheInfo(null);
+      return;
+    }
+    let cancelled = false;
+    void countCachedRollProxies(rollFrames).then((info) => {
+      if (!cancelled) setLocalCacheInfo(info);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [liveProxyBuf, open, rollFrames, showCacheBar]);
+
+  // Load ONLY the 1 representative frame proxy at interactive priority with AbortController.
   useEffect(() => {
     if (!open || isDemoMode || !previewFrame?.linear_proxy_url) {
       setLiveProxyBuf(null);
@@ -566,19 +579,22 @@ export function FilmStockDrawer({
       setLiveProxyBuf(null);
       return;
     }
-    let cancelled = false;
+    const controller = new AbortController();
     const frameId = previewFrame.id;
     const url = previewFrame.linear_proxy_url;
     setLiveRenderError(false);
-    void fetchFrameLinearProxy(frameId, url).then((buf) => {
-      if (!cancelled && buf) {
+    void fetchFrameLinearProxy(frameId, url, {
+      priority: "interactive",
+      signal: controller.signal,
+    }).then((buf) => {
+      if (!controller.signal.aborted && buf) {
         setLiveProxyBuf({ frameId, buf });
       }
     });
     return () => {
-      cancelled = true;
+      controller.abort();
     };
-  }, [isDemoMode, open, prepState.status, previewFrame?.id, previewFrame?.linear_proxy_url]);
+  }, [isDemoMode, open, previewFrame?.id, previewFrame?.linear_proxy_url]);
 
   const effectiveMediumForPreview = useMemo(
     () => resolveOutputMediumForStock(selectedStock, outputMedium),
@@ -931,9 +947,11 @@ export function FilmStockDrawer({
             </div>
           )}
 
-          {gateByPrep && (
+          {showCacheBar && localCacheInfo && localCacheInfo.total > 0 && (
             <div
-              className={`film-prep-bar is-${prepState.status}`}
+              className={`film-prep-bar ${
+                localCacheInfo.cached >= localCacheInfo.total ? "is-ready" : "is-preparing"
+              }`}
               data-no-drawer-drag="true"
               aria-live="polite"
             >
@@ -941,39 +959,12 @@ export function FilmStockDrawer({
                 <span className="film-prep-status">
                   <span className="film-prep-dot" aria-hidden="true" />
                   <span>
-                    {prepState.status === "ready"
-                      ? `NEGATIVES READY · ${prepState.total}/${prepState.total} · CACHED`
-                      : prepState.status === "error"
-                        ? `NEGATIVES INCOMPLETE · ${prepState.ready}/${prepState.total}`
-                        : prepState.total > 0
-                          ? `PREPARING NEGATIVES · ${prepState.ready}/${prepState.total}`
-                          : "PREPARING NEGATIVES..."}
+                    {localCacheInfo.cached >= localCacheInfo.total
+                      ? `NEGATIVES CACHED · ${localCacheInfo.total}/${localCacheInfo.total} · INSTANT ${mode === "dev" ? "DEV" : "RE-ROLL"}`
+                      : `LOCAL CACHE · ${localCacheInfo.cached}/${localCacheInfo.total} · SYNC ON ${mode === "dev" ? "DEV" : "RE-ROLL"}`}
                   </span>
                 </span>
-                {prepState.status === "error" && (
-                  <button
-                    type="button"
-                    className="film-prep-retry mono"
-                    onClick={retryPrep}
-                  >
-                    RETRY
-                  </button>
-                )}
               </div>
-              {prepState.status !== "ready" && (
-                <div className="film-prep-track" aria-hidden="true">
-                  <div
-                    className="film-prep-fill"
-                    style={{
-                      width: `${
-                        prepState.total > 0
-                          ? Math.max(4, Math.min(100, Math.round((prepState.ready / prepState.total) * 100)))
-                          : 8
-                      }%`,
-                    }}
-                  />
-                </div>
-              )}
             </div>
           )}
 
@@ -989,13 +980,7 @@ export function FilmStockDrawer({
                 ? mode === "dev"
                   ? "DEV..."
                   : "RE-ROLL..."
-                : gateByPrep && !prepReady
-                  ? prepState.status === "error"
-                    ? "NEGATIVES INCOMPLETE"
-                    : prepState.total > 0
-                      ? `PREPARING · ${prepState.ready}/${prepState.total}`
-                      : "PREPARING..."
-                  : `${mode === "dev" ? "DEV" : "RE-ROLL"} · ${meta.shortName.toUpperCase()}`}
+                : `${mode === "dev" ? "DEV" : "RE-ROLL"} · ${meta.shortName.toUpperCase()}`}
             </span>
           </button>
         </div>

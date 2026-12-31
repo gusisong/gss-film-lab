@@ -9,13 +9,22 @@ import { ShadowboxView } from "./components/ShadowboxView";
 import { HomeViewMode, ShadowboxDisplayMode, TopBar } from "./components/TopBar";
 import { localDarkroomEngine } from "./engine/localDarkroomEngine";
 import {
+  abortRollProxyPreparation,
   blobToBase64,
   clearProxyMemoryCache,
   fetchFrameLinearProxy,
+  prepareRollLinearProxies,
 } from "./engine/proxyMemoryCache";
 import { RollWorkspacePage } from "./pages/RollWorkspacePage";
 import { RollsListPage } from "./pages/RollsListPage";
 import { blurActiveElement } from "./utils/dom";
+import {
+  readCachedBootstrap,
+  readCachedRollDetail,
+  removeCachedRollDetail,
+  writeCachedBootstrap,
+  writeCachedRollDetail,
+} from "./utils/swrCache";
 import {
   ParsedDeepLink,
   clearPendingSwNavigation,
@@ -60,7 +69,7 @@ import {
 const ROLL_RECIPE_BATCH_SIZE = 4;
 
 function isCurrentLinearProxyUrl(url?: string | null): boolean {
-  return Boolean(url && url.includes("-flp3"));
+  return Boolean(url && (url.includes("-flp4") || url.includes("-flp3")));
 }
 
 function formatRecipeLine(
@@ -116,12 +125,24 @@ export function App() {
   const [statusDrawerTab, setStatusDrawerTab] = useState<LabStatusTab>("local");
   const [authenticated, setAuthenticated] = useState<boolean>(filmLabApi.isDemoMode);
   const [doorOpen, setDoorOpen] = useState<boolean>(false);
-  const [rolls, setRolls] = useState<RollSummary[]>([]);
-  const [archiveStats, setArchiveStats] = useState<ArchiveStatsResponse | null>(null);
+  const initialSwr = useMemo(
+    () => (filmLabApi.isDemoMode ? null : readCachedBootstrap()),
+    []
+  );
+  const [rolls, setRolls] = useState<RollSummary[]>(() => initialSwr?.rolls ?? []);
+  const [archiveStats, setArchiveStats] = useState<ArchiveStatsResponse | null>(
+    () => initialSwr?.archiveStats ?? null
+  );
   const [activeRoll, setActiveRoll] = useState<RollDetail | null>(null);
-  const [modalStatus, setModalStatus] = useState<ModalStatusResponse | null>(null);
-  const [storageStatus, setStorageStatus] = useState<StorageStatusResponse | null>(null);
-  const [backgroundJobs, setBackgroundJobs] = useState<BackgroundJobRecord[]>([]);
+  const [modalStatus, setModalStatus] = useState<ModalStatusResponse | null>(
+    () => initialSwr?.modalStatus ?? null
+  );
+  const [storageStatus, setStorageStatus] = useState<StorageStatusResponse | null>(
+    () => initialSwr?.storageStatus ?? null
+  );
+  const [backgroundJobs, setBackgroundJobs] = useState<BackgroundJobRecord[]>(
+    () => initialSwr?.activeJobs ?? []
+  );
   const [seenTasks, setSeenTasks] = useState<SeenTasksMap>(() => loadSeenTasks());
   const [loading, setLoading] = useState(true);
   const [deepLinkIntent, setDeepLinkIntent] = useState<ParsedDeepLink | null>(null);
@@ -257,22 +278,23 @@ export function App() {
   const refreshGlobals = useCallback(
     async (signal?: AbortSignal) => {
       try {
-        const [rollsData, statsData, mStatus, sStatus, jobsData] = await Promise.all([
-          filmLabApi.listRolls(signal),
-          filmLabApi.getArchiveStats(signal),
-          filmLabApi.getModalStatus(signal),
-          filmLabApi.getStorageStatus(signal),
-          filmLabApi
-            .listActiveJobs(undefined, signal, { includeRecent: true })
-            .catch(() => null),
-        ]);
+        const boot = await filmLabApi.getBootstrap(signal);
         if (signal?.aborted) return;
-        setRolls(rollsData);
-        setArchiveStats(statsData);
-        setModalStatus(mStatus);
-        setStorageStatus(sStatus);
-        if (jobsData !== null) setBackgroundJobs(jobsData);
-        applyTaskSnapshots(rollsData, jobsData, mStatus);
+        setRolls(boot.rolls);
+        setArchiveStats(boot.archive_stats);
+        setModalStatus(boot.modal_status);
+        setStorageStatus(boot.storage_status);
+        setBackgroundJobs(boot.active_jobs);
+        applyTaskSnapshots(boot.rolls, boot.active_jobs, boot.modal_status);
+        if (!filmLabApi.isDemoMode) {
+          writeCachedBootstrap({
+            rolls: boot.rolls,
+            archiveStats: boot.archive_stats,
+            modalStatus: boot.modal_status,
+            storageStatus: boot.storage_status,
+            activeJobs: boot.active_jobs,
+          });
+        }
       } catch (err) {
         if (isAbortError(err)) return;
         throw err;
@@ -285,21 +307,27 @@ export function App() {
     async (rollId: string, signal?: AbortSignal) => {
       const epoch = navigationEpochRef.current;
       try {
-        const [detail, rollsData, statsData, mStatus, jobsData] = await Promise.all([
+        const [detail, boot] = await Promise.all([
           filmLabApi.getRoll(rollId, signal),
-          filmLabApi.listRolls(signal),
-          filmLabApi.getArchiveStats(signal),
-          filmLabApi.getModalStatus(signal),
-          filmLabApi
-            .listActiveJobs(undefined, signal, { includeRecent: true })
-            .catch(() => null),
+          filmLabApi.getBootstrap(signal),
         ]);
         if (signal?.aborted) return;
-        setRolls(rollsData);
-        setArchiveStats(statsData);
-        setModalStatus(mStatus);
-        if (jobsData !== null) setBackgroundJobs(jobsData);
-        applyTaskSnapshots(rollsData, jobsData, mStatus);
+        setRolls(boot.rolls);
+        setArchiveStats(boot.archive_stats);
+        setModalStatus(boot.modal_status);
+        setStorageStatus(boot.storage_status);
+        setBackgroundJobs(boot.active_jobs);
+        applyTaskSnapshots(boot.rolls, boot.active_jobs, boot.modal_status);
+        if (!filmLabApi.isDemoMode) {
+          writeCachedBootstrap({
+            rolls: boot.rolls,
+            archiveStats: boot.archive_stats,
+            modalStatus: boot.modal_status,
+            storageStatus: boot.storage_status,
+            activeJobs: boot.active_jobs,
+          });
+          writeCachedRollDetail(detail);
+        }
         if (navigationEpochRef.current === epoch && activeRollIdRef.current === rollId) {
           setActiveRoll(detail);
         }
@@ -414,6 +442,15 @@ export function App() {
     refreshGlobals,
   ]);
 
+  // Idle background warm of the 7MB Vogel engine pack into permanent versioned CacheStorage.
+  useEffect(() => {
+    if (!authenticated || filmLabApi.isDemoMode || activeRollId) return;
+    const id = window.setTimeout(() => {
+      void localDarkroomEngine.prewarmEngineCache();
+    }, 1800);
+    return () => window.clearTimeout(id);
+  }, [activeRollId, authenticated]);
+
   // Immediate refresh when returning from iOS screen lock / background
   useEffect(() => {
     if (!authenticated) return;
@@ -446,26 +483,49 @@ export function App() {
     [refreshGlobals]
   );
 
-  const handleOpenRoll = useCallback(async (rollId: string) => {
-    navigationEpochRef.current += 1;
-    const epoch = navigationEpochRef.current;
-    pollAbortRef.current?.abort();
-    pollAbortRef.current = null;
-    activeRollIdRef.current = rollId;
-    clearProxyMemoryCache();
+  const handleOpenRoll = useCallback(
+    async (rollId: string) => {
+      navigationEpochRef.current += 1;
+      const epoch = navigationEpochRef.current;
+      pollAbortRef.current?.abort();
+      pollAbortRef.current = null;
+      abortRollProxyPreparation(rollId);
+      activeRollIdRef.current = rollId;
+      clearProxyMemoryCache();
 
-    const detail = await filmLabApi.getRoll(rollId);
-    if (navigationEpochRef.current === epoch && activeRollIdRef.current === rollId) {
-      setActiveRoll(detail);
-      if (
-        !filmLabApi.isDemoMode &&
-        !detail.raw_purged &&
-        detail.frames.some((f) => !isCurrentLinearProxyUrl(f.linear_proxy_url))
-      ) {
-        void filmLabApi.prepareOfflineProxies(rollId).catch(() => undefined);
+      // 0ms SWR reveal from persisted RollDetail cache (or instant summary placeholder).
+      if (!filmLabApi.isDemoMode) {
+        const cachedDetail = readCachedRollDetail(rollId);
+        if (cachedDetail) {
+          setActiveRoll(cachedDetail);
+        } else {
+          const summary = rolls.find((r) => r.id === rollId);
+          if (summary) {
+            setActiveRoll({
+              ...summary,
+              frames: [],
+              ai_recommendation: null,
+            });
+          }
+        }
       }
-    }
-  }, []);
+
+      const detail = await filmLabApi.getRoll(rollId);
+      if (navigationEpochRef.current === epoch && activeRollIdRef.current === rollId) {
+        setActiveRoll(detail);
+        if (!filmLabApi.isDemoMode) {
+          writeCachedRollDetail(detail);
+          if (
+            !detail.raw_purged &&
+            detail.frames.some((f) => !isCurrentLinearProxyUrl(f.linear_proxy_url))
+          ) {
+            void filmLabApi.prepareOfflineProxies(rollId).catch(() => undefined);
+          }
+        }
+      }
+    },
+    [rolls]
+  );
 
   const applyDeepLink = useCallback(
     async (link: ParsedDeepLink) => {
@@ -577,6 +637,7 @@ export function App() {
     activeRollIdRef.current = null;
     pollAbortRef.current?.abort();
     pollAbortRef.current = null;
+    abortRollProxyPreparation();
     clearProxyMemoryCache();
     setDeepLinkIntent(null);
     setActiveRoll(null);
@@ -617,18 +678,22 @@ export function App() {
     activeRollIdRef.current = null;
     pollAbortRef.current?.abort();
     pollAbortRef.current = null;
+    abortRollProxyPreparation();
     clearProxyMemoryCache();
+    removeCachedRollDetail(targetId);
     setActiveRoll(null);
     await refreshGlobals();
   };
 
   const handleDeleteRollById = async (rollId: string) => {
     await filmLabApi.deleteRoll(rollId);
+    removeCachedRollDetail(rollId);
     if (activeRollIdRef.current === rollId) {
       navigationEpochRef.current += 1;
       activeRollIdRef.current = null;
       pollAbortRef.current?.abort();
       pollAbortRef.current = null;
+      abortRollProxyPreparation();
       clearProxyMemoryCache();
       setActiveRoll(null);
     }
@@ -719,27 +784,31 @@ export function App() {
         startedAt,
       });
 
-      let manifest = await filmLabApi.getRollOfflineManifest(rollId);
-      const proxyUrlByFrameId = new Map<string, string>();
-      const syncManifestMap = (m: typeof manifest) => {
-        for (const pf of m.frames) {
-          if (pf.linear_proxy_url) proxyUrlByFrameId.set(pf.frame_id, pf.linear_proxy_url);
-        }
-      };
-      syncManifestMap(manifest);
-      const isFrameProxyReady = (frameId: string) => {
-        const url = proxyUrlByFrameId.get(frameId);
-        if (!url) return false;
-        if (!manifest.has_linear_proxies && !isCurrentLinearProxyUrl(url)) return false;
-        return true;
-      };
-      const countReadyProxies = () =>
-        targetFrames.reduce((acc, f) => acc + (isFrameProxyReady(f.id) ? 1 : 0), 0);
-
-      if (!manifest.has_linear_proxies) {
-        await filmLabApi.prepareOfflineProxies(rollId).catch(() => undefined);
+      // Manual-trigger Phase 1: download only missing compact FLP4/FLP3 proxies into persistent cache.
+      const prepResult = await prepareRollLinearProxies(rollId, {
+        onProgress: (ready, total) => {
+          onProgress?.(ready, total);
+          setComputeProgress({
+            rollId,
+            done: ready,
+            total,
+            label: detail.title,
+            phase: "preparing",
+            recipeLine,
+            startedAt,
+          });
+        },
+      });
+      if (prepResult.status === "error") {
+        setComputeProgress(null);
+        throw new Error(prepResult.error || "PROXY PREPARATION INCOMPLETE");
       }
-      const proxyDeadlineAt = startedAt + Math.max(90_000, targetFrames.length * 10_000);
+
+      const manifest = await filmLabApi.getRollOfflineManifest(rollId);
+      const proxyUrlByFrameId = new Map<string, string>();
+      for (const pf of manifest.frames) {
+        if (pf.linear_proxy_url) proxyUrlByFrameId.set(pf.frame_id, pf.linear_proxy_url);
+      }
 
       let pendingProofs: SyncFrameProofItem[] = [];
       let recipeSent = false;
@@ -804,49 +873,11 @@ export function App() {
       };
 
       try {
-        const prefetchWindow = 4;
-        const prefetched = new Map<string, Promise<ArrayBuffer | null>>();
-        const scheduleLookahead = (startIdx: number) => {
-          for (let j = startIdx; j < Math.min(targetFrames.length, startIdx + prefetchWindow); j += 1) {
-            const f = targetFrames[j];
-            if (!prefetched.has(f.id) && isFrameProxyReady(f.id)) {
-              const url = proxyUrlByFrameId.get(f.id) ?? f.linear_proxy_url;
-              if (url) prefetched.set(f.id, fetchFrameLinearProxy(f.id, url));
-            }
-          }
-        };
-
-        scheduleLookahead(0);
-
         for (let i = 0; i < targetFrames.length; i += 1) {
           if (uploadError) throw uploadError;
           const frame = targetFrames[i];
-          while (!isFrameProxyReady(frame.id)) {
-            if (performance.now() >= proxyDeadlineAt) {
-              throw new Error(`PROXY TIMEOUT FOR FRAME ${frame.frame_number}`);
-            }
-            const ready = countReadyProxies();
-            setComputeProgress({
-              rollId,
-              done: ready,
-              total: targetFrames.length,
-              label: detail.title,
-              phase: "preparing",
-              recipeLine,
-              startedAt,
-            });
-            onProgress?.(ready, targetFrames.length);
-            await new Promise((r) => window.setTimeout(r, 400));
-            manifest = await filmLabApi.getRollOfflineManifest(rollId);
-            syncManifestMap(manifest);
-          }
-          scheduleLookahead(i + 1);
           const proxyUrl = proxyUrlByFrameId.get(frame.id) ?? frame.linear_proxy_url;
-          const inflight = prefetched.get(frame.id);
-          prefetched.delete(frame.id);
-          const flpBuf = inflight
-            ? await inflight
-            : await fetchFrameLinearProxy(frame.id, proxyUrl);
+          const flpBuf = await fetchFrameLinearProxy(frame.id, proxyUrl);
           if (!flpBuf) {
             throw new Error(`PROXY UNAVAILABLE FOR FRAME ${frame.frame_number}`);
           }

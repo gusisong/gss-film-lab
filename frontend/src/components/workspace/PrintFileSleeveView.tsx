@@ -8,6 +8,7 @@ import { RollDetail, StockMeta, isFrameAdjusted } from "../../types/api";
 import { blurActiveElement } from "../../utils/dom";
 import { preloadImage } from "../../utils/imagePreload";
 import { playMechanicalSound } from "../../utils/mechanicalAudio";
+import { peekCachedObjectUrl, resolveCachedImageUrl } from "../../utils/persistentMediaCache";
 import { PilotLampState } from "../../utils/taskIndicators";
 
 interface PrintFileSleeveViewProps {
@@ -108,35 +109,67 @@ function ThrottledSleeveImg({
 
   const currentUrl = candidates[stage] ?? "";
   const requestUrl = appendRetryParam(currentUrl, retry);
+  const [resolvedSrc, setResolvedSrc] = useState<string | null>(() =>
+    peekCachedObjectUrl(requestUrl)
+  );
 
   useEffect(() => {
-    if (!currentUrl || admitted) return;
-    const q = loaderRef.current;
-    if (q.loaded.has(currentUrl)) {
+    const ramHit = peekCachedObjectUrl(requestUrl);
+    if (ramHit) {
+      setResolvedSrc(ramHit);
+      return;
+    }
+    setResolvedSrc(null);
+  }, [requestUrl]);
+
+  useEffect(() => {
+    if (!currentUrl) return;
+    if (peekCachedObjectUrl(requestUrl)) {
       setAdmitted(true);
       return;
     }
-    releasedRef.current = false;
-    const existingIdx = q.waiting.findIndex((w) => w.id === frameKey);
-    if (existingIdx >= 0) q.waiting.splice(existingIdx, 1);
-    if (q.active.has(frameKey)) {
-      setAdmitted(true);
-      return;
-    }
-    q.waiting.push({
-      id: frameKey,
-      order,
-      grant: () => setAdmitted(true),
-    });
-    pump();
-    return () => {
-      if (retryTimerRef.current !== null) {
-        window.clearTimeout(retryTimerRef.current);
-        retryTimerRef.current = null;
+    if (!admitted) {
+      const q = loaderRef.current;
+      if (q.loaded.has(currentUrl)) {
+        setAdmitted(true);
+        return;
       }
-      releaseSlot();
+      releasedRef.current = false;
+      const existingIdx = q.waiting.findIndex((w) => w.id === frameKey);
+      if (existingIdx >= 0) q.waiting.splice(existingIdx, 1);
+      if (q.active.has(frameKey)) {
+        setAdmitted(true);
+        return;
+      }
+      q.waiting.push({
+        id: frameKey,
+        order,
+        grant: () => setAdmitted(true),
+      });
+      pump();
+      return () => {
+        if (retryTimerRef.current !== null) {
+          window.clearTimeout(retryTimerRef.current);
+          retryTimerRef.current = null;
+        }
+        releaseSlot();
+      };
+    }
+
+    let cancelled = false;
+    void resolveCachedImageUrl(requestUrl).then((objUrl) => {
+      if (cancelled) return;
+      if (objUrl) {
+        loaderRef.current.loaded.add(currentUrl);
+        setResolvedSrc(objUrl);
+      } else {
+        setResolvedSrc(requestUrl);
+      }
+    });
+    return () => {
+      cancelled = true;
     };
-  }, [admitted, currentUrl, frameKey, loaderRef, order, pump, releaseSlot]);
+  }, [admitted, currentUrl, frameKey, loaderRef, order, pump, releaseSlot, requestUrl]);
 
   useEffect(() => {
     return () => {
@@ -148,11 +181,11 @@ function ThrottledSleeveImg({
     };
   }, [releaseSlot]);
 
-  if (!currentUrl || !admitted) return null;
+  if (!currentUrl || !resolvedSrc) return null;
 
   return (
     <img
-      src={requestUrl}
+      src={resolvedSrc}
       alt=""
       className={className}
       loading="eager"

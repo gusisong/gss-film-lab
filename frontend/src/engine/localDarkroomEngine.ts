@@ -121,6 +121,57 @@ interface VogelWasmModule {
   };
 }
 
+const ENGINE_CACHE_PREFIX = "filmlab-engine-";
+
+async function fetchEngineAssetCached(cacheName: string, url: string): Promise<ArrayBuffer> {
+  let cache: Cache | null = null;
+  if (typeof caches !== "undefined" && typeof caches.open === "function") {
+    try {
+      cache = await caches.open(cacheName);
+      const hit = await cache.match(url);
+      if (hit) {
+        const ab = await hit.arrayBuffer();
+        if (ab.byteLength > 0) return ab;
+      }
+    } catch {
+      cache = null;
+    }
+  }
+  const resp = await fetch(url, { credentials: "same-origin" });
+  if (!resp.ok) throw new Error(`HTTP ${resp.status} loading ${url}`);
+  const ab = await resp.arrayBuffer();
+  if (cache && ab.byteLength > 0) {
+    try {
+      await cache.put(
+        url,
+        new Response(ab.slice(0), {
+          headers: {
+            "Content-Type": resp.headers.get("Content-Type") || "application/octet-stream",
+            "Cache-Control": "public, max-age=31536000, immutable",
+          },
+        })
+      );
+    } catch {
+      // Ignore quota errors cleanly.
+    }
+  }
+  return ab;
+}
+
+async function cleanupOldEngineCaches(keepName: string): Promise<void> {
+  if (typeof caches === "undefined" || typeof caches.keys !== "function") return;
+  try {
+    const names = await caches.keys();
+    await Promise.all(
+      names
+        .filter((n) => n.startsWith(ENGINE_CACHE_PREFIX) && n !== keepName)
+        .map((n) => caches.delete(n))
+    );
+  } catch {
+    // Ignore
+  }
+}
+
 export const VOGEL_REPACK_3D_WGSL = /* wgsl */ `
 struct RepackParams {
   srcOffW: u32,
@@ -463,6 +514,30 @@ class LocalDarkroomEngineClient {
     return Math.round(this.mod.HEAPU8.buffer.byteLength / (1024 * 1024));
   }
 
+  private enginePrewarmStarted = false;
+
+  async prewarmEngineCache(): Promise<void> {
+    if (this.enginePrewarmStarted) return;
+    this.enginePrewarmStarted = true;
+    try {
+      const manifest = await this.checkEnginePack();
+      if (!manifest) return;
+      const versionKey = manifest.fotufilm_commit ?? manifest.negs_commit ?? "v1";
+      const cacheName = `${ENGINE_CACHE_PREFIX}${versionKey}`;
+      void cleanupOldEngineCaches(cacheName);
+      const base = "/engine/vogel";
+      await Promise.all([
+        fetchEngineAssetCached(cacheName, `${base}/vogel.wasm`),
+        fetchEngineAssetCached(cacheName, `${base}/full_catalog.ffpack`),
+        fetchEngineAssetCached(cacheName, `${base}/rec2020-reflectance-prior.coeff`),
+        fetchEngineAssetCached(cacheName, `${base}/wgsl-bundle.json`),
+      ]);
+    } catch {
+      // Best-effort idle prewarm only.
+      this.enginePrewarmStarted = false;
+    }
+  }
+
   async init(_preferGpu = true): Promise<LocalEngineStatus> {
     if (this.status.initialized && this.handle && this.mod && this.device) {
       return this.getStatus();
@@ -492,7 +567,11 @@ class LocalDarkroomEngineClient {
       });
 
       const vogelBase = "/engine/vogel";
-      const [vogelMod, presenterMod, packResp, priorResp, bundleResp, defaultsResp] =
+      const engineVersionKey = manifest.fotufilm_commit ?? manifest.negs_commit ?? "v1";
+      const engineCacheName = `${ENGINE_CACHE_PREFIX}${engineVersionKey}`;
+      void cleanupOldEngineCaches(engineCacheName);
+
+      const [vogelMod, presenterMod, wasmAb, packAb, priorAb, bundleAb, defaultsResp] =
         await Promise.all([
           import(/* @vite-ignore */ `${vogelBase}/vogel.mjs`) as Promise<{
             default: (opts?: Record<string, unknown>) => Promise<VogelWasmModule>;
@@ -500,25 +579,16 @@ class LocalDarkroomEngineClient {
           import(/* @vite-ignore */ `${vogelBase}/vogel-webgpu-presenter.js`) as Promise<{
             WebGpuPhotoPresenter: new (dev: GPUDevice) => VogelPresenterInstance;
           }>,
-          fetch(`${vogelBase}/full_catalog.ffpack`, { credentials: "same-origin" }),
-          fetch(`${vogelBase}/rec2020-reflectance-prior.coeff`, { credentials: "same-origin" }),
-          fetch(`${vogelBase}/wgsl-bundle.json`, { credentials: "same-origin" }),
+          fetchEngineAssetCached(engineCacheName, `${vogelBase}/vogel.wasm`),
+          fetchEngineAssetCached(engineCacheName, `${vogelBase}/full_catalog.ffpack`),
+          fetchEngineAssetCached(engineCacheName, `${vogelBase}/rec2020-reflectance-prior.coeff`),
+          fetchEngineAssetCached(engineCacheName, `${vogelBase}/wgsl-bundle.json`),
           fetch("/engine/vogel_defaults.json", { credentials: "same-origin", cache: "no-cache" }),
         ]);
 
-      for (const [r, label] of [
-        [packResp, "full_catalog.ffpack"],
-        [priorResp, "rec2020-reflectance-prior.coeff"],
-        [bundleResp, "wgsl-bundle.json"],
-      ] as const) {
-        if (!r.ok) throw new Error(`HTTP ${r.status} loading ${label}`);
-      }
-
-      const [packBytes, priorBytes, bundleJson] = await Promise.all([
-        packResp.arrayBuffer().then((a) => new Uint8Array(a)),
-        priorResp.arrayBuffer().then((a) => new Uint8Array(a)),
-        bundleResp.json() as Promise<Record<string, unknown>>,
-      ]);
+      const packBytes = new Uint8Array(packAb);
+      const priorBytes = new Uint8Array(priorAb);
+      const bundleJson = JSON.parse(new TextDecoder().decode(bundleAb)) as Record<string, unknown>;
       if (defaultsResp.ok) {
         try {
           const parsed = (await defaultsResp.json()) as Partial<VogelDefaultsConfig>;
@@ -546,6 +616,7 @@ class LocalDarkroomEngineClient {
       }
 
       const mod = await vogelMod.default({
+        wasmBinary: new Uint8Array(wasmAb),
         locateFile: (name: string) => `${vogelBase}/${name}`,
       });
       const wgslSources = new Map<string, string>(

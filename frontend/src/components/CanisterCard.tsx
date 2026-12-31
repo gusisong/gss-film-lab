@@ -7,6 +7,7 @@ import {
 } from "../types/api";
 import { formatRollMonthDay } from "../utils/dateFormat";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
+import { peekCachedObjectUrl, resolveCachedImageUrl } from "../utils/persistentMediaCache";
 import { RollTaskIndicators } from "../utils/taskIndicators";
 
 interface CanisterCardProps {
@@ -129,11 +130,51 @@ export function CanisterCard({
   const resolvedThumbWebp = isUnexposedAsset
     ? UNEXPOSED_CANISTER_THUMB
     : stockMeta.canisterThumbImage;
-  const activeCanisterSrc = withRetryParam(
+  const activeCanisterRawSrc = withRetryParam(
     imgStage === "png" ? resolvedPng : resolvedWebp,
     imgRetry
   );
-  const activeReflectionSrc = withRetryParam(resolvedThumbWebp, reflectionRetry);
+  const activeReflectionRawSrc = withRetryParam(resolvedThumbWebp, reflectionRetry);
+  const [cachedMainSrc, setCachedMainSrc] = useState<string | null>(() =>
+    peekCachedObjectUrl(activeCanisterRawSrc)
+  );
+  const [cachedReflSrc, setCachedReflSrc] = useState<string | null>(() =>
+    peekCachedObjectUrl(activeReflectionRawSrc)
+  );
+
+  useEffect(() => {
+    const hit = peekCachedObjectUrl(activeCanisterRawSrc);
+    if (hit) {
+      setCachedMainSrc(hit);
+      return;
+    }
+    let cancelled = false;
+    void resolveCachedImageUrl(activeCanisterRawSrc).then((objUrl) => {
+      if (!cancelled) setCachedMainSrc(objUrl ?? activeCanisterRawSrc);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCanisterRawSrc]);
+
+  useEffect(() => {
+    if (reflectionHidden) return;
+    const hit = peekCachedObjectUrl(activeReflectionRawSrc);
+    if (hit) {
+      setCachedReflSrc(hit);
+      return;
+    }
+    let cancelled = false;
+    void resolveCachedImageUrl(activeReflectionRawSrc).then((objUrl) => {
+      if (!cancelled) setCachedReflSrc(objUrl ?? activeReflectionRawSrc);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeReflectionRawSrc, reflectionHidden]);
+
+  const activeCanisterSrc = cachedMainSrc ?? activeCanisterRawSrc;
+  const activeReflectionSrc = cachedReflSrc ?? activeReflectionRawSrc;
   const edgeClass =
     edgeSide === "both"
       ? "is-edge-left is-edge-right"

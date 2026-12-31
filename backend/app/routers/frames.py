@@ -6,12 +6,15 @@ import asyncio
 import json
 import re
 import shutil
+import threading
+from collections import OrderedDict
 from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import FileResponse
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.auth import get_settings, require_auth
@@ -90,6 +93,33 @@ def _ensure_frame_mutable(db: Session, frame: Frame) -> None:
             status_code=status.HTTP_409_CONFLICT,
             detail="Raw DNG has been removed from this frame/roll.",
         )
+
+
+_IMMUTABLE_PATH_CACHE_MAX = 2048
+_IMMUTABLE_PATH_CACHE: OrderedDict[tuple[str, str, str, str], str] = OrderedDict()
+_IMMUTABLE_PATH_LOCK = threading.Lock()
+
+
+def _cache_get_path(key: tuple[str, str, str, str]) -> Path | None:
+    with _IMMUTABLE_PATH_LOCK:
+        raw = _IMMUTABLE_PATH_CACHE.get(key)
+        if raw is None:
+            return None
+        _IMMUTABLE_PATH_CACHE.move_to_end(key)
+    p = Path(raw)
+    if p.is_file():
+        return p
+    with _IMMUTABLE_PATH_LOCK:
+        _IMMUTABLE_PATH_CACHE.pop(key, None)
+    return None
+
+
+def _cache_put_path(key: tuple[str, str, str, str], path: Path) -> None:
+    with _IMMUTABLE_PATH_LOCK:
+        _IMMUTABLE_PATH_CACHE[key] = str(path)
+        _IMMUTABLE_PATH_CACHE.move_to_end(key)
+        while len(_IMMUTABLE_PATH_CACHE) > _IMMUTABLE_PATH_CACHE_MAX:
+            _IMMUTABLE_PATH_CACHE.popitem(last=False)
 
 
 def _cache_control_for_version(v: str | None) -> str:
@@ -238,13 +268,22 @@ def print_single_frame(
 @router.get("/{frame_id}/linear-proxy")
 def get_linear_proxy(
     frame_id: str,
+    request: Request,
     v: str | None = Query(default=None),
-    db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> Response:
-    frame = _get_frame_or_404(db, frame_id)
-    rel = frame.linear_proxy_relpath
-    db.close()
+    cache_key = ("linear_proxy", "raw", frame_id, v) if v else None
+    if cache_key is not None:
+        cached = _cache_get_path(cache_key)
+        if cached is not None:
+            return FileResponse(
+                cached,
+                media_type="application/octet-stream",
+                headers={"Cache-Control": _cache_control_for_version(v)},
+            )
+    with request.app.state.session_factory() as db:
+        frame = _get_frame_or_404(db, frame_id)
+        rel = frame.linear_proxy_relpath
     if not rel:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -256,6 +295,8 @@ def get_linear_proxy(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Linear proxy file missing.",
         )
+    if cache_key is not None:
+        _cache_put_path(cache_key, path)
     return FileResponse(
         path,
         media_type="application/octet-stream",
@@ -266,20 +307,35 @@ def get_linear_proxy(
 @router.get("/{frame_id}/latent")
 def get_latent_jpeg(
     frame_id: str,
+    request: Request,
     size: Literal["full", "thumb"] = Query(default="full"),
     v: str | None = Query(default=None),
-    db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> Response:
-    frame = _get_frame_or_404(db, frame_id)
-    rel = (
-        frame.latent_thumb_relpath
-        if size == "thumb" and frame.latent_thumb_relpath
-        else frame.latent_relpath
-    )
-    fallback_rel = frame.latent_relpath
-    frame_status = frame.status
-    db.close()
+    cache_key = ("latent", size, frame_id, v) if v else None
+    if cache_key is not None:
+        cached = _cache_get_path(cache_key)
+        if cached is not None:
+            with request.app.state.session_factory() as db:
+                row = db.execute(
+                    text("SELECT status FROM frames WHERE id = :fid"),
+                    {"fid": frame_id},
+                ).first()
+            if row is not None and row[0] not in ("uploading", "contact_queued"):
+                return FileResponse(
+                    cached,
+                    media_type="image/jpeg",
+                    headers={"Cache-Control": _cache_control_for_version(v)},
+                )
+    with request.app.state.session_factory() as db:
+        frame = _get_frame_or_404(db, frame_id)
+        rel = (
+            frame.latent_thumb_relpath
+            if size == "thumb" and frame.latent_thumb_relpath
+            else frame.latent_relpath
+        )
+        fallback_rel = frame.latent_relpath
+        frame_status = frame.status
     if not rel:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Latent image not ready.")
     path = settings.data_root / rel
@@ -287,11 +343,10 @@ def get_latent_jpeg(
         path = settings.data_root / fallback_rel
     if not path.exists():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Latent file missing.")
-    cache_control = (
-        "private, no-store"
-        if frame_status in ("uploading", "contact_queued")
-        else _cache_control_for_version(v)
-    )
+    is_transient = frame_status in ("uploading", "contact_queued")
+    if cache_key is not None and not is_transient and path.is_file():
+        _cache_put_path(cache_key, path)
+    cache_control = "private, no-store" if is_transient else _cache_control_for_version(v)
     return FileResponse(
         path,
         media_type="image/jpeg",
@@ -302,20 +357,35 @@ def get_latent_jpeg(
 @router.get("/{frame_id}/contact")
 def get_contact_jpeg(
     frame_id: str,
+    request: Request,
     size: Literal["full", "thumb"] = Query(default="full"),
     v: str | None = Query(default=None),
-    db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> Response:
-    frame = _get_frame_or_404(db, frame_id)
-    rel = (
-        frame.contact_thumb_relpath
-        if size == "thumb" and frame.contact_thumb_relpath
-        else frame.contact_relpath
-    )
-    fallback_rel = frame.contact_relpath
-    frame_status = frame.status
-    db.close()
+    cache_key = ("contact", size, frame_id, v) if v else None
+    if cache_key is not None:
+        cached = _cache_get_path(cache_key)
+        if cached is not None:
+            with request.app.state.session_factory() as db:
+                row = db.execute(
+                    text("SELECT status FROM frames WHERE id = :fid"),
+                    {"fid": frame_id},
+                ).first()
+            if row is not None and row[0] not in ("uploading", "contact_queued"):
+                return FileResponse(
+                    cached,
+                    media_type="image/jpeg",
+                    headers={"Cache-Control": _cache_control_for_version(v)},
+                )
+    with request.app.state.session_factory() as db:
+        frame = _get_frame_or_404(db, frame_id)
+        rel = (
+            frame.contact_thumb_relpath
+            if size == "thumb" and frame.contact_thumb_relpath
+            else frame.contact_relpath
+        )
+        fallback_rel = frame.contact_relpath
+        frame_status = frame.status
     if not rel:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Contact sheet not ready.")
     path = settings.data_root / rel
@@ -323,11 +393,10 @@ def get_contact_jpeg(
         path = settings.data_root / fallback_rel
     if not path.exists():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Contact file missing.")
-    cache_control = (
-        "private, no-store"
-        if frame_status in ("uploading", "contact_queued")
-        else _cache_control_for_version(v)
-    )
+    is_transient = frame_status in ("uploading", "contact_queued")
+    if cache_key is not None and not is_transient and path.is_file():
+        _cache_put_path(cache_key, path)
+    cache_control = "private, no-store" if is_transient else _cache_control_for_version(v)
     return FileResponse(
         path,
         media_type="image/jpeg",

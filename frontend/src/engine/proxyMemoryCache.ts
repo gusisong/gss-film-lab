@@ -1,21 +1,26 @@
 /**
- * Two-tier linear proxy cache (RAM LRU + persistent CacheStorage) and
- * roll-level preparation coordinator for Path A `.flp3.gz` 1200px proxies.
- *
- * Ensures switching frames stays instant while guaranteeing every frame in a
- * roll is persisted locally before the user taps DEV / RE-ROLL.
+ * Two-tier linear proxy cache (RAM LRU + persistent CacheStorage with 260 MiB LRU cap),
+ * global interactive-first network priority coordinator, and manual roll preparation
+ * for Path A compact 1200px `.flp4.gz` / `.flp3.gz` linear proxies.
  */
 
 import { filmLabApi } from "../api/client";
 
 const MAX_RAM_PROXIES = 12;
-const FLP_CACHE_NAME = "filmlab-flp-v1";
-const PREP_CONCURRENCY = 4;
+const FLP_CACHE_NAME = "filmlab-flp-v2";
+const LEGACY_FLP_CACHE_NAME = "filmlab-flp-v1";
+const FLP_LRU_INDEX_KEY = "filmlab_flp_lru_v2";
+const FLP_MAX_CACHE_BYTES = 260 * 1024 * 1024; // 260 MiB hard ceiling
+const PREP_CONCURRENCY = 3;
 const MANIFEST_POLL_MS = 500;
 const FETCH_RETRY_DELAYS_MS = [400, 1200];
 
 const proxyLru = new Map<string, ArrayBuffer>();
 const inFlightFetches = new Map<string, Promise<ArrayBuffer | null>>();
+
+let legacyCacheCleaned = false;
+let interactiveCount = 0;
+const interactiveIdleWaiters: Array<() => void> = [];
 
 export interface ComputeCapabilities {
   webgpu: boolean;
@@ -32,16 +37,54 @@ export interface RollProxyPrepState {
   error: string | null;
 }
 
+export interface FetchProxyOptions {
+  priority?: "interactive" | "bulk";
+  signal?: AbortSignal;
+}
+
 const prepStates = new Map<string, RollProxyPrepState>();
 const prepListeners = new Map<string, Set<(state: RollProxyPrepState) => void>>();
 const activePrepJobs = new Map<string, Promise<RollProxyPrepState>>();
+const activePrepControllers = new Map<string, AbortController>();
+
+type FlpLruIndex = Record<string, { bytes: number; ts: number }>;
 
 function isCurrentFlpUrl(url: string | null | undefined): url is string {
-  return Boolean(url && url.includes("-flp3"));
+  return Boolean(url && (url.includes("-flp4") || url.includes("-flp3")));
 }
 
 function lruKey(frameId: string, url: string): string {
   return `${frameId}:${url}`;
+}
+
+export function isInteractiveProxyBusy(): boolean {
+  return interactiveCount > 0;
+}
+
+function beginInteractive(): () => void {
+  interactiveCount += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    interactiveCount = Math.max(0, interactiveCount - 1);
+    if (interactiveCount === 0 && interactiveIdleWaiters.length > 0) {
+      const waiters = interactiveIdleWaiters.splice(0, interactiveIdleWaiters.length);
+      for (const w of waiters) w();
+    }
+  };
+}
+
+function waitForInteractiveIdle(signal?: AbortSignal): Promise<void> {
+  if (interactiveCount === 0 || signal?.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const onDone = () => {
+      if (signal) signal.removeEventListener("abort", onDone);
+      resolve();
+    };
+    interactiveIdleWaiters.push(onDone);
+    if (signal) signal.addEventListener("abort", onDone, { once: true });
+  });
 }
 
 function setRamEntry(key: string, ab: ArrayBuffer): void {
@@ -54,9 +97,34 @@ function setRamEntry(key: string, ab: ArrayBuffer): void {
   }
 }
 
+function readLruIndex(): FlpLruIndex {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return {};
+    const raw = window.localStorage.getItem(FLP_LRU_INDEX_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as FlpLruIndex;
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeLruIndex(index: FlpLruIndex): void {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return;
+    window.localStorage.setItem(FLP_LRU_INDEX_KEY, JSON.stringify(index));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 async function openFlpCache(): Promise<Cache | null> {
   if (typeof caches === "undefined" || typeof caches.open !== "function") {
     return null;
+  }
+  if (!legacyCacheCleaned) {
+    legacyCacheCleaned = true;
+    void caches.delete(LEGACY_FLP_CACHE_NAME).catch(() => undefined);
   }
   try {
     return await caches.open(FLP_CACHE_NAME);
@@ -72,7 +140,11 @@ async function readPersistentProxy(url: string): Promise<ArrayBuffer | null> {
     const match = await cache.match(url);
     if (!match) return null;
     const ab = await match.arrayBuffer();
-    return ab.byteLength > 32 ? ab : null;
+    if (ab.byteLength <= 32) return null;
+    const index = readLruIndex();
+    index[url] = { bytes: ab.byteLength, ts: Date.now() };
+    writeLruIndex(index);
+    return ab;
   } catch {
     return null;
   }
@@ -82,6 +154,23 @@ async function writePersistentProxy(url: string, ab: ArrayBuffer): Promise<void>
   const cache = await openFlpCache();
   if (!cache) return;
   try {
+    const index = readLruIndex();
+    index[url] = { bytes: ab.byteLength, ts: Date.now() };
+
+    let totalBytes = 0;
+    for (const meta of Object.values(index)) totalBytes += meta.bytes || 0;
+
+    if (totalBytes > FLP_MAX_CACHE_BYTES) {
+      const sorted = Object.entries(index).sort((a, b) => (a[1].ts ?? 0) - (b[1].ts ?? 0));
+      for (const [oldUrl, meta] of sorted) {
+        if (totalBytes <= FLP_MAX_CACHE_BYTES) break;
+        if (oldUrl === url) continue;
+        delete index[oldUrl];
+        totalBytes -= meta.bytes || 0;
+        void cache.delete(oldUrl).catch(() => undefined);
+      }
+    }
+
     const resp = new Response(ab.slice(0), {
       headers: {
         "Content-Type": "application/octet-stream",
@@ -89,6 +178,7 @@ async function writePersistentProxy(url: string, ab: ArrayBuffer): Promise<void>
       },
     });
     await cache.put(url, resp);
+    writeLruIndex(index);
   } catch {
     // Ignore storage quota or private-mode CacheStorage errors.
   }
@@ -112,10 +202,38 @@ export async function isLinearProxyCached(
   }
 }
 
-async function fetchWithRetry(url: string): Promise<ArrayBuffer | null> {
+export async function countCachedRollProxies(
+  frames: ReadonlyArray<{ id: string; linear_proxy_url?: string | null }>
+): Promise<{ cached: number; total: number }> {
+  const total = frames.length;
+  if (total === 0) return { cached: 0, total: 0 };
+  let cached = 0;
+  const cache = await openFlpCache();
+  for (const f of frames) {
+    const url = f.linear_proxy_url;
+    if (!url) continue;
+    const hit = proxyLru.get(lruKey(f.id, url));
+    if (hit && hit.byteLength > 32) {
+      cached += 1;
+      continue;
+    }
+    if (cache) {
+      try {
+        const match = await cache.match(url);
+        if (match) cached += 1;
+      } catch {
+        // Ignore
+      }
+    }
+  }
+  return { cached, total };
+}
+
+async function fetchWithRetry(url: string, signal?: AbortSignal): Promise<ArrayBuffer | null> {
   for (let attempt = 0; attempt <= FETCH_RETRY_DELAYS_MS.length; attempt += 1) {
+    if (signal?.aborted) return null;
     try {
-      const res = await fetch(url, { credentials: "include" });
+      const res = await fetch(url, { credentials: "include", signal });
       if (res.ok) {
         const ab = await res.arrayBuffer();
         if (ab.byteLength > 32) return ab;
@@ -123,10 +241,20 @@ async function fetchWithRetry(url: string): Promise<ArrayBuffer | null> {
         return null;
       }
     } catch {
-      // Transient network error — retry with backoff.
+      if (signal?.aborted) return null;
     }
-    if (attempt < FETCH_RETRY_DELAYS_MS.length) {
-      await new Promise((r) => window.setTimeout(r, FETCH_RETRY_DELAYS_MS[attempt]));
+    if (attempt < FETCH_RETRY_DELAYS_MS.length && !signal?.aborted) {
+      await new Promise<void>((resolve) => {
+        const id = window.setTimeout(() => {
+          if (signal) signal.removeEventListener("abort", onAbort);
+          resolve();
+        }, FETCH_RETRY_DELAYS_MS[attempt]);
+        const onAbort = () => {
+          window.clearTimeout(id);
+          resolve();
+        };
+        if (signal) signal.addEventListener("abort", onAbort, { once: true });
+      });
     }
   }
   return null;
@@ -134,9 +262,13 @@ async function fetchWithRetry(url: string): Promise<ArrayBuffer | null> {
 
 export async function fetchFrameLinearProxy(
   frameId: string,
-  linearProxyUrl: string | null | undefined
+  linearProxyUrl: string | null | undefined,
+  options?: FetchProxyOptions
 ): Promise<ArrayBuffer | null> {
   if (!linearProxyUrl) return null;
+  const signal = options?.signal;
+  if (signal?.aborted) return null;
+
   const key = lruKey(frameId, linearProxyUrl);
   const hit = proxyLru.get(key);
   if (hit && hit.byteLength > 32) {
@@ -144,8 +276,44 @@ export async function fetchFrameLinearProxy(
     return hit;
   }
 
+  const isInteractive = options?.priority === "interactive";
+  if (isInteractive) {
+    const release = beginInteractive();
+    try {
+      const persisted = await readPersistentProxy(linearProxyUrl);
+      if (persisted) {
+        setRamEntry(key, persisted);
+        return persisted;
+      }
+      if (signal?.aborted) return null;
+      const fetched = await fetchWithRetry(linearProxyUrl, signal);
+      if (!fetched) return null;
+      await writePersistentProxy(linearProxyUrl, fetched);
+      setRamEntry(key, fetched);
+      return fetched;
+    } finally {
+      release();
+    }
+  }
+
   const existing = inFlightFetches.get(key);
-  if (existing) return existing;
+  if (existing) {
+    if (!signal) return existing;
+    return await new Promise<ArrayBuffer | null>((resolve) => {
+      const onAbort = () => resolve(null);
+      signal.addEventListener("abort", onAbort, { once: true });
+      existing.then(
+        (res) => {
+          signal.removeEventListener("abort", onAbort);
+          resolve(res);
+        },
+        () => {
+          signal.removeEventListener("abort", onAbort);
+          resolve(null);
+        }
+      );
+    });
+  }
 
   const task = (async () => {
     const persisted = await readPersistentProxy(linearProxyUrl);
@@ -153,8 +321,7 @@ export async function fetchFrameLinearProxy(
       setRamEntry(key, persisted);
       return persisted;
     }
-
-    const fetched = await fetchWithRetry(linearProxyUrl);
+    const fetched = await fetchWithRetry(linearProxyUrl, signal);
     if (!fetched) return null;
     await writePersistentProxy(linearProxyUrl, fetched);
     setRamEntry(key, fetched);
@@ -212,20 +379,33 @@ export function subscribeRollProxyPrep(
   };
 }
 
+export function abortRollProxyPreparation(exceptRollId?: string): void {
+  for (const [rid, controller] of activePrepControllers.entries()) {
+    if (exceptRollId && rid === exceptRollId) continue;
+    controller.abort();
+    activePrepControllers.delete(rid);
+  }
+}
+
 export function prepareRollLinearProxies(
   rollId: string,
-  options?: { forceRetry?: boolean }
+  options?: { forceRetry?: boolean; signal?: AbortSignal; onProgress?: (ready: number, total: number) => void }
 ): Promise<RollProxyPrepState> {
   const existing = activePrepJobs.get(rollId);
   if (existing) return existing;
 
-  const prev = prepStates.get(rollId);
-  if (!options?.forceRetry && prev?.status === "ready") {
-    // Re-verify quickly in case roll frames changed? Return cached ready state immediately;
-    // callers with a newly added frame can pass forceRetry or invalidate.
-    return Promise.resolve(prev);
+  const controller = new AbortController();
+  if (options?.signal) {
+    if (options.signal.aborted) {
+      controller.abort();
+    } else {
+      options.signal.addEventListener("abort", () => controller.abort(), { once: true });
+    }
   }
+  activePrepControllers.set(rollId, controller);
+  const signal = controller.signal;
 
+  const prev = prepStates.get(rollId);
   const job = (async (): Promise<RollProxyPrepState> => {
     emitPrepState({
       rollId,
@@ -238,6 +418,19 @@ export function prepareRollLinearProxies(
 
     try {
       let manifest = await filmLabApi.getRollOfflineManifest(rollId);
+      if (signal.aborted) {
+        const abortedState: RollProxyPrepState = {
+          rollId,
+          status: "idle",
+          ready: 0,
+          total: manifest.frames.length,
+          failed: 0,
+          error: null,
+        };
+        emitPrepState(abortedState);
+        return abortedState;
+      }
+
       const total = manifest.frames.length;
       if (total === 0) {
         const doneState: RollProxyPrepState = {
@@ -270,6 +463,7 @@ export function prepareRollLinearProxies(
       let serverDone = manifest.has_linear_proxies && proxyUrlByFrameId.size >= total;
 
       const emitCurrent = (status: RollProxyPrepState["status"], error: string | null = null) => {
+        options?.onProgress?.(readyIds.size, total);
         emitPrepState({
           rollId,
           status,
@@ -327,59 +521,63 @@ export function prepareRollLinearProxies(
           resolve();
         };
 
+        const onAbort = () => finish();
+        signal.addEventListener("abort", onAbort, { once: true });
+
         const pumpWorkers = () => {
+          if (settled || signal.aborted) {
+            finish();
+            return;
+          }
           while (activeWorkers < PREP_CONCURRENCY && pendingQueue.length > 0) {
             const item = pendingQueue.shift()!;
             activeWorkers += 1;
-            void fetchFrameLinearProxy(item.frameId, item.url)
-              .then((ab) => {
-                if (ab) {
-                  readyIds.add(item.frameId);
-                  failedIds.delete(item.frameId);
-                } else {
-                  failedIds.add(item.frameId);
-                }
-              })
-              .finally(() => {
-                activeWorkers -= 1;
-                emitCurrent("preparing");
-                pumpWorkers();
-                checkDone();
+            void (async () => {
+              await waitForInteractiveIdle(signal);
+              if (signal.aborted) return;
+              const ab = await fetchFrameLinearProxy(item.frameId, item.url, {
+                priority: "bulk",
+                signal,
               });
+              if (ab) {
+                readyIds.add(item.frameId);
+                failedIds.delete(item.frameId);
+              } else if (!signal.aborted) {
+                failedIds.add(item.frameId);
+              }
+            })().finally(() => {
+              activeWorkers -= 1;
+              if (!signal.aborted) emitCurrent("preparing");
+              pumpWorkers();
+              checkDone();
+            });
           }
         };
 
         const checkDone = () => {
-          if (readyIds.size >= total) {
+          if (signal.aborted || readyIds.size >= total) {
             finish();
             return;
           }
-          if (
-            serverDone &&
-            pendingQueue.length === 0 &&
-            activeWorkers === 0
-          ) {
+          if (serverDone && pendingQueue.length === 0 && activeWorkers === 0) {
             finish();
           }
         };
 
         const pollServer = async () => {
-          while (!settled && !serverDone) {
+          while (!settled && !serverDone && !signal.aborted) {
             if (performance.now() >= deadlineAt) {
               serverDone = true;
               checkDone();
               return;
             }
             await new Promise((r) => window.setTimeout(r, MANIFEST_POLL_MS));
-            if (settled) return;
+            if (settled || signal.aborted) return;
             try {
               manifest = await filmLabApi.getRollOfflineManifest(rollId);
               syncManifestUrls();
               await enqueueReadyUrls();
-              if (
-                manifest.has_linear_proxies ||
-                proxyUrlByFrameId.size >= total
-              ) {
+              if (manifest.has_linear_proxies || proxyUrlByFrameId.size >= total) {
                 serverDone = true;
               } else if (!serverPrepTriggered) {
                 serverPrepTriggered = true;
@@ -400,6 +598,19 @@ export function prepareRollLinearProxies(
           void pollServer();
         }
       });
+
+      if (signal.aborted) {
+        const abortedState: RollProxyPrepState = {
+          rollId,
+          status: "idle",
+          ready: readyIds.size,
+          total,
+          failed: 0,
+          error: null,
+        };
+        emitPrepState(abortedState);
+        return abortedState;
+      }
 
       if (readyIds.size >= total) {
         const doneState: RollProxyPrepState = {
@@ -429,16 +640,19 @@ export function prepareRollLinearProxies(
       const msg = err instanceof Error ? err.message : "Failed to prepare negatives";
       const errState: RollProxyPrepState = {
         rollId,
-        status: "error",
+        status: signal.aborted ? "idle" : "error",
         ready: prev?.ready ?? 0,
         total: prev?.total ?? 0,
         failed: prev?.failed ?? 0,
-        error: msg,
+        error: signal.aborted ? null : msg,
       };
       emitPrepState(errState);
       return errState;
     } finally {
       activePrepJobs.delete(rollId);
+      if (activePrepControllers.get(rollId) === controller) {
+        activePrepControllers.delete(rollId);
+      }
     }
   })();
 

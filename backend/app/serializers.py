@@ -19,7 +19,11 @@ from app.schemas import (
     is_frame_params_adjusted,
 )
 from app.services.donor_shells import RESPOOLED_STOCK_IDS, DonorShellSpec
-from app.services.linear_proxy import LINEAR_PROXY_EXT_V2, is_current_linear_proxy_relpath
+from app.services.linear_proxy import (
+    LINEAR_PROXY_EXT_V2,
+    LINEAR_PROXY_EXT_V3,
+    is_current_linear_proxy_relpath,
+)
 
 _EXIF_DATE_PREFIX_RE = re.compile(r"^(\d{4}):(\d{2}):(\d{2})(.*)$")
 _PRINT_URL_EXIF_REV = "o1"
@@ -108,8 +112,10 @@ def serialize_frame(frame: Frame) -> FrameRecord:
         else None
     )
     linear_proxy_url = (
-        f"/api/v1/frames/{frame.id}/linear-proxy?v={v}-flp3"
+        f"/api/v1/frames/{frame.id}/linear-proxy?v={v}-flp4"
         if is_current_linear_proxy_relpath(frame.linear_proxy_relpath)
+        else f"/api/v1/frames/{frame.id}/linear-proxy?v={v}-flp3"
+        if frame.linear_proxy_relpath and frame.linear_proxy_relpath.endswith(LINEAR_PROXY_EXT_V3)
         else f"/api/v1/frames/{frame.id}/linear-proxy?v={v}-flp2"
         if frame.linear_proxy_relpath and frame.linear_proxy_relpath.endswith(LINEAR_PROXY_EXT_V2)
         else f"/api/v1/frames/{frame.id}/linear-proxy?v={v}"

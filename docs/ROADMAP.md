@@ -61,4 +61,5 @@
 ### 3. 长周期演进（P2 预留）
 * **`archived` 冷热分层归档**：清理旧卷 `raw/` 保留画廊 `contact/`、`prints/` 与配方记录（当前已有单卷 `DELETE /raw` 熔断基础）。
 * **多镜头统计与差异化标定**：配合未来新增 50mm f/1.4 ASPH（`11891`）等镜头做光学出片率统计与微反差核验。
+* **反转片 3D 幻灯片夹观赏（已冻结暂缓）**：原 `SlideMount3DModal.tsx` 与 `slideMount3dRenderer.ts` 已从前端入口撤出并冻结保留源码，待后续重新设计高精度 3D 夹具建模、倒角法线与光影质感后再重新接入。
 * ~~**CI 自动化门禁**~~（已落地）：已于 `.github/workflows/ci.yml` 接入 GitHub Actions，自动执行 `validate_catalog_sync.py`、`validate_canister_palettes.py`、`ruff`、`pytest`（`modal_worker` + `backend`）、前端 `typecheck + build + e2e` 与 `docs-guard` 文档断链/违禁词校验。

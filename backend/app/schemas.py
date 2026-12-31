@@ -1011,3 +1011,11 @@ class OfflineSyncBatchResponse(BaseModel):
     queued_24mp_jobs: list[str] = Field(default_factory=list)
     updated_roll_ids: list[str] = Field(default_factory=list)
     errors: list[str] = Field(default_factory=list)
+
+
+class BootstrapResponse(BaseModel):
+    rolls: list[RollSummary]
+    archive_stats: ArchiveStatsResponse
+    modal_status: ModalStatusResponse
+    storage_status: StorageStatusResponse
+    active_jobs: list[BackgroundJobRecord]

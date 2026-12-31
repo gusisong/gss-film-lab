@@ -1,8 +1,9 @@
 /**
- * Pure-browser `FLP1`/`FLP2`/`FLP3` (Film Lab Linear Proxy v1/v2/v3) codec (ADR-049 / ADR-054 / ADR-058).
+ * Pure-browser `FLP1`/`FLP2`/`FLP3`/`FLP4` (Film Lab Linear Proxy v1..v4) codec (ADR-049 / ADR-054 / ADR-058).
  *   - FLP1: 32-byte LE header `<4sHHBBHf16s` + packed uint16 LE linear sRGB pixels.
  *   - FLP2: 64-byte LE header `<4sHHBBHf9f12s` + packed uint16 LE linear sRGB + 3x3 `as_shot_to_daylight`.
  *   - FLP3: 64-byte LE header `<4sHHBBHf9f12s` + packed uint16 LE linear Rec.2020 pixels.
+ *   - FLP4: 64-byte LE header `<4sHHBBHf9f12s` + 10-bit Log (K=1023) Rec.2020 + RCT + MED 2D delta + split-escape.
  */
 
 export type Matrix3 = [
@@ -14,9 +15,11 @@ export type Matrix3 = [
 export const FLP1_HEADER_SIZE = 32;
 export const FLP2_HEADER_SIZE = 64;
 export const FLP3_HEADER_SIZE = 64;
+export const FLP4_HEADER_SIZE = 64;
 export const FLP1_FLAG_MONOCHROME = 0x0001;
 export const FLP2_FLAG_HAS_DAYLIGHT_MATRIX = 0x0002;
 export const FLP3_FLAG_REC2020 = 0x0004;
+export const FLP4_FLAG_LOG10_RCT = 0x0008;
 
 export interface DecodedFlp1 {
   width: number;
@@ -24,9 +27,67 @@ export interface DecodedFlp1 {
   channels: number;
   isMonochrome: boolean;
   asShotKelvin: number;
-  formatVersion: 1 | 2 | 3;
+  formatVersion: 1 | 2 | 3 | 4;
   asShotToDaylight: Matrix3 | null;
   pixelsF32: Float32Array;
+}
+
+const flp4LutCache = new Map<number, Float32Array>();
+
+function getFlp4Lut(logK: number): Float32Array {
+  const cached = flp4LutCache.get(logK);
+  if (cached) return cached;
+  const lut = new Float32Array(1024);
+  const logScale = Math.log2(1.0 + logK);
+  for (let i = 0; i < 1024; i += 1) {
+    lut[i] = (Math.pow(2.0, (i / 1023.0) * logScale) - 1.0) / logK;
+  }
+  lut[0] = 0.0;
+  lut[1023] = 1.0;
+  flp4LutCache.set(logK, lut);
+  return lut;
+}
+
+function decodeFlp4Plane(
+  raw: Uint8Array,
+  view: DataView,
+  offset: number,
+  width: number,
+  height: number
+): { plane: Int32Array; nextOffset: number } {
+  const n = width * height;
+  const escCnt = view.getUint32(offset, true);
+  const mainStart = offset + 4;
+  const escStart = mainStart + n;
+  const escEnd = escStart + escCnt * 2;
+  if (escEnd > raw.byteLength) {
+    throw new Error("FLP4 plane truncated.");
+  }
+  const plane = new Int32Array(n);
+  let escOff = escStart;
+  for (let y = 0; y < height; y += 1) {
+    const row = y * width;
+    const upRow = row - width;
+    for (let x = 0; x < width; x += 1) {
+      const idx = row + x;
+      const mv = raw[mainStart + idx];
+      let d: number;
+      if (mv === 0) {
+        d = view.getInt16(escOff, true);
+        escOff += 2;
+      } else {
+        d = mv - 128;
+      }
+      const a = x > 0 ? plane[idx - 1] : 0;
+      const b = y > 0 ? plane[upRow + x] : 0;
+      const c = x > 0 && y > 0 ? plane[upRow + x - 1] : 0;
+      const mn = a < b ? a : b;
+      const mx = a < b ? b : a;
+      const pred = c >= mx ? mn : c <= mn ? mx : a + b - c;
+      plane[idx] = pred + d;
+    }
+  }
+  return { plane, nextOffset: escEnd };
 }
 
 function isGzipBuffer(bytes: Uint8Array): boolean {
@@ -53,7 +114,7 @@ export async function decodeFlp1(buffer: ArrayBuffer): Promise<DecodedFlp1> {
 
   const magic = String.fromCharCode(raw[0], raw[1], raw[2], raw[3]);
   let headerSize = FLP1_HEADER_SIZE;
-  let formatVersion: 1 | 2 | 3 = 1;
+  let formatVersion: 1 | 2 | 3 | 4 = 1;
   if (magic === "FLP1") {
     headerSize = FLP1_HEADER_SIZE;
     formatVersion = 1;
@@ -69,6 +130,12 @@ export async function decodeFlp1(buffer: ArrayBuffer): Promise<DecodedFlp1> {
     }
     headerSize = FLP3_HEADER_SIZE;
     formatVersion = 3;
+  } else if (magic === "FLP4") {
+    if (raw.byteLength < FLP4_HEADER_SIZE) {
+      throw new Error("FLP4 payload shorter than 64-byte header.");
+    }
+    headerSize = FLP4_HEADER_SIZE;
+    formatVersion = 4;
   } else {
     throw new Error(`Invalid FLP magic header: ${magic}`);
   }
@@ -82,7 +149,10 @@ export async function decodeFlp1(buffer: ArrayBuffer): Promise<DecodedFlp1> {
   const asShotKelvin = view.getFloat32(12, true);
 
   let asShotToDaylight: Matrix3 | null = null;
-  if ((formatVersion === 2 || formatVersion === 3) && (flags & FLP2_FLAG_HAS_DAYLIGHT_MATRIX) !== 0) {
+  if (
+    (formatVersion === 2 || formatVersion === 3 || formatVersion === 4) &&
+    (flags & FLP2_FLAG_HAS_DAYLIGHT_MATRIX) !== 0
+  ) {
     const vals: number[] = [];
     for (let i = 0; i < 9; i += 1) {
       vals.push(view.getFloat32(16 + i * 4, true));
@@ -97,11 +167,68 @@ export async function decodeFlp1(buffer: ArrayBuffer): Promise<DecodedFlp1> {
     ];
   }
 
-  if (bitDepth !== 16) {
-    throw new Error(`Unsupported FLP bit depth: ${bitDepth}`);
-  }
   if (channels !== 1 && channels !== 3) {
     throw new Error(`Unsupported FLP channel count: ${channels}`);
+  }
+
+  if (formatVersion === 4) {
+    if (bitDepth !== 10) {
+      throw new Error(`Unsupported FLP4 bit depth: ${bitDepth}`);
+    }
+    const rawLogK = view.getFloat32(52, true);
+    const logK = Number.isFinite(rawLogK) && rawLogK > 0 ? rawLogK : 1023.0;
+    const lut = getFlp4Lut(logK);
+    const count = width * height;
+    const pixelsF32 = new Float32Array(count * channels);
+    if (channels === 3) {
+      const pY = decodeFlp4Plane(raw, view, headerSize, width, height);
+      const pU = decodeFlp4Plane(raw, view, pY.nextOffset, width, height);
+      const pV = decodeFlp4Plane(raw, view, pU.nextOffset, width, height);
+      const Y = pY.plane;
+      const U = pU.plane;
+      const V = pV.plane;
+      for (let i = 0; i < count; i += 1) {
+        const y = Y[i];
+        const u = U[i];
+        const v = V[i];
+        let g = y - ((u + v) >> 2);
+        let r = v + g;
+        let b = u + g;
+        if (r < 0) r = 0;
+        else if (r > 1023) r = 1023;
+        if (g < 0) g = 0;
+        else if (g > 1023) g = 1023;
+        if (b < 0) b = 0;
+        else if (b > 1023) b = 1023;
+        const o = i * 3;
+        pixelsF32[o] = lut[r];
+        pixelsF32[o + 1] = lut[g];
+        pixelsF32[o + 2] = lut[b];
+      }
+    } else {
+      const pY = decodeFlp4Plane(raw, view, headerSize, width, height);
+      const Y = pY.plane;
+      for (let i = 0; i < count; i += 1) {
+        let y = Y[i];
+        if (y < 0) y = 0;
+        else if (y > 1023) y = 1023;
+        pixelsF32[i] = lut[y];
+      }
+    }
+    return {
+      width,
+      height,
+      channels,
+      isMonochrome: (flags & FLP1_FLAG_MONOCHROME) !== 0,
+      asShotKelvin: Number.isFinite(asShotKelvin) && asShotKelvin > 0 ? asShotKelvin : 5500.0,
+      formatVersion,
+      asShotToDaylight,
+      pixelsF32,
+    };
+  }
+
+  if (bitDepth !== 16) {
+    throw new Error(`Unsupported FLP bit depth: ${bitDepth}`);
   }
 
   const sampleCount = width * height * channels;
@@ -139,7 +266,7 @@ export function flpToRec2020Rgba32f(decoded: DecodedFlp1): Float32Array {
   const { width, height, channels, formatVersion, pixelsF32 } = decoded;
   const count = width * height;
   const out = new Float32Array(count * 4);
-  const isRec2020 = formatVersion === 3;
+  const isRec2020 = formatVersion === 3 || formatVersion === 4;
 
   if (channels === 1) {
     for (let i = 0; i < count; i += 1) {

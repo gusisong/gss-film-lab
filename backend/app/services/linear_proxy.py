@@ -48,12 +48,19 @@ FLP3_MAGIC = b"FLP3"
 FLP3_HEADER_STRUCT = struct.Struct("<4sHHBBHf9f12s")
 FLP3_HEADER_SIZE = FLP3_HEADER_STRUCT.size  # 64 bytes
 
+FLP4_MAGIC = b"FLP4"
+FLP4_HEADER_STRUCT = FLP3_HEADER_STRUCT
+FLP4_HEADER_SIZE = FLP4_HEADER_STRUCT.size  # 64 bytes
+FLP4_LOG_K = 1023.0
+
 FLP1_FLAG_MONOCHROME = 0x0001
 FLP2_FLAG_HAS_DAYLIGHT_MATRIX = 0x0002
 FLP3_FLAG_REC2020 = 0x0004
+FLP4_FLAG_LOG10_RCT = 0x0008
 
 LINEAR_PROXY_EXT_V2 = ".flp2.gz"
 LINEAR_PROXY_EXT_V3 = ".flp3.gz"
+LINEAR_PROXY_EXT_V4 = ".flp4.gz"
 DEFAULT_PROXY_MAX_LONG_EDGE = 1200
 _GZIP_MAGIC = b"\x1f\x8b"
 
@@ -80,8 +87,8 @@ _WHITEPOINT_D65 = (0.95015469, 1.0, 1.08825907)
 
 
 def is_current_linear_proxy_relpath(relpath: str | None) -> bool:
-    """Return True when relpath points to a current FLP3 Rec.2020 proxy archive."""
-    return bool(relpath and relpath.endswith(LINEAR_PROXY_EXT_V3))
+    """Return True when relpath points to a current FLP4 compact Log10 Rec.2020 proxy archive."""
+    return bool(relpath and relpath.endswith(LINEAR_PROXY_EXT_V4))
 
 
 def _estimate_as_shot_kelvin_from_file(dng_path: Path) -> float | None:
@@ -166,7 +173,7 @@ class Flp1Image:
 
     @property
     def is_rec2020(self) -> bool:
-        return self.format_version == 3 or bool(self.flags & FLP3_FLAG_REC2020)
+        return self.format_version in (3, 4) or bool(self.flags & FLP3_FLAG_REC2020)
 
 
 def encode_flp1_gz(
@@ -272,12 +279,271 @@ def encode_flp3_gz(
     return gzip.compress(header + rgb_u16_le_bytes, compresslevel=compresslevel, mtime=0)
 
 
+def _flp4_encode_plane(plane) -> bytes:  # type: ignore[no-untyped-def]
+    import numpy as np
+
+    h, w = plane.shape
+    a = np.zeros_like(plane)
+    a[:, 1:] = plane[:, :-1]
+    b = np.zeros_like(plane)
+    b[1:, :] = plane[:-1, :]
+    c = np.zeros_like(plane)
+    c[1:, 1:] = plane[:-1, :-1]
+    mn = np.minimum(a, b)
+    mx = np.maximum(a, b)
+    pred = np.where(c >= mx, mn, np.where(c <= mn, mx, a + b - c))
+    d = (plane - pred).ravel()
+    small = (d >= -127) & (d <= 127)
+    esc_cnt = int((~small).sum())
+    main_b = np.where(small, d + 128, 0).astype(np.uint8)
+    esc_b = d[~small].astype("<i2").tobytes() if esc_cnt > 0 else b""
+    return struct.pack("<I", esc_cnt) + main_b.tobytes() + esc_b
+
+
+def _flp4_encode_plane_py(vals: list[int], w: int, h: int) -> bytes:
+    n = w * h
+    main_b = bytearray(n)
+    esc: list[int] = []
+    for y in range(h):
+        row = y * w
+        up = row - w
+        for x in range(w):
+            i = row + x
+            a = vals[i - 1] if x > 0 else 0
+            b = vals[up + x] if y > 0 else 0
+            c = vals[up + x - 1] if (x > 0 and y > 0) else 0
+            mn = a if a < b else b
+            mx = b if a < b else a
+            pred = mn if c >= mx else (mx if c <= mn else a + b - c)
+            d = vals[i] - pred
+            if -127 <= d <= 127:
+                main_b[i] = d + 128
+            else:
+                main_b[i] = 0
+                esc.append(d)
+    esc_b = struct.pack(f"<{len(esc)}h", *esc) if esc else b""
+    return struct.pack("<I", len(esc)) + bytes(main_b) + esc_b
+
+
+def _flp4_decode_plane(buf: bytes, offset: int, width: int, height: int) -> tuple[list[int], int]:
+    n = width * height
+    (esc_cnt,) = struct.unpack_from("<I", buf, offset)
+    pos = offset + 4
+    main_end = pos + n
+    esc_end = main_end + esc_cnt * 2
+    if esc_end > len(buf):
+        raise ValueError("FLP4 plane truncated.")
+    m_bytes = buf[pos:main_end]
+    e_list = list(struct.unpack_from(f"<{esc_cnt}h", buf, main_end)) if esc_cnt > 0 else []
+    esc_idx = 0
+    o_list = [0] * n
+    for y in range(height):
+        row = y * width
+        up_row = row - width
+        for x in range(width):
+            idx = row + x
+            mv = m_bytes[idx]
+            if mv == 0:
+                d = e_list[esc_idx]
+                esc_idx += 1
+            else:
+                d = mv - 128
+            a = o_list[idx - 1] if x > 0 else 0
+            b = o_list[up_row + x] if y > 0 else 0
+            c = o_list[up_row + x - 1] if (x > 0 and y > 0) else 0
+            mn = a if a < b else b
+            mx = b if a < b else a
+            if c >= mx:
+                pred = mn
+            elif c <= mn:
+                pred = mx
+            else:
+                pred = a + b - c
+            o_list[idx] = pred + d
+    return o_list, esc_end
+
+
+def encode_flp4_gz(
+    width: int,
+    height: int,
+    rgb_u16_le_bytes: bytes,
+    *,
+    as_shot_kelvin: float = 5500.0,
+    is_monochrome: bool = False,
+    channels: int = 3,
+    compresslevel: int = 3,
+    as_shot_to_daylight: Sequence[float] | None = None,
+    log_k: float = FLP4_LOG_K,
+) -> bytes:
+    """Encode packed little-endian uint16 linear Rec.2020 pixels into compact gzipped `FLP4`."""
+    if width <= 0 or height <= 0 or width > 65535 or height > 65535:
+        raise ValueError(f"Invalid FLP4 dimensions: {width}x{height}")
+    if channels not in (1, 3):
+        raise ValueError(f"Unsupported FLP4 channel count: {channels}")
+    expected_len = width * height * channels * 2
+    if len(rgb_u16_le_bytes) != expected_len:
+        raise ValueError(
+            f"FLP4 pixel byte count mismatch: got {len(rgb_u16_le_bytes)}, expected {expected_len}"
+        )
+    k = float(log_k) if math.isfinite(log_k) and log_k > 0.0 else FLP4_LOG_K
+    flags = FLP3_FLAG_REC2020 | FLP4_FLAG_LOG10_RCT | (FLP1_FLAG_MONOCHROME if is_monochrome else 0)
+    if as_shot_to_daylight is not None:
+        if len(as_shot_to_daylight) != 9:
+            raise ValueError(
+                f"FLP4 daylight matrix must contain 9 floats, got {len(as_shot_to_daylight)}"
+            )
+        mat9 = tuple(float(v) for v in as_shot_to_daylight)
+        if not all(math.isfinite(v) for v in mat9):
+            raise ValueError("FLP4 daylight matrix contains non-finite values.")
+        flags |= FLP2_FLAG_HAS_DAYLIGHT_MATRIX
+    else:
+        mat9 = (0.0,) * 9
+
+    reserved = struct.pack("<f", k) + b"\x00" * 8
+    header = FLP4_HEADER_STRUCT.pack(
+        FLP4_MAGIC,
+        width,
+        height,
+        channels,
+        10,
+        flags,
+        float(as_shot_kelvin),
+        *mat9,
+        reserved,
+    )
+
+    inv_log = 1023.0 / math.log2(1.0 + k)
+    try:
+        import numpy as np
+
+        lin = (
+            np.frombuffer(rgb_u16_le_bytes, dtype="<u2")
+            .reshape(height, width, channels)
+            .astype(np.float32)
+            * (1.0 / 65535.0)
+        )
+        lin = np.clip(lin, 0.0, 1.0)
+        q = np.clip(np.rint(np.log2(1.0 + k * lin) * inv_log), 0, 1023).astype(np.int32)
+        if channels == 3:
+            r = q[:, :, 0]
+            g = q[:, :, 1]
+            b = q[:, :, 2]
+            y_p = (r + 2 * g + b) >> 2
+            u_p = b - g
+            v_p = r - g
+            body = _flp4_encode_plane(y_p) + _flp4_encode_plane(u_p) + _flp4_encode_plane(v_p)
+        else:
+            body = _flp4_encode_plane(q[:, :, 0])
+    except ImportError:
+        n = width * height
+        vals = struct.unpack(f"<{n * channels}H", rgb_u16_le_bytes)
+        q_list = [max(0, min(1023, round(math.log2(1.0 + k * (v / 65535.0)) * inv_log))) for v in vals]
+        if channels == 3:
+            ys = [0] * n
+            us = [0] * n
+            vs = [0] * n
+            for i in range(n):
+                r, g, b = q_list[i * 3], q_list[i * 3 + 1], q_list[i * 3 + 2]
+                ys[i] = (r + 2 * g + b) >> 2
+                us[i] = b - g
+                vs[i] = r - g
+            body = (
+                _flp4_encode_plane_py(ys, width, height)
+                + _flp4_encode_plane_py(us, width, height)
+                + _flp4_encode_plane_py(vs, width, height)
+            )
+        else:
+            body = _flp4_encode_plane_py(q_list, width, height)
+
+    return gzip.compress(header + body, compresslevel=compresslevel, mtime=0)
+
+
+def transcode_flp3_to_flp4(flp3_path: Path, flp4_path: Path, *, compresslevel: int = 3) -> bool:
+    """Fast lossless-pipeline transcode from `.flp3.gz` to compact `.flp4.gz` without rawpy."""
+    if not flp3_path.is_file():
+        return False
+    decoded = decode_flp1_gz(flp3_path.read_bytes())
+    if not decoded.is_rec2020:
+        return False
+    payload = encode_flp4_gz(
+        decoded.width,
+        decoded.height,
+        decoded.pixels_u16_le,
+        as_shot_kelvin=decoded.as_shot_kelvin,
+        is_monochrome=decoded.is_monochrome,
+        channels=decoded.channels,
+        compresslevel=compresslevel,
+        as_shot_to_daylight=decoded.as_shot_to_daylight,
+    )
+    flp4_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = flp4_path.with_name(f".tmp_{uuid4().hex[:8]}_{flp4_path.name}")
+    tmp_path.write_bytes(payload)
+    tmp_path.replace(flp4_path)
+    return True
+
+
 def decode_flp1_gz(data: bytes) -> Flp1Image:
-    """Decode raw or gzipped `FLP1` (32B), `FLP2` (64B sRGB), or `FLP3` (64B Rec.2020) payload."""
+    """Decode raw or gzipped `FLP1` (32B), `FLP2` (64B sRGB), `FLP3` (64B Rec.2020), or `FLP4`."""
     raw = gzip.decompress(data) if data[:2] == _GZIP_MAGIC else data
     if len(raw) < FLP1_HEADER_SIZE:
         raise ValueError("FLP payload shorter than 32-byte header.")
     magic = raw[:4]
+    if magic == FLP4_MAGIC:
+        if len(raw) < FLP4_HEADER_SIZE:
+            raise ValueError("FLP4 payload shorter than 64-byte header.")
+        unpacked = FLP4_HEADER_STRUCT.unpack_from(raw, 0)
+        width, height, channels, bit_depth, flags, as_shot_kelvin = unpacked[1:7]
+        mat9 = tuple(float(v) for v in unpacked[7:16])
+        reserved = unpacked[16]
+        (log_k,) = struct.unpack_from("<f", reserved, 0)
+        if not math.isfinite(log_k) or log_k <= 0.0:
+            log_k = FLP4_LOG_K
+        if flags & FLP2_FLAG_HAS_DAYLIGHT_MATRIX:
+            if not all(math.isfinite(v) for v in mat9):
+                raise ValueError("FLP4 daylight matrix contains non-finite values.")
+            as_shot_to_daylight = mat9
+        else:
+            as_shot_to_daylight = None
+        if bit_depth != 10:
+            raise ValueError(f"Unsupported FLP4 bit depth: {bit_depth}")
+        if channels not in (1, 3):
+            raise ValueError(f"Unsupported FLP4 channel count: {channels}")
+        log_scale = math.log2(1.0 + log_k)
+        lut_u16 = [
+            0 if i == 0 else (65535 if i == 1023 else max(0, min(65535, round(((2.0 ** ((i / 1023.0) * log_scale)) - 1.0) / log_k * 65535.0))))
+            for i in range(1024)
+        ]
+        n = width * height
+        pos = FLP4_HEADER_SIZE
+        if channels == 3:
+            y_p, pos = _flp4_decode_plane(raw, pos, width, height)
+            u_p, pos = _flp4_decode_plane(raw, pos, width, height)
+            v_p, pos = _flp4_decode_plane(raw, pos, width, height)
+            out_u16 = [0] * (n * 3)
+            for i in range(n):
+                y = y_p[i]
+                u = u_p[i]
+                v = v_p[i]
+                g = y - ((u + v) >> 2)
+                r = v + g
+                b = u + g
+                out_u16[i * 3] = lut_u16[0 if r < 0 else (1023 if r > 1023 else r)]
+                out_u16[i * 3 + 1] = lut_u16[0 if g < 0 else (1023 if g > 1023 else g)]
+                out_u16[i * 3 + 2] = lut_u16[0 if b < 0 else (1023 if b > 1023 else b)]
+        else:
+            y_p, pos = _flp4_decode_plane(raw, pos, width, height)
+            out_u16 = [lut_u16[0 if y < 0 else (1023 if y > 1023 else y)] for y in y_p]
+        return Flp1Image(
+            width=width,
+            height=height,
+            channels=channels,
+            bit_depth=10,
+            flags=flags,
+            as_shot_kelvin=float(as_shot_kelvin),
+            pixels_u16_le=struct.pack(f"<{len(out_u16)}H", *out_u16),
+            as_shot_to_daylight=as_shot_to_daylight,
+            format_version=4,
+        )
     if magic == FLP1_MAGIC:
         header_size = FLP1_HEADER_SIZE
         _, width, height, channels, bit_depth, flags, as_shot_kelvin, _reserved = (
@@ -531,14 +797,14 @@ def extract_linear_proxy_file(
         dst_w, dst_h = src_w, src_h
         arr_u16 = np.ascontiguousarray(rgb16, dtype="<u2")
 
-    payload = encode_flp3_gz(
+    payload = encode_flp4_gz(
         dst_w,
         dst_h,
         arr_u16.tobytes(),
         as_shot_kelvin=as_shot_k,
         is_monochrome=is_mono,
         channels=3,
-        compresslevel=1,
+        compresslevel=3,
         as_shot_to_daylight=as_shot_to_daylight,
     )
 
@@ -703,7 +969,7 @@ class LinearProxyQueue:
                         Frame.raw_relpath.is_not(None),
                         or_(
                             Frame.linear_proxy_relpath.is_(None),
-                            ~Frame.linear_proxy_relpath.like(f"%{LINEAR_PROXY_EXT_V3}"),
+                            ~Frame.linear_proxy_relpath.like(f"%{LINEAR_PROXY_EXT_V4}"),
                         ),
                     )
                     .order_by(Roll.created_at.desc(), Frame.frame_index.asc())
@@ -878,13 +1144,25 @@ class LinearProxyQueue:
             out_path = (
                 self._settings.data_root
                 / VAULT_PROXIES_DIR_NAME
-                / f"{cache_key}{LINEAR_PROXY_EXT_V3}"
+                / f"{cache_key}{LINEAR_PROXY_EXT_V4}"
+            )
+            old_proxy_path = (
+                self._settings.data_root / str(old_rel)
+                if old_rel and old_rel.endswith(LINEAR_PROXY_EXT_V3)
+                else None
             )
 
         if not out_path.is_file():
-            meta = await self._run_in_worker(src_path, out_path, DEFAULT_PROXY_MAX_LONG_EDGE)
-            if meta is None or not out_path.is_file():
-                return
+            transcoded = False
+            if old_proxy_path is not None and old_proxy_path.is_file():
+                with contextlib.suppress(Exception):
+                    transcoded = await asyncio.to_thread(
+                        transcode_flp3_to_flp4, old_proxy_path, out_path
+                    )
+            if not transcoded:
+                meta = await self._run_in_worker(src_path, out_path, DEFAULT_PROXY_MAX_LONG_EDGE)
+                if meta is None or not out_path.is_file():
+                    return
 
         new_rel = str(out_path.relative_to(self._settings.data_root)).replace("\\", "/")
         superseded: Path | None = None
@@ -923,15 +1201,28 @@ class LinearProxyQueue:
                 return
             orig_stem = Path(frame.original_filename).stem
             out_path = (
-                self._settings.rolls_dir / roll.slug / "proxy" / f"{orig_stem}{LINEAR_PROXY_EXT_V3}"
+                self._settings.rolls_dir / roll.slug / "proxy" / f"{orig_stem}{LINEAR_PROXY_EXT_V4}"
+            )
+            old_proxy_path = (
+                self._settings.data_root / str(old_relpath)
+                if old_relpath and old_relpath.endswith(LINEAR_PROXY_EXT_V3)
+                else None
             )
 
-        meta = await self._run_in_worker(raw_path, out_path, DEFAULT_PROXY_MAX_LONG_EDGE)
-        if meta is None or not out_path.is_file():
-            return
+        meta: dict[str, object] | None = None
+        transcoded = False
+        if old_proxy_path is not None and old_proxy_path.is_file():
+            with contextlib.suppress(Exception):
+                transcoded = await asyncio.to_thread(
+                    transcode_flp3_to_flp4, old_proxy_path, out_path
+                )
+        if not transcoded:
+            meta = await self._run_in_worker(raw_path, out_path, DEFAULT_PROXY_MAX_LONG_EDGE)
+            if meta is None or not out_path.is_file():
+                return
 
         kelvin: float | None = None
-        raw_k = meta.get("as_shot_kelvin")
+        raw_k = meta.get("as_shot_kelvin") if meta else None
         if raw_k is not None:
             with contextlib.suppress(ValueError, TypeError):
                 kelvin = float(raw_k)  # type: ignore[arg-type]

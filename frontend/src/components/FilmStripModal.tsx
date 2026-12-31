@@ -19,9 +19,7 @@ import { playMechanicalSound } from "../utils/mechanicalAudio";
 import { DarkroomToast } from "./DarkroomToast";
 import { paramsEqual } from "./DarkroomControls";
 import { LoupeEnlargerInspectLayer } from "./LoupeEnlargerInspectLayer";
-import { SlideMount3DModal } from "./SlideMount3DModal";
 import { WestGermanLoupe4xOverlay } from "./WestGermanLoupe4xOverlay";
-import { requestGyroPermissionFromGesture } from "../utils/gyroscope";
 import { IconMore, IconTrash } from "./icons/EtchedIcons";
 import { IsoFilmStripSvg } from "./loupe/IsoFilmStripSvg";
 import { LoupeControlDeck } from "./loupe/LoupeControlDeck";
@@ -95,7 +93,6 @@ export function FilmStripModal({
   activeOffsetRef.current = activeOffset;
 
   const [inspectOpen, setInspectOpen] = useState(initialInspect24m);
-  const [slide3dOpen, setSlide3dOpen] = useState(false);
   const [immichLink, setImmichLink] = useState<ImmichLinkResponse | null>(null);
   const [showOverflow, setShowOverflow] = useState(false);
   const [showRemoveConfirm, setShowRemoveConfirm] = useState(false);
@@ -453,23 +450,26 @@ export function FilmStripModal({
     setComparingAB,
   ]);
 
-  // Pre-fetch active frame linear proxy for zero-latency WebGPU drags.
+  // Pre-fetch active frame linear proxy at interactive priority with AbortController on swipe.
   useEffect(() => {
     if (isDemoMode || !activeFrame?.linear_proxy_url || isUnexposed || rawPurged) {
       liveProxyRef.current = { frameId: activeFrame?.id ?? "", buf: null };
       return;
     }
-    let cancelled = false;
+    const controller = new AbortController();
     const frameId = activeFrame.id;
     const proxyUrl = activeFrame.linear_proxy_url;
     liveProxyRef.current = { frameId, buf: null };
-    void fetchFrameLinearProxy(frameId, proxyUrl).then((buf) => {
-      if (!cancelled && buf) {
+    void fetchFrameLinearProxy(frameId, proxyUrl, {
+      priority: "interactive",
+      signal: controller.signal,
+    }).then((buf) => {
+      if (!controller.signal.aborted && buf) {
         liveProxyRef.current = { frameId, buf };
       }
     });
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [activeFrame?.id, activeFrame?.linear_proxy_url, isDemoMode, isUnexposed, rawPurged]);
 
@@ -732,21 +732,6 @@ export function FilmStripModal({
               BEFORE
             </span>
           )}
-          {isActiveSlide && activeFrame && !isUnexposed && (
-            <button
-              type="button"
-              className="l2-slide-3d-btn mono"
-              data-testid="loupe-slide-3d-btn"
-              aria-label="Open 3D Slide Mount"
-              onClick={() => {
-                playMechanicalSound("detent");
-                void requestGyroPermissionFromGesture();
-                setSlide3dOpen(true);
-              }}
-            >
-              3D
-            </button>
-          )}
           {activeFrame && !isUnexposed && isOnline && (
             <div ref={overflowWrapRef} className="overflow-menu-wrap">
               <button
@@ -972,15 +957,6 @@ export function FilmStripModal({
           onSelectIndex={handleSelectInspectIndex}
           onSetFrameImmichEdition={onSetFrameImmichEdition}
           onClose={() => setInspectOpen(false)}
-        />
-      )}
-
-      {slide3dOpen && activeFrame && isActiveSlide && (
-        <SlideMount3DModal
-          frame={activeFrame}
-          isDemoMode={isDemoMode}
-          isOnline={isOnline}
-          onClose={() => setSlide3dOpen(false)}
         />
       )}
 
