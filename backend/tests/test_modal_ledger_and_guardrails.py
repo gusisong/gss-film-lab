@@ -137,7 +137,7 @@ def test_startup_resets_zombie_tasks(
         tc1.post("/api/v1/auth/login", json={"pin": "2468"})
         roll = tc1.post(
             "/api/v1/rolls",
-            json={"title": "Zombie Roll", "default_stock": "kodak_portra_160"},
+            json={"title": "Zombie Roll", "default_stock": "kodak_portra_400"},
         ).json()
         f = upload_dng_via_api(tc1, roll["id"], "ZOMBIE.DNG", build_synthetic_m10_dng())
 
@@ -216,8 +216,10 @@ def test_render_generation_optimistic_lock_discards_stale_output(
             self.release_first = asyncio.Event()
             self.calls = 0
 
-        async def render(self, *, job_id, dng_path, params, output_mode, dng_sha256=None) -> RenderResult:
-            _ = dng_sha256
+        async def render(
+            self, *, job_id, dng_path, params, output_mode, dng_sha256=None, hdr_config=None
+        ) -> RenderResult:
+            _ = dng_sha256, hdr_config
             self.calls += 1
             call_no = self.calls
             if call_no == 1:
@@ -247,7 +249,7 @@ def test_render_generation_optimistic_lock_discards_stale_output(
 
     roll = client.post(
         "/api/v1/rolls",
-        json={"title": "Race Guard Roll", "default_stock": "kodak_portra_160"},
+        json={"title": "Race Guard Roll", "default_stock": "kodak_portra_400"},
     ).json()
     f = upload_dng_via_api(client, roll["id"], "RACE.DNG", build_synthetic_m10_dng())
 
@@ -256,10 +258,10 @@ def test_render_generation_optimistic_lock_discards_stale_output(
     orig_provider = queue.provider
     queue.provider = delayed
     try:
-        # Enqueue gen 2 (portra 160), then immediately supersede with gen 3 (ektar 100)
+        # Enqueue gen 2 (portra 400), then immediately supersede with gen 3 (ektar 100)
         r1 = client.post(
             f"/api/v1/frames/{f['id']}/preview",
-            json={"stock": "kodak_portra_160"},
+            json={"stock": "kodak_portra_400"},
         )
         assert r1.status_code == 200
         assert r1.json()["render_generation"] == 2
@@ -382,7 +384,7 @@ def test_modal_staging_cache_reuses_sha256_and_recovers_on_404(
         r3 = await provider.render(
             job_id="job-c3",
             dng_path=dng_path,
-            params=DarkroomParams(stock="kodak_portra_160"),
+            params=DarkroomParams(stock="kodak_portra_400"),
             output_mode="contact",
             dng_sha256=sha,
         )
@@ -455,8 +457,10 @@ def test_render_queue_outer_watchdog_recovers_hung_provider(
         def __init__(self) -> None:
             self.calls = 0
 
-        async def render(self, *, job_id, dng_path, params, output_mode, dng_sha256=None) -> RenderResult:
-            _ = dng_sha256
+        async def render(
+            self, *, job_id, dng_path, params, output_mode, dng_sha256=None, hdr_config=None
+        ) -> RenderResult:
+            _ = dng_sha256, hdr_config
             self.calls += 1
             if self.calls == 1:
                 await asyncio.sleep(5.0)

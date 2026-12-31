@@ -19,7 +19,7 @@ from app.schemas import (
     is_frame_params_adjusted,
 )
 from app.services.donor_shells import RESPOOLED_STOCK_IDS, DonorShellSpec
-from app.services.linear_proxy import is_current_linear_proxy_relpath
+from app.services.linear_proxy import LINEAR_PROXY_EXT_V2, is_current_linear_proxy_relpath
 
 _EXIF_DATE_PREFIX_RE = re.compile(r"^(\d{4}):(\d{2}):(\d{2})(.*)$")
 _PRINT_URL_EXIF_REV = "o1"
@@ -108,8 +108,10 @@ def serialize_frame(frame: Frame) -> FrameRecord:
         else None
     )
     linear_proxy_url = (
-        f"/api/v1/frames/{frame.id}/linear-proxy?v={v}-flp2"
+        f"/api/v1/frames/{frame.id}/linear-proxy?v={v}-flp3"
         if is_current_linear_proxy_relpath(frame.linear_proxy_relpath)
+        else f"/api/v1/frames/{frame.id}/linear-proxy?v={v}-flp2"
+        if frame.linear_proxy_relpath and frame.linear_proxy_relpath.endswith(LINEAR_PROXY_EXT_V2)
         else f"/api/v1/frames/{frame.id}/linear-proxy?v={v}"
         if frame.linear_proxy_relpath
         else None
@@ -142,6 +144,8 @@ def serialize_frame(frame: Frame) -> FrameRecord:
         baseline_contact_url=baseline_contact_url,
         linear_proxy_url=linear_proxy_url,
         as_shot_kelvin=frame.as_shot_kelvin,
+        hdr_gainmap_enabled=bool(frame.hdr_gainmap_enabled),
+        ai_caption=frame.ai_caption,
         is_adjusted=is_adjusted,
         print_url=print_url,
         print_dirty=frame.print_dirty,
@@ -238,6 +242,7 @@ def serialize_roll_summary(roll: Roll) -> RollSummary:
         slug=roll.slug,
         title=roll.title,
         default_stock=roll.default_stock,  # type: ignore[arg-type]
+        output_medium=roll.output_medium,  # type: ignore[arg-type]
         stock_locked=roll.stock_locked,
         exposure_rating=roll.exposure_rating,  # type: ignore[arg-type]
         process_mode=roll.process_mode,  # type: ignore[arg-type]

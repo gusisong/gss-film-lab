@@ -1,16 +1,22 @@
 /**
- * Pure-browser `FLP1`/`FLP2` (Film Lab Linear Proxy v1/v2) codec (ADR-049 / ADR-054).
- * Matches `backend/app/services/linear_proxy.py`:
- *   - FLP1: 32-byte little-endian header `<4sHHBBHf16s` + packed uint16 LE linear sRGB pixels.
- *   - FLP2: 64-byte little-endian header `<4sHHBBHf9f12s` embedding exact 3x3 `as_shot_to_daylight`.
+ * Pure-browser `FLP1`/`FLP2`/`FLP3` (Film Lab Linear Proxy v1/v2/v3) codec (ADR-049 / ADR-054 / ADR-058).
+ *   - FLP1: 32-byte LE header `<4sHHBBHf16s` + packed uint16 LE linear sRGB pixels.
+ *   - FLP2: 64-byte LE header `<4sHHBBHf9f12s` + packed uint16 LE linear sRGB + 3x3 `as_shot_to_daylight`.
+ *   - FLP3: 64-byte LE header `<4sHHBBHf9f12s` + packed uint16 LE linear Rec.2020 pixels.
  */
 
-import type { Matrix3 } from "./whiteBalance";
+export type Matrix3 = [
+  [number, number, number],
+  [number, number, number],
+  [number, number, number],
+];
 
 export const FLP1_HEADER_SIZE = 32;
 export const FLP2_HEADER_SIZE = 64;
+export const FLP3_HEADER_SIZE = 64;
 export const FLP1_FLAG_MONOCHROME = 0x0001;
 export const FLP2_FLAG_HAS_DAYLIGHT_MATRIX = 0x0002;
+export const FLP3_FLAG_REC2020 = 0x0004;
 
 export interface DecodedFlp1 {
   width: number;
@@ -18,7 +24,7 @@ export interface DecodedFlp1 {
   channels: number;
   isMonochrome: boolean;
   asShotKelvin: number;
-  formatVersion: 1 | 2;
+  formatVersion: 1 | 2 | 3;
   asShotToDaylight: Matrix3 | null;
   pixelsF32: Float32Array;
 }
@@ -47,7 +53,7 @@ export async function decodeFlp1(buffer: ArrayBuffer): Promise<DecodedFlp1> {
 
   const magic = String.fromCharCode(raw[0], raw[1], raw[2], raw[3]);
   let headerSize = FLP1_HEADER_SIZE;
-  let formatVersion: 1 | 2 = 1;
+  let formatVersion: 1 | 2 | 3 = 1;
   if (magic === "FLP1") {
     headerSize = FLP1_HEADER_SIZE;
     formatVersion = 1;
@@ -57,6 +63,12 @@ export async function decodeFlp1(buffer: ArrayBuffer): Promise<DecodedFlp1> {
     }
     headerSize = FLP2_HEADER_SIZE;
     formatVersion = 2;
+  } else if (magic === "FLP3") {
+    if (raw.byteLength < FLP3_HEADER_SIZE) {
+      throw new Error("FLP3 payload shorter than 64-byte header.");
+    }
+    headerSize = FLP3_HEADER_SIZE;
+    formatVersion = 3;
   } else {
     throw new Error(`Invalid FLP magic header: ${magic}`);
   }
@@ -70,13 +82,13 @@ export async function decodeFlp1(buffer: ArrayBuffer): Promise<DecodedFlp1> {
   const asShotKelvin = view.getFloat32(12, true);
 
   let asShotToDaylight: Matrix3 | null = null;
-  if (formatVersion === 2 && (flags & FLP2_FLAG_HAS_DAYLIGHT_MATRIX) !== 0) {
+  if ((formatVersion === 2 || formatVersion === 3) && (flags & FLP2_FLAG_HAS_DAYLIGHT_MATRIX) !== 0) {
     const vals: number[] = [];
     for (let i = 0; i < 9; i += 1) {
       vals.push(view.getFloat32(16 + i * 4, true));
     }
     if (!vals.every((v) => Number.isFinite(v))) {
-      throw new Error("FLP2 daylight matrix contains non-finite values.");
+      throw new Error("FLP daylight matrix contains non-finite values.");
     }
     asShotToDaylight = [
       [vals[0], vals[1], vals[2]],
@@ -117,6 +129,55 @@ export async function decodeFlp1(buffer: ArrayBuffer): Promise<DecodedFlp1> {
     asShotToDaylight,
     pixelsF32,
   };
+}
+
+/**
+ * Convert any decoded FLP1/FLP2 (linear sRGB) or FLP3 (linear Rec.2020) buffer into
+ * packed linear Rec.2020 RGBA32F suitable for `vogel_set_input_rgba32f`.
+ */
+export function flpToRec2020Rgba32f(decoded: DecodedFlp1): Float32Array {
+  const { width, height, channels, formatVersion, pixelsF32 } = decoded;
+  const count = width * height;
+  const out = new Float32Array(count * 4);
+  const isRec2020 = formatVersion === 3;
+
+  if (channels === 1) {
+    for (let i = 0; i < count; i += 1) {
+      const y = pixelsF32[i];
+      const o = i * 4;
+      out[o] = y;
+      out[o + 1] = y;
+      out[o + 2] = y;
+      out[o + 3] = 1.0;
+    }
+    return out;
+  }
+
+  if (isRec2020) {
+    for (let i = 0; i < count; i += 1) {
+      const s = i * 3;
+      const o = i * 4;
+      out[o] = pixelsF32[s];
+      out[o + 1] = pixelsF32[s + 1];
+      out[o + 2] = pixelsF32[s + 2];
+      out[o + 3] = 1.0;
+    }
+    return out;
+  }
+
+  // Exact D65 linear sRGB -> linear Rec.2020 transform
+  for (let i = 0; i < count; i += 1) {
+    const s = i * 3;
+    const o = i * 4;
+    const r = pixelsF32[s];
+    const g = pixelsF32[s + 1];
+    const b = pixelsF32[s + 2];
+    out[o] = Math.max(0.0, 0.627404 * r + 0.329282 * g + 0.0433136 * b);
+    out[o + 1] = Math.max(0.0, 0.069097 * r + 0.91954 * g + 0.0113612 * b);
+    out[o + 2] = Math.max(0.0, 0.0163916 * r + 0.0880132 * g + 0.895595 * b);
+    out[o + 3] = 1.0;
+  }
+  return out;
 }
 
 export function encodeFlp1Raw(

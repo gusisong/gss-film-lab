@@ -15,17 +15,20 @@ from alembic import command
 from app.auth import hash_pin
 from app.config import Settings
 from app.main import create_app
-from app.models import Frame, Roll
+from app.models import Frame, RawLibraryAsset, Roll
 from app.services.linear_proxy import (
     FLP2_FLAG_HAS_DAYLIGHT_MATRIX,
+    FLP3_FLAG_REC2020,
     PRIORITY_BACKFILL,
     PRIORITY_IMPORT,
+    PRIORITY_INBOX_PREWARM,
     PRIORITY_INTERACTIVE,
     LinearProxyQueue,
     _downscale_rgb_u16,
     compute_as_shot_to_daylight_matrix,
     decode_flp1_gz,
     encode_flp1_gz,
+    encode_flp3_gz,
 )
 
 
@@ -221,7 +224,7 @@ def test_flp2_codec_round_trip_and_flp2_url(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         encode_flp1_gz(3, 2, pixels, as_shot_to_daylight=(1.0, 0.0, 0.0))
 
-    # Serializer emits ?v=1-flp2 for .flp2.gz proxies
+    # Serializer emits ?v=1-flp2 for legacy .flp2.gz proxies
     with _authed_client(tmp_path) as (client, app, settings):
         roll_id, frame_id, _ = _seed_roll_with_frame(app, settings, with_proxy=False)
         proxy_file = settings.rolls_dir / "2026-12-27_proxy-roll" / "proxy" / "DSC_0001.flp2.gz"
@@ -237,6 +240,128 @@ def test_flp2_codec_round_trip_and_flp2_url(tmp_path: Path) -> None:
             manifest.json()["frames"][0]["linear_proxy_url"]
             == f"/api/v1/frames/{frame_id}/linear-proxy?v=1-flp2"
         )
+
+
+def test_flp3_rec2020_codec_round_trip_and_flp3_url(tmp_path: Path) -> None:
+    mat = (1.05, -0.02, 0.0, -0.01, 1.0, 0.01, 0.0, -0.03, 0.96)
+    pixels = struct.pack("<18H", *range(200, 2000, 100))
+    encoded = encode_flp3_gz(
+        3,
+        2,
+        pixels,
+        as_shot_kelvin=5100.0,
+        is_monochrome=False,
+        as_shot_to_daylight=mat,
+    )
+    decoded = decode_flp1_gz(encoded)
+    assert decoded.format_version == 3
+    assert decoded.is_rec2020 is True
+    assert decoded.flags & FLP3_FLAG_REC2020
+    assert decoded.has_daylight_matrix is True
+    assert decoded.as_shot_kelvin == pytest.approx(5100.0)
+    assert decoded.pixels_u16_le == pixels
+    for got, exp in zip(decoded.as_shot_to_daylight or (), mat, strict=True):
+        assert got == pytest.approx(exp, abs=1e-6)
+
+    # Serializer emits ?v=1-flp3 for .flp3.gz proxies
+    with _authed_client(tmp_path) as (client, app, settings):
+        roll_id, frame_id, _ = _seed_roll_with_frame(app, settings, with_proxy=False)
+        proxy_file = settings.rolls_dir / "2026-12-27_proxy-roll" / "proxy" / "DSC_0001.flp3.gz"
+        proxy_file.write_bytes(encoded)
+        with app.state.session_factory() as db:
+            frame = db.get(Frame, frame_id)
+            assert frame is not None
+            frame.linear_proxy_relpath = str(proxy_file.relative_to(settings.data_root))
+            db.commit()
+        manifest = client.get(f"/api/v1/rolls/{roll_id}/offline-manifest")
+        assert manifest.status_code == 200
+        assert (
+            manifest.json()["frames"][0]["linear_proxy_url"]
+            == f"/api/v1/frames/{frame_id}/linear-proxy?v=1-flp3"
+        )
+        assert manifest.json()["has_linear_proxies"] is True
+
+
+def test_inbox_sweep_prewarms_and_vault_import_hardlinks_flp3_without_requeue(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+    import os
+
+    from app.services.raw_library import sweep_inbox
+    from tests.conftest import build_synthetic_m10_dng
+
+    with _authed_client(tmp_path) as (client, app, settings):
+        inbox_dir = settings.raw_library_dir / "_Inbox"
+        inbox_dir.mkdir(parents=True, exist_ok=True)
+        dng_bytes = build_synthetic_m10_dng(captured_at="2026:12:30 14:20:00")
+        inbox_file = inbox_dir / "L1009001.DNG"
+        inbox_file.write_bytes(dng_bytes)
+
+        with app.state.session_factory() as db:
+            summary = sweep_inbox(db, settings, settle_seconds=0)
+            assert summary.archived == 1
+            assert len(summary.archived_relpaths) == 1
+            archived_rel = summary.archived_relpaths[0]
+            assert archived_rel.startswith("Image/2026/2026-12-30/")
+
+        # Verify inbox prewarm priority is strictly lower than frame backfill/import/interactive
+        assert PRIORITY_INBOX_PREWARM > PRIORITY_BACKFILL > PRIORITY_IMPORT > PRIORITY_INTERACTIVE
+
+        # Exercise LinearProxyQueue._process_library_asset via fake worker to persist vault_proxies/*.flp3.gz
+        pixels = struct.pack("<12H", 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1100, 1200)
+        flp3_bytes = encode_flp3_gz(2, 2, pixels, as_shot_kelvin=5300.0)
+
+        async def _fake_run_in_worker(_src: Path, out_path: Path, _max_edge: int = 1200):
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_bytes(flp3_bytes)
+            return {"ok": True, "as_shot_kelvin": 5300.0}
+
+        queue = app.state.linear_proxy_queue
+        monkeypatch.setattr(queue, "_run_in_worker", _fake_run_in_worker)
+        asyncio.run(queue._process_library_asset(archived_rel))
+
+        with app.state.session_factory() as db:
+            asset = db.get(RawLibraryAsset, archived_rel)
+            assert asset is not None
+            assert asset.linear_proxy_relpath is not None
+            assert asset.linear_proxy_relpath.startswith("vault_proxies/")
+            assert asset.linear_proxy_relpath.endswith(".flp3.gz")
+            prewarmed_file = settings.data_root / asset.linear_proxy_relpath
+            assert prewarmed_file.is_file()
+            prewarmed_ino = os.stat(prewarmed_file).st_ino
+
+        # Spy on queue.enqueue to confirm vault import does NOT requeue when FLP3 is already hardlinked
+        requeued: list[str] = []
+        monkeypatch.setattr(
+            queue,
+            "enqueue",
+            lambda frame_id, *, priority=PRIORITY_IMPORT: requeued.append(frame_id) or True,
+        )
+
+        roll_resp = client.post("/api/v1/rolls", json={"title": "Prewarm Import Roll"})
+        assert roll_resp.status_code in (200, 201)
+        roll_id = roll_resp.json()["id"]
+
+        imp_resp = client.post(
+            "/api/v1/vault/import",
+            json={"roll_id": roll_id, "root_id": "raw_library", "paths": [archived_rel]},
+        )
+        assert imp_resp.status_code == 200
+        assert imp_resp.json()["imported"] == 1
+        assert requeued == []
+
+        detail = client.get(f"/api/v1/rolls/{roll_id}").json()
+        frame_data = detail["frames"][0]
+        assert "-flp3" in (frame_data["linear_proxy_url"] or "")
+
+        with app.state.session_factory() as db:
+            fr = db.get(Frame, frame_data["id"])
+            assert fr is not None and fr.linear_proxy_relpath is not None
+            roll_proxy_file = settings.data_root / fr.linear_proxy_relpath
+            assert roll_proxy_file.is_file()
+            assert os.stat(roll_proxy_file).st_ino == prewarmed_ino
+            assert decode_flp1_gz(roll_proxy_file.read_bytes()).is_rec2020 is True
 
 
 def test_as_shot_to_daylight_matrix_matches_negs_truth() -> None:

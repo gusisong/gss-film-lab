@@ -400,8 +400,21 @@ def build_ai_note_payload(
 ) -> PushPayload:
     if error or recommendation is None:
         return PushPayload(
-            title="Printer's Note Failed",
-            body=f"{roll_title}\nAI review failed · Tap to retry",
+            title="老友来信未寄达",
+            body=f"{roll_title}\nAI 回信失败 · 点击重试",
+            tag=f"note-{roll_id}",
+            url=f"/?roll={roll_id}&drawer=note",
+        )
+    if recommendation.letter is not None:
+        lines = [roll_title]
+        snippet = recommendation.letter.paragraphs[0] if recommendation.letter.paragraphs else ""
+        if snippet:
+            lines.append(snippet[:48] + ("…" if len(snippet) > 48 else ""))
+        elif recommendation.suggested_title:
+            lines.append(f"建议卷名：《{recommendation.suggested_title}》")
+        return PushPayload(
+            title="老友来信已到",
+            body="\n".join(lines),
             tag=f"note-{roll_id}",
             url=f"/?roll={roll_id}&drawer=note",
         )
@@ -418,7 +431,7 @@ def build_ai_note_payload(
         if alts:
             lines.append(f"Alt: {' · '.join(_format_stock_short(a.stock_id) for a in alts)}")
     else:
-        lines.append("3 film recipes ready")
+        lines.append("暗房手记已就绪")
     return PushPayload(
         title="Printer's Note Ready",
         body="\n".join(lines),

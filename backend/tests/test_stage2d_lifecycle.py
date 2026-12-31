@@ -112,7 +112,7 @@ def test_reroll_sanitizes_filters_purges_prints_and_respects_raw_purged(
 
     client.post(
         f"/api/v1/rolls/{roll['id']}/develop",
-        json={"stock": "kodak_portra_160", "exposure_rating": "box", "process_mode": "normal"},
+        json={"stock": "kodak_portra_400", "exposure_rating": "box", "process_mode": "normal"},
     )
     client.app.state.render_queue.wait_idle_sync()  # type: ignore[attr-defined]
 
@@ -120,7 +120,7 @@ def test_reroll_sanitizes_filters_purges_prints_and_respects_raw_purged(
     client.post(
         f"/api/v1/frames/{f1['id']}/preview",
         json={
-            "stock": "kodak_portra_160",
+            "stock": "kodak_portra_400",
             "exposure_rating": "box",
             "process_mode": "normal",
             "lens_filter": {"diffusion": "bpm_1_8", "color_temp": "80a"},
@@ -259,7 +259,7 @@ def test_remove_frame_preserves_numbers_allocates_max_plus_one_and_keeps_empty_r
     )
     assert [f1["frame_number"], f2["frame_number"], f3["frame_number"]] == ["01A", "02A", "03A"]
 
-    client.post(f"/api/v1/rolls/{roll['id']}/develop", json={"stock": "kodak_portra_160"})
+    client.post(f"/api/v1/rolls/{roll['id']}/develop", json={"stock": "kodak_portra_400"})
     client.app.state.render_queue.wait_idle_sync()  # type: ignore[attr-defined]
     client.post(f"/api/v1/rolls/{roll['id']}/print")
     client.app.state.render_queue.wait_idle_sync()  # type: ignore[attr-defined]
@@ -366,7 +366,7 @@ def test_archive_stats_strict_scope_and_cull_inclusion(client: TestClient) -> No
         build_synthetic_m10_dng(captured_at="2026:01:15 10:05:00"),
     )
     client.patch(f"/api/v1/frames/{fa1['id']}/selection", json={"selected_for_print": False})
-    client.post(f"/api/v1/rolls/{valid_a['id']}/develop", json={"stock": "kodak_portra_160"})
+    client.post(f"/api/v1/rolls/{valid_a['id']}/develop", json={"stock": "kodak_portra_400"})
     client.app.state.render_queue.wait_idle_sync()  # type: ignore[attr-defined]
 
     # 4. Valid developed roll B (Velvia 50, 1 frame)
@@ -385,7 +385,7 @@ def test_archive_stats_strict_scope_and_cull_inclusion(client: TestClient) -> No
     assert stats["total_frame_count"] == 3  # includes culled frame, ignores 24MP print count
     assert stats["earliest_captured_at"].startswith("2026-01-15T10:00:00")
     assert stats["latest_captured_at"].startswith("2026-12-20T16:30:00")
-    assert [s["stock_id"] for s in stats["stocks"]] == ["kodak_portra_160", "fuji_velvia_50"]
+    assert [s["stock_id"] for s in stats["stocks"]] == ["kodak_portra_400", "fuji_velvia_50"]
     assert stats["stocks"][0]["roll_count"] == 1
     assert stats["stocks"][0]["frame_count"] == 2
     assert stats["stocks"][1]["frame_count"] == 1
@@ -404,7 +404,7 @@ def test_immich_hardlinks_default_border_none_and_reroll_cleanup(
         "L1011001.DNG",
         build_synthetic_m10_dng(captured_at="2026:12:04 14:00:00"),
     )
-    client.post(f"/api/v1/rolls/{roll['id']}/develop", json={"stock": "kodak_portra_160"})
+    client.post(f"/api/v1/rolls/{roll['id']}/develop", json={"stock": "kodak_portra_400"})
     client.app.state.render_queue.wait_idle_sync()  # type: ignore[attr-defined]
     client.post(f"/api/v1/frames/{f1['id']}/print")
     client.app.state.render_queue.wait_idle_sync()  # type: ignore[attr-defined]
@@ -416,11 +416,11 @@ def test_immich_hardlinks_default_border_none_and_reroll_cleanup(
 
     # Hardlink shares inode with borderless 24MP master (no contact sheet cover)
     detail = client.get(f"/api/v1/rolls/{roll['id']}").json()
-    master_path = test_settings.rolls_dir / detail["slug"] / "prints" / "L1011001_kodak_portra_160.jpg"
+    master_path = test_settings.rolls_dir / detail["slug"] / "prints" / "L1011001_kodak_portra_400.jpg"
     immich_dir = test_settings.immich_prints_dir / detail["slug"]
     print_links = list(immich_dir.iterdir())
     assert len(print_links) == 1
-    assert print_links[0].name == "01A_L1011001_kodak_portra_160.jpg"
+    assert print_links[0].name == "01A_L1011001_kodak_portra_400.jpg"
     assert os.stat(print_links[0]).st_ino == os.stat(master_path).st_ino
 
     # RE-ROLL + re-print replaces old hardlink cleanly (no duplicate file)
@@ -486,7 +486,9 @@ def test_alembic_upgrade_from_0002_backfills_stock_locked(tmp_path: Path) -> Non
             dev_roll = db.get(Roll, "r_dev")
             lat_roll = db.get(Roll, "r_lat")
             assert dev_roll is not None and dev_roll.stock_locked is True
+            assert dev_roll.default_stock == "kodak_portra_400"
             assert lat_roll is not None and lat_roll.stock_locked is False
+            assert lat_roll.default_stock == "kodak_portra_400"
         engine2.dispose()
     finally:
         if prev is None:
@@ -520,7 +522,7 @@ def test_immich_hardlinks_respect_35mm_config(
             "L1012001.DNG",
             build_synthetic_m10_dng(captured_at="2026:12:04 15:00:00"),
         )
-        tc.post(f"/api/v1/rolls/{roll['id']}/develop", json={"stock": "kodak_portra_160"})
+        tc.post(f"/api/v1/rolls/{roll['id']}/develop", json={"stock": "kodak_portra_400"})
         tc.app.state.render_queue.wait_idle_sync()  # type: ignore[attr-defined]
         tc.post(f"/api/v1/frames/{f1['id']}/print")
         tc.app.state.render_queue.wait_idle_sync()  # type: ignore[attr-defined]

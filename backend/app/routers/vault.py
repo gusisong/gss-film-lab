@@ -44,7 +44,7 @@ from app.services.dng_validator import (
     render_raw_preview_jpeg_fast,
 )
 from app.services.ingest import ingest_dng_file_to_roll, roll_family_ids, safe_filename
-from app.services.linear_proxy import PRIORITY_IMPORT
+from app.services.linear_proxy import PRIORITY_IMPORT, is_current_linear_proxy_relpath
 from app.services.raw_library import (
     count_inbox_pending,
     extract_capture_date,
@@ -367,6 +367,10 @@ async def get_vault_timeline(
             summary = await asyncio.to_thread(sync_raw_library_index, db, settings)
         archived_on_sync = summary.sweep.archived
         duplicates_dropped_on_sync = summary.sweep.duplicates_dropped
+        if summary.sweep.archived_relpaths:
+            proxy_queue = getattr(request.app.state, "linear_proxy_queue", None)
+            if proxy_queue is not None:
+                proxy_queue.enqueue_library_assets(summary.sweep.archived_relpaths)
 
     inbox_pending = await asyncio.to_thread(count_inbox_pending, settings)
     matcher = _FrameMatchIndex(db, roll_id)
@@ -730,6 +734,15 @@ async def import_from_vault(
             else None
         )
 
+        prewarmed_proxy: Path | None = None
+        if (
+            cached_row is not None
+            and is_current_linear_proxy_relpath(cached_row.linear_proxy_relpath)
+        ):
+            cand_proxy = settings.data_root / str(cached_row.linear_proxy_relpath)
+            if cand_proxy.is_file():
+                prewarmed_proxy = cand_proxy
+
         try:
             res = await asyncio.to_thread(
                 ingest_dng_file_to_roll,
@@ -740,6 +753,7 @@ async def import_from_vault(
                 src_path.name,
                 mode="link_or_copy",
                 precomputed_sha256=pre_sha,
+                prewarmed_proxy_path=prewarmed_proxy,
             )
         except InvalidDngValidationError as exc:
             rejected += 1
@@ -789,7 +803,9 @@ async def import_from_vault(
             if res.hardlinked:
                 hardlinked_count += 1
             proxy_queue = getattr(request.app.state, "linear_proxy_queue", None)
-            if proxy_queue is not None:
+            if proxy_queue is not None and not is_current_linear_proxy_relpath(
+                res.frame.linear_proxy_relpath
+            ):
                 proxy_queue.enqueue(res.frame.id, priority=PRIORITY_IMPORT)
             items.append(
                 VaultImportItemResult(

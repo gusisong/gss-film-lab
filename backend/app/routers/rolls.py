@@ -46,7 +46,6 @@ from app.serializers import (
 from app.services.ai_advisor import (
     AiAdvisorError,
     build_roll_color_contact_sheets,
-    collect_roll_scene_telemetry,
     recommend_roll_stocks,
 )
 from app.services.border import unlink_cached_borders
@@ -122,10 +121,12 @@ def create_roll(
     existing_slugs = set(db.scalars(select(Roll.slug)).all())
     slug = sanitize_roll_slug(payload.title, existing_slugs)
     create_roll_dirs(settings, slug)
+    default_stock = payload.default_stock or "kodak_portra_400"
     roll = Roll(
         slug=slug,
         title=payload.title.strip(),
-        default_stock=payload.default_stock or "kodak_portra_160",
+        default_stock=default_stock,
+        output_medium=payload.output_medium,
         stock_locked=False,
         auto_exposure=True if payload.auto_exposure is None else bool(payload.auto_exposure),
     )
@@ -259,12 +260,16 @@ def develop_roll(
     queue.ensure_dispatch_allowed(db)
 
     chosen_stock = payload.stock or roll.default_stock
+    req_medium = (
+        payload.output_medium if payload.output_medium is not None else roll.output_medium
+    )
     req_rating = (
         payload.exposure_rating if payload.exposure_rating is not None else roll.exposure_rating
     )
     req_process = payload.process_mode if payload.process_mode is not None else roll.process_mode
     norm_roll = DarkroomParams(
         stock=chosen_stock,  # type: ignore[arg-type]
+        output_medium=req_medium,  # type: ignore[arg-type]
         exposure_rating=req_rating,  # type: ignore[arg-type]
         process_mode=req_process,  # type: ignore[arg-type]
     ).normalized()
@@ -275,6 +280,7 @@ def develop_roll(
         else bool(payload.auto_exposure)
     )
     roll.default_stock = norm_roll.stock
+    roll.output_medium = norm_roll.output_medium
     roll.stock_locked = True
     roll.exposure_rating = norm_roll.exposure_rating
     roll.process_mode = norm_roll.process_mode
@@ -306,6 +312,7 @@ def develop_roll(
         updated = current.model_copy(
             update={
                 "stock": norm_roll.stock,
+                "output_medium": norm_roll.output_medium,
                 "exposure_rating": norm_roll.exposure_rating,
                 "process_mode": norm_roll.process_mode,
                 "auto_exposure": req_auto_exposure,
@@ -341,12 +348,16 @@ def apply_stock_to_roll(
     queue = _get_queue(request)
     queue.ensure_dispatch_allowed(db)
 
+    req_medium = (
+        payload.output_medium if payload.output_medium is not None else roll.output_medium
+    )
     req_rating = (
         payload.exposure_rating if payload.exposure_rating is not None else roll.exposure_rating
     )
     req_process = payload.process_mode if payload.process_mode is not None else roll.process_mode
     norm_roll = DarkroomParams(
         stock=payload.stock,
+        output_medium=req_medium,  # type: ignore[arg-type]
         exposure_rating=req_rating,  # type: ignore[arg-type]
         process_mode=req_process,  # type: ignore[arg-type]
     ).normalized()
@@ -357,6 +368,7 @@ def apply_stock_to_roll(
         else bool(payload.auto_exposure)
     )
     roll.default_stock = norm_roll.stock
+    roll.output_medium = norm_roll.output_medium
     roll.stock_locked = True
     roll.exposure_rating = norm_roll.exposure_rating
     roll.process_mode = norm_roll.process_mode
@@ -414,9 +426,10 @@ def apply_stock_to_roll(
         # Clean reset: wipe per-frame EV/BPM/WB retouch so the new stock anchors a pure A/B baseline.
         updated = DarkroomParams(
             stock=norm_roll.stock,
+            output_medium=norm_roll.output_medium,
             exposure_rating=norm_roll.exposure_rating,
             process_mode=norm_roll.process_mode,
-            lens_filter=LensFilterParams(diffusion="none", color_temp="none"),
+            lens_filter=LensFilterParams(diffusion="none", color_temp="none", bw_contrast="none"),
             exposure_ev=0.0,
             auto_exposure=req_auto_exposure,
         ).normalized()
@@ -569,16 +582,23 @@ def print_roll(
 )
 async def ai_recommend_roll_stocks(
     roll_id: str,
+    request: Request,
     payload: AiRecommendRollRequest = Body(default_factory=AiRecommendRollRequest),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> AiRollRecommendation:
-    """Analyze all roll frames (1-4 color contact sheets) + EXIF and cache 3 film recommendations."""
+    """Compose a Friend's Darkroom Letter from post-development 3x3 contact sheets."""
     roll = _load_roll_or_404(db, roll_id)
     if not roll.frames:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Upload at least one DNG frame before requesting a Printer's Note.",
+            detail="Upload at least one DNG frame before asking for a letter.",
+        )
+    has_contact = any(bool(f.contact_relpath or f.contact_thumb_relpath) for f in roll.frames)
+    if not roll.stock_locked and not has_contact:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Develop this roll first before asking for a letter.",
         )
 
     if not payload.force_refresh:
@@ -595,9 +615,6 @@ async def ai_recommend_roll_stocks(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Unable to assemble contact sheets for this roll.",
         )
-    scene_telemetry = await asyncio.to_thread(
-        collect_roll_scene_telemetry, ordered_frames, settings.data_root
-    )
 
     try:
         recommendation, _meta = await recommend_roll_stocks(
@@ -605,8 +622,11 @@ async def ai_recommend_roll_stocks(
             roll.title,
             ordered_frames,
             sheets,
-            scene_telemetry=scene_telemetry,
-            auto_exposure=bool(roll.auto_exposure),
+            stock_id=roll.default_stock,
+            output_medium=roll.output_medium,
+            exposure_rating=roll.exposure_rating,
+            process_mode=roll.process_mode,
+            patience_budget_seconds=30.0,
         )
     except AiAdvisorError as exc:
         raise HTTPException(
@@ -615,7 +635,21 @@ async def ai_recommend_roll_stocks(
         ) from exc
 
     roll.ai_recommendation_json = recommendation.model_dump_json()
+    if recommendation.frame_captions:
+        caption_map = {
+            c.frame_number.strip().upper(): c.caption_zh.strip()
+            for c in recommendation.frame_captions
+            if c.frame_number and c.caption_zh
+        }
+        for frame in roll.frames:
+            key = (frame.frame_number or f"{frame.frame_index:02d}A").strip().upper()
+            if key in caption_map:
+                frame.ai_caption = caption_map[key]
     db.commit()
+    if recommendation.frame_captions:
+        immich_sync = get_immich_sync(request, settings)
+        if immich_sync is not None:
+            immich_sync.schedule_roll_captions_sync(roll.id)
     return recommendation
 
 

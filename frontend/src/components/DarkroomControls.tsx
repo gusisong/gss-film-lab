@@ -29,6 +29,8 @@ export function paramsEqual(a: DarkroomParams, b: DarkroomParams): boolean {
     na.process_mode === nb.process_mode &&
     na.lens_filter.diffusion === nb.lens_filter.diffusion &&
     na.lens_filter.color_temp === nb.lens_filter.color_temp &&
+    (na.lens_filter.bw_contrast ?? "none") === (nb.lens_filter.bw_contrast ?? "none") &&
+    (na.output_medium ?? null) === (nb.output_medium ?? null) &&
     Math.abs(na.exposure_ev - nb.exposure_ev) < 1e-4
   );
 }

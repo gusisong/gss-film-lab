@@ -1,8 +1,8 @@
-"""Modal Serverless stateless spectral rendering endpoints for GSS Personal Film Lab.
+"""Modal Serverless stateless spectral rendering endpoints for GSS Personal Film Lab (Path C: Vogel + llvmpipe).
 
-Hard operational guardrails enforced here (agent.md §3, ADR-002, ADR-007, ADR-008):
-- Two-stage zero-GPU-idle transfer: DNG staged via modal.Volume, then lightweight
-  JSON trigger wakes/runs compute and unlinks + commits staged file in finally.
+Hard operational guardrails enforced here (agent.md §3, ADR-002, ADR-007, ADR-008, ADR-057):
+- Two-stage zero-idle transfer: DNG staged via modal.Volume v2, lightweight JSON trigger
+  wakes/runs compute and unlinks + commits staged file in finally.
 - requires_proxy_auth=True on EVERY FastAPI endpoint (edge-level 401 blocking)
 - scaledown_window=20s (locked 15-30s)
 - max_containers=4 (locked 3-5)
@@ -20,7 +20,14 @@ import modal
 from fastapi import HTTPException
 from fastapi.responses import JSONResponse, Response
 
-from modal_worker import NEGS_COMMIT, NEGS_REPO, WORKER_VERSION
+from modal_worker import (
+    FLATBUFFERS_VERSION,
+    FOTUFILM_COMMIT,
+    FOTUFILM_REPO,
+    LIBULTRAHDR_TAG,
+    SLANG_VERSION,
+    WORKER_VERSION,
+)
 from modal_worker.pipeline import (
     MAX_UPLOAD_BYTES,
     InvalidDngError,
@@ -37,6 +44,8 @@ TIMEOUT_SECONDS = 120
 STAGING_MOUNT_PATH = Path("/staging")
 
 _LOCAL_DIR = Path(__file__).resolve().parent
+_SLANG_URL = f"https://github.com/shader-slang/slang/releases/download/v{SLANG_VERSION}/slang-{SLANG_VERSION}-linux-x86_64-glibc-2.27.tar.gz"
+_FLATC_URL = f"https://github.com/google/flatbuffers/releases/download/v{FLATBUFFERS_VERSION}/Linux.flatc.binary.g++-13.zip"
 _CONTAINER_BOOT_MONOTONIC = time.monotonic()
 _CONTAINERS_HANDLED = 0
 
@@ -48,52 +57,111 @@ probe_image = (
     .pip_install("fastapi[standard]>=0.115,<1", "pydantic>=2.7,<3")
     .add_local_file(
         str(_LOCAL_DIR.parent / "shared" / "stock_catalog.json"),
-        remote_path="/opt/spektrafilm/shared/stock_catalog.json",
+        remote_path="/opt/vogel/shared/stock_catalog.json",
+        copy=True,
+    )
+    .add_local_file(
+        str(_LOCAL_DIR.parent / "shared" / "output_media_catalog.json"),
+        remote_path="/opt/vogel/shared/output_media_catalog.json",
+        copy=True,
+    )
+    .add_local_file(
+        str(_LOCAL_DIR.parent / "shared" / "optical_filters_catalog.json"),
+        remote_path="/opt/vogel/shared/optical_filters_catalog.json",
         copy=True,
     )
     .add_local_python_source("modal_worker")
 )
 
 render_image = (
-    modal.Image.from_registry(
-        "nvidia/cuda:12.4.1-base-ubuntu22.04", add_python="3.12"
-    )
+    modal.Image.debian_slim(python_version="3.12")
     .apt_install(
         "build-essential",
-        "gfortran",
+        "clang",
         "cmake",
-        "pkg-config",
+        "ninja-build",
         "git",
         "curl",
+        "unzip",
         "ca-certificates",
-        "libopenblas-dev",
-        "cuda-nvrtc-12-4",
+        "pkg-config",
+        "libvulkan1",
+        "libvulkan-dev",
+        "mesa-vulkan-drivers",
+        "vulkan-tools",
+        "libjpeg62-turbo-dev",
+        "libimage-exiftool-perl",
     )
     .run_commands(
-        "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --profile minimal",
-        f"git clone {NEGS_REPO} /tmp/negs && cd /tmp/negs && git checkout {NEGS_COMMIT}",
-        'export PATH="/root/.cargo/bin:$PATH" && cd /tmp/negs && '
-        "cargo build --release -p spektrafilm-cli --bin spektrafilm --features spektrafilm-gpu/cuda-backend && "
-        "cargo build --release -p spektrafilm-cli --bin spektrafilm-f64 --features precision-f64 && "
-        "cp target/release/spektrafilm /usr/local/bin/spektrafilm && "
-        "cp target/release/spektrafilm-f64 /usr/local/bin/spektrafilm-f64 && "
-        "mkdir -p /opt/spektrafilm && cp -r data /opt/spektrafilm/data && "
-        "rm -rf /tmp/negs /root/.cargo /root/.rustup",
+        f"curl -fsSL '{_SLANG_URL}' -o /tmp/slang.tar.gz && "
+        "mkdir -p /opt/slang && tar -xzf /tmp/slang.tar.gz -C /opt/slang && rm /tmp/slang.tar.gz && "
+        "ln -sf /opt/slang/bin/slangc /usr/local/bin/slangc",
+        f"curl -fsSL '{_FLATC_URL}' -o /tmp/flatc.zip && unzip -q /tmp/flatc.zip -d /usr/local/bin && "
+        "chmod +x /usr/local/bin/flatc && rm /tmp/flatc.zip && "
+        f"curl -fsSL 'https://github.com/google/flatbuffers/archive/refs/tags/v{FLATBUFFERS_VERSION}.tar.gz' "
+        f"| tar -xz -C /tmp && cp -r /tmp/flatbuffers-{FLATBUFFERS_VERSION}/include/flatbuffers /usr/local/include/ && "
+        f"rm -rf /tmp/flatbuffers-{FLATBUFFERS_VERSION}",
+        f"git clone --depth 1 --branch {LIBULTRAHDR_TAG} https://github.com/google/libultrahdr.git /tmp/uhdr && "
+        "cmake -S /tmp/uhdr -B /tmp/uhdr/build -G Ninja -DCMAKE_BUILD_TYPE=Release "
+        "-DUHDR_BUILD_EXAMPLES=ON -DUHDR_BUILD_TESTS=OFF -DBUILD_SHARED_LIBS=ON "
+        "-DUHDR_WRITE_XMP=ON -DUHDR_WRITE_ISO=ON && "
+        "cmake --build /tmp/uhdr/build --parallel && "
+        "cp /tmp/uhdr/build/ultrahdr_app /usr/local/bin/ultrahdr_app && "
+        "cp /tmp/uhdr/build/libuhdr.so* /usr/local/lib/ && "
+        "cp /tmp/uhdr/ultrahdr_api.h /usr/local/include/ && ldconfig && "
+        "rm -rf /tmp/uhdr",
+        f"git clone --filter=blob:none {FOTUFILM_REPO} /opt/ff && cd /opt/ff && git checkout {FOTUFILM_COMMIT} && "
+        "cmake -S film-engine -B /opt/vogel/build -G Ninja -DCMAKE_BUILD_TYPE=Release "
+        "-DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang "
+        "-DFILM_ENABLE_VULKAN=ON -DFILM_BUILD_TOOLS=ON -DFILM_BUILD_TESTS=OFF "
+        "-DFILM_OPEN_STOCKS_DIR=/opt/ff/Sources/FotufilmCore/Stocks "
+        "-DFILM_V2383_SWIFT=/opt/ff/Sources/FotufilmCore/Vision2383PrintSpectra.swift && "
+        "cmake --build /opt/vogel/build --parallel && "
+        "mkdir -p /opt/vogel/assets /opt/vogel/shaders && "
+        "cp /opt/vogel/build/assets/full_catalog.ffpack /opt/vogel/assets/ && "
+        "cp /opt/ff/Sources/FotufilmCore/Resources/rec2020-reflectance-prior.coeff /opt/vogel/assets/ && "
+        "cp -r /opt/vogel/build/shaders/spirv /opt/vogel/shaders/",
     )
     .pip_install(
         "fastapi[standard]>=0.115,<1",
         "python-multipart>=0.0.9",
         "pydantic>=2.7,<3",
+        "rawpy>=0.23",
+        "numpy>=1.26",
         "Pillow>=10.4",
     )
     .add_local_file(
-        str(_LOCAL_DIR / "profiles" / "house_calibration.json"),
-        remote_path="/opt/spektrafilm/house_calibration.json",
+        str(_LOCAL_DIR / "vogel_runner.cpp"),
+        remote_path="/opt/vogel/vogel_runner.cpp",
+        copy=True,
+    )
+    .run_commands(
+        "clang++ -std=c++20 -O2 /opt/vogel/vogel_runner.cpp "
+        "-I/opt/ff/film-engine/include -I/opt/vogel/build/generated/include -I/usr/local/include "
+        "-DFILM_ENABLE_VULKAN=1 "
+        "/opt/vogel/build/libFilmSession.a /opt/vogel/build/libFilmGraph.a "
+        "/opt/vogel/build/libFilmCompute.a /opt/vogel/build/libFilmAssets.a "
+        "-lpthread -ldl -o /usr/local/bin/vogel_runner && "
+        "rm -rf /opt/ff /opt/vogel/build"
+    )
+    .add_local_file(
+        str(_LOCAL_DIR / "profiles" / "vogel_defaults.json"),
+        remote_path="/opt/vogel/vogel_defaults.json",
         copy=True,
     )
     .add_local_file(
         str(_LOCAL_DIR.parent / "shared" / "stock_catalog.json"),
-        remote_path="/opt/spektrafilm/shared/stock_catalog.json",
+        remote_path="/opt/vogel/shared/stock_catalog.json",
+        copy=True,
+    )
+    .add_local_file(
+        str(_LOCAL_DIR.parent / "shared" / "output_media_catalog.json"),
+        remote_path="/opt/vogel/shared/output_media_catalog.json",
+        copy=True,
+    )
+    .add_local_file(
+        str(_LOCAL_DIR.parent / "shared" / "optical_filters_catalog.json"),
+        remote_path="/opt/vogel/shared/optical_filters_catalog.json",
         copy=True,
     )
     .add_local_python_source("modal_worker")
@@ -146,9 +214,7 @@ async def _handle_render_request(
             payload.params,
             binary_path=binary_path,
             backend=backend,
-            data_dir="/opt/spektrafilm/data",
-            calibration_path="/opt/spektrafilm/house_calibration.json",
-            calibration_overrides=payload.calibration_overrides,
+            defaults_path="/opt/vogel/vogel_defaults.json",
         )
 
         t_write0 = time.perf_counter()
@@ -195,6 +261,7 @@ async def _handle_render_request(
         "X-Engine-Version": out.engine_version,
         "X-Engine-Commit": out.engine_commit,
         "X-Profile-Hash": out.profile_hash,
+        "X-Hdr-Gainmap": "true" if out.hdr_enabled else "false",
         "X-Job-Id": clean_job_id,
         "X-Output-Dimensions": f"{out.width}x{out.height}",
         "X-Output-Width": str(out.width),
@@ -215,6 +282,7 @@ async def _handle_render_request(
             "jpeg_bytes": len(out.jpeg_bytes),
             "backend_used": out.backend_used,
             "engine_commit": out.engine_commit,
+            "hdr_enabled": out.hdr_enabled,
             "compute_seconds": round(out.compute_seconds, 4),
             "staging_read_seconds": round(staging_read_seconds, 4),
             "staging_write_seconds": round(staging_write_seconds, 4),
@@ -233,19 +301,19 @@ async def _handle_render_request(
 )
 @modal.fastapi_endpoint(method="GET", requires_proxy_auth=True)
 async def health_probe() -> dict[str, object]:
-    """Lightweight GPU-free health probe invoked only manually by user."""
+    """Lightweight CPU health probe invoked only manually by user."""
     return {
         "status": "ok",
         "app": APP_NAME,
         "worker_version": WORKER_VERSION,
-        "negs_commit": NEGS_COMMIT,
+        "engine": "vogel-llvmpipe",
+        "fotufilm_commit": FOTUFILM_COMMIT,
     }
 
 
 @app.function(
     image=render_image,
-    gpu="T4",
-    cpu=2.0,
+    cpu=8.0,  # 8 physical cores = 16 vCPUs on Modal (Path C locked in M0.1)
     memory=16384,
     volumes={str(STAGING_MOUNT_PATH): staging_vol},
     scaledown_window=SCALEDOWN_WINDOW_SECONDS,
@@ -254,51 +322,10 @@ async def health_probe() -> dict[str, object]:
 )
 @modal.fastapi_endpoint(method="POST", requires_proxy_auth=True)
 async def render_frame(payload: RenderJobRequest) -> Response:
-    """Primary stateless render endpoint (NVIDIA T4 + CUDA f32 backend)."""
+    """Primary stateless render endpoint (Path C: 16 vCPU + Mesa llvmpipe Vulkan + Vogel)."""
     return await _handle_render_request(
         payload,
-        hardware_profile="gpu_t4_cuda",
-        binary_path="/usr/local/bin/spektrafilm",
-        backend="cuda",
-    )
-
-
-@app.function(
-    image=render_image,
-    cpu=4.0,  # 4 physical cores = 8 vCPUs on Modal
-    memory=16384,
-    volumes={str(STAGING_MOUNT_PATH): staging_vol},
-    scaledown_window=SCALEDOWN_WINDOW_SECONDS,
-    max_containers=MAX_CONTAINERS,
-    timeout=TIMEOUT_SECONDS,
-)
-@modal.fastapi_endpoint(method="POST", requires_proxy_auth=True)
-async def bench_cpu_8vcpu(payload: RenderJobRequest) -> Response:
-    """Stage 0 comparison endpoint: 8 vCPU (4 physical cores) f64 CPU backend."""
-    return await _handle_render_request(
-        payload,
-        hardware_profile="cpu_8vcpu_f64",
-        binary_path="/usr/local/bin/spektrafilm-f64",
-        backend="cpu",
-    )
-
-
-@app.function(
-    image=render_image,
-    gpu="L4",
-    cpu=2.0,
-    memory=16384,
-    volumes={str(STAGING_MOUNT_PATH): staging_vol},
-    scaledown_window=SCALEDOWN_WINDOW_SECONDS,
-    max_containers=MAX_CONTAINERS,
-    timeout=TIMEOUT_SECONDS,
-)
-@modal.fastapi_endpoint(method="POST", requires_proxy_auth=True)
-async def bench_gpu_l4(payload: RenderJobRequest) -> Response:
-    """Stage 0 comparison endpoint: NVIDIA L4 + CUDA f32 backend."""
-    return await _handle_render_request(
-        payload,
-        hardware_profile="gpu_l4_cuda",
-        binary_path="/usr/local/bin/spektrafilm",
-        backend="cuda",
+        hardware_profile="cpu_16vcpu_vogel",
+        binary_path="/usr/local/bin/vogel_runner",
+        backend="vulkan-llvmpipe",
     )

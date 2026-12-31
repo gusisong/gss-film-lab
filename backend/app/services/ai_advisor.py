@@ -1,9 +1,14 @@
-"""Stage 2E AI Darkroom Printer's Note service.
+"""M2.3 AI Friend's Darkroom Letter service.
 
-Builds full-roll 3x3 color contact sheets (up to 4 x 1260x840 JPEGs for 36 frames)
-from local embedded DNG previews (zero Modal GPU cost, never exposed to frontend),
-aggregates EXIF shooting telemetry, and routes vision inference through Gemini AI Studio
-with fast model-chain failover (gemini-4-hydrogen -> gemini-4-helium -> gemini-3.8-flash -> gemini-3-flash-preview).
+Builds post-development 3x3 color contact sheets (preferring developed contact
+prints, falling back to embedded DNG previews or latent thumbnails) and sends
+them to Gemini AI Studio as a fellow analog photographer friend writing a warm,
+equal, conversational Chinese letter — zero stock-picker cards, zero house
+calibration prompt dumps, and zero pretentious jargon.
+
+Supports patient 2-5 minute exponential-backoff retries on the primary strong
+model for transient throttling (429/500/502/503/504 and network drops) before
+ever falling back to smaller models.
 """
 
 from __future__ import annotations
@@ -13,9 +18,9 @@ import base64
 import io
 import json
 import logging
-import statistics
+import re
 import time
-from collections import Counter, defaultdict
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -26,41 +31,29 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 from app.config import Settings
 from app.models import Frame
 from app.schemas import (
+    OUTPUT_MEDIA_CATALOG,
     STOCK_CATALOG,
-    AiMasterJournal,
+    AiFrameCaptionItem,
+    AiFriendLetter,
     AiRollRecommendation,
-    AiStockRecommendationItem,
-    ExposureRating,
-    ProcessMode,
-    StockId,
+    resolve_output_medium_for_stock,
 )
 from app.serializers import parse_exif_datetime
-from app.services.dng_validator import (
-    estimate_as_shot_kelvin_from_file,
-    extract_color_preview_image,
-)
+from app.services.dng_validator import extract_color_preview_image
 
 logger = logging.getLogger("app.ai_advisor")
 
-_TRANSIENT_RETRY_BACKOFF_SECONDS = 1.0
-_TRANSIENT_RETRY_MAX_ELAPSED_SECONDS = 15.0
+# Patient retry schedule totaling ~175s of waits (~2.9m) plus request latency within a 240s budget.
+_PRIMARY_RETRY_BACKOFF_SCHEDULE: tuple[float, ...] = (5.0, 10.0, 20.0, 35.0, 45.0, 60.0)
+_SECONDARY_RETRY_BACKOFF_SECONDS = 1.0
+_DEFAULT_ASYNC_PATIENCE_SECONDS = 240.0
+_RETRYABLE_STATUS_CODES: frozenset[int] = frozenset({429, 500, 502, 503, 504})
 
-_VALID_RATINGS: set[str] = {"box", "over_2_3", "over_1"}
-_RATING_ALIASES: dict[str, str] = {
-    "plus_two_thirds": "over_2_3",
-    "plus_2_3": "over_2_3",
-    "+2/3": "over_2_3",
-    "plus_one": "over_1",
-    "plus_1": "over_1",
-    "+1": "over_1",
-}
-_VALID_PROCESS: set[str] = {"normal", "push_1", "push_2"}
-_VALID_DIFFUSION: set[str] = {"none", "bpm_1_8", "bpm_1_4"}
-_VALID_COLOR_TEMP: set[str] = {"none", "80a", "80b", "85", "85b"}
+_FRAME_TOKEN_RE = re.compile(r"\b(\d{1,2}[A-Z])\b")
 
 
 class AiAdvisorError(RuntimeError):
-    """Raised when all configured AI advisor routes fail."""
+    """Raised when all configured AI letter routes fail."""
 
 
 def _load_tile_font(size: int = 18) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
@@ -77,6 +70,34 @@ def _load_tile_font(size: int = 18) -> ImageFont.FreeTypeFont | ImageFont.ImageF
     return ImageFont.load_default()
 
 
+def _open_frame_image(frame: Frame, data_root: Path) -> Image.Image | None:
+    """Prefer developed contact print over raw preview so the friend views actual finished film."""
+    for relpath in (frame.contact_relpath, frame.contact_thumb_relpath):
+        if relpath:
+            candidate = data_root / relpath
+            if candidate.exists():
+                try:
+                    with Image.open(candidate) as src:
+                        return ImageOps.exif_transpose(src).convert("RGB")
+                except Exception:
+                    continue
+    if frame.raw_relpath:
+        raw_path = data_root / frame.raw_relpath
+        if raw_path.exists():
+            img = extract_color_preview_image(raw_path)
+            if img is not None:
+                return img
+    if frame.latent_relpath:
+        latent_path = data_root / frame.latent_relpath
+        if latent_path.exists():
+            try:
+                with Image.open(latent_path) as src:
+                    return ImageOps.exif_transpose(src).convert("RGB")
+            except Exception:
+                pass
+    return None
+
+
 def build_roll_color_contact_sheets(
     frames: list[Frame],
     data_root: Path,
@@ -85,7 +106,7 @@ def build_roll_color_contact_sheets(
     tile_h: int = 280,
     jpeg_quality: int = 82,
 ) -> list[bytes]:
-    """Render up to 4 clear 1260x840 (3x3) dated color contact sheets covering all frames."""
+    """Render up to 4 clear 1260x840 (3x3) post-development color contact sheets."""
     ordered = sorted(frames, key=lambda f: f.frame_index)[:36]
     if not ordered:
         return []
@@ -107,18 +128,7 @@ def build_roll_color_contact_sheets(
             cell_x = col * tile_w
             cell_y = row * tile_h
 
-            img: Image.Image | None = None
-            if frame.raw_relpath:
-                img = extract_color_preview_image(data_root / frame.raw_relpath)
-            if img is None and frame.latent_relpath:
-                latent_path = data_root / frame.latent_relpath
-                if latent_path.exists():
-                    try:
-                        with Image.open(latent_path) as src:
-                            img = ImageOps.exif_transpose(src).convert("RGB")
-                    except Exception:
-                        img = None
-
+            img = _open_frame_image(frame, data_root)
             if img is not None:
                 fitted = ImageOps.contain(
                     img, (tile_w - pad * 2, tile_h - pad * 2), Image.Resampling.LANCZOS
@@ -134,10 +144,10 @@ def build_roll_color_contact_sheets(
                     outline=(58, 52, 44),
                 )
 
-            # Frame index + capture date/time stamp in dark pill at top-left of cell
             num = frame.frame_number or f"{frame.frame_index:02d}A"
             dt = parse_exif_datetime(frame.captured_at)
-            label = f"{num} · {dt.strftime('%m-%d %H:%M')}" if dt else num
+            star = " ★" if frame.selected_for_print else ""
+            label = f"{num} · {dt.strftime('%m-%d %H:%M')}{star}" if dt else f"{num}{star}"
             bbox = draw.textbbox((0, 0), label, font=font)
             text_w = bbox[2] - bbox[0]
             text_h = bbox[3] - bbox[1]
@@ -154,393 +164,86 @@ def build_roll_color_contact_sheets(
     return sheets
 
 
-def _parse_shutter_seconds(raw: str) -> float | None:
-    s = raw.strip().lower().rstrip("s").strip()
-    if not s:
-        return None
-    try:
-        if "/" in s:
-            num, _, den = s.partition("/")
-            d = float(den)
-            return float(num) / d if d > 0 else None
-        return float(s)
-    except ValueError:
-        return None
-
-
-_estimate_as_shot_kelvin_from_file = estimate_as_shot_kelvin_from_file
-
-
-def collect_roll_scene_telemetry(frames: list[Frame], data_root: Path) -> dict[str, Any]:
-    """Collect lightweight luminance and As-Shot WB telemetry from local embedded DNG previews."""
+def _format_frame_digest(frames: list[Frame]) -> str:
     ordered = sorted(frames, key=lambda f: f.frame_index)[:36]
-    mean_ls: list[float] = []
-    kelvins: list[float] = []
-
-    for frame in ordered:
-        if not frame.raw_relpath:
-            continue
-        raw_path = data_root / frame.raw_relpath
-        if not raw_path.is_file():
-            continue
-        kelvin = _estimate_as_shot_kelvin_from_file(raw_path)
-        if kelvin is not None:
-            kelvins.append(kelvin)
-        img = extract_color_preview_image(raw_path)
-        if img is not None:
-            try:
-                hist = img.convert("L").histogram()
-                tot = sum(hist)
-                if tot > 0:
-                    mean_l = sum(i * c for i, c in enumerate(hist)) / tot
-                    mean_ls.append(mean_l)
-            finally:
-                img.close()
-
-    return {
-        "measured_frames": len(mean_ls),
-        "median_mean_l": round(statistics.median(mean_ls), 1) if mean_ls else None,
-        "dark_frames": sum(1 for v in mean_ls if v < 45.0),
-        "very_dark_frames": sum(1 for v in mean_ls if v < 25.0),
-        "daylight_frames": sum(1 for v in mean_ls if v >= 90.0),
-        "kelvin_frames": len(kelvins),
-        "kelvin_min": int(min(kelvins)) if kelvins else None,
-        "kelvin_median": int(round(statistics.median(kelvins))) if kelvins else None,
-        "kelvin_max": int(max(kelvins)) if kelvins else None,
-        "warm_artificial_frames": sum(1 for k in kelvins if k <= 4300.0),
-    }
-
-
-def build_roll_exif_summary(
-    roll_title: str,
-    frames: list[Frame],
-    *,
-    scene_telemetry: dict[str, Any] | None = None,
-) -> str:
-    """Aggregate camera, lens, time-of-day, ISO, aperture, shutter, and scene telemetry."""
-    ordered = sorted(frames, key=lambda f: f.frame_index)
-    cameras = Counter(f.camera_model for f in ordered if f.camera_model)
-    lenses = Counter(
-        f.lens_model or f.lens_code_6bit for f in ordered if (f.lens_model or f.lens_code_6bit)
-    )
-    isos = [int(f.iso) for f in ordered if f.iso and f.iso > 0]
-    apertures = Counter(f.aperture for f in ordered if f.aperture)
-    shutters = Counter(f.shutter_speed for f in ordered if f.shutter_speed)
-    shutter_secs = [
-        sec for sec in (_parse_shutter_seconds(f.shutter_speed) for f in ordered) if sec is not None
-    ]
-
-    dts = [parse_exif_datetime(f.captured_at) for f in ordered]
-    valid_dts = sorted(dt for dt in dts if dt is not None)
-
-    by_day: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    lines: list[str] = []
     for f in ordered:
+        num = f.frame_number or f"{f.frame_index:02d}A"
         dt = parse_exif_datetime(f.captured_at)
-        if dt is not None:
-            by_day[dt.strftime("%Y-%m-%d")].append((f.frame_number, dt.strftime("%H:%M")))
-
-    buckets: Counter[str] = Counter()
-    for dt in valid_dts:
-        h = dt.hour
-        if 5 <= h < 8:
-            buckets["Dawn (05-08)"] += 1
-        elif 8 <= h < 11:
-            buckets["Morning (08-11)"] += 1
-        elif 11 <= h < 16:
-            buckets["Midday (11-16)"] += 1
-        elif 16 <= h < 18:
-            buckets["Late Afternoon / Golden Hour (16-18)"] += 1
-        elif 18 <= h < 20:
-            buckets["Evening / Dusk-to-Night (18-20)"] += 1
-        else:
-            buckets["Night (20-05)"] += 1
-
-    lines = [
-        f"Roll Title: {roll_title}",
-        f"Total Frames: {len(ordered)}",
-        f"Cameras: {', '.join(f'{k} ({v})' for k, v in cameras.most_common()) or 'Unknown'}",
-        f"Lenses: {', '.join(f'{k} ({v})' for k, v in lenses.most_common()) or 'Unknown'}",
-    ]
-    if by_day:
-        lines.append("Per-Day Shooting Timeline:")
-        for day in sorted(by_day.keys()):
-            items = by_day[day]
-            lines.append(
-                f"  - {day}: {len(items)} frames ({items[0][0]} @ {items[0][1]} -> {items[-1][0]} @ {items[-1][1]})"
-            )
-    if valid_dts:
-        lines.append(
-            "Time-of-Day Distribution: "
-            + ", ".join(f"{k}: {v}" for k, v in buckets.most_common())
-        )
-    if isos:
-        base_iso = sum(1 for v in isos if v <= 200)
-        mid_iso = sum(1 for v in isos if 200 < v < 1600)
-        high_iso = sum(1 for v in isos if v >= 1600)
-        lines.append(
-            f"ISO Telemetry: min {min(isos)}, median {int(statistics.median(isos))}, max {max(isos)} "
-            f"(base <=200: {base_iso}, mid 250-1250: {mid_iso}, high >=1600: {high_iso})"
-        )
-    if apertures:
-        lines.append(
-            "Top Apertures: " + ", ".join(f"{k} ({v})" for k, v in apertures.most_common(5))
-        )
-    if shutters:
-        slow_count = sum(1 for s in shutter_secs if s >= (1.0 / 60.0) - 1e-6)
-        fast_count = sum(1 for s in shutter_secs if s <= 0.001 + 1e-9)
-        lines.append(
-            "Shutter Telemetry: "
-            + ", ".join(f"{k} ({v})" for k, v in shutters.most_common(5))
-            + f" | slow <=1/60s: {slow_count}, fast >=1/1000s: {fast_count}"
-        )
-    if scene_telemetry:
-        n_lum = int(scene_telemetry.get("measured_frames") or 0)
-        if n_lum > 0 and scene_telemetry.get("median_mean_l") is not None:
-            lines.append(
-                f"Measured Luminance Telemetry (DNG previews): median meanL {scene_telemetry['median_mean_l']:.1f}/255, "
-                f"dark/night frames (<45): {scene_telemetry.get('dark_frames', 0)}/{n_lum}, "
-                f"very dark (<25): {scene_telemetry.get('very_dark_frames', 0)}/{n_lum}, "
-                f"bright daylight (>=90): {scene_telemetry.get('daylight_frames', 0)}/{n_lum}"
-            )
-        n_wb = int(scene_telemetry.get("kelvin_frames") or 0)
-        if n_wb > 0 and scene_telemetry.get("kelvin_median") is not None:
-            lines.append(
-                f"As-Shot White Balance Telemetry: min {scene_telemetry['kelvin_min']}K, "
-                f"median {scene_telemetry['kelvin_median']}K, max {scene_telemetry['kelvin_max']}K "
-                f"(warm artificial <=4300K: {scene_telemetry.get('warm_artificial_frames', 0)}/{n_wb})"
-            )
+        time_str = dt.strftime("%Y-%m-%d %H:%M") if dt else "未知时间"
+        status = "已打星挑出" if f.selected_for_print else "接触印相"
+        meta_bits = [b for b in (f.lens_model or f.lens_code_6bit, f.aperture, f.shutter_speed) if b]
+        if f.iso:
+            meta_bits.append(f"ISO {f.iso}")
+        meta_str = " · ".join(meta_bits) if meta_bits else "未记录参数"
+        lines.append(f"- {num} | {time_str} | {status} | {meta_str}")
     return "\n".join(lines)
 
 
-def _process_label(stock_id: str) -> str:
-    meta = STOCK_CATALOG[stock_id]
-    if meta.process_group == "E-6":
-        return "E-6 Slide"
-    if meta.process_group == "K-14":
-        return "K-14 Slide"
-    if meta.process_group == "B&W":
-        return "B&W Silver Negative"
-    if meta.is_cinema:
-        return "ECN-2 / Cine Color Negative"
-    return "C-41 Color Negative"
-
-
-def _resolve_house_calibration_path(configured: Path | None = None) -> Path | None:
-    """Locate house_calibration.json from explicit config, container /app, or repo modal_worker."""
-    candidates: list[Path] = []
-    if configured is not None:
-        candidates.append(configured)
-    candidates.append(Path("/app/house_calibration.json"))
-    candidates.append(
-        Path(__file__).resolve().parents[3] / "modal_worker" / "profiles" / "house_calibration.json"
+def _format_recipe_context(
+    stock_id: str | None,
+    output_medium: str | None,
+    exposure_rating: str,
+    process_mode: str,
+) -> tuple[str, str]:
+    sid = stock_id if stock_id and stock_id in STOCK_CATALOG else "kodak_portra_400"
+    stock_meta = STOCK_CATALOG[sid]
+    eff_medium = resolve_output_medium_for_stock(sid, output_medium)
+    medium_meta = OUTPUT_MEDIA_CATALOG[eff_medium]
+    rating_label = {"box": "按原速 BOX", "over_2_3": "过曝 +2/3 档", "over_1": "过曝 +1 档"}.get(
+        exposure_rating, "按原速 BOX"
     )
-    for path in candidates:
-        if path.is_file():
-            return path
-    return None
-
-
-def _format_signed_ev(val: float) -> str:
-    return f"+{val:.2f} EV" if val >= 0 else f"{val:.2f} EV"
-
-
-def build_calibration_prompt_summary(calibration_path: Path | None = None) -> str:
-    """Build Section 3 calibration summary directly from house_calibration.json (single source of truth)."""
-    resolved = _resolve_house_calibration_path(calibration_path)
-    if resolved is None:
-        return (
-            "3. House Lab Physical Print & Film Calibration Baseline:\n"
-            "   - Leica M10 RAW alignment & glare-free paper calibration: manual AE=OFF uses prep.exposure_ev (+0.85 EV neg, +0.20 EV E-6; Fuji C-41 +0.15 EV & Vision3 500T/200T & CineStill 800T +0.25 EV); "
-            f"AUTO METER AE=ON uses matrix metering (+0.45 EV neg, -0.05 EV E-6, zero per-stock prep offsets); negative viewing glare disabled, scanner white_correction enabled.\n"
-            "   - Print papers & E-6 scanning: Kodak/CineStill/Harman C-41 & Vision3 500T/200T print on Kodak Portra Endura (`kodak_portra_endura`); "
-            "Fujifilm C-41 negatives (fuji_pro_160ns, fuji_pro_400h, fuji_reala_ace, fuji_superia_xtra_400, fuji_superia_1600, fuji_c200) print on Fujifilm Crystal Archive Type II (`fujifilm_crystal_archive_typeii`); "
-            "Vision3 50D/250D print on Kodak 2383 (`kodak_2383`); all 7 B&W stocks print on Ilford Multigrade RC Deluxe Grade 2 (`ilford_mgrc_deluxe_grade2`); E-6/K-14 slides use SCAN_FILM.\n"
-            f"   - Emulsion scatter is active on all {len(STOCK_CATALOG)} stocks; back-reflection red halation is enabled exclusively on un-remjet / weak-AHU stocks "
-            "(cinestill_50d, cinestill_400d, cinestill_800t, harman_phoenix_200, kodak_aerocolor_iv_2460, kodak_kodacolor_100, kodak_gold_200, kodak_ultramax_400, fuji_pro_160ns, fuji_reala_ace, fuji_superia_xtra_400, fuji_superia_1600, fuji_c200, fuji_velvia_50, fuji_astia_100f, kodak_kodachrome_64).\n"
-            "   - Overexposure rating & print lift: over_2_3 / over_1 keep +0.00 EV print lift (pure shadow toe lift & highlight shoulder compression, unchanged exposure level).\n"
-            "   - 35mm silver-halide grain follows the lab's calibrated per-stock 35mm ladder; push_1 (~1.25x) and push_2 (~1.50x) scale grain and contrast.\n"
-            "   - Tungsten WB (2850K): cinestill_800t, kodak_vision3_500t, kodak_vision3_200t (night/indoor only; avoid rolls with multiple dusk/daylight frames).\n"
-        )
-
-    try:
-        cal = json.loads(resolved.read_text(encoding="utf-8"))
-    except Exception:
-        return build_calibration_prompt_summary(None) if calibration_path is not None else ""
-
-    version = str(cal.get("version", "unknown"))
-    camera_baseline = str(cal.get("camera_baseline", "Leica M10"))
-    neg_defaults = cal.get("negative_defaults") or {}
-    pos_defaults = cal.get("positive_defaults") or {}
-    neg_prep = float(neg_defaults.get("prep_exposure_ev", 0.85))
-    pos_prep = float(pos_defaults.get("prep_exposure_ev", 0.20))
-    neg_ae_prep = float(neg_defaults.get("ae_prep_exposure_ev", 0.45))
-    pos_ae_prep = float(pos_defaults.get("ae_prep_exposure_ev", -0.05))
-    ae_method = str(neg_defaults.get("auto_exposure_method", "matrix"))
-    ae_prep_desc = (
-        f"{_format_signed_ev(neg_ae_prep)}"
-        if abs(neg_ae_prep - pos_ae_prep) < 1e-6
-        else f"{_format_signed_ev(neg_ae_prep)} neg, {_format_signed_ev(pos_ae_prep)} E-6"
+    proc_label = {"normal": "常冲", "push_1": "迫冲 +1", "push_2": "迫冲 +2"}.get(
+        process_mode, "常冲"
     )
-    prep_offsets = cal.get("stock_prep_exposure_offsets_ev") or {}
-    prep_offset_desc = (
-        ", ".join(f"{sid} ({_format_signed_ev(float(ev))})" for sid, ev in prep_offsets.items())
-        if isinstance(prep_offsets, dict) and prep_offsets
-        else "none"
-    )
-
-    neg_scanner = neg_defaults.get("scanner") or {}
-    pos_scanner = pos_defaults.get("scanner") or {}
-    neg_cnr = float(neg_scanner.get("chroma_noise_reduction", 50.0))
-    pos_cnr = float(pos_scanner.get("chroma_noise_reduction", 40.0))
-
-    stock_papers = cal.get("stock_default_papers") or {}
-    by_paper: dict[str, list[str]] = defaultdict(list)
-    for sid, paper in stock_papers.items():
-        by_paper[str(paper)].append(str(sid))
-
-    paper_display_names = {
-        "kodak_portra_endura": "Kodak Portra Endura",
-        "fujifilm_crystal_archive_typeii": "Fujifilm Crystal Archive Type II",
-        "kodak_2383": "Kodak 2383",
-        "ilford_mgrc_deluxe_grade2": "Ilford Multigrade RC Deluxe Grade 2",
-    }
-    paper_family_labels = {
-        "kodak_portra_endura": "Kodak/CineStill/Harman C-41",
-        "fujifilm_crystal_archive_typeii": "Fuji C-41",
-        "kodak_2383": "Vision3 ECN-2",
-        "ilford_mgrc_deluxe_grade2": "all 7 B&W stocks",
-    }
-    paper_clauses: list[str] = []
-    for paper_id in (
-        "kodak_portra_endura",
-        "fujifilm_crystal_archive_typeii",
-        "kodak_2383",
-        "ilford_mgrc_deluxe_grade2",
-    ):
-        stocks_for_paper = by_paper.get(paper_id, [])
-        if stocks_for_paper:
-            label = paper_display_names.get(paper_id, paper_id)
-            subj = (
-                paper_family_labels[paper_id]
-                if len(stocks_for_paper) >= 3
-                else ", ".join(stocks_for_paper)
-            )
-            paper_clauses.append(f"{subj} -> {label} (`{paper_id}`)")
-    for paper_id, stocks_for_paper in by_paper.items():
-        if paper_id not in paper_display_names and stocks_for_paper:
-            paper_clauses.append(f"{', '.join(stocks_for_paper)} -> `{paper_id}`")
-
-    film_render_overrides = cal.get("stock_film_render_overrides") or {}
-    halation_stocks: list[str] = []
-    for sid, ov in film_render_overrides.items():
-        if isinstance(ov, dict):
-            hal = ov.get("halation") or {}
-            if isinstance(hal, dict) and float(hal.get("halation_amount", 0.0) or 0.0) > 0:
-                amt = float(hal["halation_amount"])
-                halation_stocks.append(f"{sid} ({amt:g})")
-
-    lift_map = cal.get("exposure_rating_print_lift_ev") or {}
-    lift_2_3 = _format_signed_ev(float(lift_map.get("over_2_3", 0.0)))
-    lift_1 = _format_signed_ev(float(lift_map.get("over_1", 0.0)))
-
-    proc_presets = cal.get("process_mode_presets") or {}
-    push1_rms = float((proc_presets.get("push_1") or {}).get("rms_scale", 1.25))
-    push2_rms = float((proc_presets.get("push_2") or {}).get("rms_scale", 1.50))
-
-    rms_map = cal.get("stock_rms_granularity") or {}
-    c41_samples = [
-        f"{sid}: {rms_map[sid][0]:g}"
-        for sid in ("kodak_ektar_100", "kodak_portra_160", "fuji_pro_400h", "kodak_portra_400", "kodak_portra_800", "harman_phoenix_200")
-        if isinstance(rms_map.get(sid), list) and rms_map[sid]
-    ]
-
-    wb_overrides = cal.get("stock_raw_wb_overrides") or {}
-    tungsten_stocks = [
-        sid
-        for sid, cfg in wb_overrides.items()
-        if isinstance(cfg, dict) and str(cfg.get("mode", "")).lower() == "tungsten"
-    ]
-    wb_line = (
-        f"   - Tungsten WB (2850K): {', '.join(tungsten_stocks)} "
-        "(night/indoor only; avoid rolls with multiple dusk/daylight frames).\n"
-        if tungsten_stocks
-        else ""
-    )
-
-    return (
-        f"3. House Lab Calibration (`{version}`):\n"
-        f"   - {camera_baseline} RAW alignment: manual prep.exposure_ev ({_format_signed_ev(neg_prep)} neg, {_format_signed_ev(pos_prep)} E-6; "
-        f"offsets: {prep_offset_desc}); AE {ae_method} ({ae_prep_desc}, zero offsets), glare off, white_correction on.\n"
-        f"   - Papers & scanning: {'; '.join(paper_clauses)}; E-6/K-14 slides use direct SCAN_FILM + D50 lightbox post tone.\n"
-        f"   - Scatter on all {len(STOCK_CATALOG)} stocks; red halation ONLY on {', '.join(halation_stocks) or 'none'}.\n"
-        f"   - EI print lift: over_2_3 ({lift_2_3}), over_1 ({lift_1}); 35mm grain ({', '.join(c41_samples)}); "
-        f"CNR (C-41 {neg_cnr:g}, E-6 {pos_cnr:g}, B&W 0); push_1 ({push1_rms:.2f}x), push_2 ({push2_rms:.2f}x).\n"
-        f"{wb_line}"
-    )
+    return stock_meta.display_name, f"{medium_meta.display_name}（{rating_label} · {proc_label}）"
 
 
-def _build_system_and_user_prompts(
+def _build_friend_letter_prompts(
     roll_title: str,
     frames: list[Frame],
     sheet_count: int,
     *,
-    calibration_path: Path | None = None,
-    scene_telemetry: dict[str, Any] | None = None,
-    auto_exposure: bool = False,
+    stock_id: str | None = None,
+    output_medium: str | None = None,
+    exposure_rating: str = "box",
+    process_mode: str = "normal",
 ) -> tuple[str, str]:
-    stock_count = len(STOCK_CATALOG)
-    locked_slide_ids = ", ".join(
-        sid
-        for sid, meta in STOCK_CATALOG.items()
-        if not meta.supports_overexposure_rating and not meta.supports_push_process
+    stock_name, medium_desc = _format_recipe_context(
+        stock_id, output_medium, exposure_rating, process_mode
     )
-    catalog_lines = [
-        f"- {sid} | {STOCK_CATALOG[sid].display_name} | {_process_label(sid)}"
-        for sid in STOCK_CATALOG
-    ]
     system_prompt = (
-        "You are a master analog darkroom printer & film archivist at a Leica lab. "
-        "Each contact-sheet tile is stamped with frame number + MM-DD HH:MM. "
-        "Reconstruct the chronological multi-day itinerary, evaluate overall lighting/exposure/color/subject, "
-        "and recommend 3 distinct film stocks + whole-roll EI/PUSH relying SOLELY on your own photographic knowledge "
-        "(zero bias for or against any classic or niche stock).\n\n"
-        "=== DARKROOM CONTROLS ===\n"
-        "1. Roll-Level EI & Push:\n"
-        "   - exposure_rating: box (native contrast/blacks), over_2_3 (+2/3 EI, lifts shadows/softens highlights), over_1 (+1 EI, creamy mids/open shadows).\n"
-        "   - process_mode: normal, push_1 (steeper contrast, ~1.25x grain), push_2 (bold contrast, ~1.50x grain).\n"
-        f"   - E-6 Lock: {locked_slide_ids} MUST use box + normal.\n"
-        "2. Whole-Roll Exposure Discipline (NO per-frame EV/filters):\n"
-        "   - Judge ambient light from actual frames, Measured Luminance Telemetry, and ISO/shutter distribution rather than clock hours alone.\n"
-        "   - over_2_3 / over_1 suit well-lit or moderate-ISO rolls with headroom; for dark/night high-ISO (>=1600, meanL < 45) rolls, weigh box/normal or push_1/push_2 instead of defaulting to overexposure.\n"
-        + build_calibration_prompt_summary(calibration_path)
-        + "\n=== OUTPUT JSON ONLY ===\n"
+        "你是一位远在国内、同样喜欢拍胶片的多年老友。刚刚在台灯下拆开朋友寄来的"
+        "一卷冲好的 35mm 成片接触印相，趁着热乎劲给他回一封轻松、真诚、平视的中文长信。\n\n"
+        "写作分寸（务必遵守）：\n"
+        "1. 像熟悉的老朋友聊看片子的感受，语气自然松弛、有温度、有画面感。\n"
+        "2. 严禁出现任何居高临下、客服式或装腔作势的头衔与称呼。\n"
+        "3. 不要写四段式八股文小标题，不要做器材参数复读或教学说教，不要推荐其他胶卷型号。\n"
+        "4. 用 2 到 4 个自然段（合计约 320–560 字）聊这卷照片的时间线、光线气质、颜色和情绪，"
+        "自然地提到 2–4 张最打动你的具体帧号（请原样使用图上标出的帧号，例如 01A、08A、17A，方便点击跳过去看）。\n"
+        "5. 同次顺手给出一行克制、有画面感的备选卷名建议（4–16 字，不强求用户改名）。\n"
+        "6. 同次为有画面的每一帧写一句 10–15 字左右的中文氛围短注（只写光影、情绪和画面感，不写器材参数和胶卷名）。\n\n"
+        "=== 仅输出合法 JSON ===\n"
         "{\n"
-        '  "master_journal": {\n'
-        '    "itinerary_and_light": "中文（约100-140字）：按日期时间轴还原跨日行程与场景转场，分析各时段光线性质与光比变化。",\n'
-        '    "exposure_assessment": "中文（约120-160字）：结合整卷 EXIF（ISO/快门/光圈）与亮度遥测，评价测光准度、高光/暗部余量，论证 BOX/+2/3/+1 及常冲/迫冲依据。",\n'
-        '    "visual_notes": "中文（约100-140字）：解析画面主体、色彩分布、镜头微反差与整卷叙事情绪。",\n'
-        '    "selection_logic": "中文（约120-170字）：阐明三款推荐卷的互补逻辑及 EI/PUSH 对色彩/反差/暗部/颗粒的实际作用（胶卷名用**双星号**包裹）。"\n'
+        '  "letter": {\n'
+        '    "greeting": "简短开场称呼，如：晚上好，刚把你这卷摊在灯箱上看完：",\n'
+        '    "paragraphs": ["第一段正文……", "第二段正文……", "第三段正文……"],\n'
+        '    "closing": "简短温暖的落款收尾，如：下卷拍完记得再寄过来。—— 老友"\n'
         "  },\n"
-        '  "recommendations": [\n'
-        '    {"tier": "primary", "stock_id": "...", "exposure_rating": "box|over_2_3|over_1", "process_mode": "normal|push_1|push_2", "note_en": "340-390 characters (including spaces & punctuation): 3 vivid darkroom sentences on highlight rolloff, shadow mood, color/grain character, and why this EI/PUSH fits; wrap stock name in **double asterisks**.", "note_zh": "145-170字（含标点符号）：3句充实凝练的中文暗房点评，说明高光滚落、暗部层次、色彩颗粒气质与 EI/PUSH 贴合本卷光线的依据；胶卷名用**双星号**包裹。"},\n'
-        '    {"tier": "character", ...},\n'
-        '    {"tier": "alternate", ...}\n'
+        '  "suggested_title": "4-16字克制有画面感的备选卷名",\n'
+        '  "frame_captions": [\n'
+        '    {"frame_number": "01A", "caption_zh": "10-15字中文氛围短注"}\n'
         "  ]\n"
         "}"
     )
-    exif_summary = build_roll_exif_summary(
-        roll_title, frames, scene_telemetry=scene_telemetry
-    )
-    ae_note = (
-        f"\n   - AUTO METER is ACTIVE for this roll (camera.auto_exposure=true + unified +0.45 EV AE prep across all {stock_count} stocks, zero per-stock prep offsets); EI +2/3 / +1 purely shape shadow toe & highlight shoulder with 0.0 EV brightness lift.\n"
-        if auto_exposure
-        else "\n"
-    )
     user_prompt = (
-        f"Attached are {sheet_count} sequential 3x3 color contact sheet(s) covering all {len(frames)} frames (each tile stamped with frame number + MM-DD HH:MM).\n\n"
-        f"=== EXIF ITINERARY & TELEMETRY ===\n{exif_summary}{ae_note}\n"
-        f"=== VALID {stock_count}-STOCK IDs (NAMES & PROCESS ONLY — NO PRESET TRAIT HINTS) ===\n"
-        + "\n".join(catalog_lines)
+        f"随信附上 {sheet_count} 张按顺序拼好的 3x3 冲片成片接触印相（共 {len(frames)} 帧；"
+        "每格左上角标有帧号与拍摄时间，标有 ★ 的是朋友挑出来准备放大精冲的片子）。\n\n"
+        f"当前卷名：{roll_title}\n"
+        f"已冲胶卷：{stock_name}\n"
+        f"输出介质与冲洗：{medium_desc}\n\n"
+        "=== 每帧拍摄摘要（仅供顺手参照时间线，切勿机械复读参数） ===\n"
+        f"{_format_frame_digest(frames)}\n"
     )
     return system_prompt, user_prompt
 
@@ -579,7 +282,7 @@ def _build_gemini_payload(
     parts.append({"text": user_prompt})
 
     gen_config: dict[str, Any] = {
-        "temperature": 0.7,
+        "temperature": 0.8,
         "responseMimeType": "application/json",
     }
     thinking_cfg = _gemini_thinking_config(model, thinking_level)
@@ -612,111 +315,94 @@ def _extract_json_object(raw_text: str) -> dict[str, Any]:
     return parsed
 
 
-def _ensure_stock_highlight(note: str, stock_id: StockId) -> str:
-    if "**" in note:
-        return note
-    meta = STOCK_CATALOG[stock_id]
-    for needle in (meta.display_name, meta.short_name):
-        idx = note.lower().find(needle.lower())
-        if idx != -1:
-            matched = note[idx : idx + len(needle)]
-            return note[:idx] + f"**{matched}**" + note[idx + len(needle) :]
-    return f"**{meta.display_name}** — {note}"
+def _sanitize_tone(text: str) -> str:
+    """Hard guardrail: strip forbidden pretentious address if a model ever slips up."""
+    if "\u4e3b\u7406\u4eba" in text:
+        logger.warning("Stripped forbidden term from AI letter output.")
+        return text.replace("\u4e3b\u7406\u4eba", "老友")
+    return text
 
 
-def _normalize_master_journal(raw_journal: Any) -> AiMasterJournal | None:
-    if not isinstance(raw_journal, dict):
-        return None
-    itinerary = str(raw_journal.get("itinerary_and_light", "")).strip()
-    exposure_assessment = str(raw_journal.get("exposure_assessment", "")).strip()
-    visual = str(raw_journal.get("visual_notes", "")).strip()
-    logic = str(raw_journal.get("selection_logic", "")).strip()
-    if not (itinerary and visual and logic):
-        return None
-
-    return AiMasterJournal(
-        itinerary_and_light=itinerary,
-        exposure_assessment=exposure_assessment,
-        visual_notes=visual,
-        selection_logic=logic,
-        frame_notes=[],
-    )
+def _normalize_frame_num(raw: str) -> str:
+    s = raw.strip().upper().lstrip("#")
+    m = re.match(r"^(\d{1,2})([A-Z]?)$", s)
+    if not m:
+        return s
+    num = int(m.group(1))
+    suffix = m.group(2)
+    return f"{num:02d}{suffix}"
 
 
-def _normalize_recommendations(
+def _normalize_friend_letter(
     raw_obj: dict[str, Any],
     *,
+    frames: list[Frame],
     provider_used: str,
     model_used: str,
     fallback_used: bool,
     sheet_count: int,
-    frame_count: int,
+    stock_used: str | None,
+    output_medium_used: str | None,
 ) -> AiRollRecommendation:
-    raw_items = raw_obj.get("recommendations")
-    if not isinstance(raw_items, list) or len(raw_items) < 3:
-        raise ValueError("Expected at least 3 recommendation items.")
+    raw_letter = raw_obj.get("letter")
+    if not isinstance(raw_letter, dict):
+        raise ValueError("AI response missing 'letter' object.")
 
-    tiers_order: tuple[str, ...] = ("primary", "character", "alternate")
-    by_tier: dict[str, dict[str, Any]] = {}
-    for item in raw_items:
-        if isinstance(item, dict):
-            t = str(item.get("tier", "")).strip().lower()
-            if t in tiers_order and t not in by_tier:
-                by_tier[t] = item
+    greeting = _sanitize_tone(str(raw_letter.get("greeting", "")).strip()) or "刚把这卷看完："
+    raw_paragraphs = raw_letter.get("paragraphs")
+    paragraphs: list[str] = []
+    if isinstance(raw_paragraphs, list):
+        for p in raw_paragraphs:
+            cleaned = _sanitize_tone(str(p).strip())
+            if cleaned:
+                paragraphs.append(cleaned)
+    elif isinstance(raw_paragraphs, str) and raw_paragraphs.strip():
+        paragraphs = [
+            _sanitize_tone(chunk.strip())
+            for chunk in raw_paragraphs.split("\n")
+            if chunk.strip()
+        ]
+    if not paragraphs:
+        raise ValueError("AI letter has empty paragraphs.")
 
-    ordered_raw: list[tuple[str, dict[str, Any]]] = []
-    if len(by_tier) == 3:
-        ordered_raw = [(t, by_tier[t]) for t in tiers_order]
-    else:
-        for idx, tier in enumerate(tiers_order):
-            item = raw_items[idx]
-            if not isinstance(item, dict):
-                raise ValueError("Invalid recommendation entry.")
-            ordered_raw.append((tier, item))
+    closing = _sanitize_tone(str(raw_letter.get("closing", "")).strip()) or "下卷再聊。—— 老友"
 
-    seen_stocks: set[str] = set()
-    items: list[AiStockRecommendationItem] = []
-    for tier, entry in ordered_raw:
-        sid_raw = str(entry.get("stock_id", "")).strip()
-        if sid_raw not in STOCK_CATALOG:
-            raise ValueError(f"Unsupported stock_id '{sid_raw}'.")
-        if sid_raw in seen_stocks:
-            raise ValueError(f"Duplicate stock_id '{sid_raw}' in recommendations.")
-        seen_stocks.add(sid_raw)
-        sid: StockId = sid_raw  # type: ignore[assignment]
-        meta = STOCK_CATALOG[sid]
+    valid_frame_nums: dict[str, str] = {}
+    for f in frames:
+        canonical = (f.frame_number or f"{f.frame_index:02d}A").strip().upper()
+        valid_frame_nums[_normalize_frame_num(canonical)] = canonical
+        valid_frame_nums[canonical] = canonical
 
-        rating_raw = str(entry.get("exposure_rating", "box")).strip()
-        rating_norm = _RATING_ALIASES.get(rating_raw, rating_raw)
-        rating: ExposureRating = (
-            rating_norm if rating_norm in _VALID_RATINGS else "box"  # type: ignore[assignment]
-        )
-        process_raw = str(entry.get("process_mode", "normal")).strip()
-        process: ProcessMode = (
-            process_raw if process_raw in _VALID_PROCESS else "normal"  # type: ignore[assignment]
-        )
-        if not meta.supports_overexposure_rating:
-            rating = "box"
-        if not meta.supports_push_process:
-            process = "normal"
+    mentioned: list[str] = []
+    joined_text = "\n".join(paragraphs)
+    for match in _FRAME_TOKEN_RE.findall(joined_text.upper()):
+        norm_tok = _normalize_frame_num(match)
+        canonical = valid_frame_nums.get(norm_tok) or valid_frame_nums.get(match)
+        if canonical and canonical not in mentioned:
+            mentioned.append(canonical)
 
-        note_en = str(entry.get("note_en", "")).strip()
-        note_zh = str(entry.get("note_zh", "")).strip()
-        if not note_en or not note_zh:
-            raise ValueError(f"Empty bilingual note for stock '{sid}'.")
+    raw_title = _sanitize_tone(str(raw_obj.get("suggested_title") or "").strip())
+    raw_title = raw_title.strip("《》\"'“”").strip()
+    suggested_title = raw_title[:48] if raw_title else None
 
-        items.append(
-            AiStockRecommendationItem(
-                tier=tier,  # type: ignore[arg-type]
-                stock_id=sid,
-                exposure_rating=rating,
-                process_mode=process,
-                note_en=_ensure_stock_highlight(note_en, sid),
-                note_zh=_ensure_stock_highlight(note_zh, sid),
+    raw_captions = raw_obj.get("frame_captions") or []
+    captions: list[AiFrameCaptionItem] = []
+    seen_caption_frames: set[str] = set()
+    if isinstance(raw_captions, list):
+        for entry in raw_captions:
+            if not isinstance(entry, dict):
+                continue
+            fnum_raw = str(entry.get("frame_number", "")).strip().upper()
+            cap_raw = _sanitize_tone(str(entry.get("caption_zh", "")).strip())
+            if not fnum_raw or not cap_raw:
+                continue
+            canonical = valid_frame_nums.get(_normalize_frame_num(fnum_raw)) or valid_frame_nums.get(
+                fnum_raw
             )
-        )
-
-    master_journal = _normalize_master_journal(raw_obj.get("master_journal"))
+            if not canonical or canonical in seen_caption_frames:
+                continue
+            seen_caption_frames.add(canonical)
+            captions.append(AiFrameCaptionItem(frame_number=canonical, caption_zh=cap_raw[:40]))
 
     return AiRollRecommendation(
         generated_at=datetime.now(UTC).isoformat().replace("+00:00", "Z"),
@@ -724,9 +410,18 @@ def _normalize_recommendations(
         model_used=model_used,
         fallback_used=fallback_used,
         sheet_count=sheet_count,
-        frame_count=frame_count,
-        master_journal=master_journal,
-        recommendations=items,
+        frame_count=len(frames),
+        recommendations=[],
+        letter=AiFriendLetter(
+            greeting=greeting,
+            paragraphs=paragraphs,
+            closing=closing,
+            mentioned_frames=mentioned,
+        ),
+        suggested_title=suggested_title,
+        frame_captions=captions,
+        stock_used=stock_used,
+        output_medium_used=output_medium_used,
     )
 
 
@@ -816,8 +511,21 @@ async def _call_gemini(
 
 
 def _is_retryable_gemini_error(exc: Exception) -> bool:
-    """Retry only fast pure-network disconnects; 429/503/ReadTimeout fail over immediately."""
-    return isinstance(exc, (httpx.RemoteProtocolError, httpx.ConnectError, httpx.ConnectTimeout))
+    """Retry transient network issues, timeouts, and 429/5xx throttling on the primary model."""
+    if isinstance(
+        exc,
+        (
+            httpx.RemoteProtocolError,
+            httpx.ConnectError,
+            httpx.ConnectTimeout,
+            httpx.ReadTimeout,
+            httpx.PoolTimeout,
+        ),
+    ):
+        return True
+    if isinstance(exc, httpx.HTTPStatusError):
+        return exc.response.status_code in _RETRYABLE_STATUS_CODES
+    return False
 
 
 def _format_attempt_error(exc: Exception) -> str:
@@ -835,96 +543,53 @@ def _format_attempt_error(exc: Exception) -> str:
     return f"{type(exc).__name__}: {exc}"
 
 
-def _mock_recommendation(sheet_count: int, frame_count: int) -> AiRollRecommendation:
+def _mock_letter(
+    frames: list[Frame],
+    sheet_count: int,
+    *,
+    stock_used: str | None = None,
+    output_medium_used: str | None = None,
+) -> AiRollRecommendation:
+    ordered = sorted(frames, key=lambda f: f.frame_index)
+    nums = [f.frame_number or f"{f.frame_index:02d}A" for f in ordered]
+    ref_a = nums[0] if nums else "01A"
+    ref_b = nums[min(1, len(nums) - 1)] if nums else "02A"
+    ref_c = nums[min(2, len(nums) - 1)] if nums else ref_b
+    stock_label = (
+        STOCK_CATALOG[stock_used].display_name
+        if stock_used and stock_used in STOCK_CATALOG
+        else "这卷胶片"
+    )
+    captions = [
+        AiFrameCaptionItem(frame_number=num, caption_zh="光线落下来，街头一时安静了")
+        for num in nums[:36]
+    ]
+    mentioned = list(dict.fromkeys([ref_a, ref_b, ref_c]))
     return AiRollRecommendation(
         generated_at=datetime.now(UTC).isoformat().replace("+00:00", "Z"),
         provider_used="mock",
-        model_used="darkroom-mock-v2",
+        model_used="darkroom-letter-mock-v1",
         fallback_used=False,
         sheet_count=sheet_count,
-        frame_count=frame_count,
-        master_journal=AiMasterJournal(
-            itinerary_and_light=(
-                "全卷跨越两个主要拍摄时段：前半段（01A–09A）在晴朗午后日光下推进，"
-                "高光反差明快而树荫暗部略沉；后半段逐步过渡至斜射黄金光线与室内柔光，"
-                "色温由中性日光缓步转向暖调。"
-            ),
-            exposure_assessment=(
-                "整卷以 ISO 100–200 基础感光度与 1/250s–1/1000s 快门为主，高感帧极少，说明手持稳态与曝光余量充足；"
-                "M10 线性文件保留了干净的高光余地，正午大光比场景整体推荐定调 **+⅔ EI**，"
-                "让暗部越过乳剂趾部并柔化亮部肩区。"
-            ),
-            visual_notes=(
-                "Summicron 35/2 ASPH 带来清晰的边缘微反差与通透立体感。"
-                "画面以行旅街景与人物自然神态为主轴，高光建筑立面与暗部阴影交替出现，"
-                "既有纪实秩序感，也留出了温润的生活叙事呼吸。"
-            ),
-            selection_logic=(
-                "主推 **Kodak Vision3 50D** 过曝 +2/3 档常冲，在线性区充分抬起暗部细节并柔化日光肩部；"
-                "破圈推荐 **Kodak Aerocolor 100** 原速常冲，激活干净白平衡与明快原色；"
-                "反差路线配 **Fujifilm Acros 100 II**，保留极细银盐阶调。"
-            ),
-            frame_notes=[],
+        frame_count=len(frames),
+        recommendations=[],
+        letter=AiFriendLetter(
+            greeting="晚上好，刚把你寄来的这卷成片摊在台灯下看完：",
+            paragraphs=[
+                f"整卷用 {stock_label} 冲出来的色调比我想的还沉静一些。从 {ref_a} 那一格开始，"
+                "光线还带着午后刚斜下来的温度，街角亮处没有刺眼，阴影也留着让人愿意多停两秒的空气感。",
+                f"往后翻到 {ref_b} 的时候我多看了一会儿，构图松松地留了白，看着特别舒服；"
+                f"到了 {ref_c} 情绪一下收紧了，前后两格放在一起像一段刚刚好的呼吸节奏。",
+                "这一卷整体没有用力过猛的地方，反而是这种不急不躁的日常感最耐看。挑好准备放大的那几格，"
+                "记得也顺便留一张给我瞧瞧。",
+            ],
+            closing="下卷拍完再寄过来一起看。—— 老友",
+            mentioned_frames=mentioned,
         ),
-        recommendations=[
-            AiStockRecommendationItem(
-                tier="primary",
-                stock_id="kodak_vision3_50d",
-                exposure_rating="over_2_3",
-                process_mode="normal",
-                note_en=(
-                    "Rated two-thirds over, **Kodak Vision3 50D** eases harsh daylight skies "
-                    "while keeping shaded arcades open with fine grain and warm skin tones. "
-                    "Its smooth cinema shoulder preserves crisp limestone highlights effortlessly "
-                    "across Summicron frames without flattening midday contrast, delivering balanced "
-                    "midtones and delicate color separation throughout the entire travel roll."
-                ),
-                note_zh=(
-                    "整卷日照通透、墙面高光与骑楼阴影反差较大，推荐以 **Kodak Vision3 50D** "
-                    "过曝两档分之二常冲定调。先在线性阶段把暗部细节稳稳抬离乳剂趾部，再借由柔和舒展的"
-                    "电影肩部滚落护住晴空与白墙高光，细腻如丝的银盐颗粒配合温润自然的肤色过渡，"
-                    "恰好承接 Summicron 35mm 镜头的通透立体质感与丰富层次。"
-                ),
-            ),
-            AiStockRecommendationItem(
-                tier="character",
-                stock_id="kodak_aerocolor_iv_2460",
-                exposure_rating="box",
-                process_mode="normal",
-                note_en=(
-                    "Mask-free **Kodak Aerocolor 2460** at box speed delivers crisp neutral whites, "
-                    "clean aerial blues, and lively primary accents across sunlit streets. "
-                    "Keeping native contrast lets signage, foliage, and warm brickwork stand out "
-                    "with an unmistakably modern cinematic clarity, bringing fresh vibrancy and "
-                    "decisive micro-contrast outside familiar everyday portrait stocks."
-                ),
-                note_zh=(
-                    "如果想跳出常规人像负片去尝试更明快的色彩语言，无橙色色罩的 **Kodak Aerocolor 2460** "
-                    "原速常冲自带清澈纯净的白平衡与锐利色彩分离。它能稳稳守住晴日蓝天与街道招牌轮廓，"
-                    "让画面里的朱红暖砖与翠绿树影显得格外干净立体，为日常行旅街拍注入罕见的冷静、"
-                    "通透且极具现代感的电影气息。"
-                ),
-            ),
-            AiStockRecommendationItem(
-                tier="alternate",
-                stock_id="fuji_acros_100_ii",
-                exposure_rating="box",
-                process_mode="normal",
-                note_en=(
-                    "Stripping color away highlights the strong geometric light across this roll; "
-                    "**Fujifilm Acros 100 II** at box speed yields velvety deep blacks, sculpted "
-                    "midtones, and nearly grainless silver separation that turns busy noon streets "
-                    "into calm, timeless monochrome prints, revealing crisp shadow cadence across "
-                    "weathered stone, bridges, and sunlit asphalt alike."
-                ),
-                note_zh=(
-                    "抽离色彩后，这卷画面里的桥洞斜影、斑马线与街头几何线条其实格外耐看。选用 "
-                    "**Fujifilm Acros 100 II** 原速常冲并配 2 号 RC 相纸显影，能完整保留如丝绒般"
-                    "深邃稳重的黑位与近乎无颗粒的细腻银盐阶调，将复杂的午后强光与阴影反差，"
-                    "稳稳收拢为安静、克制且极富雕塑感的黑白纪实作品。"
-                ),
-            ),
-        ],
+        suggested_title="午后微光与慢步行纪",
+        frame_captions=captions,
+        stock_used=stock_used,
+        output_medium_used=output_medium_used,
     )
 
 
@@ -939,25 +604,41 @@ async def recommend_roll_stocks(
     thinking_level_override: str | None = None,
     scene_telemetry: dict[str, Any] | None = None,
     auto_exposure: bool = False,
+    stock_id: str | None = None,
+    output_medium: str | None = None,
+    exposure_rating: str = "box",
+    process_mode: str = "normal",
+    patience_budget_seconds: float = _DEFAULT_ASYNC_PATIENCE_SECONDS,
+    on_retry: Callable[[int, str, float], None] | None = None,
 ) -> tuple[AiRollRecommendation, dict[str, Any]]:
-    """Run vision + EXIF recommendation across configured provider failover chain."""
+    """Compose a Friend's Darkroom Letter with patient exponential-backoff retries on the primary model."""
+    _ = scene_telemetry, auto_exposure
     if not frames or not sheets:
         raise AiAdvisorError("Roll contains no frames or contact sheets to analyze.")
+
+    eff_stock = stock_id if stock_id and stock_id in STOCK_CATALOG else "kodak_portra_400"
+    eff_medium = resolve_output_medium_for_stock(eff_stock, output_medium)
 
     if (provider_override == "mock") or (
         provider_override is None and settings.ai_advisor_primary == "mock" and not model_override
     ):
         t0 = time.monotonic()
-        rec = _mock_recommendation(len(sheets), len(frames))
-        return rec, {"elapsed_seconds": round(time.monotonic() - t0, 3), "attempts": []}
+        letter_res = _mock_letter(
+            frames,
+            len(sheets),
+            stock_used=eff_stock,
+            output_medium_used=eff_medium,
+        )
+        return letter_res, {"elapsed_seconds": round(time.monotonic() - t0, 3), "attempts": []}
 
-    system_prompt, user_prompt = _build_system_and_user_prompts(
+    system_prompt, user_prompt = _build_friend_letter_prompts(
         roll_title,
         frames,
         len(sheets),
-        calibration_path=settings.house_calibration_path,
-        scene_telemetry=scene_telemetry,
-        auto_exposure=auto_exposure,
+        stock_id=eff_stock,
+        output_medium=eff_medium,
+        exposure_rating=exposure_rating,
+        process_mode=process_mode,
     )
     thinking_level = thinking_level_override or settings.gemini_thinking_level
 
@@ -979,33 +660,39 @@ async def recommend_roll_stocks(
 
     payload_kb = round(sum(len(s) for s in sheets) / 1024.0, 1)
     logger.info(
-        "AI advisor request start: roll=%r frames=%d sheets=%d payload_kb=%.1f "
-        "thinking_level=%s proxy=%s routes=%s",
+        "AI letter request start: roll=%r frames=%d sheets=%d payload_kb=%.1f "
+        "thinking_level=%s patience_s=%.0f proxy=%s routes=%s",
         roll_title,
         len(frames),
         len(sheets),
         payload_kb,
         thinking_level,
+        patience_budget_seconds,
         bool(settings.gemini_http_proxy),
         routes,
     )
 
     attempts: list[dict[str, Any]] = []
     t_start = time.monotonic()
+
     for model_idx, model in enumerate(routes):
-        for try_idx in range(2):
+        is_primary = model_idx == 0
+        max_tries = len(_PRIMARY_RETRY_BACKOFF_SCHEDULE) + 1 if is_primary else 2
+        for try_idx in range(max_tries):
             t_call = time.monotonic()
             try:
                 raw_obj, meta = await _call_gemini(
                     settings, model, thinking_level, sheets, system_prompt, user_prompt
                 )
-                rec = _normalize_recommendations(
+                result = _normalize_friend_letter(
                     raw_obj,
+                    frames=frames,
                     provider_used="gemini",
                     model_used=model,
                     fallback_used=model_idx > 0,
                     sheet_count=len(sheets),
-                    frame_count=len(frames),
+                    stock_used=eff_stock,
+                    output_medium_used=eff_medium,
                 )
                 elapsed_s = round(time.monotonic() - t_call, 3)
                 attempts.append(
@@ -1018,17 +705,18 @@ async def recommend_roll_stocks(
                     }
                 )
                 logger.info(
-                    "AI advisor succeeded: roll=%r model=%s fallback=%s try=%d "
-                    "elapsed_s=%.2f total_s=%.2f usage=%s",
+                    "AI letter succeeded: roll=%r model=%s fallback=%s try=%d "
+                    "elapsed_s=%.2f total_s=%.2f mentioned=%s captions=%d",
                     roll_title,
                     model,
                     model_idx > 0,
                     try_idx + 1,
                     elapsed_s,
                     round(time.monotonic() - t_start, 2),
-                    meta.get("usage_metadata"),
+                    result.letter.mentioned_frames if result.letter else [],
+                    len(result.frame_captions),
                 )
-                return rec, {
+                return result, {
                     "elapsed_seconds": round(time.monotonic() - t_start, 3),
                     "attempts": attempts,
                     "system_prompt": system_prompt,
@@ -1037,11 +725,21 @@ async def recommend_roll_stocks(
                 }
             except Exception as exc:
                 elapsed_s = round(time.monotonic() - t_call, 3)
+                total_elapsed_s = time.monotonic() - t_start
                 err_msg = _format_attempt_error(exc)
-                will_retry = (
-                    try_idx == 0
-                    and _is_retryable_gemini_error(exc)
-                    and elapsed_s < _TRANSIENT_RETRY_MAX_ELAPSED_SECONDS
+                retryable = _is_retryable_gemini_error(exc)
+                has_more_tries = try_idx + 1 < max_tries
+                within_budget = (
+                    (total_elapsed_s < patience_budget_seconds) if is_primary else (elapsed_s < 15.0)
+                )
+                will_retry = retryable and has_more_tries and within_budget
+                backoff_s = (
+                    min(
+                        _PRIMARY_RETRY_BACKOFF_SCHEDULE[try_idx],
+                        max(0.0, patience_budget_seconds - total_elapsed_s),
+                    )
+                    if (is_primary and will_retry)
+                    else (_SECONDARY_RETRY_BACKOFF_SECONDS if will_retry else 0.0)
                 )
                 attempts.append(
                     {
@@ -1051,25 +749,32 @@ async def recommend_roll_stocks(
                         "ok": False,
                         "error": err_msg,
                         "elapsed_s": elapsed_s,
+                        "retry_wait_s": round(backoff_s, 1) if will_retry else 0.0,
                     }
                 )
                 logger.warning(
-                    "AI advisor attempt failed: roll=%r model=%s try=%d elapsed_s=%.2f "
-                    "will_retry=%s error=%s",
+                    "AI letter attempt failed: roll=%r model=%s try=%d elapsed_s=%.2f "
+                    "will_retry=%s wait_s=%.1f error=%s",
                     roll_title,
                     model,
                     try_idx + 1,
                     elapsed_s,
                     will_retry,
+                    backoff_s,
                     err_msg,
                 )
                 if will_retry:
-                    if _TRANSIENT_RETRY_BACKOFF_SECONDS > 0:
-                        await asyncio.sleep(_TRANSIENT_RETRY_BACKOFF_SECONDS)
+                    if on_retry is not None:
+                        on_retry(try_idx + 1, model, backoff_s)
+                    if backoff_s > 0:
+                        await asyncio.sleep(backoff_s)
                     continue
                 break
 
     summary = "; ".join(
         f"{a['provider']}/{a['model']}#{a.get('try', 1)}: {a.get('error')}" for a in attempts
     )
-    raise AiAdvisorError(f"All AI advisor routes failed ({summary})")
+    raise AiAdvisorError(f"All AI letter routes failed ({summary})")
+
+
+compose_friend_letter = recommend_roll_stocks

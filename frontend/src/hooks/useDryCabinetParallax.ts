@@ -1,4 +1,10 @@
 import { MutableRefObject, useEffect, useState } from "react";
+import {
+  isGyroPerspectiveEnabled,
+  isGyroSupported,
+  subscribeGyroPrefChange,
+  subscribeGyroTilt,
+} from "../utils/gyroscope";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
 import { decayAt60Hz, prefersReducedMotion } from "../utils/motionPhysics";
 
@@ -29,9 +35,13 @@ export function getShelfColumns(): number {
 }
 
 interface UseDryCabinetParallaxOptions {
+  isActive?: boolean;
   rootRef: MutableRefObject<HTMLElement | null>;
   scrollRef: MutableRefObject<HTMLDivElement | null>;
   backplateRef: MutableRefObject<HTMLDivElement | null>;
+  lightConeRef?: MutableRefObject<HTMLDivElement | null>;
+  leftWallRef?: MutableRefObject<HTMLDivElement | null>;
+  rightWallRef?: MutableRefObject<HTMLDivElement | null>;
   contentWrapRef: MutableRefObject<HTMLDivElement | null>;
   slotRef: MutableRefObject<HTMLDivElement | null>;
   slotInnerRef: MutableRefObject<HTMLDivElement | null>;
@@ -49,9 +59,13 @@ interface UseDryCabinetParallaxOptions {
  * parallax, and zero-reflow Pull-to-Load + bottom felt-stop touch gestures.
  */
 export function useDryCabinetParallax({
+  isActive = true,
   rootRef,
   scrollRef,
   backplateRef,
+  lightConeRef,
+  leftWallRef,
+  rightWallRef,
   contentWrapRef,
   slotRef,
   slotInnerRef,
@@ -65,6 +79,13 @@ export function useDryCabinetParallax({
 }: UseDryCabinetParallaxOptions) {
   const [cols, setCols] = useState<number>(() => getShelfColumns());
   const [pullReady, setPullReady] = useState(false);
+  const [gyroEnabled, setGyroEnabled] = useState<boolean>(() => isGyroPerspectiveEnabled());
+
+  useEffect(() => {
+    return subscribeGyroPrefChange(() => {
+      setGyroEnabled(isGyroPerspectiveEnabled());
+    });
+  }, []);
 
   useEffect(() => {
     const onResize = () => setCols(getShelfColumns());
@@ -81,6 +102,10 @@ export function useDryCabinetParallax({
     let prevScrollTop = scrollEl.scrollTop;
     let lastFrameTime = performance.now();
     let vel = 0;
+    let gyroTargetX = 0;
+    let gyroTargetY = 0;
+    let gyroX = 0;
+    let gyroY = 0;
     let vpHeight = Math.max(1, scrollEl.clientHeight || window.innerHeight || 844);
     let tierMetrics: Array<{ top: number; height: number } | null> = [];
 
@@ -105,6 +130,7 @@ export function useDryCabinetParallax({
       if (plank) {
         plank.style.removeProperty("--shelf-deck-tilt");
         plank.style.removeProperty("--shelf-deck-scale");
+        plank.style.removeProperty("--shelf-gyro-x");
       }
       const grid = gridRefs.current[idx];
       if (grid && grid.style.transform !== "") {
@@ -131,17 +157,53 @@ export function useDryCabinetParallax({
       const reduced = prefersReducedMotion();
       if (reduced) {
         vel = 0;
-      } else if (Math.abs(dyScroll) > 0.1) {
-        vel = clampNumber(dyScroll * 0.22 * (16.6667 / dtMs), -6, 6);
+        gyroX = 0;
+        gyroY = 0;
+        gyroTargetX = 0;
+        gyroTargetY = 0;
       } else {
-        vel = decayAt60Hz(vel, 0.85, dtMs);
-        if (Math.abs(vel) < 0.015) vel = 0;
+        if (Math.abs(dyScroll) > 0.1) {
+          vel = clampNumber(dyScroll * 0.22 * (16.6667 / dtMs), -6, 6);
+        } else {
+          vel = decayAt60Hz(vel, 0.85, dtMs);
+          if (Math.abs(vel) < 0.015) vel = 0;
+        }
+        // dt-normalized smooth gyro tracking for identical feel on 60Hz & 120Hz
+        const gTargetX = modalOpenRef.current ? 0 : gyroTargetX;
+        const gTargetY = modalOpenRef.current ? 0 : gyroTargetY;
+        const gAlpha = 1 - Math.exp(-(dtMs / 1000) / 0.09);
+        gyroX += (gTargetX - gyroX) * gAlpha;
+        gyroY += (gTargetY - gyroY) * gAlpha;
+        if (Math.abs(gyroX) < 0.002 && Math.abs(gTargetX) < 0.002) gyroX = 0;
+        if (Math.abs(gyroY) < 0.002 && Math.abs(gTargetY) < 0.002) gyroY = 0;
       }
 
       const backplate = backplateRef.current;
       if (backplate) {
-        const offset = -((scrollTop * 0.65) % BACKPLATE_TILE_PX);
-        backplate.style.transform = `translate3d(0, ${offset.toFixed(2)}px, 0)`;
+        const offsetY = -((scrollTop * 0.65) % BACKPLATE_TILE_PX) - gyroY * 14;
+        const offsetX = -gyroX * 22;
+        backplate.style.transform = `translate3d(${offsetX.toFixed(2)}px, ${offsetY.toFixed(2)}px, 0)`;
+      }
+
+      const leftWall = leftWallRef?.current;
+      if (leftWall) {
+        leftWall.style.transform = `translate3d(${(-gyroX * 6.5).toFixed(2)}px, 0, 0)`;
+      }
+      const rightWall = rightWallRef?.current;
+      if (rightWall) {
+        rightWall.style.transform = `translate3d(${(-gyroX * 6.5).toFixed(2)}px, 0, 0)`;
+      }
+      const lightCone = lightConeRef?.current;
+      if (lightCone) {
+        lightCone.style.transform = `translate3d(${(gyroX * 24).toFixed(2)}px, ${(gyroY * 14).toFixed(2)}px, 0)`;
+      }
+
+      const rootEl = rootRef.current;
+      if (rootEl) {
+        const shadowX = clampNumber(51.4 - gyroX * 6.5, 42, 61);
+        const specX = clampNumber(50 + gyroX * 30, 14, 86);
+        rootEl.style.setProperty("--cabinet-shadow-x", `${shadowX.toFixed(2)}%`);
+        rootEl.style.setProperty("--canister-spec-x", `${specX.toFixed(1)}%`);
       }
 
       const y0 = 0.34 * vpHeight;
@@ -163,19 +225,23 @@ export function useDryCabinetParallax({
         const d = clampNumber((yCenter - y0) / halfVp, -1, 1);
         const normY = clampNumber(yCenter / Math.max(1, vpHeight), 0, 1);
 
-        const deckTilt = clampNumber(63 - d * 5 - vel * 0.25, 56, 69);
+        const deckTilt = clampNumber(63 - d * 5 - vel * 0.25 + gyroY * 5.2, 54, 71);
         const deckScale = clampNumber(1.0 + d * 0.14 + vel * 0.008, 0.84, 1.16);
-        const canisterParallaxY = clampNumber(d * -2.2 + vel * 0.18, -3.5, 3.5);
-        const tierShade = clampNumber(normY * 0.36, 0, 0.38);
+        // Ground canisters firmly on shelf (reduced self-parallax eliminates paper-cutout feel)
+        const canisterParallaxY = clampNumber(d * -2.0 + vel * 0.18 + gyroY * 1.6, -4.5, 4.5);
+        const canisterParallaxX = clampNumber(gyroX * 1.8, -2.0, 2.0);
+        const tierShade = clampNumber(normY * 0.36 - gyroY * 0.07, 0, 0.44);
+        const specPosPct = clampNumber(50 + gyroX * 32, 18, 82);
 
         const plank = plankRefs.current[i];
         if (plank) {
           plank.style.setProperty("--shelf-deck-tilt", `${deckTilt.toFixed(2)}deg`);
           plank.style.setProperty("--shelf-deck-scale", deckScale.toFixed(3));
+          plank.style.setProperty("--shelf-gyro-x", `${specPosPct.toFixed(1)}%`);
         }
         const grid = gridRefs.current[i];
         if (grid) {
-          grid.style.transform = `translate3d(0, ${canisterParallaxY.toFixed(2)}px, 0)`;
+          grid.style.transform = `translate3d(${canisterParallaxX.toFixed(2)}px, ${canisterParallaxY.toFixed(2)}px, 0)`;
         }
         const shade = shadeRefs.current[i];
         if (shade) {
@@ -183,7 +249,10 @@ export function useDryCabinetParallax({
         }
       }
 
-      if (vel !== 0 || Math.abs(dyScroll) > 0.1) {
+      const gyroSettling =
+        Math.abs(gyroX - (modalOpenRef.current ? 0 : gyroTargetX)) > 0.002 ||
+        Math.abs(gyroY - (modalOpenRef.current ? 0 : gyroTargetY)) > 0.002;
+      if (vel !== 0 || Math.abs(dyScroll) > 0.1 || gyroSettling) {
         rafId = requestAnimationFrame(tick);
       }
     };
@@ -199,6 +268,15 @@ export function useDryCabinetParallax({
       measureTiers();
       schedule();
     };
+
+    const gyroSub =
+      isActive && gyroEnabled && isGyroSupported() && !prefersReducedMotion()
+        ? subscribeGyroTilt({ clampDeg: 11 }, (sample) => {
+            gyroTargetX = sample.active ? sample.x : 0;
+            gyroTargetY = sample.active ? sample.y : 0;
+            schedule();
+          })
+        : null;
 
     measureTiers();
     const ro =
@@ -217,11 +295,36 @@ export function useDryCabinetParallax({
 
     return () => {
       if (rafId !== null) cancelAnimationFrame(rafId);
+      gyroSub?.unsubscribe();
       ro?.disconnect();
       scrollEl.removeEventListener("scroll", schedule);
       window.removeEventListener("resize", onResize);
+      if (leftWallRef?.current) leftWallRef.current.style.transform = "";
+      if (rightWallRef?.current) rightWallRef.current.style.transform = "";
+      if (lightConeRef?.current) lightConeRef.current.style.transform = "";
+      if (rootRef.current) {
+        rootRef.current.style.removeProperty("--cabinet-shadow-x");
+        rootRef.current.style.removeProperty("--canister-spec-x");
+      }
     };
-  }, [backplateRef, contentWrapRef, cols, gridRefs, groupKey, plankRefs, rootRef, scrollRef, shadeRefs, tierRefs]);
+  }, [
+    backplateRef,
+    cols,
+    contentWrapRef,
+    gridRefs,
+    groupKey,
+    gyroEnabled,
+    isActive,
+    leftWallRef,
+    lightConeRef,
+    modalOpenRef,
+    plankRefs,
+    rightWallRef,
+    rootRef,
+    scrollRef,
+    shadeRefs,
+    tierRefs,
+  ]);
 
   // Unified 120fps Pull-to-Load + Bottom Felt Stop
   useEffect(() => {

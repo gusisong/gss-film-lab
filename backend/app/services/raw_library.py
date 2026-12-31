@@ -46,6 +46,7 @@ class SweepSummary:
     duplicates_dropped: int = 0
     pending_settling: int = 0
     errors: int = 0
+    archived_relpaths: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -368,6 +369,7 @@ def sweep_inbox(
     duplicates_dropped = 0
     pending_settling = 0
     errors = 0
+    archived_relpaths: list[str] = []
 
     candidates: list[Path] = []
     for root, dirs, files in os.walk(inbox_dir):
@@ -397,6 +399,7 @@ def sweep_inbox(
                 duplicates_dropped += 1
             elif res.archived:
                 archived += 1
+                archived_relpaths.append(res.relpath)
         except Exception as exc:
             logger.warning("Failed to archive inbox file %s: %s", fpath, exc)
             errors += 1
@@ -407,6 +410,7 @@ def sweep_inbox(
         duplicates_dropped=duplicates_dropped,
         pending_settling=pending_settling,
         errors=errors,
+        archived_relpaths=tuple(archived_relpaths),
     )
 
 
@@ -503,13 +507,23 @@ def sync_raw_library_index(
             updated += 1
 
     pruned = 0
+    proxies_to_unlink: list[Path] = []
+    vault_proxies_root = (settings.data_root / "vault_proxies").resolve()
     for rel, row in existing_rows.items():
         if rel not in seen_relpaths:
+            if row.linear_proxy_relpath:
+                candidate = (settings.data_root / row.linear_proxy_relpath).resolve()
+                if candidate.is_relative_to(vault_proxies_root):
+                    proxies_to_unlink.append(candidate)
             db.delete(row)
             pruned += 1
 
     if updated or pruned:
         db.commit()
+    for p in proxies_to_unlink:
+        with contextlib.suppress(OSError):
+            if p.is_file():
+                p.unlink()
 
     return SyncSummary(
         sweep=sweep_res,

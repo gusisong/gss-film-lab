@@ -782,6 +782,107 @@
   cursor: default;
 }
 
+.l2-filter-toggle-btn {
+  flex: 0 0 auto;
+  height: 40px;
+  padding: 0 10px;
+  border-radius: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--text-secondary);
+  background: linear-gradient(180deg, #1b1916 0%, #12110f 100%);
+  border: 1px solid var(--border-medium);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.65);
+  cursor: pointer;
+  transition: color 140ms ease, border-color 140ms ease, background 140ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.l2-filter-toggle-btn.is-open,
+.l2-filter-toggle-btn.is-active {
+  color: var(--accent-safelight-bright);
+  border-color: rgba(217, 138, 43, 0.52);
+  background: linear-gradient(180deg, rgba(217, 138, 43, 0.15) 0%, rgba(120, 72, 18, 0.18) 100%);
+}
+
+.l2-filter-pilot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: rgba(234, 227, 210, 0.2);
+}
+
+.l2-filter-toggle-btn.is-active .l2-filter-pilot {
+  background: var(--accent-safelight-bright);
+  box-shadow: 0 0 6px rgba(217, 138, 43, 0.9);
+}
+
+.l2-filter-tray {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 9px;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #171512 0%, #11100d 100%);
+  border: 1px solid rgba(194, 166, 121, 0.22);
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.72);
+}
+
+.l2-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.l2-filter-row-label {
+  flex: 0 0 56px;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: var(--text-muted);
+}
+
+.l2-filter-strip {
+  flex: 1;
+  min-width: 0;
+}
+
+.l2-filter-reset-btn {
+  flex: 0 0 auto;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 4px;
+  border: 1px solid rgba(201, 59, 43, 0.45);
+  background: rgba(201, 59, 43, 0.14);
+  color: var(--accent-china-red);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+
+.l2-live-vogel-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+  z-index: 3;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.l2-live-vogel-canvas.is-active {
+  opacity: 1;
+}
+
 .l2-action-grid-2 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

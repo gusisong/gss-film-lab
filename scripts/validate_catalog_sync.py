@@ -24,8 +24,10 @@ def main() -> int:
     errors: list[str] = []
 
     stock_path = ROOT / "shared" / "stock_catalog.json"
+    media_path = ROOT / "shared" / "output_media_catalog.json"
+    filters_path = ROOT / "shared" / "optical_filters_catalog.json"
     shells_path = ROOT / "shared" / "donor_shells_catalog.json"
-    hc_path = ROOT / "modal_worker" / "profiles" / "house_calibration.json"
+    vd_path = ROOT / "modal_worker" / "profiles" / "vogel_defaults.json"
     palettes_path = ROOT / "scripts" / "specs" / "canister_palettes.json"
     canisters_dir = ROOT / "frontend" / "public" / "canisters"
     thumbs_dir = canisters_dir / "thumbs"
@@ -34,21 +36,59 @@ def main() -> int:
     public_fonts_dir = ROOT / "frontend" / "public" / "fonts" / "rebate"
     demo_renderer_path = ROOT / "frontend" / "src" / "api" / "demoRenderer.ts"
 
-    # 1. shared/stock_catalog.json
+    # 1. shared/stock_catalog.json (29 pure native Fotufilm stocks)
     stocks = json.loads(stock_path.read_text(encoding="utf-8"))
     stock_ids = [s["id"] for s in stocks]
     if len(stock_ids) != len(set(stock_ids)):
         _fail(errors, "Duplicate IDs in shared/stock_catalog.json")
+    if len(stock_ids) != 29:
+        _fail(errors, f"Expected 29 native Fotufilm stocks in shared/stock_catalog.json, got {len(stock_ids)}")
     stock_set = set(stock_ids)
     neg_set = {s["id"] for s in stocks if s["category"] == "negative"}
     _ok(f"shared/stock_catalog.json: {len(stock_ids)} stocks ({len(stock_set - neg_set)} positive, {len(neg_set)} negative)")
 
+    # 1b. shared/output_media_catalog.json & shared/optical_filters_catalog.json
+    media_raw = json.loads(media_path.read_text(encoding="utf-8"))
+    media_by_id = {m["id"]: m for m in media_raw}
+    if len(media_by_id) != len(media_raw):
+        _fail(errors, "Duplicate IDs in shared/output_media_catalog.json")
+    bad_defaults = []
+    for s in stocks:
+        mid = s.get("default_output_medium")
+        if mid not in media_by_id:
+            bad_defaults.append(f"{s['id']}({mid!r} unknown)")
+        elif s["process_group"] not in media_by_id[mid].get("allowed_processes", []):
+            bad_defaults.append(f"{s['id']}({mid!r} not allowed for {s['process_group']})")
+    if bad_defaults:
+        _fail(errors, f"Invalid default_output_medium in stock_catalog.json: {bad_defaults}")
+    else:
+        _ok(f"shared/output_media_catalog.json: {len(media_by_id)} media aligned with stock defaults")
+
+    filters_raw = json.loads(filters_path.read_text(encoding="utf-8"))
+    for fgroup in ("color_temp", "bw_contrast", "diffusion"):
+        items = filters_raw.get(fgroup, [])
+        if not items or items[0].get("id") != "none":
+            _fail(errors, f"shared/optical_filters_catalog.json.{fgroup} must start with 'none'")
+    _ok(
+        "shared/optical_filters_catalog.json: "
+        f"color_temp={len(filters_raw.get('color_temp', []))}, "
+        f"bw_contrast={len(filters_raw.get('bw_contrast', []))}, "
+        f"diffusion={len(filters_raw.get('diffusion', []))}"
+    )
+
     # 2. Runtime loaders (backend & modal_worker)
     sys.path.insert(0, str(ROOT))
     sys.path.insert(0, str(ROOT / "backend"))
-    from app.schemas import STOCK_CATALOG as BACKEND_CATALOG
-
-    from modal_worker.schema import STOCK_CATALOG as WORKER_CATALOG
+    from app.schemas import (
+        OPTICAL_FILTERS_CATALOG as BACKEND_FILTERS,
+        OUTPUT_MEDIA_CATALOG as BACKEND_MEDIA,
+        STOCK_CATALOG as BACKEND_CATALOG,
+    )
+    from modal_worker.schema import (
+        OPTICAL_FILTERS_CATALOG as WORKER_FILTERS,
+        OUTPUT_MEDIA_CATALOG as WORKER_MEDIA,
+        STOCK_CATALOG as WORKER_CATALOG,
+    )
 
     if set(BACKEND_CATALOG.keys()) != stock_set:
         _fail(errors, f"backend STOCK_CATALOG mismatch: {set(BACKEND_CATALOG.keys()) ^ stock_set}")
@@ -60,20 +100,36 @@ def main() -> int:
     else:
         _ok("modal_worker STOCK_CATALOG matches shared/stock_catalog.json")
 
-    # 3. house_calibration.json
-    hc = json.loads(hc_path.read_text(encoding="utf-8"))
-    for key in ("stock_rms_granularity", "stock_exposure_offsets_ev"):
-        hc_keys = set(hc.get(key, {}).keys())
-        if hc_keys != stock_set:
-            _fail(errors, f"house_calibration.{key} mismatch: missing={sorted(stock_set - hc_keys)}, extra={sorted(hc_keys - stock_set)}")
-        else:
-            _ok(f"house_calibration.{key}: {len(hc_keys)} keys aligned")
-
-    paper_keys = set(hc.get("stock_default_papers", {}).keys())
-    if paper_keys != neg_set:
-        _fail(errors, f"house_calibration.stock_default_papers mismatch: missing={sorted(neg_set - paper_keys)}, extra={sorted(paper_keys - neg_set)}")
+    if set(BACKEND_MEDIA.keys()) != set(media_by_id.keys()) or set(WORKER_MEDIA.keys()) != set(media_by_id.keys()):
+        _fail(errors, "OUTPUT_MEDIA_CATALOG mismatch between shared, backend, and modal_worker")
     else:
-        _ok(f"house_calibration.stock_default_papers: {len(paper_keys)} negative stocks aligned")
+        _ok("backend & modal_worker OUTPUT_MEDIA_CATALOG match shared/output_media_catalog.json")
+
+    if BACKEND_FILTERS != WORKER_FILTERS:
+        _fail(errors, "OPTICAL_FILTERS_CATALOG mismatch between backend and modal_worker")
+    else:
+        _ok("backend & modal_worker OPTICAL_FILTERS_CATALOG match shared/optical_filters_catalog.json")
+
+    # 3. modal_worker/profiles/vogel_defaults.json
+    if not vd_path.is_file():
+        _fail(errors, f"Missing {vd_path}")
+    else:
+        vd = json.loads(vd_path.read_text(encoding="utf-8"))
+        required_vd = (
+            "hdr_headroom_stops",
+            "hdr_specular_expand",
+            "hdr_shoulder",
+            "sdr_shoulder_knee",
+            "vc_default_grade_magenta",
+            "vc_default_grade_yellow",
+            "exposure_rating_ev",
+            "push_pull_stops",
+        )
+        missing_vd = [k for k in required_vd if k not in vd]
+        if missing_vd:
+            _fail(errors, f"vogel_defaults.json missing keys: {missing_vd}")
+        else:
+            _ok(f"modal_worker/profiles/vogel_defaults.json: schema validated (expand={vd['hdr_specular_expand']})")
 
     # 4. canister_palettes.json
     palettes = json.loads(palettes_path.read_text(encoding="utf-8"))
@@ -96,13 +152,13 @@ def main() -> int:
     else:
         _ok(f"shared/donor_shells_catalog.json: {len(shell_ids)} shells aligned")
 
-    # 6. Canister assets
+    # 6. Canister assets (active stocks + donor shell WebPs)
     missing_full = sorted(sid for sid in expected_canisters if not (canisters_dir / f"{sid}.webp").is_file())
     missing_thumb = sorted(sid for sid in expected_canisters if not (thumbs_dir / f"{sid}.webp").is_file())
     if missing_full or missing_thumb:
         _fail(errors, f"Missing canister assets: full={missing_full}, thumb={missing_thumb}")
     else:
-        _ok(f"frontend/public/canisters/: {len(expected_canisters)} full + thumb WebPs present")
+        _ok(f"frontend/public/canisters/: {len(expected_canisters)} active full + thumb WebPs present")
 
     # 7. shared/film_rebate_specs.json (v2.0.0 dual-layer templates) & bundled rebate fonts (ADR-047 v2)
     rebate_specs = json.loads(borders_spec_path.read_text(encoding="utf-8"))
@@ -139,25 +195,15 @@ def main() -> int:
             ):
                 bad_entries.append(sid)
 
-        for e6_id in (
-            "fuji_provia_100f",
-            "fuji_provia_400x",
-            "fuji_velvia_50",
-            "fuji_velvia_100",
-            "fuji_velvia_100f",
-            "fuji_astia_100f",
-        ):
+        for e6_id in ("fuji_provia_100f", "fuji_velvia_50", "fuji_astia_100f"):
             if resolved_map.get(e6_id, {}).get("barcode_type") != "none":
                 bad_entries.append(f"{e6_id}(fuji E-6 must have no DX barcode)")
-        if resolved_map.get("cinestill_50d", {}).get("perf_type") != "ks":
-            bad_entries.append("cinestill_50d(must be ks)")
         if resolved_map.get("kodak_aerocolor_iv_2460", {}).get("barcode_type") != "none":
             bad_entries.append("kodak_aerocolor_iv_2460(must be blank)")
         expected_prefixes = {
-            "kodak_vision3_50d": "ER",
             "kodak_vision3_250d": "EN",
-            "kodak_vision3_200t": "EQ",
             "kodak_vision3_500t": "EJ",
+            "kodak_verita_200d": "EV",
             "kodak_double_x_5222": "KE",
         }
         for cine_id, exp_pref in expected_prefixes.items():
@@ -200,7 +246,6 @@ def main() -> int:
     else:
         _ok(f"keykode_pixel_glyphs_5x7: {len(pixel_glyphs)} glyphs verified (clean open '0')")
 
-    # Validate Fujifilm Pixel-LED matrices (ADR-047 v2.2)
     fuji_thin = rebate_specs.get("fuji_led_thin_7r", {})
     req_fuji_thin = set("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZⅢ-+ ")
     missing_fuji_thin = sorted(req_fuji_thin - set(fuji_thin.keys()))
@@ -276,7 +321,6 @@ def main() -> int:
         )
 
     # 8. demoRenderer.ts coverage
-
     demo_txt = demo_renderer_path.read_text(encoding="utf-8")
     missing_demo = sorted(sid for sid in stock_set if re.search(rf'\b{re.escape(sid)}\b', demo_txt) is None)
     if missing_demo:

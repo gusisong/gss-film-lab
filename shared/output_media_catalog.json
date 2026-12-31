@@ -1,0 +1,92 @@
+[
+  {
+    "id": "direct_view",
+    "display_name": "Direct View (Lightbox)",
+    "short_label": "SLIDE",
+    "vogel_medium": "direct",
+    "print_or_paper_id": "",
+    "allowed_processes": ["E-6", "K-14"],
+    "supports_hdr": true
+  },
+  {
+    "id": "lab_scan",
+    "display_name": "Lab Scan",
+    "short_label": "SCAN",
+    "vogel_medium": "lab-scan",
+    "print_or_paper_id": "",
+    "allowed_processes": ["C-41", "ECN-2", "B&W"],
+    "supports_hdr": false
+  },
+  {
+    "id": "digital_output",
+    "display_name": "Digital Reference",
+    "short_label": "DIGI",
+    "vogel_medium": "digital",
+    "print_or_paper_id": "",
+    "allowed_processes": ["C-41", "ECN-2", "B&W"],
+    "supports_hdr": false
+  },
+  {
+    "id": "endura_premier",
+    "display_name": "Kodak Endura Premier",
+    "short_label": "ENDURA",
+    "vogel_medium": "ra4",
+    "print_or_paper_id": "endura-premier",
+    "allowed_processes": ["C-41", "ECN-2"],
+    "supports_hdr": false
+  },
+  {
+    "id": "crystal_archive",
+    "display_name": "Fujifilm Crystal Archive",
+    "short_label": "CRYSTAL",
+    "vogel_medium": "ra4",
+    "print_or_paper_id": "crystal-archive",
+    "allowed_processes": ["C-41", "ECN-2"],
+    "supports_hdr": false
+  },
+  {
+    "id": "ektacolor_edge",
+    "display_name": "Kodak Ektacolor Edge",
+    "short_label": "EDGE",
+    "vogel_medium": "ra4",
+    "print_or_paper_id": "ektacolor-edge",
+    "allowed_processes": ["C-41", "ECN-2"],
+    "supports_hdr": false
+  },
+  {
+    "id": "vision_2383",
+    "display_name": "Kodak Vision 2383",
+    "short_label": "2383",
+    "vogel_medium": "print",
+    "print_or_paper_id": "vision-2383",
+    "allowed_processes": ["ECN-2", "C-41"],
+    "supports_hdr": true
+  },
+  {
+    "id": "vision_2393",
+    "display_name": "Kodak Vision Premier 2393",
+    "short_label": "2393",
+    "vogel_medium": "print",
+    "print_or_paper_id": "vision-2393",
+    "allowed_processes": ["ECN-2", "C-41"],
+    "supports_hdr": true
+  },
+  {
+    "id": "eterna_cp",
+    "display_name": "Fujifilm Eterna-CP 3521XD",
+    "short_label": "ETERNA",
+    "vogel_medium": "print",
+    "print_or_paper_id": "eterna-cp",
+    "allowed_processes": ["ECN-2", "C-41"],
+    "supports_hdr": true
+  },
+  {
+    "id": "vc_bw_multigrade",
+    "display_name": "Multigrade VC Fiber",
+    "short_label": "VC-FB",
+    "vogel_medium": "vc",
+    "print_or_paper_id": "vc_bw_multigrade",
+    "allowed_processes": ["B&W"],
+    "supports_hdr": false
+  }
+]

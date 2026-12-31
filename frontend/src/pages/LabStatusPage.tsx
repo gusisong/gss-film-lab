@@ -15,7 +15,26 @@ import {
 } from "lucide-react";
 import { filmLabApi } from "../api/client";
 import { LocalEnginePanel } from "../components/LocalEnginePanel";
+import { SegmentedSwitch } from "../components/ui";
+import { localDarkroomEngine } from "../engine/localDarkroomEngine";
 import {
+  Prefetch24mpMode,
+  get24mpPrefetchMode,
+  isWeakNetworkFor24mp,
+  set24mpPrefetchMode,
+  subscribe24mpPrefetchMode,
+} from "../utils/imagePreload";
+import {
+  GyroPermissionState,
+  getGyroPermissionState,
+  isGyroPerspectiveEnabled,
+  isGyroSupported,
+  requestGyroPermissionFromGesture,
+  setGyroPerspectiveEnabled,
+  subscribeGyroPrefChange,
+} from "../utils/gyroscope";
+import {
+  HdrConfig,
   ImmichStatusResponse,
   ModalStatusResponse,
   PushEventKey,
@@ -83,6 +102,44 @@ export function LabStatusPage({
     modalStatus.calibrated_used_usd.toFixed(2)
   );
   const [mechSoundOn, setMechSoundOn] = useState<boolean>(() => isMechanicalSoundEnabled());
+  const [gyroOn, setGyroOn] = useState<boolean>(() => isGyroPerspectiveEnabled());
+  const [gyroPerm, setGyroPerm] = useState<GyroPermissionState>(() => getGyroPermissionState());
+  const [prefetch24mpMode, setPrefetch24mpModeState] = useState<Prefetch24mpMode>(() =>
+    get24mpPrefetchMode()
+  );
+  const [weakNetDetected, setWeakNetDetected] = useState<boolean>(() => isWeakNetworkFor24mp());
+
+  useEffect(() => {
+    return subscribe24mpPrefetchMode(() => {
+      setPrefetch24mpModeState(get24mpPrefetchMode());
+      setWeakNetDetected(isWeakNetworkFor24mp());
+    });
+  }, []);
+
+  const handlePrefetchModeChange = (next: Prefetch24mpMode) => {
+    set24mpPrefetchMode(next);
+    setPrefetch24mpModeState(next);
+    playMechanicalSound("detent");
+  };
+
+  useEffect(() => {
+    return subscribeGyroPrefChange(() => {
+      setGyroOn(isGyroPerspectiveEnabled());
+      setGyroPerm(getGyroPermissionState());
+    });
+  }, []);
+
+  const toggleGyroPerspective = () => {
+    const next = !gyroOn;
+    setGyroPerspectiveEnabled(next);
+    setGyroOn(next);
+    playMechanicalSound("switch");
+    if (next && isGyroSupported() && getGyroPermissionState() !== "granted") {
+      void requestGyroPermissionFromGesture().then(() => {
+        setGyroPerm(getGyroPermissionState());
+      });
+    }
+  };
   const [pushLoading, setPushLoading] = useState(true);
   const [pushBusy, setPushBusy] = useState(false);
   const [pushEndpoint, setPushEndpoint] = useState<string | null>(null);
@@ -102,6 +159,45 @@ export function LabStatusPage({
   const [immichLoading, setImmichLoading] = useState(false);
   const [immichBackfilling, setImmichBackfilling] = useState(false);
   const [immichNotice, setImmichNotice] = useState<string | null>(null);
+  const [hdrConfig, setHdrConfig] = useState<HdrConfig>({
+    hdr_specular_expand: 0.8,
+    hdr_headroom_stops: 1.75,
+    slide_hdr_output_default: true,
+  });
+  const [hdrSaving, setHdrSaving] = useState(false);
+  const [hdrNotice, setHdrNotice] = useState<string | null>(null);
+
+  const loadHdrConfig = useCallback(async () => {
+    try {
+      const cfg = await filmLabApi.getHdrConfig();
+      setHdrConfig(cfg);
+      localDarkroomEngine.setHdrOverrides(cfg);
+    } catch {
+      // Keep safe defaults (+0.8 EV) if endpoint is temporarily unavailable.
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadHdrConfig();
+  }, [loadHdrConfig]);
+
+  const handleSaveHdrConfig = async (next: HdrConfig) => {
+    setHdrSaving(true);
+    setHdrNotice(null);
+    try {
+      const saved = await filmLabApi.updateHdrConfig(next);
+      setHdrConfig(saved);
+      localDarkroomEngine.setHdrOverrides(saved);
+      playMechanicalSound("detent");
+      setHdrNotice(
+        `已保存：增益 +${saved.hdr_specular_expand.toFixed(1)} EV · 余量 ${saved.hdr_headroom_stops.toFixed(2)} 档 · 反转片默认 ${saved.slide_hdr_output_default ? "开启 HDR" : "SDR"}`
+      );
+    } catch (err) {
+      setHdrNotice(err instanceof Error ? err.message : "保存 HDR 配置失败");
+    } finally {
+      setHdrSaving(false);
+    }
+  };
 
   const loadImmichStatus = useCallback(async () => {
     setImmichLoading(true);
@@ -528,6 +624,16 @@ export function LabStatusPage({
             <span>共享相册绑定</span>
             <span>{immichStatus?.album_configured ? "已绑定" : "未配置"}</span>
           </div>
+          {immichStatus?.reachable && (
+            <div className="status-kv">
+              <span>HDR Gain Map 支持</span>
+              <span>
+                {immichStatus.hdr_gainmap_supported
+                  ? "原生支持 (v4.0+)"
+                  : "当前版本不支持（建议升级至 Immich v4.0+）"}
+              </span>
+            </div>
+          )}
           {immichStatus && immichStatus.missing_permissions.length > 0 && (
             <div className="status-kv" style={{ alignItems: "flex-start", gap: "8px" }}>
               <span style={{ flexShrink: 0 }}>缺失权限</span>
@@ -571,6 +677,196 @@ export function LabStatusPage({
 
       {activeTab === "prefs" && (
         <>
+      {/* Backend HDR Gain Configuration (not exposed in foreground darkroom) */}
+      <div className="panel status-pref-row" style={{ marginTop: "var(--space-4)" }}>
+        <div className="status-card-head">
+          <div className="status-card-title">
+            <Activity size={15} />
+            <span>反转片 HDR 增益配置</span>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={hdrConfig.slide_hdr_output_default}
+            className={`btn btn-sm mono ${hdrConfig.slide_hdr_output_default ? "btn-primary" : ""}`}
+            disabled={hdrSaving}
+            onClick={() =>
+              setHdrConfig((prev) => ({
+                ...prev,
+                slide_hdr_output_default: !prev.slide_hdr_output_default,
+              }))
+            }
+          >
+            {hdrConfig.slide_hdr_output_default ? "反转片默认 HDR" : "反转片默认 SDR"}
+          </button>
+        </div>
+
+        <p className="status-pref-note">
+          控制 ISO 21496-1 Gain Map 高光增益与本机 WebGPU OLED EDR 预览甜点（默认 +0.8 EV）。仅在后台配置，不在前台暗房每次手动调节。
+        </p>
+
+        <div className="status-kv-list mono" style={{ marginTop: "10px", gap: "10px" }}>
+          <label className="status-kv" style={{ gap: "12px", alignItems: "center" }}>
+            <span style={{ flexShrink: 0 }}>高光增益 (EV)</span>
+            <span style={{ display: "flex", alignItems: "center", gap: "8px", flex: 1, justifyContent: "flex-end" }}>
+              <input
+                type="range"
+                min={0}
+                max={1.5}
+                step={0.1}
+                value={hdrConfig.hdr_specular_expand}
+                onChange={(e) =>
+                  setHdrConfig((prev) => ({
+                    ...prev,
+                    hdr_specular_expand: Number(e.target.value),
+                  }))
+                }
+                aria-label="HDR 高光增益"
+                style={{ width: "140px" }}
+              />
+              <span style={{ minWidth: "56px", textAlign: "right" }}>
+                +{hdrConfig.hdr_specular_expand.toFixed(1)} EV
+              </span>
+            </span>
+          </label>
+          <label className="status-kv" style={{ gap: "12px", alignItems: "center" }}>
+            <span style={{ flexShrink: 0 }}>高光余量 (Stops)</span>
+            <span style={{ display: "flex", alignItems: "center", gap: "8px", flex: 1, justifyContent: "flex-end" }}>
+              <input
+                type="range"
+                min={0.5}
+                max={3.0}
+                step={0.05}
+                value={hdrConfig.hdr_headroom_stops}
+                onChange={(e) =>
+                  setHdrConfig((prev) => ({
+                    ...prev,
+                    hdr_headroom_stops: Number(e.target.value),
+                  }))
+                }
+                aria-label="HDR 高光余量"
+                style={{ width: "140px" }}
+              />
+              <span style={{ minWidth: "56px", textAlign: "right" }}>
+                {hdrConfig.hdr_headroom_stops.toFixed(2)}
+              </span>
+            </span>
+          </label>
+        </div>
+
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", marginTop: "10px", flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className="btn btn-sm btn-primary mono"
+            disabled={hdrSaving}
+            onClick={() => void handleSaveHdrConfig(hdrConfig)}
+          >
+            <span>{hdrSaving ? "保存中..." : "保存 HDR 配置"}</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm mono"
+            disabled={hdrSaving}
+            onClick={() =>
+              setHdrConfig({
+                hdr_specular_expand: 0.8,
+                hdr_headroom_stops: 1.75,
+                slide_hdr_output_default: true,
+              })
+            }
+          >
+            <span>恢复默认 (+0.8 EV)</span>
+          </button>
+        </div>
+
+        {hdrNotice && <div className="push-notice-line">{hdrNotice}</div>}
+      </div>
+
+      {/* M4.1 24MP Weak-Network On-Demand Prefetch Preference */}
+      <div className="panel status-pref-row" style={{ marginTop: "var(--space-4)" }}>
+        <div className="status-card-head">
+          <div className="status-card-title">
+            <HardDrive size={15} />
+            <span>24MP 弱网按需预拉</span>
+          </div>
+          <span className="mono status-budget-num">
+            {weakNetDetected ? "弱网保护已激活" : "当前网络正常"}
+          </span>
+        </div>
+
+        <div style={{ marginTop: "10px" }}>
+          <SegmentedSwitch<Prefetch24mpMode>
+            ariaLabel="24MP Prefetch Mode"
+            size="md"
+            fullWidth
+            brassActive
+            sound={false}
+            value={prefetch24mpMode}
+            onChange={handlePrefetchModeChange}
+            options={[
+              { id: "auto", label: "AUTO" },
+              { id: "on", label: "ON" },
+              { id: "off", label: "OFF" },
+            ]}
+          />
+        </div>
+
+        <p className="status-pref-note" style={{ marginTop: "10px" }}>
+          {prefetch24mpMode === "auto"
+            ? "智能自适应（默认）：高速网络流畅预拉邻帧 24MP；检测到慢网或省流时自动关闭邻帧预拉，翻片秒显 1200px，停留 0.65 秒或放大/保存时再按需拉取。"
+            : prefetch24mpMode === "on"
+              ? "始终预拉：无论当前网速，进入 1:1 监看层后立刻拉取当前帧并预拉相邻帧 24MP 原图。"
+              : "严格按需省流：关闭一切 24MP 预拉，翻片秒显 1200px 渲染图；仅在双指/双击放大、点击 LOAD 24MP 或点击 SAVE 时拉取 24MP 原图。"}
+        </p>
+      </div>
+
+      {/* Gyroscope Spatial Perspective Preference (M3.1 / M3.2) */}
+      <div className="panel status-pref-row" style={{ marginTop: "var(--space-4)" }}>
+        <div className="status-card-head">
+          <div className="status-card-title">
+            <Activity size={15} />
+            <span>空间透视陀螺仪</span>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+            {isGyroSupported() && gyroOn && gyroPerm !== "granted" && (
+              <button
+                type="button"
+                className="btn btn-sm mono"
+                onClick={() => {
+                  playMechanicalSound("detent");
+                  void requestGyroPermissionFromGesture().then(() => {
+                    setGyroPerm(getGyroPermissionState());
+                  });
+                }}
+              >
+                授权
+              </button>
+            )}
+            <button
+              type="button"
+              role="switch"
+              aria-checked={gyroOn}
+              className={`btn btn-sm mono ${gyroOn ? "btn-primary" : ""}`}
+              onClick={toggleGyroPerspective}
+            >
+              {gyroOn ? "已开启" : "已关闭"}
+            </button>
+          </div>
+        </div>
+        <p className="status-pref-note">
+          控制干燥箱多层空间视差（±11°）与 3D 反转片片夹微倾（±8°），基于帧间隔 dt 归一化适配 60Hz / 120Hz 屏幕。
+          当前状态：
+          {!isGyroSupported()
+            ? " 当前设备不支持"
+            : gyroPerm === "granted"
+              ? " 已授权"
+              : gyroPerm === "denied"
+                ? " 已拒绝（可在系统设置中重新允许）"
+                : " 待授权（点击开启或开柜门时请求）"}
+          。
+        </p>
+      </div>
+
       {/* Mechanical Micro-Sound Preference */}
       <div className="panel status-pref-row">
         <div className="status-card-head">

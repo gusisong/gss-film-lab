@@ -21,7 +21,13 @@ import httpx
 from PIL import Image, ImageCms, ImageDraw
 
 from app.config import Settings
-from app.schemas import STOCK_CATALOG, DarkroomParams
+from app.schemas import (
+    OUTPUT_MEDIA_CATALOG,
+    STOCK_CATALOG,
+    DarkroomParams,
+    HdrConfigResponse,
+    resolve_output_medium_for_stock,
+)
 
 logger = logging.getLogger(__name__)
 OutputMode = Literal["contact", "print"]
@@ -39,7 +45,6 @@ _ZERO_STOCK_PREP_OFFSETS_EV: dict[str, float] = {
     "fuji_superia_xtra_400": 0.0,
     "fuji_c200": 0.0,
     "kodak_vision3_500t": 0.0,
-    "kodak_vision3_200t": 0.0,
 }
 
 
@@ -72,6 +77,7 @@ class RenderResult:
     cold_start_seconds: float
     engine_commit: str = ""
     stage_timings: dict[str, float] = field(default_factory=dict)
+    hdr_enabled: bool = False
 
 
 class RenderProvider(ABC):
@@ -86,6 +92,7 @@ class RenderProvider(ABC):
         params: DarkroomParams,
         output_mode: OutputMode,
         dng_sha256: str | None = None,
+        hdr_config: HdrConfigResponse | None = None,
     ) -> RenderResult:
         """Render a raw DNG file into an sRGB ICC JPEG."""
 
@@ -102,18 +109,11 @@ def _srgb_icc_bytes() -> bytes:
 
 _STOCK_PREVIEW_RGB: dict[str, tuple[int, int, int]] = {
     "fuji_provia_100f": (72, 118, 124),
-    "fuji_provia_400x": (62, 86, 128),
     "kodak_ektachrome_e100": (68, 102, 140),
     "kodak_kodachrome_64": (152, 68, 56),
     "fuji_velvia_50": (138, 66, 98),
-    "fuji_velvia_100": (146, 56, 94),
-    "fuji_velvia_100f": (136, 62, 92),
     "fuji_astia_100f": (122, 92, 118),
-    "kodak_portra_160": (166, 134, 96),
     "kodak_portra_400": (158, 122, 82),
-    "kodak_portra_400nc": (158, 128, 94),
-    "kodak_portra_400vc": (168, 116, 70),
-    "kodak_portra_800": (154, 114, 72),
     "kodak_ektar_100": (176, 84, 62),
     "kodak_kodacolor_100": (172, 138, 72),
     "kodak_gold_200": (174, 136, 74),
@@ -123,16 +123,13 @@ _STOCK_PREVIEW_RGB: dict[str, tuple[int, int, int]] = {
     "fuji_pro_400h": (92, 142, 126),
     "fuji_reala_ace": (84, 136, 118),
     "fuji_superia_xtra_400": (74, 132, 98),
-    "fuji_superia_1600": (66, 116, 94),
     "fuji_c200": (96, 144, 88),
     "harman_phoenix_200": (166, 82, 66),
-    "cinestill_50d": (148, 126, 94),
     "cinestill_400d": (168, 114, 78),
     "cinestill_800t": (58, 114, 132),
-    "kodak_vision3_50d": (172, 144, 88),
     "kodak_vision3_250d": (150, 118, 84),
-    "kodak_vision3_200t": (76, 118, 130),
     "kodak_vision3_500t": (68, 96, 130),
+    "kodak_verita_200d": (164, 126, 76),
     "ilford_fp4_plus": (118, 120, 122),
     "ilford_hp5_plus": (112, 114, 116),
     "ilford_delta_3200": (92, 94, 98),
@@ -165,6 +162,7 @@ class MockRenderProvider(RenderProvider):
         params: DarkroomParams,
         output_mode: OutputMode,
         dng_sha256: str | None = None,
+        hdr_config: HdrConfigResponse | None = None,
     ) -> RenderResult:
         _ = dng_sha256
         t0 = time.perf_counter()
@@ -211,6 +209,16 @@ class MockRenderProvider(RenderProvider):
         )
         p_hash = hashlib.sha256(norm.model_dump_json().encode("utf-8")).hexdigest()[:12]
         elapsed = round(time.perf_counter() - t0, 4)
+        eff_medium = resolve_output_medium_for_stock(norm.stock, norm.output_medium)
+        slide_hdr_default = (
+            hdr_config.slide_hdr_output_default if hdr_config is not None else True
+        )
+        hdr_enabled = bool(
+            output_mode == "print"
+            and OUTPUT_MEDIA_CATALOG[eff_medium].supports_hdr
+            and STOCK_CATALOG[norm.stock].category == "positive"
+            and slide_hdr_default
+        )
         return RenderResult(
             jpeg_bytes=buf.getvalue(),
             width=width,
@@ -230,6 +238,7 @@ class MockRenderProvider(RenderProvider):
                 "cleanup_s": 0.0,
                 "total_s": elapsed,
             },
+            hdr_enabled=hdr_enabled,
         )
 
     async def probe_health(self) -> tuple[bool, float, dict[str, Any]]:
@@ -520,15 +529,42 @@ class ModalRenderProvider(RenderProvider):
         return_inline: bool,
         proxy_url: str | None,
         timeout: httpx.Timeout,
+        hdr_config: HdrConfigResponse | None = None,
     ) -> tuple[bytes, int, int, httpx.Headers, dict[str, Any], float, float, float]:
+        eff_medium = resolve_output_medium_for_stock(norm.stock, norm.output_medium)
+        medium_meta = OUTPUT_MEDIA_CATALOG[eff_medium]
+        hdr_specular_expand = (
+            hdr_config.hdr_specular_expand
+            if hdr_config is not None
+            else self.settings.hdr_specular_expand
+        )
+        hdr_headroom_stops = (
+            hdr_config.hdr_headroom_stops
+            if hdr_config is not None
+            else self.settings.hdr_headroom_stops
+        )
+        slide_hdr_default = (
+            hdr_config.slide_hdr_output_default
+            if hdr_config is not None
+            else self.settings.slide_hdr_output_default
+        )
+        hdr_enabled = bool(
+            medium_meta.supports_hdr
+            and STOCK_CATALOG[norm.stock].category == "positive"
+            and slide_hdr_default
+        )
         payload: dict[str, Any] = {
             "job_id": job_id,
             "staging_key": staging_key,
             "output_key": output_key,
             "params": {
-                **norm.model_dump(exclude={"auto_exposure"}),
+                **norm.model_dump(),
+                "output_medium": eff_medium,
                 "output_mode": output_mode,
                 "use_luts": True,
+                "hdr_enabled": hdr_enabled,
+                "hdr_specular_expand": hdr_specular_expand,
+                "hdr_headroom_stops": hdr_headroom_stops,
             },
             "keep_staged": keep_staged,
             "return_inline": return_inline,
@@ -644,6 +680,7 @@ class ModalRenderProvider(RenderProvider):
         dng_mb: float,
         gc_s: float,
         upload_s: float,
+        hdr_config: HdrConfigResponse | None = None,
     ) -> tuple[bytes, int, int, httpx.Headers, dict[str, Any], float, float, float, float, bool]:
         env_inline = os.environ.get("MODAL_RETURN_INLINE", "").strip().lower() in (
             "1",
@@ -675,6 +712,7 @@ class ModalRenderProvider(RenderProvider):
                     return_inline=True,
                     proxy_url=proxy_url,
                     timeout=httpx.Timeout(connect=10.0, read=60.0, write=15.0, pool=10.0),
+                    hdr_config=hdr_config,
                 )
                 used_proxy = True
             except (httpx.TimeoutException, httpx.RequestError) as exc:
@@ -708,6 +746,7 @@ class ModalRenderProvider(RenderProvider):
                         return_inline=False,
                         proxy_url=None,
                         timeout=direct_timeout,
+                        hdr_config=hdr_config,
                     )
                 except (httpx.TimeoutException, httpx.RequestError) as direct_exc:
                     await self._run_cleanup_job(job_id)
@@ -735,6 +774,7 @@ class ModalRenderProvider(RenderProvider):
                     return_inline=env_inline,
                     proxy_url=None,
                     timeout=direct_timeout,
+                    hdr_config=hdr_config,
                 )
             except (httpx.TimeoutException, httpx.RequestError) as exc:
                 await self._run_cleanup_job(job_id)
@@ -771,6 +811,7 @@ class ModalRenderProvider(RenderProvider):
         params: DarkroomParams,
         output_mode: OutputMode,
         dng_sha256: str | None = None,
+        hdr_config: HdrConfigResponse | None = None,
     ) -> RenderResult:
         if not self.settings.modal_endpoint_url:
             raise RenderAuthError(401, "MODAL_ENDPOINT_URL is not configured.")
@@ -825,6 +866,7 @@ class ModalRenderProvider(RenderProvider):
                 dng_mb=dng_mb,
                 gc_s=gc_s,
                 upload_s=upload_s,
+                hdr_config=hdr_config,
             )
         except StagingCacheMissError:
             if not use_cache:
@@ -864,12 +906,18 @@ class ModalRenderProvider(RenderProvider):
                 dng_mb=dng_mb,
                 gc_s=gc_s,
                 upload_s=upload_s,
+                hdr_config=hdr_config,
             )
 
         compute_seconds = float(
             resp_headers.get("X-Compute-Seconds", body.get("compute_seconds", 0.0))
         )
         cold_start_seconds = float(resp_headers.get("X-Cold-Start-Seconds", 0.0))
+        raw_hdr_flag = resp_headers.get("X-Hdr-Gainmap")
+        if raw_hdr_flag is not None:
+            hdr_gainmap_enabled = raw_hdr_flag.strip().lower() in {"1", "true", "yes"}
+        else:
+            hdr_gainmap_enabled = bool(body.get("hdr_enabled", body.get("hdr_gainmap", False)))
         total_s = round(time.perf_counter() - t_total0, 3)
         jpeg_mb = round(len(jpeg_bytes) / (1024 * 1024), 2)
         stage_timings = {
@@ -914,6 +962,7 @@ class ModalRenderProvider(RenderProvider):
                 "X-Engine-Commit", str(body.get("engine_commit", ""))
             ),
             stage_timings=stage_timings,
+            hdr_enabled=hdr_gainmap_enabled,
         )
 
     async def probe_health(self) -> tuple[bool, float, dict[str, Any]]:

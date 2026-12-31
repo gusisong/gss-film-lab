@@ -2,6 +2,7 @@ import {
   AiRollRecommendation,
   ExposureRating,
   FrameRecord,
+  OutputMediumId,
   ProcessMode,
   StockId,
 } from "../../types/api";
@@ -16,6 +17,7 @@ export interface InternalRoll {
   slug: string;
   title: string;
   default_stock: StockId;
+  output_medium?: OutputMediumId | null;
   stock_locked: boolean;
   exposure_rating: ExposureRating;
   process_mode: ProcessMode;

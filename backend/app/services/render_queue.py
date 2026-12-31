@@ -29,6 +29,7 @@ from app.services.border import (
 )
 from app.services.dng_validator import generate_thumb_jpeg
 from app.services.exif import ExifRunner, copy_exif_with_film_note, write_recipe_json
+from app.services.hdr_config import get_hdr_config
 from app.services.ledger import (
     estimate_job_cost_usd,
     is_dispatch_blocked,
@@ -487,6 +488,7 @@ class RenderQueue:
                         )
                         db.commit()
                         return
+                    hdr_cfg = get_hdr_config(db, self.settings)
                     job.attempts = attempt
                     db.commit()
 
@@ -500,6 +502,7 @@ class RenderQueue:
                             params=params,
                             output_mode=output_mode,
                             dng_sha256=frame_sha256,
+                            hdr_config=hdr_cfg,
                         ),
                         timeout=outer_timeout,
                     )
@@ -720,6 +723,7 @@ class RenderQueue:
                 frame.border_35mm_status = "none"
                 frame.recipe_relpath = str(recipe_path.relative_to(self.settings.data_root))
                 frame.print_dirty = False
+                frame.hdr_gainmap_enabled = bool(result.hdr_enabled)
                 frame.status = "print_ready"
                 await asyncio.to_thread(
                     sync_immich_master_hardlink, self.settings, roll_slug, frame

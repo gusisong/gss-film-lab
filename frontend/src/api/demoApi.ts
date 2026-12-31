@@ -18,6 +18,7 @@ import {
   EvBracketVariantResult,
   ExposureRating,
   FrameRecord,
+  HdrConfig,
   ImmichBackfillResponse,
   ImmichEditionKind,
   ImmichLinkResponse,
@@ -48,6 +49,7 @@ import {
   getStockMeta,
   isFrameParamsAdjusted,
   normalizeDarkroomParams,
+  resolveOutputMediumForStock,
 } from "../types/api";
 import {
   DONOR_SHELL_CATALOG_LIST,
@@ -134,7 +136,7 @@ export class DemoFilmLabApi implements FilmLabApi {
       const activePool = getActiveDemoShellDefs();
       const isMix = Math.random() < 0.16;
       const preferredIso =
-        r.default_stock === "kodak_vision3_50d"
+        r.default_stock === "kodak_vision3_250d"
           ? [50, 100, 125]
           : r.default_stock === "kodak_aerocolor_iv_2460"
             ? [100, 125, 160]
@@ -263,7 +265,7 @@ export class DemoFilmLabApi implements FilmLabApi {
       id,
       slug: `${today}_${clean || "Roll"}`,
       title: input.title.trim(),
-      default_stock: input.default_stock ?? "kodak_portra_160",
+      default_stock: input.default_stock ?? "kodak_portra_400",
       stock_locked: Boolean(input.default_stock),
       exposure_rating: "box",
       process_mode: "normal",
@@ -329,7 +331,12 @@ export class DemoFilmLabApi implements FilmLabApi {
       ? (parsed.process_mode ?? roll.process_mode)
       : "normal";
     const nextAutoExposure = parsed.auto_exposure ?? roll.auto_exposure;
+    const nextMedium = resolveOutputMediumForStock(
+      chosenStock,
+      parsed.output_medium ?? roll.output_medium
+    );
     roll.default_stock = chosenStock;
+    roll.output_medium = nextMedium;
     roll.stock_locked = true;
     roll.exposure_rating = nextRating;
     roll.process_mode = nextProcess;
@@ -344,6 +351,7 @@ export class DemoFilmLabApi implements FilmLabApi {
       f.params = normalizeDarkroomParams({
         ...f.params,
         stock: chosenStock,
+        output_medium: nextMedium,
         exposure_rating: nextRating,
         process_mode: nextProcess,
         auto_exposure: nextAutoExposure,
@@ -387,7 +395,9 @@ export class DemoFilmLabApi implements FilmLabApi {
       ? (opts?.process_mode ?? roll.process_mode)
       : "normal";
     const nextAutoExposure = opts?.auto_exposure ?? roll.auto_exposure;
+    const nextMedium = resolveOutputMediumForStock(stock, opts?.output_medium ?? roll.output_medium);
     roll.default_stock = stock;
+    roll.output_medium = nextMedium;
     roll.stock_locked = true;
     roll.exposure_rating = nextRating;
     roll.process_mode = nextProcess;
@@ -400,6 +410,7 @@ export class DemoFilmLabApi implements FilmLabApi {
     for (const f of roll.frames) {
       f.params = normalizeDarkroomParams({
         stock,
+        output_medium: nextMedium,
         exposure_rating: nextRating,
         process_mode: nextProcess,
         lens_filter: { diffusion: "none", color_temp: "none" },
@@ -495,11 +506,19 @@ export class DemoFilmLabApi implements FilmLabApi {
         if (!f.baseline_contact_url && !isFrameParamsAdjusted(f.params) && f.contact_url) {
           f.baseline_contact_url = f.contact_url;
         }
+        const effMedium = resolveOutputMediumForStock(
+          rawParams.stock,
+          rawParams.output_medium ?? r.output_medium
+        );
         const norm = normalizeDarkroomParams({
           ...rawParams,
+          output_medium: effMedium,
           lens_filter: {
             diffusion: rawParams.lens_filter.diffusion,
-            color_temp: "none",
+            color_temp: rawParams.lens_filter.color_temp,
+            ...(rawParams.lens_filter.bw_contrast
+              ? { bw_contrast: rawParams.lens_filter.bw_contrast }
+              : {}),
           },
         });
         f.params = norm;
@@ -562,12 +581,30 @@ export class DemoFilmLabApi implements FilmLabApi {
     return getDemoFrameImmichLink(this.rolls, frameId, edition);
   }
 
+  private hdrConfig: HdrConfig = {
+    hdr_specular_expand: 0.8,
+    hdr_headroom_stops: 1.75,
+    slide_hdr_output_default: true,
+  };
+
   getImmichStatus(): Promise<ImmichStatusResponse> {
     return getDemoImmichStatus();
   }
 
   triggerImmichBackfill(): Promise<ImmichBackfillResponse> {
     return triggerDemoImmichBackfill(this.rolls);
+  }
+
+  async getHdrConfig(): Promise<HdrConfig> {
+    return { ...this.hdrConfig };
+  }
+
+  async updateHdrConfig(patch: Partial<HdrConfig>): Promise<HdrConfig> {
+    this.hdrConfig = {
+      ...this.hdrConfig,
+      ...patch,
+    };
+    return { ...this.hdrConfig };
   }
 
   async getArchiveStats(): Promise<ArchiveStatsResponse> {

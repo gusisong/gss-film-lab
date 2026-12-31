@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { filmLabApi } from "../api/client";
+import { localDarkroomEngine } from "../engine/localDarkroomEngine";
+import { fetchFrameLinearProxy } from "../engine/proxyMemoryCache";
 import {
   DarkroomParams,
   FrameRecord,
   ImmichEditionKind,
   ImmichLinkResponse,
+  LensFilterParams,
   getStockMeta,
   isFrameAdjusted,
   normalizeDarkroomParams,
@@ -16,7 +19,9 @@ import { playMechanicalSound } from "../utils/mechanicalAudio";
 import { DarkroomToast } from "./DarkroomToast";
 import { paramsEqual } from "./DarkroomControls";
 import { LoupeEnlargerInspectLayer } from "./LoupeEnlargerInspectLayer";
+import { SlideMount3DModal } from "./SlideMount3DModal";
 import { WestGermanLoupe4xOverlay } from "./WestGermanLoupe4xOverlay";
+import { requestGyroPermissionFromGesture } from "../utils/gyroscope";
 import { IconMore, IconTrash } from "./icons/EtchedIcons";
 import { IsoFilmStripSvg } from "./loupe/IsoFilmStripSvg";
 import { LoupeControlDeck } from "./loupe/LoupeControlDeck";
@@ -90,6 +95,7 @@ export function FilmStripModal({
   activeOffsetRef.current = activeOffset;
 
   const [inspectOpen, setInspectOpen] = useState(initialInspect24m);
+  const [slide3dOpen, setSlide3dOpen] = useState(false);
   const [immichLink, setImmichLink] = useState<ImmichLinkResponse | null>(null);
   const [showOverflow, setShowOverflow] = useState(false);
   const [showRemoveConfirm, setShowRemoveConfirm] = useState(false);
@@ -97,6 +103,7 @@ export function FilmStripModal({
   const [isComparingAB, setIsComparingAB] = useState(false);
   const [isRenderingLive, setIsRenderingLive] = useState(false);
   const [livePreviewUrl, setLivePreviewUrl] = useState<string | null>(null);
+  const [liveCanvasActive, setLiveCanvasActive] = useState(false);
   const [loupeNotice, setLoupeNotice] = useState<{ kind: "warn" | "info"; text: string } | null>(
     null
   );
@@ -127,8 +134,31 @@ export function FilmStripModal({
   const livePreviewUrlRef = useRef<string | null>(null);
   const pendingRevokeBlobsRef = useRef<Set<string>>(new Set());
   const pendingCommitRef = useRef<{ frame: FrameRecord; params: DarkroomParams } | null>(null);
+  const liveProxyRef = useRef<{ frameId: string; buf: ArrayBuffer | null }>({
+    frameId: "",
+    buf: null,
+  });
+  const liveCanvasAttachedRef = useRef<{ table: HTMLCanvasElement | null; mag: HTMLCanvasElement | null }>({
+    table: null,
+    mag: null,
+  });
   const onCommitLocalParamsRef = useRef(onCommitLocalParams);
   onCommitLocalParamsRef.current = onCommitLocalParams;
+
+  const handleAttachLiveCanvas = useCallback(
+    (variant: "table" | "mag", canvas: HTMLCanvasElement | null) => {
+      const layerName = variant === "mag" ? "loupe-mag" : "loupe-table";
+      const prev = liveCanvasAttachedRef.current[variant];
+      if (prev === canvas) return;
+      liveCanvasAttachedRef.current[variant] = canvas;
+      if (canvas) {
+        localDarkroomEngine.attachLiveCanvas(layerName, canvas);
+      } else {
+        localDarkroomEngine.detachLiveCanvas(layerName);
+      }
+    },
+    []
+  );
 
   const setComparingAB = useCallback((next: boolean) => {
     if (isComparingABRef.current === next) return;
@@ -403,6 +433,7 @@ export function FilmStripModal({
       clearPendingEvTimers();
       replaceLivePreviewUrl(null);
       revokeAllPendingBlobs();
+      setLiveCanvasActive(false);
       setIsRenderingLive(false);
       prevFrameIdRef.current = nextId;
     }
@@ -422,13 +453,34 @@ export function FilmStripModal({
     setComparingAB,
   ]);
 
-  // Clear transient live preview once committed params catch up to the rendered contact.
+  // Pre-fetch active frame linear proxy for zero-latency WebGPU drags.
   useEffect(() => {
-    if (!activeFrame || !livePreviewUrl) return;
-    if (paramsEqual(draft, activeFrame.params) && !isRenderingLive) {
-      replaceLivePreviewUrl(null);
+    if (isDemoMode || !activeFrame?.linear_proxy_url || isUnexposed || rawPurged) {
+      liveProxyRef.current = { frameId: activeFrame?.id ?? "", buf: null };
+      return;
     }
-  }, [activeFrame, draft, isRenderingLive, livePreviewUrl, replaceLivePreviewUrl]);
+    let cancelled = false;
+    const frameId = activeFrame.id;
+    const proxyUrl = activeFrame.linear_proxy_url;
+    liveProxyRef.current = { frameId, buf: null };
+    void fetchFrameLinearProxy(frameId, proxyUrl).then((buf) => {
+      if (!cancelled && buf) {
+        liveProxyRef.current = { frameId, buf };
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeFrame?.id, activeFrame?.linear_proxy_url, isDemoMode, isUnexposed, rawPurged]);
+
+  // Clear transient live preview / WebGPU overlay once committed params catch up.
+  useEffect(() => {
+    if (!activeFrame) return;
+    if (paramsEqual(draft, activeFrame.params) && !isRenderingLive) {
+      if (livePreviewUrl) replaceLivePreviewUrl(null);
+      if (liveCanvasActive) setLiveCanvasActive(false);
+    }
+  }, [activeFrame, draft, isRenderingLive, liveCanvasActive, livePreviewUrl, replaceLivePreviewUrl]);
 
   useEffect(() => {
     if (activeFrame?.baseline_contact_url) {
@@ -477,19 +529,16 @@ export function FilmStripModal({
     };
   }, [activeFrame?.contact_url, activeOffset, findOffsetForDesiredCol, stripIndex, strips]);
 
-  const scheduleInstantEvRender = useCallback(
-    (frame: FrameRecord, nextEv: number) => {
-      const nextParams: DarkroomParams = {
-        ...frame.params,
-        exposure_ev: nextEv,
-        lens_filter: { diffusion: frame.params.lens_filter.diffusion, color_temp: "none" },
-      };
+  const scheduleInstantParamsRender = useCallback(
+    (frame: FrameRecord, nextParamsRaw: DarkroomParams) => {
+      const nextParams = normalizeDarkroomParams(nextParamsRaw);
       setDraft(nextParams);
 
       if (paramsEqual(nextParams, frame.params)) {
         clearPendingEvTimers();
         pendingCommitRef.current = null;
         setIsRenderingLive(false);
+        setLiveCanvasActive(false);
         replaceLivePreviewUrl(null);
         return;
       }
@@ -498,8 +547,48 @@ export function FilmStripModal({
 
       if (previewTimerRef.current !== null) {
         window.clearTimeout(previewTimerRef.current);
+        previewTimerRef.current = null;
       }
-      if (onLocalEvLivePreview && !isDemoMode) {
+
+      const canUseWebGpuZeroCopy =
+        !isDemoMode &&
+        Boolean(frame.linear_proxy_url) &&
+        typeof navigator !== "undefined" &&
+        "gpu" in navigator &&
+        liveProxyRef.current.frameId === frame.id &&
+        liveProxyRef.current.buf !== null;
+
+      if (canUseWebGpuZeroCopy) {
+        const seq = ++previewSeqRef.current;
+        setIsRenderingLive(true);
+        localDarkroomEngine.scheduleLiveCanvasRender(
+          frame.id,
+          liveProxyRef.current.buf,
+          nextParams,
+          ["loupe-mag", "loupe-table"],
+          () => {
+            if (previewSeqRef.current === seq) {
+              setLiveCanvasActive(true);
+              setIsRenderingLive(false);
+            }
+          },
+          () => {
+            if (previewSeqRef.current === seq && onLocalEvLivePreview) {
+              void onLocalEvLivePreview(frame, nextParams)
+                .then((url) => {
+                  if (previewSeqRef.current === seq && url) replaceLivePreviewUrl(url);
+                  else if (url && url.startsWith("blob:")) URL.revokeObjectURL(url);
+                })
+                .catch(() => undefined)
+                .finally(() => {
+                  if (previewSeqRef.current === seq) setIsRenderingLive(false);
+                });
+            } else if (previewSeqRef.current === seq) {
+              setIsRenderingLive(false);
+            }
+          }
+        );
+      } else if (onLocalEvLivePreview && !isDemoMode) {
         const seq = ++previewSeqRef.current;
         setIsRenderingLive(true);
         previewTimerRef.current = window.setTimeout(() => {
@@ -643,6 +732,21 @@ export function FilmStripModal({
               BEFORE
             </span>
           )}
+          {isActiveSlide && activeFrame && !isUnexposed && (
+            <button
+              type="button"
+              className="l2-slide-3d-btn mono"
+              data-testid="loupe-slide-3d-btn"
+              aria-label="Open 3D Slide Mount"
+              onClick={() => {
+                playMechanicalSound("detent");
+                void requestGyroPermissionFromGesture();
+                setSlide3dOpen(true);
+              }}
+            >
+              3D
+            </button>
+          )}
           {activeFrame && !isUnexposed && isOnline && (
             <div ref={overflowWrapRef} className="overflow-menu-wrap">
               <button
@@ -759,6 +863,8 @@ export function FilmStripModal({
                     canCompareAB={canCompareAB}
                     activeBaselineUrl={activeBaselineUrl}
                     activeLivePreviewUrl={livePreviewUrl}
+                    liveCanvasActive={liveCanvasActive}
+                    onAttachLiveCanvas={handleAttachLiveCanvas}
                     setStripElement={(el) => {
                       stripRefs.current[sIdx] = el;
                     }}
@@ -796,6 +902,8 @@ export function FilmStripModal({
                     canCompareAB={canCompareAB}
                     activeBaselineUrl={activeBaselineUrl}
                     activeLivePreviewUrl={livePreviewUrl}
+                    liveCanvasActive={liveCanvasActive}
+                    onAttachLiveCanvas={handleAttachLiveCanvas}
                     setStripElement={(el) => {
                       magStripRefs.current[sIdx] = el;
                     }}
@@ -823,11 +931,29 @@ export function FilmStripModal({
           onResetEv={() => {
             if (activeFrame && Math.abs(draft.exposure_ev) >= 0.05) {
               playMechanicalSound("detent");
-              scheduleInstantEvRender(activeFrame, 0.0);
+              scheduleInstantParamsRender(activeFrame, { ...draft, exposure_ev: 0.0 });
             }
           }}
           onChangeDraftEv={(ev) => {
-            if (activeFrame) scheduleInstantEvRender(activeFrame, ev);
+            if (activeFrame) {
+              scheduleInstantParamsRender(activeFrame, { ...draft, exposure_ev: ev });
+            }
+          }}
+          onChangeLensFilter={(patch: Partial<LensFilterParams>) => {
+            if (activeFrame) {
+              scheduleInstantParamsRender(activeFrame, {
+                ...draft,
+                lens_filter: { ...draft.lens_filter, ...patch },
+              });
+            }
+          }}
+          onResetFilters={() => {
+            if (activeFrame) {
+              scheduleInstantParamsRender(activeFrame, {
+                ...draft,
+                lens_filter: { diffusion: "none", color_temp: "none", bw_contrast: "none" },
+              });
+            }
           }}
           onToggleCull={(frame) => {
             playMechanicalSound("switch");
@@ -846,6 +972,15 @@ export function FilmStripModal({
           onSelectIndex={handleSelectInspectIndex}
           onSetFrameImmichEdition={onSetFrameImmichEdition}
           onClose={() => setInspectOpen(false)}
+        />
+      )}
+
+      {slide3dOpen && activeFrame && isActiveSlide && (
+        <SlideMount3DModal
+          frame={activeFrame}
+          isDemoMode={isDemoMode}
+          isOnline={isOnline}
+          onClose={() => setSlide3dOpen(false)}
         />
       )}
 

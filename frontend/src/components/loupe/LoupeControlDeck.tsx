@@ -1,4 +1,17 @@
-import { DarkroomParams, FrameRecord, ImmichLinkResponse } from "../../types/api";
+import { useState } from "react";
+import {
+  BW_CONTRAST_FILTER_OPTIONS,
+  BwContrastFilterId,
+  COLOR_TEMP_FILTER_OPTIONS,
+  ColorTempFilterId,
+  DIFFUSION_FILTER_OPTIONS,
+  DarkroomParams,
+  DiffusionFilterId,
+  FrameRecord,
+  ImmichLinkResponse,
+  LensFilterParams,
+  getStockMeta,
+} from "../../types/api";
 import { playMechanicalSound } from "../../utils/mechanicalAudio";
 import { KnurledEvWheel } from "../DarkroomControls";
 import {
@@ -6,6 +19,7 @@ import {
   IconExposureRating,
   IconImmichAlbum,
 } from "../icons/EtchedIcons";
+import { ChipStrip } from "../ui";
 import { StripSlot } from "./loupeStripGeometry";
 
 interface LoupeControlDeckProps {
@@ -18,16 +32,17 @@ interface LoupeControlDeckProps {
   immichLink: ImmichLinkResponse | null;
   onResetEv: () => void;
   onChangeDraftEv: (ev: number) => void;
+  onChangeLensFilter: (patch: Partial<LensFilterParams>) => void;
+  onResetFilters: () => void;
   onToggleCull: (frame: FrameRecord) => void;
 }
 
 /**
- * Unified Anodized Black-Aluminum 4× Loupe Control Deck (ADR-052):
+ * Unified Anodized Black-Aluminum 4× Loupe Control Deck (ADR-052 / M1.2):
  * - Matches `FilmStockDrawer` (RE-ROLL) bottom control deck benchmark 1:1.
  * - Eliminates duplicate EV text readout; the wide knurled wheel is the sole EV indicator.
- * - Removes `1:1 INSPECT` (double-tap / pinch-out opens 1:1 Inspect) and removes `ENLARGE 24M`
- *   (PrintFile bottom-right dock is the sole 24MP enlargement trigger).
- * - Fixed 50/50 blind-tap action row: `CULL` | permanent `IMMICH` (lit when synced & online, dim otherwise).
+ * - Collapsed-by-default optical lens filter tray (`TEMP` / `CONTRAST` + `DIFFUSION`).
+ * - Fixed 50/50 blind-tap action row: `CULL` | permanent `IMMICH`.
  */
 export function LoupeControlDeck({
   activeFrame,
@@ -39,8 +54,12 @@ export function LoupeControlDeck({
   immichLink,
   onResetEv,
   onChangeDraftEv,
+  onChangeLensFilter,
+  onResetFilters,
   onToggleCull,
 }: LoupeControlDeckProps) {
+  const [filtersOpen, setFiltersOpen] = useState(false);
+
   if (!activeFrame) {
     if (!activeSlot) return null;
     return (
@@ -63,8 +82,13 @@ export function LoupeControlDeck({
     );
   }
 
-  const showEvDial = !isUnexposed && !rawPurged;
+  const showControls = !isUnexposed && !rawPurged;
+  const stockMeta = getStockMeta(draft.stock);
   const isEvNonZero = Math.abs(draft.exposure_ev) >= 0.05;
+  const activeBwContrast: BwContrastFilterId = draft.lens_filter.bw_contrast ?? "none";
+  const hasActiveFilter =
+    draft.lens_filter.diffusion !== "none" ||
+    (stockMeta.isBw ? activeBwContrast !== "none" : draft.lens_filter.color_temp !== "none");
   const isCulled = !activeFrame.selected_for_print;
   const hasPrintMaster = Boolean(activeFrame.print_url);
   const immichUrl = immichLink?.asset_url || immichLink?.album_url || null;
@@ -72,7 +96,7 @@ export function LoupeControlDeck({
 
   return (
     <div className="l2-anodized-deck" aria-label="Darkroom Frame Controls">
-      {showEvDial && (
+      {showControls && (
         <div className="l2-dial-row">
           <button
             type="button"
@@ -91,6 +115,101 @@ export function LoupeControlDeck({
             disabled={rawPurged}
             onChange={onChangeDraftEv}
           />
+
+          <button
+            type="button"
+            className={`l2-filter-toggle-btn mono ${filtersOpen ? "is-open" : ""} ${
+              hasActiveFilter ? "is-active" : ""
+            }`}
+            data-testid="loupe-filter-toggle-btn"
+            aria-label="Toggle lens optical filters"
+            aria-expanded={filtersOpen}
+            onClick={() => {
+              playMechanicalSound("detent");
+              setFiltersOpen((v) => !v);
+            }}
+          >
+            <span className="l2-filter-pilot" aria-hidden="true" />
+            <span>FILTER</span>
+          </button>
+        </div>
+      )}
+
+      {showControls && filtersOpen && (
+        <div className="l2-filter-tray" data-testid="loupe-filter-tray">
+          <div className="l2-filter-row">
+            <span className="l2-filter-row-label mono">
+              {stockMeta.isBw ? "CONTRAST" : "TEMP"}
+            </span>
+            {stockMeta.isBw ? (
+              <ChipStrip<BwContrastFilterId>
+                variant="rect"
+                ariaLabel="B&W Contrast Filter"
+                role="group"
+                className="l2-filter-strip"
+                items={BW_CONTRAST_FILTER_OPTIONS.map((opt) => ({
+                  id: opt.id,
+                  label: opt.label,
+                  active: activeBwContrast === opt.id,
+                }))}
+                onSelect={(id) => {
+                  if (id === activeBwContrast) return;
+                  playMechanicalSound("detent");
+                  onChangeLensFilter({ bw_contrast: id, color_temp: "none" });
+                }}
+              />
+            ) : (
+              <ChipStrip<ColorTempFilterId>
+                variant="rect"
+                ariaLabel="Color Temperature Filter"
+                role="group"
+                className="l2-filter-strip"
+                items={COLOR_TEMP_FILTER_OPTIONS.map((opt) => ({
+                  id: opt.id,
+                  label: opt.label,
+                  active: draft.lens_filter.color_temp === opt.id,
+                }))}
+                onSelect={(id) => {
+                  if (id === draft.lens_filter.color_temp) return;
+                  playMechanicalSound("detent");
+                  onChangeLensFilter({ color_temp: id });
+                }}
+              />
+            )}
+          </div>
+
+          <div className="l2-filter-row">
+            <span className="l2-filter-row-label mono">DIFF</span>
+            <ChipStrip<DiffusionFilterId>
+              variant="rect"
+              ariaLabel="Diffusion Filter"
+              role="group"
+              className="l2-filter-strip"
+              items={DIFFUSION_FILTER_OPTIONS.map((opt) => ({
+                id: opt.id,
+                label: opt.label,
+                active: draft.lens_filter.diffusion === opt.id,
+              }))}
+              onSelect={(id) => {
+                if (id === draft.lens_filter.diffusion) return;
+                playMechanicalSound("detent");
+                onChangeLensFilter({ diffusion: id });
+              }}
+            />
+            {hasActiveFilter && (
+              <button
+                type="button"
+                className="l2-filter-reset-btn mono"
+                data-testid="loupe-filter-reset-btn"
+                onClick={() => {
+                  playMechanicalSound("detent");
+                  onResetFilters();
+                }}
+              >
+                CLR
+              </button>
+            )}
+          </div>
         </div>
       )}
 

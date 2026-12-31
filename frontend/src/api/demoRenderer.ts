@@ -1,6 +1,6 @@
 /**
  * Procedural HTML5 Canvas renderer for Demo Mode (zero cloud cost).
- * Supports all 27 locked stocks, 5 physical darkroom parameters, and Option B safelight latent previews.
+ * Supports all 29 locked Fotufilm stocks, physical darkroom parameters, and Option B safelight latent previews.
  */
 
 import { DarkroomParams, StockId, getStockMeta, normalizeDarkroomParams } from "../types/api";
@@ -36,15 +36,6 @@ const STOCK_GRADES: Record<StockId, StockGrade> = {
     shadowTint: [0, 4, 8],
     highlightRoll: 0.95,
   },
-  fuji_provia_400x: {
-    contrast: 1.12,
-    saturation: 1.08,
-    rMul: 0.96,
-    gMul: 1.0,
-    bMul: 1.06,
-    shadowTint: [2, 3, 10],
-    highlightRoll: 0.94,
-  },
   kodak_ektachrome_e100: {
     contrast: 1.1,
     saturation: 1.04,
@@ -72,24 +63,6 @@ const STOCK_GRADES: Record<StockId, StockGrade> = {
     shadowTint: [8, 0, 10],
     highlightRoll: 0.92,
   },
-  fuji_velvia_100: {
-    contrast: 1.22,
-    saturation: 1.28,
-    rMul: 1.05,
-    gMul: 1.02,
-    bMul: 0.97,
-    shadowTint: [7, 0, 9],
-    highlightRoll: 0.92,
-  },
-  fuji_velvia_100f: {
-    contrast: 1.16,
-    saturation: 1.18,
-    rMul: 1.02,
-    gMul: 1.01,
-    bMul: 0.98,
-    shadowTint: [4, 1, 7],
-    highlightRoll: 0.93,
-  },
   fuji_astia_100f: {
     contrast: 1.02,
     saturation: 1.0,
@@ -99,15 +72,6 @@ const STOCK_GRADES: Record<StockId, StockGrade> = {
     shadowTint: [3, 2, 5],
     highlightRoll: 0.96,
   },
-  kodak_portra_160: {
-    contrast: 0.96,
-    saturation: 0.94,
-    rMul: 1.04,
-    gMul: 1.01,
-    bMul: 0.94,
-    shadowTint: [6, 4, 0],
-    highlightRoll: 0.98,
-  },
   kodak_portra_400: {
     contrast: 0.98,
     saturation: 0.98,
@@ -116,33 +80,6 @@ const STOCK_GRADES: Record<StockId, StockGrade> = {
     bMul: 0.92,
     shadowTint: [8, 5, 1],
     highlightRoll: 0.97,
-  },
-  kodak_portra_400nc: {
-    contrast: 0.94,
-    saturation: 0.9,
-    rMul: 1.03,
-    gMul: 1.01,
-    bMul: 0.95,
-    shadowTint: [5, 4, 2],
-    highlightRoll: 0.98,
-  },
-  kodak_portra_400vc: {
-    contrast: 1.06,
-    saturation: 1.14,
-    rMul: 1.07,
-    gMul: 1.0,
-    bMul: 0.91,
-    shadowTint: [9, 4, 0],
-    highlightRoll: 0.95,
-  },
-  kodak_portra_800: {
-    contrast: 1.01,
-    saturation: 1.02,
-    rMul: 1.07,
-    gMul: 1.01,
-    bMul: 0.91,
-    shadowTint: [9, 5, 1],
-    highlightRoll: 0.96,
   },
   kodak_ektar_100: {
     contrast: 1.15,
@@ -225,15 +162,6 @@ const STOCK_GRADES: Record<StockId, StockGrade> = {
     shadowTint: [0, 8, 5],
     highlightRoll: 0.95,
   },
-  fuji_superia_1600: {
-    contrast: 1.12,
-    saturation: 1.06,
-    rMul: 0.98,
-    gMul: 1.04,
-    bMul: 1.0,
-    shadowTint: [2, 7, 6],
-    highlightRoll: 0.94,
-  },
   fuji_c200: {
     contrast: 1.03,
     saturation: 1.04,
@@ -251,15 +179,6 @@ const STOCK_GRADES: Record<StockId, StockGrade> = {
     bMul: 0.9,
     shadowTint: [10, 2, 0],
     highlightRoll: 0.9,
-  },
-  cinestill_50d: {
-    contrast: 1.07,
-    saturation: 1.08,
-    rMul: 1.03,
-    gMul: 1.01,
-    bMul: 0.99,
-    shadowTint: [2, 3, 5],
-    highlightRoll: 0.96,
   },
   cinestill_400d: {
     contrast: 1.04,
@@ -288,13 +207,13 @@ const STOCK_GRADES: Record<StockId, StockGrade> = {
     shadowTint: [4, 5, 2],
     highlightRoll: 0.98,
   },
-  kodak_vision3_200t: {
+  kodak_verita_200d: {
     contrast: 1.0,
-    saturation: 1.02,
-    rMul: 0.95,
+    saturation: 1.05,
+    rMul: 1.05,
     gMul: 1.01,
-    bMul: 1.09,
-    shadowTint: [1, 5, 10],
+    bMul: 0.93,
+    shadowTint: [6, 4, 1],
     highlightRoll: 0.97,
   },
   kodak_vision3_500t: {
@@ -304,15 +223,6 @@ const STOCK_GRADES: Record<StockId, StockGrade> = {
     gMul: 1.0,
     bMul: 1.11,
     shadowTint: [1, 6, 11],
-    highlightRoll: 0.97,
-  },
-  kodak_vision3_50d: {
-    contrast: 1.04,
-    saturation: 1.06,
-    rMul: 1.05,
-    gMul: 1.02,
-    bMul: 0.94,
-    shadowTint: [5, 4, 0],
     highlightRoll: 0.97,
   },
   ilford_fp4_plus: {

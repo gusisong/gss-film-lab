@@ -38,13 +38,17 @@ from app.serializers import parse_ai_recommendation, to_utc_iso_z
 from app.services.ai_advisor import (
     AiAdvisorError,
     build_roll_color_contact_sheets,
-    collect_roll_scene_telemetry,
     recommend_roll_stocks,
 )
 from app.services.dng_validator import inspect_raw_file_fast
+from app.services.immich_sync import ImmichSyncService
 from app.services.ingest import ingest_dng_file_to_roll
 from app.services.ledger import estimate_job_cost_usd, record_ledger_entry, set_queue_halted
-from app.services.linear_proxy import PRIORITY_IMPORT, LinearProxyQueue
+from app.services.linear_proxy import (
+    PRIORITY_IMPORT,
+    LinearProxyQueue,
+    is_current_linear_proxy_relpath,
+)
 from app.services.push import (
     PushService,
     build_ai_note_payload,
@@ -116,12 +120,14 @@ class BackgroundJobManager:
         render_queue: RenderQueue,
         push_service: PushService | None = None,
         linear_proxy_queue: LinearProxyQueue | None = None,
+        immich_sync: ImmichSyncService | None = None,
     ) -> None:
         self.settings = settings
         self.session_factory = session_factory
         self.render_queue = render_queue
         self.push_service = push_service
         self.linear_proxy_queue = linear_proxy_queue
+        self.immich_sync = immich_sync
         self._loop: asyncio.AbstractEventLoop | None = None
         self._futures: set[concurrent.futures.Future[object]] = set()
 
@@ -225,7 +231,13 @@ class BackgroundJobManager:
         if not roll.frames:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Upload at least one DNG frame before requesting a Printer's Note.",
+                detail="Upload at least one DNG frame before asking for a letter.",
+            )
+        has_contact = any(bool(f.contact_relpath or f.contact_thumb_relpath) for f in roll.frames)
+        if not roll.stock_locked and not has_contact:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Develop this roll first before asking for a letter.",
             )
 
         if not force_refresh:
@@ -262,7 +274,10 @@ class BackgroundJobManager:
 
     async def _run_ai_recommend(self, *, job_id: str, roll_id: str) -> None:
         roll_title = ""
-        roll_auto_exposure = False
+        roll_stock = "kodak_portra_400"
+        roll_output_medium: str | None = None
+        roll_exposure_rating = "box"
+        roll_process_mode = "normal"
         try:
             with self.session_factory() as db:
                 job = db.get(BackgroundJob, job_id)
@@ -272,7 +287,10 @@ class BackgroundJobManager:
                 if job is None or roll is None:
                     return
                 roll_title = roll.title
-                roll_auto_exposure = bool(roll.auto_exposure)
+                roll_stock = roll.default_stock
+                roll_output_medium = roll.output_medium
+                roll_exposure_rating = roll.exposure_rating
+                roll_process_mode = roll.process_mode
                 ordered_frames = sorted(roll.frames, key=lambda f: f.frame_index)
                 job.status = "running"
                 job.progress_done = 0
@@ -289,16 +307,6 @@ class BackgroundJobManager:
             with self.session_factory() as db:
                 job = db.get(BackgroundJob, job_id)
                 if job is not None:
-                    job.progress_done = 1
-                    db.commit()
-
-            scene_telemetry = await asyncio.to_thread(
-                collect_roll_scene_telemetry, frame_copies, self.settings.data_root
-            )
-
-            with self.session_factory() as db:
-                job = db.get(BackgroundJob, job_id)
-                if job is not None:
                     job.progress_done = 2
                     db.commit()
 
@@ -307,21 +315,39 @@ class BackgroundJobManager:
                 roll_title,
                 frame_copies,
                 sheets,
-                scene_telemetry=scene_telemetry,
-                auto_exposure=roll_auto_exposure,
+                stock_id=roll_stock,
+                output_medium=roll_output_medium,
+                exposure_rating=roll_exposure_rating,
+                process_mode=roll_process_mode,
+                patience_budget_seconds=240.0,
             )
 
             with self.session_factory() as db:
                 job = db.get(BackgroundJob, job_id)
-                roll = db.get(Roll, roll_id)
+                roll = db.scalar(
+                    select(Roll).options(selectinload(Roll.frames)).where(Roll.id == roll_id)
+                )
                 if roll is not None:
                     roll.ai_recommendation_json = recommendation.model_dump_json()
+                    if recommendation.frame_captions:
+                        caption_map = {
+                            c.frame_number.strip().upper(): c.caption_zh.strip()
+                            for c in recommendation.frame_captions
+                            if c.frame_number and c.caption_zh
+                        }
+                        for frame in roll.frames:
+                            key = (frame.frame_number or f"{frame.frame_index:02d}A").strip().upper()
+                            if key in caption_map:
+                                frame.ai_caption = caption_map[key]
                 if job is not None:
                     job.status = "succeeded"
                     job.progress_done = 4
                     job.result_json = recommendation.model_dump_json()
                     job.error_message = None
                 db.commit()
+
+            if self.immich_sync is not None and recommendation.frame_captions:
+                self.immich_sync.schedule_roll_captions_sync(roll_id)
 
             if self.push_service is not None:
                 self.push_service.schedule_event(
@@ -724,6 +750,18 @@ class BackgroundJobManager:
                                         )
                                         else None
                                     )
+                                    prewarmed_proxy: Path | None = None
+                                    if (
+                                        cached_row is not None
+                                        and is_current_linear_proxy_relpath(
+                                            cached_row.linear_proxy_relpath
+                                        )
+                                    ):
+                                        cand_proxy = self.settings.data_root / str(
+                                            cached_row.linear_proxy_relpath
+                                        )
+                                        if cand_proxy.is_file():
+                                            prewarmed_proxy = cand_proxy
                                     res = ingest_dng_file_to_roll(
                                         local_db,
                                         self.settings,
@@ -732,31 +770,42 @@ class BackgroundJobManager:
                                         path_obj.name,
                                         mode="link_or_copy",
                                         precomputed_sha256=pre_sha,
+                                        prewarmed_proxy_path=prewarmed_proxy,
+                                    )
+                                    has_flp3 = is_current_linear_proxy_relpath(
+                                        getattr(res.frame, "linear_proxy_relpath", None)
                                     )
                                     if res.duplicate:
-                                        return VaultImportItemResult(
+                                        return (
+                                            VaultImportItemResult(
+                                                relpath=norm_rel,
+                                                name=path_obj.name,
+                                                status="duplicate",
+                                                frame_id=res.frame.id,
+                                                frame_number=res.frame.frame_number,
+                                                target_roll_id=res.target_roll.id,
+                                                target_roll_title=res.target_roll.title,
+                                                hardlinked=False,
+                                            ),
+                                            has_flp3,
+                                        )
+                                    return (
+                                        VaultImportItemResult(
                                             relpath=norm_rel,
                                             name=path_obj.name,
-                                            status="duplicate",
+                                            status="imported",
                                             frame_id=res.frame.id,
                                             frame_number=res.frame.frame_number,
                                             target_roll_id=res.target_roll.id,
                                             target_roll_title=res.target_roll.title,
-                                            hardlinked=False,
-                                        )
-                                    return VaultImportItemResult(
-                                        relpath=norm_rel,
-                                        name=path_obj.name,
-                                        status="imported",
-                                        frame_id=res.frame.id,
-                                        frame_number=res.frame.frame_number,
-                                        target_roll_id=res.target_roll.id,
-                                        target_roll_title=res.target_roll.title,
-                                        hardlinked=res.hardlinked,
+                                            hardlinked=res.hardlinked,
+                                        ),
+                                        has_flp3,
                                     )
 
+                            has_flp3 = False
                             try:
-                                item_res = await asyncio.to_thread(_ingest_one)
+                                item_res, has_flp3 = await asyncio.to_thread(_ingest_one)
                             except HTTPException as exc:
                                 item_res = VaultImportItemResult(
                                     relpath=norm,
@@ -779,7 +828,11 @@ class BackgroundJobManager:
                                 imported += 1
                                 if item_res.hardlinked:
                                     hardlinked_count += 1
-                                if self.linear_proxy_queue is not None and item_res.frame_id:
+                                if (
+                                    self.linear_proxy_queue is not None
+                                    and item_res.frame_id
+                                    and not has_flp3
+                                ):
                                     self.linear_proxy_queue.enqueue(
                                         item_res.frame_id,
                                         priority=PRIORITY_IMPORT,

@@ -37,6 +37,7 @@ export function LocalEnginePanel({ isDemoMode = false }: LocalEnginePanelProps) 
         backend: "DEMO",
         calibrationVersion: "demo",
         negsCommit: "demo",
+        supportsEdr: false,
         memoryMiB: 0,
       });
       return;
@@ -74,11 +75,9 @@ export function LocalEnginePanel({ isDemoMode = false }: LocalEnginePanelProps) 
   const backendLabel = isDemoMode
     ? "DEMO"
     : engineStatus.initialized && engineStatus.backend
-      ? engineStatus.backend.toLowerCase().includes("gpu")
-        ? "WebGPU"
-        : "WASM CPU"
+      ? engineStatus.backend
       : engineStatus.packInstalled
-        ? "READY"
+        ? "VOGEL READY"
         : "UNAVAILABLE";
 
   const shortCommit = engineStatus.negsCommit
@@ -113,6 +112,9 @@ export function LocalEnginePanel({ isDemoMode = false }: LocalEnginePanelProps) 
           {caps?.wasmSimd ? "WASM SIMD" : "WASM STD"}
         </span>
         <span className="offline-cap-chip">STATELESS RAM</span>
+        {engineStatus.supportsEdr && (
+          <span className="offline-cap-chip is-ok">OLED EDR</span>
+        )}
       </div>
 
       <div className="status-kv-list mono">

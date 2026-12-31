@@ -13,6 +13,7 @@ import { usePinchHierarchy } from "../hooks/usePinchHierarchy";
 import {
   ExposureRating,
   ModalStatusResponse,
+  OutputMediumId,
   ProcessMode,
   RollSummary,
   StockId,
@@ -41,7 +42,12 @@ interface RollsListPageProps {
     rollId: string,
     stock: StockId,
     scope: "all",
-    opts?: { exposure_rating?: ExposureRating; process_mode?: ProcessMode; auto_exposure?: boolean }
+    opts?: {
+      output_medium?: OutputMediumId | null;
+      exposure_rating?: ExposureRating;
+      process_mode?: ProcessMode;
+      auto_exposure?: boolean;
+    }
   ) => Promise<void>;
   computeRollId?: string | null;
   computeProgress?: { done: number; total: number; label: string; phase?: string } | null;
@@ -89,6 +95,9 @@ export function RollsListPage({
   const rootRef = useRef<HTMLElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const backplateRef = useRef<HTMLDivElement | null>(null);
+  const lightConeRef = useRef<HTMLDivElement | null>(null);
+  const leftWallRef = useRef<HTMLDivElement | null>(null);
+  const rightWallRef = useRef<HTMLDivElement | null>(null);
   const contentWrapRef = useRef<HTMLDivElement | null>(null);
   const slotRef = useRef<HTMLDivElement | null>(null);
   const slotInnerRef = useRef<HTMLDivElement | null>(null);
@@ -149,9 +158,13 @@ export function RollsListPage({
   }, []);
 
   const { cols, pullReady } = useDryCabinetParallax({
+    isActive,
     rootRef,
     scrollRef,
     backplateRef,
+    lightConeRef,
+    leftWallRef,
+    rightWallRef,
     contentWrapRef,
     slotRef,
     slotInnerRef,
@@ -237,6 +250,7 @@ export function RollsListPage({
 
   const handleQuickStockSubmit = async (payload: {
     stock: StockId;
+    output_medium: OutputMediumId;
     exposure_rating: ExposureRating;
     process_mode: ProcessMode;
     auto_exposure: boolean;
@@ -248,6 +262,7 @@ export function RollsListPage({
         await onDevelopRollById(quickStockModal.roll.id, payload);
       } else if (quickStockModal.mode === "reroll" && onApplyRollStockById) {
         await onApplyRollStockById(quickStockModal.roll.id, payload.stock, "all", {
+          output_medium: payload.output_medium,
           exposure_rating: payload.exposure_rating,
           process_mode: payload.process_mode,
           auto_exposure: payload.auto_exposure,
@@ -264,8 +279,8 @@ export function RollsListPage({
   return (
     <section ref={rootRef} className="dry-cabinet-root cabinet-enter">
       <div ref={backplateRef} className="dry-cabinet-backplate" aria-hidden="true" />
-      <div className="dry-cabinet-wall dry-cabinet-wall-left" aria-hidden="true" />
-      <div className="dry-cabinet-wall dry-cabinet-wall-right" aria-hidden="true" />
+      <div ref={leftWallRef} className="dry-cabinet-wall dry-cabinet-wall-left" aria-hidden="true" />
+      <div ref={rightWallRef} className="dry-cabinet-wall dry-cabinet-wall-right" aria-hidden="true" />
 
       <div ref={scrollRef} className="dry-cabinet-scroll">
         <div ref={contentWrapRef} className="dry-cabinet-pull-wrap">
@@ -437,7 +452,7 @@ export function RollsListPage({
         </div>
       </div>
 
-      <div className="dry-cabinet-light-cone" aria-hidden="true" />
+      <div ref={lightConeRef} className="dry-cabinet-light-cone" aria-hidden="true" />
 
       <button
         type="button"

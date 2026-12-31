@@ -3,21 +3,16 @@
  */
 
 import stockCatalogJson from "../../../shared/stock_catalog.json";
+import outputMediaCatalogJson from "../../../shared/output_media_catalog.json";
+import opticalFiltersCatalogJson from "../../../shared/optical_filters_catalog.json";
 
 export type StockId =
   | "fuji_provia_100f"
-  | "fuji_provia_400x"
   | "fuji_velvia_50"
-  | "fuji_velvia_100"
-  | "fuji_velvia_100f"
   | "fuji_astia_100f"
   | "kodak_ektachrome_e100"
   | "kodak_kodachrome_64"
-  | "kodak_portra_160"
   | "kodak_portra_400"
-  | "kodak_portra_400nc"
-  | "kodak_portra_400vc"
-  | "kodak_portra_800"
   | "kodak_ektar_100"
   | "kodak_kodacolor_100"
   | "kodak_gold_200"
@@ -27,16 +22,13 @@ export type StockId =
   | "fuji_pro_400h"
   | "fuji_reala_ace"
   | "fuji_superia_xtra_400"
-  | "fuji_superia_1600"
   | "fuji_c200"
   | "harman_phoenix_200"
-  | "cinestill_50d"
+  | "kodak_vision3_250d"
+  | "kodak_vision3_500t"
+  | "kodak_verita_200d"
   | "cinestill_400d"
   | "cinestill_800t"
-  | "kodak_vision3_50d"
-  | "kodak_vision3_250d"
-  | "kodak_vision3_200t"
-  | "kodak_vision3_500t"
   | "ilford_fp4_plus"
   | "ilford_hp5_plus"
   | "ilford_delta_3200"
@@ -45,10 +37,23 @@ export type StockId =
   | "kodak_double_x_5222"
   | "fuji_acros_100_ii";
 
+export type OutputMediumId =
+  | "direct_view"
+  | "lab_scan"
+  | "digital_output"
+  | "endura_premier"
+  | "crystal_archive"
+  | "ektacolor_edge"
+  | "vision_2383"
+  | "vision_2393"
+  | "eterna_cp"
+  | "vc_bw_multigrade";
+
 export type ExposureRating = "box" | "over_2_3" | "over_1";
 export type ProcessMode = "normal" | "push_1" | "push_2";
 export type DiffusionFilterId = "none" | "bpm_1_8" | "bpm_1_4";
 export type ColorTempFilterId = "none" | "80a" | "80b" | "85" | "85b";
+export type BwContrastFilterId = "none" | "y8" | "g11" | "o15" | "o21" | "r25" | "r29";
 export type BorderMode = "35mm" | "paper" | "none";
 
 export type FrameStatus =
@@ -87,6 +92,7 @@ export interface StockMeta {
   supportsOverexposureRating: boolean;
   supportsPushProcess: boolean;
   supportsColorTempFilter: boolean;
+  defaultOutputMedium: OutputMediumId;
 }
 
 export const CANISTER_ASSET_VERSION = "2";
@@ -114,6 +120,7 @@ interface RawStockCatalogEntry {
   supports_overexposure_rating: boolean;
   supports_push_process: boolean;
   supports_color_temp_filter: boolean;
+  default_output_medium: string;
   emulsion_code?: string;
 }
 
@@ -143,13 +150,73 @@ export const STOCK_CATALOG: readonly StockMeta[] = (
   supportsOverexposureRating: entry.supports_overexposure_rating,
   supportsPushProcess: entry.supports_push_process,
   supportsColorTempFilter: entry.supports_color_temp_filter,
+  defaultOutputMedium: entry.default_output_medium as OutputMediumId,
 }));
 
 const DEFAULT_STOCK_META: StockMeta =
-  STOCK_CATALOG.find((s) => s.id === "kodak_portra_160") ?? STOCK_CATALOG[0];
+  STOCK_CATALOG.find((s) => s.id === "kodak_portra_400") ?? STOCK_CATALOG[0];
 
 export function getStockMeta(stock: StockId): StockMeta {
   return STOCK_CATALOG.find((s) => s.id === stock) ?? DEFAULT_STOCK_META;
+}
+
+export interface OutputMediumMeta {
+  id: OutputMediumId;
+  displayName: string;
+  shortLabel: string;
+  vogelMedium: string;
+  printOrPaperId: string;
+  allowedProcesses: readonly string[];
+  supportsHdr: boolean;
+}
+
+interface RawOutputMediumEntry {
+  id: string;
+  display_name: string;
+  short_label: string;
+  vogel_medium: string;
+  print_or_paper_id?: string;
+  allowed_processes: string[];
+  supports_hdr?: boolean;
+}
+
+export const OUTPUT_MEDIA_CATALOG: readonly OutputMediumMeta[] = (
+  outputMediaCatalogJson as readonly RawOutputMediumEntry[]
+).map((entry) => ({
+  id: entry.id as OutputMediumId,
+  displayName: entry.display_name,
+  shortLabel: entry.short_label,
+  vogelMedium: entry.vogel_medium,
+  printOrPaperId: entry.print_or_paper_id ?? "",
+  allowedProcesses: entry.allowed_processes,
+  supportsHdr: Boolean(entry.supports_hdr),
+}));
+
+export function getOutputMediumMeta(id: OutputMediumId): OutputMediumMeta {
+  return (
+    OUTPUT_MEDIA_CATALOG.find((m) => m.id === id) ??
+    OUTPUT_MEDIA_CATALOG.find((m) => m.id === "lab_scan") ??
+    OUTPUT_MEDIA_CATALOG[0]
+  );
+}
+
+export function getOutputMediaForStock(stockId: StockId): readonly OutputMediumMeta[] {
+  const stock = getStockMeta(stockId);
+  return OUTPUT_MEDIA_CATALOG.filter((m) => m.allowedProcesses.includes(stock.processLabel));
+}
+
+export function resolveOutputMediumForStock(
+  stockId: StockId,
+  medium?: OutputMediumId | null
+): OutputMediumId {
+  const stock = getStockMeta(stockId);
+  if (medium) {
+    const candidate = OUTPUT_MEDIA_CATALOG.find((m) => m.id === medium);
+    if (candidate && candidate.allowedProcesses.includes(stock.processLabel)) {
+      return candidate.id;
+    }
+  }
+  return stock.defaultOutputMedium;
 }
 
 export function normalizeDarkroomParams(params: DarkroomParams): DarkroomParams {
@@ -161,11 +228,15 @@ export function normalizeDarkroomParams(params: DarkroomParams): DarkroomParams 
     lens_filter: {
       diffusion: params.lens_filter.diffusion,
       color_temp: meta.supportsColorTempFilter ? params.lens_filter.color_temp : "none",
+      ...(meta.isBw && params.lens_filter.bw_contrast
+        ? { bw_contrast: params.lens_filter.bw_contrast }
+        : {}),
     },
     exposure_ev: Math.round(params.exposure_ev * 100) / 100,
     ...(typeof params.auto_exposure === "boolean"
       ? { auto_exposure: params.auto_exposure }
       : {}),
+    ...(params.output_medium ? { output_medium: params.output_medium } : {}),
   };
 }
 
@@ -211,9 +282,25 @@ export const COLOR_TEMP_FILTER_OPTIONS: readonly {
   { id: "85b", label: "85B", note: "85B" },
 ];
 
+export const BW_CONTRAST_FILTER_OPTIONS: readonly {
+  id: BwContrastFilterId;
+  label: string;
+  note: string;
+}[] = (
+  opticalFiltersCatalogJson.bw_contrast as readonly {
+    id: string;
+    label: string;
+  }[]
+).map((entry) => ({
+  id: entry.id as BwContrastFilterId,
+  label: entry.id === "none" ? "OFF" : entry.label,
+  note: entry.id === "none" ? "NONE" : entry.label,
+}));
+
 export interface LensFilterParams {
   diffusion: DiffusionFilterId;
   color_temp: ColorTempFilterId;
+  bw_contrast?: BwContrastFilterId;
 }
 
 export interface DarkroomParams {
@@ -223,6 +310,7 @@ export interface DarkroomParams {
   lens_filter: LensFilterParams;
   exposure_ev: number;
   auto_exposure?: boolean;
+  output_medium?: OutputMediumId | null;
 }
 
 export interface FrameRecord {
@@ -252,6 +340,8 @@ export interface FrameRecord {
   baseline_contact_url?: string | null;
   linear_proxy_url?: string | null;
   as_shot_kelvin?: number | null;
+  hdr_gainmap_enabled?: boolean;
+  ai_caption?: string | null;
   is_adjusted?: boolean;
   print_url: string | null;
   print_dirty: boolean;
@@ -274,7 +364,8 @@ export function isFrameParamsAdjusted(params: DarkroomParams): boolean {
   return (
     Math.abs(params.exposure_ev) >= 0.05 ||
     params.lens_filter.diffusion !== "none" ||
-    params.lens_filter.color_temp !== "none"
+    params.lens_filter.color_temp !== "none" ||
+    (params.lens_filter.bw_contrast ?? "none") !== "none"
   );
 }
 
@@ -316,6 +407,7 @@ export interface RollSummary {
   slug: string;
   title: string;
   default_stock: StockId;
+  output_medium?: OutputMediumId | null;
   stock_locked: boolean;
   exposure_rating: ExposureRating;
   process_mode: ProcessMode;
@@ -442,6 +534,18 @@ export interface AiMasterJournal {
   frame_notes?: AiFrameAdjustmentNote[];
 }
 
+export interface AiFrameCaptionItem {
+  frame_number: string;
+  caption_zh: string;
+}
+
+export interface AiFriendLetter {
+  greeting: string;
+  paragraphs: string[];
+  closing: string;
+  mentioned_frames?: string[];
+}
+
 export interface AiRollRecommendation {
   generated_at: string;
   provider_used: string;
@@ -450,7 +554,12 @@ export interface AiRollRecommendation {
   sheet_count: number;
   frame_count: number;
   master_journal?: AiMasterJournal | null;
-  recommendations: AiStockRecommendationItem[];
+  recommendations?: AiStockRecommendationItem[];
+  letter?: AiFriendLetter | null;
+  suggested_title?: string | null;
+  frame_captions?: AiFrameCaptionItem[];
+  stock_used?: string | null;
+  output_medium_used?: string | null;
 }
 
 export interface RollDetail extends RollSummary {
@@ -734,6 +843,12 @@ export interface BackgroundJobRecord<T = Record<string, unknown>> {
   updated_at: string;
 }
 
+export interface HdrConfig {
+  hdr_specular_expand: number;
+  hdr_headroom_stops: number;
+  slide_hdr_output_default: boolean;
+}
+
 export interface ImmichStatusResponse {
   configured: boolean;
   reachable: boolean;
@@ -741,6 +856,7 @@ export interface ImmichStatusResponse {
   library_id: string | null;
   album_configured: boolean;
   sync_ready: boolean;
+  hdr_gainmap_supported?: boolean;
   granted_permissions: string[];
   missing_permissions: string[];
   error: string | null;
@@ -787,6 +903,7 @@ export interface SyncRollRenameItem {
 export interface SyncRollRecipeItem {
   roll_id: string;
   stock: StockId;
+  output_medium?: OutputMediumId | null;
   exposure_rating: ExposureRating;
   process_mode: ProcessMode;
   auto_exposure: boolean;

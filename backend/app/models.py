@@ -37,7 +37,8 @@ class Roll(Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     slug: Mapped[str] = mapped_column(String(160), unique=True, index=True, nullable=False)
     title: Mapped[str] = mapped_column(String(120), nullable=False)
-    default_stock: Mapped[str] = mapped_column(String(64), nullable=False, default="kodak_portra_160")
+    default_stock: Mapped[str] = mapped_column(String(64), nullable=False, default="kodak_portra_400")
+    output_medium: Mapped[str | None] = mapped_column(String(48), nullable=True)
     stock_locked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     exposure_rating: Mapped[str] = mapped_column(String(32), nullable=False, default="box")
     process_mode: Mapped[str] = mapped_column(String(32), nullable=False, default="normal")
@@ -109,6 +110,8 @@ class Frame(Base):
     print_35mm_relpath: Mapped[str | None] = mapped_column(String(512), nullable=True)
     linear_proxy_relpath: Mapped[str | None] = mapped_column(String(512), nullable=True)
     as_shot_kelvin: Mapped[float | None] = mapped_column(Float, nullable=True)
+    hdr_gainmap_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    ai_caption: Mapped[str | None] = mapped_column(Text, nullable=True)
     immich_paper_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     immich_35mm_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     border_35mm_status: Mapped[str] = mapped_column(String(32), nullable=False, default="none")
@@ -213,6 +216,7 @@ class RawLibraryAsset(Base):
     captured_at: Mapped[str] = mapped_column(String(64), nullable=False, default="")
     capture_date: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
     has_preview: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    linear_proxy_relpath: Mapped[str | None] = mapped_column(String(512), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
     )

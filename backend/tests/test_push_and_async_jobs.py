@@ -374,7 +374,18 @@ def test_async_ai_note_test_strip_vault_import_and_delete_guard(
     roll_detail = tc.get(f"/api/v1/rolls/{roll_id}").json()
     frame_id = roll_detail["frames"][0]["id"]
 
-    # Async AI Printer's Note with mock recommendation
+    # Develop roll first (M2.3 Friend's Darkroom Letter requires post-development contact sheet)
+    dev_resp = tc.post(
+        f"/api/v1/rolls/{roll_id}/develop",
+        json={"stock": "kodak_portra_400"},
+    )
+    assert dev_resp.status_code == 200
+    _wait_all(tc)
+    push_sender.sent.clear()
+
+    # Async AI Friend's Darkroom Letter with mock response
+    from app.schemas import AiFrameCaptionItem, AiFriendLetter
+
     fake_rec = AiRollRecommendation(
         generated_at="2026-12-20T00:00:00Z",
         provider_used="gemini",
@@ -382,32 +393,15 @@ def test_async_ai_note_test_strip_vault_import_and_delete_guard(
         fallback_used=False,
         sheet_count=1,
         frame_count=1,
-        recommendations=[
-            AiStockRecommendationItem(
-                tier="primary",
-                stock_id="kodak_portra_400",
-                exposure_rating="over_2_3",
-                process_mode="normal",
-                note_en="Smooth highlights and gentle pastel latitude.",
-                note_zh="高光滚落柔顺，暗部通透。",
-            ),
-            AiStockRecommendationItem(
-                tier="character",
-                stock_id="fuji_provia_100f",
-                exposure_rating="box",
-                process_mode="normal",
-                note_en="Neutral slide clarity for coastal steel.",
-                note_zh="中性反转片呈现海岸金属质感。",
-            ),
-            AiStockRecommendationItem(
-                tier="alternate",
-                stock_id="ilford_hp5_plus",
-                exposure_rating="box",
-                process_mode="push_1",
-                note_en="Expressive monochrome grain and midtone bite.",
-                note_zh="经典黑白层次与颗粒张力。",
-            ),
-        ],
+        recommendations=[],
+        letter=AiFriendLetter(
+            greeting="晚上好，刚把你这卷摊在灯箱上看完：",
+            paragraphs=["01A 这张光影真舒服，海边的金属感留得刚刚好。"],
+            closing="下卷再聊。—— 老友",
+            mentioned_frames=["01A"],
+        ),
+        suggested_title="海岸微光",
+        frame_captions=[AiFrameCaptionItem(frame_number="01A", caption_zh="海边金属泛着柔和光")],
     )
 
     with patch(
@@ -420,11 +414,10 @@ def test_async_ai_note_test_strip_vault_import_and_delete_guard(
 
     ai_done = tc.get(f"/api/v1/jobs/{ai_job['id']}").json()
     assert ai_done["status"] == "succeeded"
-    assert ai_done["result"]["recommendations"][0]["stock_id"] == "kodak_portra_400"
+    assert ai_done["result"]["letter"]["mentioned_frames"] == ["01A"]
     assert any(
-        p.title == "Printer's Note Ready"
-        and "★ Portra 400 (+⅔ EI)" in p.body
-        and "Alt: Provia 100F · HP5 Plus" in p.body
+        p.title == "老友来信已到"
+        and "01A 这张光影真舒服" in p.body
         and f"/?roll={roll_id}&drawer=note" == p.url
         for _, p in push_sender.sent
     )

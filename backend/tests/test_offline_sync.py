@@ -493,3 +493,56 @@ def test_chunked_roll_recipe_reset_baseline(tmp_path: Path) -> None:
             assert (settings.data_root / fr3.baseline_contact_relpath).is_file()
 
 
+def test_sync_batch_roll_recipe_persists_and_validates_output_medium(tmp_path: Path) -> None:
+    with _seed_roll_with_frame(tmp_path) as (_settings, client, roll_id, frame_id):
+        sf: sessionmaker = client.app.state.session_factory  # type: ignore[attr-defined]
+        # Compatible medium for C-41 stock persists on roll & frame params
+        r_ok = client.post(
+            "/api/v1/sync/batch",
+            json={
+                "roll_recipes": [
+                    {
+                        "roll_id": roll_id,
+                        "stock": "kodak_portra_400",
+                        "output_medium": "endura_premier",
+                        "exposure_rating": "box",
+                        "process_mode": "normal",
+                        "auto_exposure": False,
+                    }
+                ],
+            },
+        )
+        assert r_ok.status_code == 200
+        assert r_ok.json()["errors"] == []
+        with sf() as db:
+            roll = db.get(Roll, roll_id)
+            fr = db.get(Frame, frame_id)
+            assert roll is not None and roll.output_medium == "endura_premier"
+            assert fr is not None and json.loads(fr.params_json)["output_medium"] == "endura_premier"
+
+        # Incompatible medium for E-6 stock falls back to stock default (direct_view)
+        r_fb = client.post(
+            "/api/v1/sync/batch",
+            json={
+                "roll_recipes": [
+                    {
+                        "roll_id": roll_id,
+                        "stock": "fuji_provia_100f",
+                        "output_medium": "endura_premier",
+                        "exposure_rating": "box",
+                        "process_mode": "normal",
+                        "auto_exposure": False,
+                    }
+                ],
+            },
+        )
+        assert r_fb.status_code == 200
+        assert r_fb.json()["errors"] == []
+        with sf() as db:
+            roll = db.get(Roll, roll_id)
+            fr = db.get(Frame, frame_id)
+            assert roll is not None and roll.output_medium == "direct_view"
+            assert fr is not None and json.loads(fr.params_json)["output_medium"] == "direct_view"
+
+
+

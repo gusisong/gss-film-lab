@@ -1,5 +1,11 @@
 import { FormEvent, useLayoutEffect, useRef, useState } from "react";
-import { ExposureRating, ProcessMode, RollSummary, StockId } from "../../types/api";
+import {
+  ExposureRating,
+  OutputMediumId,
+  ProcessMode,
+  RollSummary,
+  StockId,
+} from "../../types/api";
 import { blurActiveElement } from "../../utils/dom";
 import { playMechanicalSound } from "../../utils/mechanicalAudio";
 import { isRollUndeveloped } from "../CanisterCard";
@@ -39,6 +45,7 @@ interface CanisterQuickActionsProps {
   onOpenStock: (roll: RollSummary, mode: "dev" | "reroll") => void;
   onSubmitStock: (payload: {
     stock: StockId;
+    output_medium: OutputMediumId;
     exposure_rating: ExposureRating;
     process_mode: ProcessMode;
     auto_exposure: boolean;
@@ -280,6 +287,7 @@ export function CanisterQuickActions({
         open={quickStockModal !== null}
         mode={quickStockModal?.mode ?? "dev"}
         initialStock={quickStockModal?.roll.default_stock ?? "kodak_portra_400"}
+        initialOutputMedium={quickStockModal?.roll.output_medium ?? null}
         initialRating={quickStockModal?.roll.exposure_rating ?? "box"}
         initialProcess={quickStockModal?.roll.process_mode ?? "normal"}
         initialAutoExposure={quickStockModal?.roll.auto_exposure ?? true}

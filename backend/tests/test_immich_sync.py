@@ -613,14 +613,14 @@ def test_build_frame_tags_process_groups_and_e6_fix() -> None:
         "fuji_provia_100f",
         "kodak_ektachrome_e100",
         "fuji_velvia_50",
-        "fuji_velvia_100",
+        "fuji_astia_100f",
     ):
         tags = build_frame_tags("Kyoto Slide", slide_id, "none")
         assert "FilmLab/Process/E-6" in tags, f"{slide_id} misclassified: {tags}"
         assert "FilmLab/Process/C-41" not in tags
 
     assert "FilmLab/Process/ECN-2" in build_frame_tags("Cine", "kodak_vision3_500t", "none")
-    assert "FilmLab/Process/C-41" in build_frame_tags("Cine", "cinestill_50d", "none")
+    assert "FilmLab/Process/C-41" in build_frame_tags("Cine", "cinestill_400d", "none")
     assert "FilmLab/Process/C-41" in build_frame_tags("Neg", "kodak_portra_400", "none")
     assert "FilmLab/Process/B&W" in build_frame_tags("Mono", "kodak_trix_400", "none")
     assert "FilmLab/Process/K-14" in build_frame_tags("Slide", "kodak_kodachrome_64", "none")

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import logging
 import re
 from pathlib import Path
@@ -9,8 +10,13 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 from app.schemas import BorderMode
-from app.services.border_35mm import composite_35mm_strip, get_rebate_specs_mtime
+from app.services.border_35mm import (
+    composite_35mm_strip,
+    compute_35mm_gate_layout,
+    get_rebate_specs_mtime,
+)
 from app.services.exif import ExifRunner, copy_exif_and_icc_from_master
+from app.services.gainmap_jpeg import composite_gainmap_jpeg, extract_gainmap_bundle
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +75,9 @@ def ensure_paper_border(
     paper_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_out = paper_path.with_name(f".tmp_{paper_path.name}")
     try:
-        with Image.open(print_master_path) as src_img:
+        raw_bytes = print_master_path.read_bytes()
+        bundle = extract_gainmap_bundle(raw_bytes)
+        with Image.open(io.BytesIO(raw_bytes)) as src_img:
             icc_profile = src_img.info.get("icc_profile")
             rgb_img = src_img.convert("RGB") if src_img.mode != "RGB" else src_img
             w, h = rgb_img.size
@@ -97,7 +105,22 @@ def ensure_paper_border(
             }
             if icc_profile:
                 save_kwargs["icc_profile"] = icc_profile
-            canvas.save(tmp_out, **save_kwargs)
+            if bundle is not None:
+                buf = io.BytesIO()
+                canvas.save(buf, **save_kwargs)
+                wrapped = composite_gainmap_jpeg(
+                    buf.getvalue(),
+                    bundle,
+                    src_w=w,
+                    src_h=h,
+                    canvas_w=canvas_w,
+                    canvas_h=canvas_h,
+                    paste_x=margin_side,
+                    paste_y=margin_top,
+                )
+                tmp_out.write_bytes(wrapped)
+            else:
+                canvas.save(tmp_out, **save_kwargs)
 
         copy_exif_and_icc_from_master(
             print_master_path,
@@ -134,8 +157,11 @@ def ensure_35mm_border(
     out_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_out = out_path.with_name(f".tmp_{out_path.name}")
     try:
-        with Image.open(print_master_path) as src_img:
+        raw_bytes = print_master_path.read_bytes()
+        bundle = extract_gainmap_bundle(raw_bytes)
+        with Image.open(io.BytesIO(raw_bytes)) as src_img:
             icc_profile = src_img.info.get("icc_profile")
+            layout = compute_35mm_gate_layout(src_img.width, src_img.height)
             canvas = composite_35mm_strip(
                 src_img,
                 stock_id=stock_id,
@@ -151,7 +177,23 @@ def ensure_35mm_border(
             }
             if icc_profile:
                 save_kwargs["icc_profile"] = icc_profile
-            canvas.save(tmp_out, **save_kwargs)
+            if bundle is not None:
+                buf = io.BytesIO()
+                canvas.save(buf, **save_kwargs)
+                wrapped = composite_gainmap_jpeg(
+                    buf.getvalue(),
+                    bundle,
+                    src_w=int(layout["work_w"]),
+                    src_h=int(layout["work_h"]),
+                    canvas_w=int(layout["canvas_w"]),
+                    canvas_h=int(layout["canvas_h"]),
+                    paste_x=int(layout["gate_x"]),
+                    paste_y=int(layout["gate_y"]),
+                    rotate_src_270_then_canvas_90=bool(layout["is_portrait"]),
+                )
+                tmp_out.write_bytes(wrapped)
+            else:
+                canvas.save(tmp_out, **save_kwargs)
 
         copy_exif_and_icc_from_master(
             print_master_path,

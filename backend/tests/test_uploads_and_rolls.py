@@ -20,7 +20,7 @@ from tests.conftest import build_synthetic_m10_dng, upload_dng_via_api
 def test_retired_upload_zip_and_contact_sheet_endpoints_removed(client: TestClient) -> None:
     roll = client.post(
         "/api/v1/rolls",
-        json={"title": "Retired Surface Check", "default_stock": "kodak_portra_160"},
+        json={"title": "Retired Surface Check", "default_stock": "kodak_portra_400"},
     ).json()
 
     assert (
@@ -41,7 +41,7 @@ def test_vault_import_dedupe_and_portrait_latent(
 ) -> None:
     roll = client.post(
         "/api/v1/rolls",
-        json={"title": "Kyoto Day 1", "default_stock": "kodak_portra_160"},
+        json={"title": "Kyoto Day 1", "default_stock": "kodak_portra_400"},
     ).json()
 
     # Portrait Leica M10 DNG (orientation=6, embedded landscape preview -> must transpose physically!)

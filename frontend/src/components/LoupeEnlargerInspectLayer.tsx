@@ -10,8 +10,19 @@ import {
   getStockMeta,
 } from "../types/api";
 import { FilmFrameBorderOverlay } from "./film/FilmFrameBorderOverlay";
+import { SlideMount3DModal } from "./SlideMount3DModal";
+import { requestGyroPermissionFromGesture } from "../utils/gyroscope";
 import { formatExifSummary } from "../utils/dateFormat";
-import { isImageDecoded, markImageDecoded, preloadImage } from "../utils/imagePreload";
+import {
+  Prefetch24mpMode,
+  get24mpPrefetchMode,
+  isImageDecoded,
+  markImageDecoded,
+  preloadImage,
+  record24mpLoadDurationMs,
+  resolve24mpFetchPolicy,
+  subscribe24mpPrefetchMode,
+} from "../utils/imagePreload";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
 import { prefersReducedMotion } from "../utils/motionPhysics";
 import { SegmentedSwitch } from "./ui";
@@ -95,6 +106,7 @@ interface InspectSlideCardProps {
   sheetRef: RefObject<HTMLDivElement | null>;
   contentBoxRef: RefObject<HTMLDivElement | null>;
   imgRef: RefObject<HTMLImageElement | null>;
+  allowFullResLoad: boolean;
   onActiveFullLoaded: (frameId: string, loaded: boolean) => void;
 }
 
@@ -116,6 +128,7 @@ function InspectSlideCard({
   sheetRef,
   contentBoxRef,
   imgRef,
+  allowFullResLoad,
   onActiveFullLoaded,
 }: InspectSlideCardProps) {
   const isActive = slotOffset === 0;
@@ -139,10 +152,24 @@ function InspectSlideCard({
     midUrl && isImageDecoded(midUrl) ? midUrl : null
   );
   const [l2ReadyUrl, setL2ReadyUrl] = useState<string | null>(null);
+  const fullLoadStartRef = useRef<number | null>(null);
 
   const isL1Loaded = Boolean(midUrl) && (l1ReadyUrl === midUrl || isImageDecoded(midUrl));
   const isL2Loaded = Boolean(fullResUrl) && l2ReadyUrl === fullResUrl;
+  const shouldMountFullRes =
+    isActive &&
+    Boolean(fullResUrl) &&
+    !showOfflineProof &&
+    (allowFullResLoad || isImageDecoded(fullResUrl));
   const hasPlaceholder = Boolean(thumbUrl || midUrl);
+
+  useEffect(() => {
+    if (shouldMountFullRes && !isL2Loaded && fullLoadStartRef.current === null) {
+      fullLoadStartRef.current = typeof performance !== "undefined" ? performance.now() : Date.now();
+    } else if (!shouldMountFullRes) {
+      fullLoadStartRef.current = null;
+    }
+  }, [isL2Loaded, shouldMountFullRes]);
 
   useEffect(() => {
     if (!isActive) {
@@ -162,6 +189,11 @@ function InspectSlideCard({
       const done = () => {
         markImageDecoded(url);
         if (kind === "full") {
+          if (fullLoadStartRef.current !== null) {
+            const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+            record24mpLoadDurationMs(now - fullLoadStartRef.current);
+            fullLoadStartRef.current = null;
+          }
           setL2ReadyUrl((prev) => (prev === url ? prev : url));
         } else {
           setL1ReadyUrl((prev) => (prev === url ? prev : url));
@@ -220,7 +252,7 @@ function InspectSlideCard({
           onLoad={(e) => commitDecoded(e.currentTarget, midUrl, "mid")}
         />
       )}
-      {isActive && fullResUrl && !showOfflineProof && (
+      {shouldMountFullRes && (
         <img
           ref={(el) => {
             imgRef.current = el;
@@ -315,6 +347,10 @@ export function LoupeEnlargerInspectLayer({
   const [activeFullLoadedId, setActiveFullLoadedId] = useState<string | null>(null);
   const [previewBorder, setPreviewBorder] = useState<BorderMode>("none");
   const [editionBusy, setEditionBusy] = useState(false);
+  const [slide3dOpen, setSlide3dOpen] = useState(false);
+  const [prefetchMode, setPrefetchMode] = useState<Prefetch24mpMode>(() => get24mpPrefetchMode());
+  const [manual24mpFrameIds, setManual24mpFrameIds] = useState<Set<string>>(() => new Set());
+  const [dwellReadyFrameId, setDwellReadyFrameId] = useState<string | null>(null);
   const [exportState, setExportState] = useState<"idle" | "busy" | "ready_tap" | "saved">("idle");
   const [exportError, setExportError] = useState<string | null>(null);
   const [immichLink, setImmichLink] = useState<ImmichLinkResponse | null>(null);
@@ -344,6 +380,25 @@ export function LoupeEnlargerInspectLayer({
   const baseContentSizeRef = useRef<{ w: number; h: number } | null>(null);
 
   const currentBorder = previewBorder;
+  const fetchPolicy = resolve24mpFetchPolicy(prefetchMode);
+  const activeFullResUrl = frame?.print_url
+    ? !isDemoMode
+      ? `${frame.print_url}${frame.print_url.includes("?") ? "&" : "?"}border=none`
+      : frame.print_url
+    : frame?.contact_url ?? "";
+  const isActive24mpAlreadyDecoded = Boolean(activeFullResUrl) && isImageDecoded(activeFullResUrl);
+  const allowActive24mp = Boolean(
+    frame &&
+      (!fetchPolicy.deferActive24mp ||
+        isActive24mpAlreadyDecoded ||
+        manual24mpFrameIds.has(frame.id) ||
+        zoom > 1.05 ||
+        dwellReadyFrameId === frame.id)
+  );
+
+  useEffect(() => {
+    return subscribe24mpPrefetchMode(() => setPrefetchMode(get24mpPrefetchMode()));
+  }, []);
 
   useLayoutEffect(() => {
     const vp = viewportRef.current;
@@ -365,7 +420,27 @@ export function LoupeEnlargerInspectLayer({
     return () => ro.disconnect();
   }, []);
 
-  // Preload lightweight neighbor thumbs (±1 high, ±2 low) and contact_url (±1 low)
+  // In AUTO weak-network mode, wait 650ms of dwell before pulling active 24MP master.
+  // In OFF mode, never auto-trigger (requires explicit tap, zoom > 1.05x, or SAVE).
+  useEffect(() => {
+    if (!frame?.print_url || !isOnline || isDemoMode) {
+      setDwellReadyFrameId(null);
+      return;
+    }
+    if (fetchPolicy.mode !== "auto" || !fetchPolicy.deferActive24mp) {
+      setDwellReadyFrameId(null);
+      return;
+    }
+    const targetId = frame.id;
+    setDwellReadyFrameId(null);
+    const timer = window.setTimeout(() => {
+      setDwellReadyFrameId(targetId);
+    }, 650);
+    return () => window.clearTimeout(timer);
+  }, [fetchPolicy.deferActive24mp, fetchPolicy.mode, frame?.id, frame?.print_url, isDemoMode, isOnline]);
+
+  // Controlled neighbor prefetch: always fetch lightweight thumbs/1200px proofs;
+  // only prefetch neighbor 24MP masters when policy allows and active frame finished loading.
   useEffect(() => {
     [activeIndex + 1, activeIndex - 1].forEach((idx) => {
       const f = frames[idx];
@@ -378,6 +453,24 @@ export function LoupeEnlargerInspectLayer({
       if (f?.contact_thumb_url) void preloadImage(f.contact_thumb_url, "low");
     });
   }, [activeIndex, frames]);
+
+  useEffect(() => {
+    if (
+      !fetchPolicy.allowNeighbor24mpPrefetch ||
+      !isOnline ||
+      isDemoMode ||
+      !frame ||
+      activeFullLoadedId !== frame.id
+    ) {
+      return;
+    }
+    [activeIndex + 1, activeIndex - 1].forEach((idx) => {
+      const f = frames[idx];
+      if (!f?.print_url) return;
+      const neighborUrl = `${f.print_url}${f.print_url.includes("?") ? "&" : "?"}border=none`;
+      void preloadImage(neighborUrl, "low");
+    });
+  }, [activeFullLoadedId, activeIndex, fetchPolicy.allowNeighbor24mpPrefetch, frame, frames, isDemoMode, isOnline]);
 
   // Pre-resolve synchronous immich:// link for the active frame & border edition
   const fetchImmichLink = useCallback(
@@ -658,6 +751,11 @@ export function LoupeEnlargerInspectLayer({
       prebakedRef.current = null;
       return;
     }
+    // Skip silent background 24MP fetch when deferred by weak-network / OFF policy.
+    if (hasPrintMaster && isOnline && !allowActive24mp && !isFullLoaded) {
+      prebakedRef.current = null;
+      return;
+    }
     const seq = ++prebakeSeqRef.current;
     prebakedRef.current = null;
     setExportState((prev) => (prev === "ready_tap" ? "idle" : prev));
@@ -700,7 +798,7 @@ export function LoupeEnlargerInspectLayer({
     return () => {
       window.clearTimeout(timer);
     };
-  }, [canExport, currentBorder, exportKey, frame, isDemoMode, isFullLoaded, isOnline]);
+  }, [allowActive24mp, canExport, currentBorder, exportKey, frame, hasPrintMaster, isDemoMode, isFullLoaded, isOnline]);
 
   const isLayoutZoomed = settledZoom > 1.05 && baseContentSizeRef.current !== null;
   const zoomedContentStyle = isLayoutZoomed
@@ -794,6 +892,14 @@ export function LoupeEnlargerInspectLayer({
 
     playMechanicalSound("switch");
     setExportState("busy");
+    if (frame.print_url) {
+      setManual24mpFrameIds((prev) => {
+        if (prev.has(frame.id)) return prev;
+        const next = new Set(prev);
+        next.add(frame.id);
+        return next;
+      });
+    }
     const seq = prebakeSeqRef.current;
     const overlaySvgEl =
       currentBorder === "35mm"
@@ -862,6 +968,23 @@ export function LoupeEnlargerInspectLayer({
                 "LOCAL PROOF"
               ) : isFullLoaded ? (
                 "24MP"
+              ) : !allowActive24mp ? (
+                <button
+                  type="button"
+                  className="l2-slide-3d-btn mono"
+                  data-testid="inspect-load-24mp-btn"
+                  style={{ height: "20px", padding: "0 6px", fontSize: "9px", verticalAlign: "middle" }}
+                  onClick={() => {
+                    playMechanicalSound("detent");
+                    setManual24mpFrameIds((prev) => {
+                      const next = new Set(prev);
+                      next.add(frame.id);
+                      return next;
+                    });
+                  }}
+                >
+                  LOAD 24MP
+                </button>
               ) : (
                 <span className="inspect-loading-tag">24MP · LOADING</span>
               )
@@ -872,9 +995,27 @@ export function LoupeEnlargerInspectLayer({
           </span>
         </div>
 
-        <span className="inspect-layer-counter mono">
-          {activeIndex + 1}/{frames.length}
-        </span>
+        <div style={{ display: "inline-flex", alignItems: "center", gap: "8px", flexShrink: 0 }}>
+          {stockMeta.category === "positive" && (
+            <button
+              type="button"
+              className="l2-slide-3d-btn mono"
+              data-testid="inspect-slide-3d-btn"
+              tabIndex={cleanMode ? -1 : 0}
+              aria-label="Open 3D Slide Mount"
+              onClick={() => {
+                playMechanicalSound("detent");
+                void requestGyroPermissionFromGesture();
+                setSlide3dOpen(true);
+              }}
+            >
+              3D
+            </button>
+          )}
+          <span className="inspect-layer-counter mono">
+            {activeIndex + 1}/{frames.length}
+          </span>
+        </div>
       </header>
 
       <div ref={viewportRef} className="inspect-layer-viewport">
@@ -897,6 +1038,7 @@ export function LoupeEnlargerInspectLayer({
               sheetRef={sheetRef}
               contentBoxRef={contentBoxRef}
               imgRef={imgRef}
+              allowFullResLoad={allowActive24mp}
               onActiveFullLoaded={handleActiveFullLoaded}
             />
           ))}
@@ -1054,6 +1196,15 @@ export function LoupeEnlargerInspectLayer({
           </div>
         </div>
       </footer>
+
+      {slide3dOpen && stockMeta.category === "positive" && (
+        <SlideMount3DModal
+          frame={frame}
+          isDemoMode={isDemoMode}
+          isOnline={isOnline}
+          onClose={() => setSlide3dOpen(false)}
+        />
+      )}
     </div>
   );
 

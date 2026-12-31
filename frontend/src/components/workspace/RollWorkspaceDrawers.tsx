@@ -6,6 +6,7 @@ import {
   ExposureRating,
   FrameRecord,
   ImmichEditionKind,
+  OutputMediumId,
   ProcessMode,
   RollDetail,
   StockId,
@@ -44,11 +45,8 @@ interface RollWorkspaceDrawersProps {
   aiLoading: boolean;
   aiError: string | null;
   onRequestAiRecommendation: (forceRefresh: boolean) => Promise<void>;
-  onPrinterNoteDevelop: (payload: {
-    stock: StockId;
-    exposure_rating: ExposureRating;
-    process_mode: ProcessMode;
-  }) => Promise<void>;
+  onJumpToFrameFromLetter: (frame: FrameRecord) => void;
+  onAdoptSuggestedTitle: (nextTitle: string) => Promise<void>;
   stockDrawerMode: "dev" | "reroll" | null;
   stockDrawerPrefill: {
     stock: StockId;
@@ -58,6 +56,7 @@ interface RollWorkspaceDrawersProps {
   onCloseStockDrawer: () => void;
   onSubmitStockDrawer: (payload: {
     stock: StockId;
+    output_medium: OutputMediumId;
     exposure_rating: ExposureRating;
     process_mode: ProcessMode;
     auto_exposure: boolean;
@@ -119,7 +118,8 @@ export function RollWorkspaceDrawers({
   aiLoading,
   aiError,
   onRequestAiRecommendation,
-  onPrinterNoteDevelop,
+  onJumpToFrameFromLetter,
+  onAdoptSuggestedTitle,
   stockDrawerMode,
   stockDrawerPrefill,
   onCloseStockDrawer,
@@ -154,24 +154,31 @@ export function RollWorkspaceDrawers({
   notice,
   onDismissNotice,
 }: RollWorkspaceDrawersProps) {
+  const previewFrame =
+    (lastStripPosRef.current.frameId
+      ? roll.frames.find((f) => f.id === lastStripPosRef.current.frameId)
+      : null) ??
+    roll.frames.find((f) => Boolean(f.linear_proxy_url)) ??
+    roll.frames[0] ??
+    null;
+
   return (
     <>
       <PrinterNoteDrawer
         open={showPrinterNote}
         rollId={roll.id}
-        mode={isUnexposed ? "dev" : "reroll"}
-        rawPurged={roll.raw_purged}
         rollTitle={roll.title}
         frameCount={roll.total_frames}
         currentStock={roll.default_stock}
-        currentExposureRating={roll.exposure_rating}
-        currentProcessMode={roll.process_mode}
+        isUnexposed={isUnexposed}
+        frames={roll.frames}
         recommendation={aiRecommendation}
         loading={aiLoading}
         error={aiError}
         busy={!!busyLabel}
         onRequestRecommendation={onRequestAiRecommendation}
-        onDevelop={onPrinterNoteDevelop}
+        onJumpToFrame={onJumpToFrameFromLetter}
+        onAdoptSuggestedTitle={onAdoptSuggestedTitle}
         onClose={onClosePrinterNote}
       />
 
@@ -179,9 +186,12 @@ export function RollWorkspaceDrawers({
         open={stockDrawerMode !== null}
         mode={stockDrawerMode ?? "dev"}
         initialStock={stockDrawerPrefill?.stock ?? roll.default_stock}
+        initialOutputMedium={roll.output_medium ?? null}
         initialRating={stockDrawerPrefill?.exposure_rating ?? roll.exposure_rating}
         initialProcess={stockDrawerPrefill?.process_mode ?? roll.process_mode}
         initialAutoExposure={roll.auto_exposure ?? false}
+        previewFrame={previewFrame}
+        isDemoMode={isDemoMode}
         busy={!!busyLabel}
         onClose={onCloseStockDrawer}
         onSubmit={onSubmitStockDrawer}

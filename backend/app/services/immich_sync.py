@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import html
 import json
 import logging
 import re
 import time
 from dataclasses import dataclass
+from pathlib import Path
 
 import httpx
 from sqlalchemy import select
@@ -124,6 +126,8 @@ def build_frame_description(
     frame_number: str,
     params: DarkroomParams,
     edition: BorderMode,
+    *,
+    ai_caption: str | None = None,
 ) -> str:
     """Build deterministic managed description starting with `Film Lab ·`."""
     stock_meta = STOCK_CATALOG.get(params.stock)
@@ -151,7 +155,60 @@ def build_frame_description(
     ed_label = _EDITION_DESC_LABELS.get(edition)
     if ed_label:
         parts.append(ed_label)
-    return " · ".join(parts)
+    base_desc = " · ".join(parts)
+    clean_caption = (ai_caption or "").strip()
+    if clean_caption:
+        return f"{base_desc}\n{clean_caption}"
+    return base_desc
+
+
+def _extract_xmp_description(xmp_text: str) -> str:
+    m = re.search(
+        r"<dc:description\b[^>]*>.*?<rdf:li\b[^>]*>(.*?)</rdf:li>.*?</dc:description>",
+        xmp_text,
+        flags=re.DOTALL | re.IGNORECASE,
+    )
+    if not m:
+        return ""
+    return html.unescape(m.group(1)).strip()
+
+
+def write_frame_xmp_sidecar(jpeg_path: Path, description: str) -> bool:
+    """Atomically write `<filename>.jpg.xmp` sidecar without overwriting user-authored stories."""
+    if not jpeg_path.exists():
+        return False
+    xmp_path = jpeg_path.with_name(f"{jpeg_path.name}.xmp")
+    try:
+        if xmp_path.exists():
+            existing_text = xmp_path.read_text(encoding="utf-8", errors="replace")
+            existing_desc = _extract_xmp_description(existing_text)
+            if existing_desc and not existing_desc.startswith(MANAGED_DESCRIPTION_PREFIX):
+                return False
+            if existing_desc == description.strip():
+                return True
+        escaped = html.escape(description.strip(), quote=False)
+        xmp_xml = (
+            '<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>\n'
+            '<x:xmpmeta xmlns:x="adobe:ns:meta/">\n'
+            ' <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">\n'
+            '  <rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/">\n'
+            "   <dc:description>\n"
+            "    <rdf:Alt>\n"
+            f'     <rdf:li xml:lang="x-default">{escaped}</rdf:li>\n'
+            "    </rdf:Alt>\n"
+            "   </dc:description>\n"
+            "  </rdf:Description>\n"
+            " </rdf:RDF>\n"
+            "</x:xmpmeta>\n"
+            '<?xpacket end="w"?>\n'
+        )
+        tmp_path = xmp_path.with_name(f".tmp_{xmp_path.name}")
+        tmp_path.write_text(xmp_xml, encoding="utf-8")
+        tmp_path.replace(xmp_path)
+        return True
+    except Exception as exc:
+        logger.debug("Failed writing XMP sidecar %s: %s", xmp_path.name, exc)
+        return False
 
 
 @dataclass(frozen=True)
@@ -162,9 +219,10 @@ class _FrameSyncSnapshot:
     roll_title: str
     params: DarkroomParams
     edition_filenames: tuple[tuple[BorderMode, str], ...]
+    ai_caption: str | None = None
 
 
-def _parse_params(params_json: str, fallback_stock: str = "kodak_portra_160") -> DarkroomParams:
+def _parse_params(params_json: str, fallback_stock: str = "kodak_portra_400") -> DarkroomParams:
     try:
         return DarkroomParams.model_validate(json.loads(params_json)).normalized()
     except Exception:
@@ -195,6 +253,7 @@ def _snapshot_frame(frame: Frame, roll: Roll) -> _FrameSyncSnapshot | None:
         roll_title=roll.title,
         params=_parse_params(frame.params_json, roll.default_stock),
         edition_filenames=tuple(editions),
+        ai_caption=frame.ai_caption,
     )
 
 
@@ -851,8 +910,18 @@ class ImmichSyncService:
                     if stale_tag != expected_process_tag:
                         await self._untag_assets(client, stale_tag, [aid])
             desc = build_frame_description(
-                snap.roll_title, snap.frame_number, snap.params, edition
+                snap.roll_title,
+                snap.frame_number,
+                snap.params,
+                edition,
+                ai_caption=snap.ai_caption,
             )
+            matched_filename = next(
+                (fname for ed, fname in snap.edition_filenames if ed == edition), None
+            )
+            if matched_filename:
+                print_file = self.settings.immich_prints_dir / snap.roll_slug / matched_filename
+                await asyncio.to_thread(write_frame_xmp_sidecar, print_file, desc)
             await self._apply_guarded_description(client, aid, desc)
 
         return ("synced", stacked)
@@ -985,11 +1054,69 @@ class ImmichSyncService:
                     for snap, edition, aid in resolved_entries:
                         await self._apply_tags(client, aid, [new_roll_tag])
                         desc = build_frame_description(
-                            new_title, snap.frame_number, snap.params, edition
+                            new_title,
+                            snap.frame_number,
+                            snap.params,
+                            edition,
+                            ai_caption=snap.ai_caption,
                         )
+                        matched_filename = next(
+                            (fname for ed, fname in snap.edition_filenames if ed == edition), None
+                        )
+                        if matched_filename:
+                            print_file = (
+                                self.settings.immich_prints_dir / snap.roll_slug / matched_filename
+                            )
+                            await asyncio.to_thread(write_frame_xmp_sidecar, print_file, desc)
                         await self._apply_guarded_description(client, aid, desc)
             except Exception as exc:
                 logger.warning("Immich roll rename sync error roll=%s: %s", roll_id, exc)
+
+        self._track_coro(_job())
+
+    def schedule_roll_captions_sync(self, roll_id: str) -> None:
+        """Silently write AI frame captions to `.jpg.xmp` sidecars and update Immich descriptions."""
+        if not self.is_enabled:
+            return
+
+        async def _job() -> None:
+            def _load_roll_snapshots() -> list[_FrameSyncSnapshot]:
+                with self.session_factory() as db:
+                    roll = db.scalar(
+                        select(Roll).options(selectinload(Roll.frames)).where(Roll.id == roll_id)
+                    )
+                    if roll is None:
+                        return []
+                    snaps: list[_FrameSyncSnapshot] = []
+                    for frame in roll.frames:
+                        snap = _snapshot_frame(frame, roll)
+                        if snap is not None:
+                            snaps.append(snap)
+                    return snaps
+
+            snaps = await asyncio.to_thread(_load_roll_snapshots)
+            if not snaps:
+                return
+            try:
+                async with self._client() as client:
+                    for snap in snaps:
+                        for edition, filename in snap.edition_filenames:
+                            desc = build_frame_description(
+                                snap.roll_title,
+                                snap.frame_number,
+                                snap.params,
+                                edition,
+                                ai_caption=snap.ai_caption,
+                            )
+                            print_file = self.settings.immich_prints_dir / snap.roll_slug / filename
+                            await asyncio.to_thread(write_frame_xmp_sidecar, print_file, desc)
+                            aid = await self._search_asset_id(
+                                client, snap.roll_slug, filename, use_cache=True
+                            )
+                            if aid:
+                                await self._apply_guarded_description(client, aid, desc)
+            except Exception as exc:
+                logger.warning("Immich caption sync error roll=%s: %s", roll_id, exc)
 
         self._track_coro(_job())
 
@@ -1009,6 +1136,7 @@ class ImmichSyncService:
             )
 
         server_version: str | None = None
+        hdr_gainmap_supported = False
         granted: list[str] = []
         error_msg: str | None = None
         reachable = False
@@ -1024,7 +1152,12 @@ class ImmichSyncService:
                     reachable = True
                     ver = ver_resp.json()
                     if isinstance(ver, dict):
-                        server_version = f"v{ver.get('major', '?')}.{ver.get('minor', '?')}.{ver.get('patch', '?')}"
+                        major = ver.get("major", "?")
+                        server_version = f"v{major}.{ver.get('minor', '?')}.{ver.get('patch', '?')}"
+                        try:
+                            hdr_gainmap_supported = int(major) >= 4
+                        except (TypeError, ValueError):
+                            hdr_gainmap_supported = False
                 else:
                     error_msg = f"HTTP {ver_resp.status_code} from /api/server/version"
 
@@ -1060,6 +1193,7 @@ class ImmichSyncService:
             library_id=library_id,
             album_configured=album_configured,
             sync_ready=sync_ready,
+            hdr_gainmap_supported=hdr_gainmap_supported,
             granted_permissions=granted,
             missing_permissions=missing,
             error=error_msg,

@@ -1,15 +1,28 @@
 /**
- * Main-thread singleton controller for the Local-First `negs-wasm` Darkroom Worker
- * (ADR-049 Milestone 2).
+ * Main-thread WebGPU singleton controller powered by Vogel (`fotufilm-engine`).
+ *
+ * Uses Emscripten Asyncify `ccall(..., { async: true })`, zero-readback WebGPU
+ * texture presentation (`WebGpuPhotoPresenter` with Tier 1 OLED EDR), and
+ * Latest-Value Coalescing so EV/filter drags stay ~16-22ms on iPhone 17 Pro.
  */
 
-import darkroomWorkerUrl from "./darkroomWorker.ts?worker&url";
 import { DarkroomParams } from "../types/api";
+import { decodeFlp1, flpToRec2020Rgba32f } from "./flpCodec";
+import {
+  DEFAULT_VOGEL_CONFIG,
+  VOGEL_SLOT,
+  VogelDefaultsConfig,
+  buildVogelSlots,
+} from "./vogelSlots";
 
 export interface EngineManifest {
+  engine?: string;
+  engine_version?: string;
+  fotufilm_commit?: string;
   negs_commit: string;
   calibration_version: string;
   profile_count: number;
+  wgsl_count?: number;
   total_bytes: number;
   files: Array<{ url: string; bytes: number }>;
 }
@@ -20,6 +33,7 @@ export interface LocalEngineStatus {
   backend: string | null;
   calibrationVersion: string | null;
   negsCommit: string | null;
+  supportsEdr: boolean;
   memoryMiB: number;
 }
 
@@ -33,54 +47,173 @@ export interface LocalRenderOutput {
   calibrationVersion: string;
 }
 
-interface PendingRequest {
-  resolve: (value: Record<string, unknown>) => void;
-  reject: (err: Error) => void;
+interface VogelWasmModule {
+  HEAPU8: Uint8Array;
+  HEAPF32: Float32Array;
+  HEAPF64: Float64Array;
+  _malloc(size: number): number;
+  _free(ptr: number): void;
+  lengthBytesUTF8(str: string): number;
+  stringToUTF8(str: string, ptr: number, maxBytes: number): void;
+  UTF8ToString(ptr: number): string;
+  _vogel_create(packPtr: number, packBytes: number): number;
+  _vogel_load_reflectance_prior(handle: number, priorPtr: number, priorBytes: number): number;
+  _vogel_slot_count?: () => number;
+  _vogel_set_input_rgba32f(
+    handle: number,
+    ptr: number,
+    w: number,
+    h: number,
+    hashLo: number,
+    hashHi: number
+  ): number;
+  _vogel_desc_reset(handle: number): void;
+  _vogel_desc_set_strings(handle: number, stockPtr: number, printPtr: number): void;
+  _vogel_desc_apply_slots(handle: number, slotPtr: number, count: number): void;
+  _vogel_last_error(): number;
+  ccall(
+    ident: string,
+    returnType: string,
+    argTypes: string[],
+    args: unknown[],
+    opts?: { async?: boolean }
+  ): Promise<number>;
+  _vogelGpu?: {
+    device: GPUDevice;
+    deviceName: string;
+    wgslSources: Map<string, string>;
+    modules: Map<string, unknown>;
+    computePipelines: Map<string, unknown>;
+    computeByKey: Map<string, unknown>;
+    renderPipelines: Map<string, unknown>;
+    renderByKey: Map<string, unknown>;
+    textures: Map<number, { tex: GPUTexture }>;
+    buffers: Map<number, unknown>;
+    samplers: Map<number, unknown>;
+    nextId: number;
+    enc: GPUCommandEncoder | null;
+    uboAlign: number;
+    uboArenaSize: number;
+    uboArena: GPUBuffer | null;
+    uboArenaCap: number;
+    uboOffset: number;
+    retiredUbos: GPUBuffer[];
+    texReadbackStaging: GPUBuffer | null;
+    bufReadbackStaging: GPUBuffer | null;
+    hadError: boolean;
+    lastError: string;
+    submitStartMs: number;
+  };
 }
 
-async function rgbaToJpegBlob(
-  rgbaBuffer: ArrayBuffer,
-  width: number,
-  height: number,
-  quality: number
-): Promise<Blob> {
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("2D canvas context unavailable.");
-  const clamped = new Uint8ClampedArray(rgbaBuffer);
-  ctx.putImageData(new ImageData(clamped as ImageDataArray, width, height), 0, 0);
-  return await new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob(
-      (b) => (b ? resolve(b) : reject(new Error("Canvas JPEG encoding returned empty blob."))),
-      "image/jpeg",
-      quality
-    );
-  });
+interface VogelPresenterInstance {
+  capabilities: { supportsExtendedToneMapping: boolean };
+  attachCanvas(layerName: string, canvas: HTMLCanvasElement, token?: number): void;
+  detachCanvas(layerName: string, token?: number): void;
+  captureTexture(opts: {
+    layer: string;
+    tex: GPUTexture;
+    width: number;
+    height: number;
+    format: string;
+    isLinear: boolean;
+    wantsExtended: boolean;
+    colorSpace: string;
+    bypassEncode: boolean;
+  }): number;
+  show(frameId: number, originalId?: number): unknown;
 }
 
-export function getDarkroomWorkerUrl(): string {
-  return darkroomWorkerUrl;
+interface PendingLiveRequest {
+  frameId: string;
+  flpBuffer: ArrayBuffer | null;
+  params: DarkroomParams;
+  layers: string[];
+  onDone?: (info: { elapsedMs: number; wantsExtended: boolean }) => void;
+  onError?: (err: Error) => void;
+}
+
+interface CachedProxy {
+  frameId: string;
+  width: number;
+  height: number;
+  hashLo: number;
+  hashHi: number;
+  rgba32f: Float32Array;
+}
+
+function hashStringPair(input: string): [number, number] {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < input.length; i += 1) {
+    const ch = input.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= ch + i;
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  return [h1 >>> 0, h2 >>> 0];
+}
+
+function getNavigatorGpu(): GPU | null {
+  if (typeof navigator === "undefined") return null;
+  const g = (navigator as Navigator & { gpu?: GPU }).gpu;
+  return g && typeof g.requestAdapter === "function" ? g : null;
 }
 
 class LocalDarkroomEngineClient {
-  private worker: Worker | null = null;
-  private seq = 0;
-  private pending = new Map<number, PendingRequest>();
-  private queue: Promise<unknown> = Promise.resolve();
   private manifestCache: EngineManifest | null = null;
+  private defaultsConfig: VogelDefaultsConfig = DEFAULT_VOGEL_CONFIG;
+  private slideHdrOutputDefault = true;
+  private device: GPUDevice | null = null;
+  private mod: VogelWasmModule | null = null;
+  private presenter: VogelPresenterInstance | null = null;
+  private handle = 0;
+  private slotPtr = 0;
+  private slotCount: number = VOGEL_SLOT.COUNT;
+  private initPromise: Promise<LocalEngineStatus> | null = null;
+  private queue: Promise<unknown> = Promise.resolve();
+  private attachedCanvases = new Map<string, HTMLCanvasElement>();
+  private cachedProxy: CachedProxy | null = null;
+  private uploadedKey: string | null = null;
+  private liveInFlight = false;
+  private pendingLive: PendingLiveRequest | null = null;
+  private readbackCanvas: HTMLCanvasElement | null = null;
+
   private status: LocalEngineStatus = {
     packInstalled: false,
     initialized: false,
     backend: null,
     calibrationVersion: null,
     negsCommit: null,
+    supportsEdr: false,
     memoryMiB: 0,
   };
 
   getStatus(): LocalEngineStatus {
     return { ...this.status };
+  }
+
+  getGpuDevice(): GPUDevice | null {
+    return this.device;
+  }
+
+  setHdrOverrides(cfg: {
+    hdr_specular_expand?: number;
+    hdr_headroom_stops?: number;
+    slide_hdr_output_default?: boolean;
+  }): void {
+    const nextDefaults: VogelDefaultsConfig = { ...this.defaultsConfig };
+    if (typeof cfg.hdr_specular_expand === "number" && Number.isFinite(cfg.hdr_specular_expand)) {
+      nextDefaults.hdr_specular_expand = Math.max(0, Math.min(1.5, cfg.hdr_specular_expand));
+    }
+    if (typeof cfg.hdr_headroom_stops === "number" && Number.isFinite(cfg.hdr_headroom_stops)) {
+      nextDefaults.hdr_headroom_stops = Math.max(0.5, Math.min(3.0, cfg.hdr_headroom_stops));
+    }
+    if (typeof cfg.slide_hdr_output_default === "boolean") {
+      this.slideHdrOutputDefault = cfg.slide_hdr_output_default;
+    }
+    this.defaultsConfig = nextDefaults;
   }
 
   async checkEnginePack(force = false): Promise<EngineManifest | null> {
@@ -106,7 +239,7 @@ class LocalDarkroomEngineClient {
       }
       this.manifestCache = manifest;
       this.status.packInstalled = true;
-      this.status.negsCommit = manifest.negs_commit;
+      this.status.negsCommit = manifest.fotufilm_commit ?? manifest.negs_commit;
       this.status.calibrationVersion = manifest.calibration_version;
       return manifest;
     } catch {
@@ -115,44 +248,309 @@ class LocalDarkroomEngineClient {
     }
   }
 
-  private ensureWorker(): Worker {
-    if (this.worker) return this.worker;
-    const worker = new Worker(darkroomWorkerUrl, {
-      type: "module",
-    });
-    worker.onmessage = (event: MessageEvent<Record<string, unknown>>) => {
-      const data = event.data;
-      const id = Number(data?.id);
-      const entry = this.pending.get(id);
-      if (!entry) return;
-      this.pending.delete(id);
-      if (data.ok) entry.resolve(data);
-      else entry.reject(new Error(String(data.error ?? "Local WASM render failed.")));
-    };
-    worker.onerror = (err) => {
-      const error = new Error(err.message || "Darkroom worker crashed.");
-      for (const [, p] of this.pending) p.reject(error);
-      this.pending.clear();
-      this.worker = null;
-      this.status.initialized = false;
-    };
-    this.worker = worker;
-    return worker;
+  private resetRuntime(): void {
+    this.handle = 0;
+    this.slotPtr = 0;
+    this.mod = null;
+    this.presenter = null;
+    this.device = null;
+    this.uploadedKey = null;
+    this.initPromise = null;
+    this.status.initialized = false;
+    this.status.backend = null;
+    this.status.supportsEdr = false;
+    this.status.memoryMiB = 0;
   }
 
-  private send<T extends Record<string, unknown>>(
-    payload: Record<string, unknown>,
-    transfer: Transferable[] = []
-  ): Promise<T> {
-    const worker = this.ensureWorker();
-    const id = ++this.seq;
-    return new Promise<T>((resolve, reject) => {
-      this.pending.set(id, {
-        resolve: (val) => resolve(val as T),
-        reject,
+  private withCString<T>(str: string, fn: (ptr: number) => T): T {
+    const mod = this.mod!;
+    const s = str || "";
+    const len = mod.lengthBytesUTF8(s) + 1;
+    const ptr = mod._malloc(len);
+    if (!ptr) throw new Error("Vogel WASM malloc failed for string.");
+    try {
+      mod.stringToUTF8(s, ptr, len);
+      return fn(ptr);
+    } finally {
+      mod._free(ptr);
+    }
+  }
+
+  private estimateMemoryMiB(): number {
+    if (!this.mod?.HEAPU8) return 0;
+    return Math.round(this.mod.HEAPU8.buffer.byteLength / (1024 * 1024));
+  }
+
+  async init(_preferGpu = true): Promise<LocalEngineStatus> {
+    if (this.status.initialized && this.handle && this.mod && this.device) {
+      return this.getStatus();
+    }
+    if (this.initPromise) return this.initPromise;
+
+    this.initPromise = (async () => {
+      const manifest = await this.checkEnginePack();
+      if (!manifest) {
+        throw new Error("Vogel engine pack not installed.");
+      }
+      const gpu = getNavigatorGpu();
+      if (!gpu) {
+        throw new Error("WebGPU is unavailable in this browser.");
+      }
+      const adapter = await gpu.requestAdapter();
+      if (!adapter) {
+        throw new Error("WebGPU requestAdapter() returned null.");
+      }
+      const device = await adapter.requestDevice({ requiredFeatures: [] });
+      device.addEventListener("uncapturederror", (ev) => {
+        console.warn("[Vogel WebGPU]", ev.error?.message || "uncapturederror");
       });
-      worker.postMessage({ ...payload, id }, transfer);
+      void device.lost.then((info) => {
+        console.warn("[Vogel WebGPU] device lost:", info.reason, info.message);
+        if (this.device === device) this.resetRuntime();
+      });
+
+      const vogelBase = "/engine/vogel";
+      const [vogelMod, presenterMod, packResp, priorResp, bundleResp, defaultsResp] =
+        await Promise.all([
+          import(/* @vite-ignore */ `${vogelBase}/vogel.mjs`) as Promise<{
+            default: (opts?: Record<string, unknown>) => Promise<VogelWasmModule>;
+          }>,
+          import(/* @vite-ignore */ `${vogelBase}/vogel-webgpu-presenter.js`) as Promise<{
+            WebGpuPhotoPresenter: new (dev: GPUDevice) => VogelPresenterInstance;
+          }>,
+          fetch(`${vogelBase}/full_catalog.ffpack`, { credentials: "same-origin" }),
+          fetch(`${vogelBase}/rec2020-reflectance-prior.coeff`, { credentials: "same-origin" }),
+          fetch(`${vogelBase}/wgsl-bundle.json`, { credentials: "same-origin" }),
+          fetch("/engine/vogel_defaults.json", { credentials: "same-origin", cache: "no-cache" }),
+        ]);
+
+      for (const [r, label] of [
+        [packResp, "full_catalog.ffpack"],
+        [priorResp, "rec2020-reflectance-prior.coeff"],
+        [bundleResp, "wgsl-bundle.json"],
+      ] as const) {
+        if (!r.ok) throw new Error(`HTTP ${r.status} loading ${label}`);
+      }
+
+      const [packBytes, priorBytes, bundleJson] = await Promise.all([
+        packResp.arrayBuffer().then((a) => new Uint8Array(a)),
+        priorResp.arrayBuffer().then((a) => new Uint8Array(a)),
+        bundleResp.json() as Promise<Record<string, unknown>>,
+      ]);
+      if (defaultsResp.ok) {
+        try {
+          const parsed = (await defaultsResp.json()) as Partial<VogelDefaultsConfig>;
+          this.defaultsConfig = { ...DEFAULT_VOGEL_CONFIG, ...parsed };
+        } catch {
+          this.defaultsConfig = DEFAULT_VOGEL_CONFIG;
+        }
+      }
+      // Best-effort merge of persisted backend HDR gain config (silently ignored in offline/demo mode).
+      try {
+        const hdrResp = await fetch("/api/v1/system/hdr-config", {
+          credentials: "same-origin",
+          cache: "no-cache",
+        });
+        if (hdrResp.ok) {
+          const hdrCfg = (await hdrResp.json()) as {
+            hdr_specular_expand?: number;
+            hdr_headroom_stops?: number;
+            slide_hdr_output_default?: boolean;
+          };
+          this.setHdrOverrides(hdrCfg);
+        }
+      } catch {
+        // Keep vogel_defaults.json (+0.8 EV) when backend is unreachable.
+      }
+
+      const mod = await vogelMod.default({
+        locateFile: (name: string) => `${vogelBase}/${name}`,
+      });
+      const wgslSources = new Map<string, string>(
+        Object.entries(bundleJson).filter((e): e is [string, string] => typeof e[1] === "string")
+      );
+      const uboAlign = Math.max(
+        device.limits?.minUniformBufferOffsetAlignment || 256,
+        device.limits?.minStorageBufferOffsetAlignment || 256,
+        256
+      );
+      const adapterInfo = adapter.info
+        ? `${adapter.info.vendor || ""} ${adapter.info.architecture || ""}`.trim()
+        : "WebGPU";
+      mod._vogelGpu = {
+        device,
+        deviceName: adapterInfo || "WebGPU",
+        wgslSources,
+        modules: new Map(),
+        computePipelines: new Map(),
+        computeByKey: new Map(),
+        renderPipelines: new Map(),
+        renderByKey: new Map(),
+        textures: new Map(),
+        buffers: new Map(),
+        samplers: new Map(),
+        nextId: 1,
+        enc: null,
+        uboAlign,
+        uboArenaSize: 2 * 1024 * 1024,
+        uboArena: null,
+        uboArenaCap: 0,
+        uboOffset: 0,
+        retiredUbos: [],
+        texReadbackStaging: null,
+        bufReadbackStaging: null,
+        hadError: false,
+        lastError: "",
+        submitStartMs: 0,
+      };
+
+      const packPtr = mod._malloc(packBytes.byteLength);
+      mod.HEAPU8.set(packBytes, packPtr);
+      const handle = mod._vogel_create(packPtr, packBytes.byteLength);
+      mod._free(packPtr);
+      if (!handle) {
+        throw new Error(`vogel_create failed: ${mod.UTF8ToString(mod._vogel_last_error())}`);
+      }
+
+      const priorPtr = mod._malloc(priorBytes.byteLength);
+      mod.HEAPU8.set(priorBytes, priorPtr);
+      const priorOk = mod._vogel_load_reflectance_prior(handle, priorPtr, priorBytes.byteLength);
+      mod._free(priorPtr);
+      if (!priorOk) {
+        throw new Error(
+          `vogel_load_reflectance_prior failed: ${mod.UTF8ToString(mod._vogel_last_error())}`
+        );
+      }
+
+      const slotCount = Math.max(
+        VOGEL_SLOT.COUNT,
+        mod._vogel_slot_count ? mod._vogel_slot_count() : VOGEL_SLOT.COUNT
+      );
+      const presenter = new presenterMod.WebGpuPhotoPresenter(device);
+      for (const [layerName, canvas] of this.attachedCanvases) {
+        presenter.attachCanvas(layerName, canvas);
+      }
+
+      this.device = device;
+      this.mod = mod;
+      this.presenter = presenter;
+      this.handle = handle;
+      this.slotCount = slotCount;
+      this.slotPtr = mod._malloc(slotCount * 8);
+      this.uploadedKey = null;
+
+      this.status = {
+        ...this.status,
+        packInstalled: true,
+        initialized: true,
+        backend: "WebGPU (Vogel)",
+        calibrationVersion: manifest.calibration_version,
+        negsCommit: manifest.fotufilm_commit ?? manifest.negs_commit,
+        supportsEdr: Boolean(presenter.capabilities?.supportsExtendedToneMapping),
+        memoryMiB: this.estimateMemoryMiB(),
+      };
+      return this.getStatus();
+    })().catch((err) => {
+      this.initPromise = null;
+      throw err;
     });
+
+    return this.initPromise;
+  }
+
+  attachLiveCanvas(layerName: string, canvas: HTMLCanvasElement): void {
+    this.attachedCanvases.set(layerName, canvas);
+    if (this.presenter) {
+      this.presenter.attachCanvas(layerName, canvas);
+    }
+  }
+
+  detachLiveCanvas(layerName: string): void {
+    this.attachedCanvases.delete(layerName);
+    if (this.presenter) {
+      try {
+        this.presenter.detachCanvas(layerName);
+      } catch {
+        // Ignore teardown errors on unmounted canvases.
+      }
+    }
+  }
+
+  private async ensureProxyUploaded(
+    frameId: string,
+    flpBuffer: ArrayBuffer | null
+  ): Promise<CachedProxy> {
+    if (flpBuffer && (!this.cachedProxy || this.cachedProxy.frameId !== frameId)) {
+      const decoded = await decodeFlp1(flpBuffer);
+      const rgba32f = flpToRec2020Rgba32f(decoded);
+      const [hashLo, hashHi] = hashStringPair(`${frameId}:${decoded.width}x${decoded.height}`);
+      this.cachedProxy = {
+        frameId,
+        width: decoded.width,
+        height: decoded.height,
+        hashLo,
+        hashHi,
+        rgba32f,
+      };
+    }
+    const proxy = this.cachedProxy;
+    if (!proxy || proxy.frameId !== frameId) {
+      throw new Error(`No cached linear proxy loaded for frame ${frameId}.`);
+    }
+
+    const key = `${proxy.frameId}:${proxy.hashLo}:${proxy.hashHi}`;
+    if (this.uploadedKey !== key) {
+      const mod = this.mod!;
+      const ptr = mod._malloc(proxy.rgba32f.byteLength);
+      if (!ptr) throw new Error("Vogel malloc failed for Rec.2020 proxy.");
+      try {
+        mod.HEAPF32.set(proxy.rgba32f, ptr >> 2);
+        const ok = mod._vogel_set_input_rgba32f(
+          this.handle,
+          ptr,
+          proxy.width,
+          proxy.height,
+          proxy.hashLo,
+          proxy.hashHi
+        );
+        if (!ok) {
+          throw new Error(
+            `vogel_set_input_rgba32f failed: ${mod.UTF8ToString(mod._vogel_last_error())}`
+          );
+        }
+        this.uploadedKey = key;
+      } finally {
+        mod._free(ptr);
+      }
+    }
+    return proxy;
+  }
+
+  private applyDescriptor(
+    params: DarkroomParams,
+    w: number,
+    h: number,
+    forPresenter: boolean
+  ) {
+    const built = buildVogelSlots(params, w, h, {
+      defaults: this.defaultsConfig,
+      forPresenter,
+      enableHdr:
+        forPresenter &&
+        this.slideHdrOutputDefault &&
+        Boolean(this.presenter?.capabilities?.supportsExtendedToneMapping),
+      slotCount: this.slotCount,
+    });
+    const mod = this.mod!;
+    mod._vogel_desc_reset(this.handle);
+    this.withCString(built.stockId, (sp) =>
+      this.withCString(built.printOrPaper, (pp) =>
+        mod._vogel_desc_set_strings(this.handle, sp, pp)
+      )
+    );
+    mod.HEAPF64.set(built.slots, this.slotPtr >> 3);
+    mod._vogel_desc_apply_slots(this.handle, this.slotPtr, this.slotCount);
+    return built;
   }
 
   private enqueue<T>(fn: () => Promise<T>): Promise<T> {
@@ -161,30 +559,150 @@ class LocalDarkroomEngineClient {
     return next;
   }
 
-  async init(preferGpu = true): Promise<LocalEngineStatus> {
-    return this.enqueue(async () => {
-      const manifest = await this.checkEnginePack();
-      if (!manifest) {
-        throw new Error("Engine pack not installed.");
+  scheduleLiveCanvasRender(
+    frameId: string,
+    flpBuffer: ArrayBuffer | null,
+    params: DarkroomParams,
+    layers: string[],
+    onDone?: (info: { elapsedMs: number; wantsExtended: boolean }) => void,
+    onError?: (err: Error) => void
+  ): void {
+    const req: PendingLiveRequest = { frameId, flpBuffer, params, layers, onDone, onError };
+    if (this.liveInFlight) {
+      this.pendingLive = req;
+      return;
+    }
+    void this.runCoalescedLiveLoop(req);
+  }
+
+  private async runCoalescedLiveLoop(first: PendingLiveRequest): Promise<void> {
+    this.liveInFlight = true;
+    let next: PendingLiveRequest | null = first;
+    try {
+      while (next) {
+        const current = next;
+        next = null;
+        try {
+          await this.init(true);
+          const t0 = performance.now();
+          const proxy = await this.ensureProxyUploaded(current.frameId, current.flpBuffer);
+          const built = this.applyDescriptor(current.params, proxy.width, proxy.height, true);
+
+          const mod = this.mod!;
+          const texId = await mod.ccall(
+            "vogel_render_still_gpu",
+            "number",
+            ["number", "number", "number", "number", "number", "number", "number"],
+            [this.handle, 0, 0, 0, proxy.width, proxy.height, 1],
+            { async: true }
+          );
+          if (!texId) {
+            const capiErr = mod.UTF8ToString(mod._vogel_last_error());
+            const gpuErr = mod._vogelGpu?.lastError || "";
+            throw new Error(`vogel_render_still_gpu failed: ${capiErr || gpuErr || "unknown"}`);
+          }
+          const texRec = mod._vogelGpu?.textures.get(texId);
+          if (!texRec?.tex) throw new Error(`Missing Vogel GPU texture ${texId}`);
+
+          const presenter = this.presenter!;
+          const wantsExtended =
+            built.wantsExtended && Boolean(presenter.capabilities?.supportsExtendedToneMapping);
+          for (const layerName of current.layers) {
+            if (!this.attachedCanvases.has(layerName)) continue;
+            const fid = presenter.captureTexture({
+              layer: layerName,
+              tex: texRec.tex,
+              width: proxy.width,
+              height: proxy.height,
+              format: "rgba16float",
+              isLinear: true,
+              wantsExtended,
+              colorSpace: "display-p3",
+              bypassEncode: false,
+            });
+            presenter.show(fid);
+          }
+          await this.device!.queue.onSubmittedWorkDone();
+          const elapsedMs = Number((performance.now() - t0).toFixed(1));
+          this.status.memoryMiB = this.estimateMemoryMiB();
+          current.onDone?.({ elapsedMs, wantsExtended });
+        } catch (err) {
+          current.onError?.(err instanceof Error ? err : new Error(String(err)));
+        }
+        next = this.pendingLive;
+        this.pendingLive = null;
       }
-      const res = await this.send<{
-        backend: string;
-        calibrationVersion: string;
-        memoryMiB: number;
-      }>({
-        type: "init",
-        preferGpu,
-        calibrationVersion: manifest.calibration_version,
+    } finally {
+      this.liveInFlight = false;
+    }
+  }
+
+  /**
+   * Render a zero-CPU-readback linear Display-P3 `rgba16float` texture owned by
+   * the caller (for M3.1 WebGPU 3D Slide Mount). Caller MUST call `texture.destroy()`.
+   */
+  async renderLinearP3TextureForSlide(
+    frameId: string,
+    flpBuffer: ArrayBuffer | null,
+    params: DarkroomParams
+  ): Promise<{
+    device: GPUDevice;
+    texture: GPUTexture;
+    width: number;
+    height: number;
+    wantsExtended: boolean;
+  }> {
+    return this.enqueue(async () => {
+      await this.init(true);
+      const proxy = await this.ensureProxyUploaded(frameId, flpBuffer);
+      const built = this.applyDescriptor(params, proxy.width, proxy.height, true);
+
+      const mod = this.mod!;
+      const texId = await mod.ccall(
+        "vogel_render_still_gpu",
+        "number",
+        ["number", "number", "number", "number", "number", "number", "number"],
+        [this.handle, 0, 0, 0, proxy.width, proxy.height, 1],
+        { async: true }
+      );
+      if (!texId) {
+        const capiErr = mod.UTF8ToString(mod._vogel_last_error());
+        const gpuErr = mod._vogelGpu?.lastError || "";
+        throw new Error(`vogel_render_still_gpu failed: ${capiErr || gpuErr || "unknown"}`);
+      }
+      const texRec = mod._vogelGpu?.textures.get(texId);
+      if (!texRec?.tex) throw new Error(`Missing Vogel GPU texture ${texId}`);
+
+      const device = this.device!;
+      const outTex = device.createTexture({
+        label: "SlideMount3D_LinearP3",
+        size: [proxy.width, proxy.height, 1],
+        format: "rgba16float",
+        usage:
+          GPUTextureUsage.TEXTURE_BINDING |
+          GPUTextureUsage.COPY_DST |
+          GPUTextureUsage.RENDER_ATTACHMENT,
       });
-      this.status = {
-        ...this.status,
-        packInstalled: true,
-        initialized: true,
-        backend: res.backend,
-        calibrationVersion: res.calibrationVersion,
-        memoryMiB: res.memoryMiB,
+      const enc = device.createCommandEncoder({ label: "SlideMount3D_CopyEnc" });
+      enc.copyTextureToTexture(
+        { texture: texRec.tex },
+        { texture: outTex },
+        { width: proxy.width, height: proxy.height, depthOrArrayLayers: 1 }
+      );
+      device.queue.submit([enc.finish()]);
+      await device.queue.onSubmittedWorkDone();
+
+      const wantsExtended =
+        built.wantsExtended &&
+        Boolean(this.presenter?.capabilities?.supportsExtendedToneMapping) &&
+        this.slideHdrOutputDefault;
+      return {
+        device,
+        texture: outTex,
+        width: proxy.width,
+        height: proxy.height,
+        wantsExtended,
       };
-      return this.getStatus();
     });
   }
 
@@ -195,53 +713,78 @@ class LocalDarkroomEngineClient {
     options?: { maxDim?: number; interactive?: boolean; jpegQuality?: number }
   ): Promise<LocalRenderOutput> {
     return this.enqueue(async () => {
-      const payload: Record<string, unknown> = {
-        type: "render",
-        frameId,
-        params,
-        maxDim: options?.maxDim ?? 1200,
-        interactive: Boolean(options?.interactive),
-        jpegQuality: options?.jpegQuality ?? 0.88,
-      };
-      const transfer: Transferable[] = [];
-      if (flpBuffer) {
-        // Clone so callers retaining a source buffer don't lose ownership unexpectedly.
-        const copy = flpBuffer.slice(0);
-        payload.flpBuffer = copy;
-        transfer.push(copy);
+      await this.init(true);
+      const t0 = performance.now();
+      const proxy = await this.ensureProxyUploaded(frameId, flpBuffer);
+      this.applyDescriptor(params, proxy.width, proxy.height, false);
+
+      const mod = this.mod!;
+      const byteLen = proxy.width * proxy.height * 4;
+      const outPtr = mod._malloc(byteLen);
+      if (!outPtr) throw new Error("Vogel WASM malloc failed for RGBA8 readback.");
+      let rgbaCopy: Uint8ClampedArray;
+      try {
+        const ok = await mod.ccall(
+          "vogel_render_still",
+          "number",
+          ["number", "number", "number", "number", "number", "number", "number"],
+          [this.handle, 0, 0, proxy.width, proxy.height, 8, outPtr],
+          { async: true }
+        );
+        if (!ok) {
+          throw new Error(
+            `vogel_render_still failed: ${mod.UTF8ToString(mod._vogel_last_error())}`
+          );
+        }
+        rgbaCopy = new Uint8ClampedArray(mod.HEAPU8.slice(outPtr, outPtr + byteLen).buffer);
+      } finally {
+        mod._free(outPtr);
       }
-      const res = await this.send<{
-        width: number;
-        height: number;
-        backend: string;
-        elapsedMs: number;
-        memoryMiB: number;
-        calibrationVersion: string;
-        jpegBlob?: Blob;
-        rgbaBuffer?: ArrayBuffer;
-      }>(payload, transfer);
 
-      this.status.initialized = true;
-      this.status.backend = res.backend;
-      this.status.calibrationVersion = res.calibrationVersion;
-      this.status.memoryMiB = res.memoryMiB;
+      const canvas = this.readbackCanvas ?? document.createElement("canvas");
+      this.readbackCanvas = canvas;
+      const maxDim = options?.maxDim ?? 1200;
+      const scale = Math.min(1, maxDim / Math.max(proxy.width, proxy.height));
+      const outW = Math.max(1, Math.round(proxy.width * scale));
+      const outH = Math.max(1, Math.round(proxy.height * scale));
+      if (canvas.width !== proxy.width || canvas.height !== proxy.height) {
+        canvas.width = proxy.width;
+        canvas.height = proxy.height;
+      }
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("2D canvas context unavailable.");
+      ctx.putImageData(new ImageData(rgbaCopy as ImageDataArray, proxy.width, proxy.height), 0, 0);
 
-      const blob =
-        res.jpegBlob ??
-        (res.rgbaBuffer
-          ? await rgbaToJpegBlob(res.rgbaBuffer, res.width, res.height, options?.jpegQuality ?? 0.88)
-          : (() => {
-              throw new Error("Worker returned neither JPEG blob nor RGBA buffer.");
-            })());
+      let encodeCanvas = canvas;
+      if (outW !== proxy.width || outH !== proxy.height) {
+        const scaled = document.createElement("canvas");
+        scaled.width = outW;
+        scaled.height = outH;
+        const sctx = scaled.getContext("2d");
+        if (!sctx) throw new Error("2D canvas context unavailable.");
+        sctx.drawImage(canvas, 0, 0, outW, outH);
+        encodeCanvas = scaled;
+      }
 
+      const quality = options?.jpegQuality ?? 0.88;
+      const blob = await new Promise<Blob>((resolve, reject) => {
+        encodeCanvas.toBlob(
+          (b) => (b ? resolve(b) : reject(new Error("Canvas JPEG encoding returned empty blob."))),
+          "image/jpeg",
+          quality
+        );
+      });
+
+      const elapsedMs = Number((performance.now() - t0).toFixed(1));
+      this.status.memoryMiB = this.estimateMemoryMiB();
       return {
         blob,
-        width: res.width,
-        height: res.height,
-        backend: res.backend,
-        elapsedMs: res.elapsedMs,
-        memoryMiB: res.memoryMiB,
-        calibrationVersion: res.calibrationVersion,
+        width: outW,
+        height: outH,
+        backend: "WebGPU (Vogel)",
+        elapsedMs,
+        memoryMiB: this.status.memoryMiB,
+        calibrationVersion: this.status.calibrationVersion ?? "vogel-1.0.0-hdr0p8",
       };
     });
   }

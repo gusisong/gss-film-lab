@@ -33,6 +33,7 @@ import {
   FrameRecord,
   ImmichEditionKind,
   ModalStatusResponse,
+  OutputMediumId,
   ProcessMode,
   RollDetail,
   RollSummary,
@@ -57,6 +58,10 @@ import {
 } from "./utils/taskIndicators";
 
 const ROLL_RECIPE_BATCH_SIZE = 4;
+
+function isCurrentLinearProxyUrl(url?: string | null): boolean {
+  return Boolean(url && url.includes("-flp3"));
+}
 
 function formatRecipeLine(
   stock: StockId,
@@ -455,9 +460,7 @@ export function App() {
       if (
         !filmLabApi.isDemoMode &&
         !detail.raw_purged &&
-        detail.frames.some(
-          (f) => !f.linear_proxy_url || !f.linear_proxy_url.includes("-flp2")
-        )
+        detail.frames.some((f) => !isCurrentLinearProxyUrl(f.linear_proxy_url))
       ) {
         void filmLabApi.prepareOfflineProxies(rollId).catch(() => undefined);
       }
@@ -634,7 +637,7 @@ export function App() {
 
   const ensureFrameProxyBuffer = useCallback(
     async (rollId: string, frame: FrameRecord): Promise<ArrayBuffer | null> => {
-      if (frame.linear_proxy_url && frame.linear_proxy_url.includes("-flp2")) {
+      if (isCurrentLinearProxyUrl(frame.linear_proxy_url)) {
         const buf = await fetchFrameLinearProxy(frame.id, frame.linear_proxy_url);
         if (buf) return buf;
       }
@@ -655,7 +658,7 @@ export function App() {
         const match = manifest.frames.find((f) => f.frame_id === frame.id);
         if (
           match?.linear_proxy_url &&
-          (manifest.has_linear_proxies || match.linear_proxy_url.includes("-flp2"))
+          (manifest.has_linear_proxies || isCurrentLinearProxyUrl(match.linear_proxy_url))
         ) {
           return await fetchFrameLinearProxy(frame.id, match.linear_proxy_url);
         }
@@ -673,6 +676,7 @@ export function App() {
       rollId: string,
       opts: {
         stock: StockId;
+        output_medium?: OutputMediumId | null;
         exposure_rating: ExposureRating;
         process_mode: ProcessMode;
         auto_exposure: boolean;
@@ -690,6 +694,7 @@ export function App() {
 
       const normBase = normalizeDarkroomParams({
         stock: opts.stock,
+        ...(opts.output_medium ? { output_medium: opts.output_medium } : {}),
         exposure_rating: opts.exposure_rating,
         process_mode: opts.process_mode,
         exposure_ev: 0.0,
@@ -725,7 +730,7 @@ export function App() {
       const isFrameProxyReady = (frameId: string) => {
         const url = proxyUrlByFrameId.get(frameId);
         if (!url) return false;
-        if (!manifest.has_linear_proxies && !url.includes("-flp2")) return false;
+        if (!manifest.has_linear_proxies && !isCurrentLinearProxyUrl(url)) return false;
         return true;
       };
       const countReadyProxies = () =>
@@ -750,6 +755,7 @@ export function App() {
                 {
                   roll_id: rollId,
                   stock: normBase.stock,
+                  output_medium: normBase.output_medium ?? null,
                   exposure_rating: normBase.exposure_rating,
                   process_mode: normBase.process_mode,
                   auto_exposure: Boolean(normBase.auto_exposure),
@@ -909,6 +915,7 @@ export function App() {
     const existing = rolls.find((r) => r.id === rollId);
     await runLocalRollRecipe(rollId, {
       stock: opts.stock ?? existing?.default_stock ?? "kodak_portra_400",
+      output_medium: opts.output_medium ?? existing?.output_medium ?? null,
       exposure_rating: opts.exposure_rating ?? existing?.exposure_rating ?? "box",
       process_mode: opts.process_mode ?? existing?.process_mode ?? "normal",
       auto_exposure: opts.auto_exposure ?? existing?.auto_exposure ?? false,
@@ -919,7 +926,12 @@ export function App() {
     rollId: string,
     stock: StockId,
     scope: "all",
-    opts?: { exposure_rating?: ExposureRating; process_mode?: ProcessMode; auto_exposure?: boolean }
+    opts?: {
+      output_medium?: OutputMediumId | null;
+      exposure_rating?: ExposureRating;
+      process_mode?: ProcessMode;
+      auto_exposure?: boolean;
+    }
   ) => {
     if (filmLabApi.isDemoMode) {
       const epoch = navigationEpochRef.current;
@@ -933,6 +945,7 @@ export function App() {
     const existing = rolls.find((r) => r.id === rollId);
     await runLocalRollRecipe(rollId, {
       stock,
+      output_medium: opts?.output_medium ?? existing?.output_medium ?? null,
       exposure_rating: opts?.exposure_rating ?? existing?.exposure_rating ?? "box",
       process_mode: opts?.process_mode ?? existing?.process_mode ?? "normal",
       auto_exposure: opts?.auto_exposure ?? existing?.auto_exposure ?? false,
@@ -982,6 +995,7 @@ export function App() {
       activeRoll.id,
       {
         stock: opts.stock ?? activeRoll.default_stock,
+        output_medium: opts.output_medium ?? activeRoll.output_medium ?? null,
         exposure_rating: opts.exposure_rating ?? activeRoll.exposure_rating,
         process_mode: opts.process_mode ?? activeRoll.process_mode,
         auto_exposure: opts.auto_exposure ?? activeRoll.auto_exposure ?? false,
@@ -1064,7 +1078,12 @@ export function App() {
   const handleApplyRollStock = async (
     stock: StockId,
     scope: "all",
-    opts?: { exposure_rating?: ExposureRating; process_mode?: ProcessMode; auto_exposure?: boolean },
+    opts?: {
+      output_medium?: OutputMediumId | null;
+      exposure_rating?: ExposureRating;
+      process_mode?: ProcessMode;
+      auto_exposure?: boolean;
+    },
     onProgress?: (done: number, total: number) => void
   ) => {
     if (!activeRoll) return;
@@ -1082,6 +1101,7 @@ export function App() {
       activeRoll.id,
       {
         stock,
+        output_medium: opts?.output_medium ?? activeRoll.output_medium ?? null,
         exposure_rating: opts?.exposure_rating ?? activeRoll.exposure_rating,
         process_mode: opts?.process_mode ?? activeRoll.process_mode,
         auto_exposure: opts?.auto_exposure ?? activeRoll.auto_exposure ?? false,

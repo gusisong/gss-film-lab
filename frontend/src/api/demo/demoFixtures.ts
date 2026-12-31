@@ -179,7 +179,7 @@ export function createInitialDemoRolls(): InternalRoll[] {
     const w = portrait ? 3992 : 5976;
     const h = portrait ? 5976 : 3992;
     const params: DarkroomParams = normalizeDarkroomParams({
-      stock: "kodak_portra_160",
+      stock: "kodak_portra_400",
       exposure_rating: "over_2_3",
       process_mode: "normal",
       lens_filter: {
@@ -189,7 +189,7 @@ export function createInitialDemoRolls(): InternalRoll[] {
       exposure_ev: idx === 4 ? 0.7 : idx === 1 ? -0.3 : 0.0,
     });
     const baseParams: DarkroomParams = normalizeDarkroomParams({
-      stock: "kodak_portra_160",
+      stock: "kodak_portra_400",
       exposure_rating: "over_2_3",
       process_mode: "normal",
       lens_filter: { diffusion: "none", color_temp: "none" },
@@ -390,7 +390,7 @@ export function createInitialDemoRolls(): InternalRoll[] {
       id: "roll-kyoto-01",
       slug: "2026-12-01_Kyoto-Arashiyama",
       title: "Kyoto · Arashiyama",
-      default_stock: "kodak_portra_160",
+      default_stock: "kodak_portra_400",
       stock_locked: true,
       exposure_rating: "over_2_3",
       process_mode: "normal",

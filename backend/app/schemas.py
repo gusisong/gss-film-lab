@@ -28,19 +28,56 @@ class StockMeta:
     supports_overexposure_rating: bool = True
     supports_push_process: bool = True
     supports_color_temp_filter: bool = True
+    default_output_medium: str = "lab_scan"
+
+
+@dataclass(frozen=True)
+class OutputMediumMeta:
+    medium_id: str
+    display_name: str
+    short_label: str
+    vogel_medium: str
+    print_or_paper_id: str
+    allowed_processes: tuple[str, ...]
+    supports_hdr: bool = False
+
+
+def _shared_file_path(filename: str) -> Path:
+    resolved = Path(__file__).resolve()
+    candidates = [
+        Path(f"/app/shared/{filename}"),
+        *(parent / "shared" / filename for parent in resolved.parents),
+    ]
+    path = next((p for p in candidates if p.is_file()), None)
+    if path is None:
+        raise FileNotFoundError(
+            f"shared/{filename} not found in {[str(p) for p in candidates]}"
+        )
+    return path
+
+
+def _load_output_media_catalog() -> dict[str, OutputMediumMeta]:
+    raw = json.loads(_shared_file_path("output_media_catalog.json").read_text(encoding="utf-8"))
+    return {
+        str(entry["id"]): OutputMediumMeta(
+            medium_id=str(entry["id"]),
+            display_name=str(entry["display_name"]),
+            short_label=str(entry["short_label"]),
+            vogel_medium=str(entry["vogel_medium"]),
+            print_or_paper_id=str(entry.get("print_or_paper_id", "")),
+            allowed_processes=tuple(str(p) for p in entry.get("allowed_processes", [])),
+            supports_hdr=bool(entry.get("supports_hdr", False)),
+        )
+        for entry in raw
+    }
+
+
+def _load_optical_filters_catalog() -> dict[str, Any]:
+    return json.loads(_shared_file_path("optical_filters_catalog.json").read_text(encoding="utf-8"))
 
 
 def _load_stock_catalog() -> dict[str, StockMeta]:
-    resolved = Path(__file__).resolve()
-    candidates = [
-        Path("/app/shared/stock_catalog.json"),
-        *(parent / "shared" / "stock_catalog.json" for parent in resolved.parents),
-    ]
-    catalog_path = next((p for p in candidates if p.is_file()), None)
-    if catalog_path is None:
-        raise FileNotFoundError(
-            f"shared/stock_catalog.json not found in {[str(p) for p in candidates]}"
-        )
+    catalog_path = _shared_file_path("stock_catalog.json")
     raw = json.loads(catalog_path.read_text(encoding="utf-8"))
     catalog: dict[str, StockMeta] = {}
     for entry in raw:
@@ -60,26 +97,22 @@ def _load_stock_catalog() -> dict[str, StockMeta]:
             supports_overexposure_rating=bool(entry.get("supports_overexposure_rating", True)),
             supports_push_process=bool(entry.get("supports_push_process", True)),
             supports_color_temp_filter=bool(entry.get("supports_color_temp_filter", True)),
+            default_output_medium=str(entry.get("default_output_medium", "lab_scan")),
         )
     return catalog
 
 
 STOCK_CATALOG: dict[str, StockMeta] = _load_stock_catalog()
+OUTPUT_MEDIA_CATALOG: dict[str, OutputMediumMeta] = _load_output_media_catalog()
+OPTICAL_FILTERS_CATALOG: dict[str, Any] = _load_optical_filters_catalog()
 
 StockId = Literal[
     "fuji_provia_100f",
-    "fuji_provia_400x",
     "fuji_velvia_50",
-    "fuji_velvia_100",
-    "fuji_velvia_100f",
     "fuji_astia_100f",
     "kodak_ektachrome_e100",
     "kodak_kodachrome_64",
-    "kodak_portra_160",
     "kodak_portra_400",
-    "kodak_portra_400nc",
-    "kodak_portra_400vc",
-    "kodak_portra_800",
     "kodak_ektar_100",
     "kodak_kodacolor_100",
     "kodak_gold_200",
@@ -89,16 +122,13 @@ StockId = Literal[
     "fuji_pro_400h",
     "fuji_reala_ace",
     "fuji_superia_xtra_400",
-    "fuji_superia_1600",
     "fuji_c200",
     "harman_phoenix_200",
-    "cinestill_50d",
+    "kodak_vision3_250d",
+    "kodak_vision3_500t",
+    "kodak_verita_200d",
     "cinestill_400d",
     "cinestill_800t",
-    "kodak_vision3_50d",
-    "kodak_vision3_250d",
-    "kodak_vision3_200t",
-    "kodak_vision3_500t",
     "ilford_fp4_plus",
     "ilford_hp5_plus",
     "ilford_delta_3200",
@@ -107,10 +137,23 @@ StockId = Literal[
     "kodak_double_x_5222",
     "fuji_acros_100_ii",
 ]
+OutputMediumId = Literal[
+    "direct_view",
+    "lab_scan",
+    "digital_output",
+    "endura_premier",
+    "crystal_archive",
+    "ektacolor_edge",
+    "vision_2383",
+    "vision_2393",
+    "eterna_cp",
+    "vc_bw_multigrade",
+]
 ExposureRating = Literal["box", "over_2_3", "over_1"]
 ProcessMode = Literal["normal", "push_1", "push_2"]
 DiffusionFilterId = Literal["none", "bpm_1_8", "bpm_1_4"]
 ColorTempFilterId = Literal["none", "80a", "80b", "85", "85b"]
+BwContrastFilterId = Literal["none", "y8", "g11", "o15", "o21", "r25", "r29"]
 BorderMode = Literal["35mm", "paper", "none"]
 FrameStatus = Literal[
     "uploading",
@@ -134,22 +177,33 @@ class LensFilterParams(BaseModel):
 
     diffusion: DiffusionFilterId = "none"
     color_temp: ColorTempFilterId = "none"
+    bw_contrast: BwContrastFilterId = "none"
+
+
+def resolve_output_medium_for_stock(stock: str, requested: str | None) -> OutputMediumId:
+    """Resolve roll-level output medium respecting the stock's process constraints."""
+    meta = STOCK_CATALOG[stock]
+    if requested and requested in OUTPUT_MEDIA_CATALOG:
+        if meta.process_group in OUTPUT_MEDIA_CATALOG[requested].allowed_processes:
+            return requested  # type: ignore[return-value]
+    return meta.default_output_medium  # type: ignore[return-value]
 
 
 class DarkroomParams(BaseModel):
-    """Strictly the 5 physical darkroom/shooting decisions (ADR-005)."""
+    """Strictly the physical darkroom/shooting decisions (ADR-005, ADR-057)."""
 
     model_config = ConfigDict(extra="forbid")
 
-    stock: StockId = "kodak_portra_160"
+    stock: StockId = "kodak_portra_400"
     exposure_rating: ExposureRating = "box"
     process_mode: ProcessMode = "normal"
     lens_filter: LensFilterParams = Field(default_factory=LensFilterParams)
     exposure_ev: float = Field(default=0.0, ge=-2.0, le=2.0)
     auto_exposure: bool = False
+    output_medium: OutputMediumId | None = None
 
     def normalized(self) -> DarkroomParams:
-        """Enforce explicit per-stock capability flags (overexposure rating, push, color temp)."""
+        """Enforce explicit per-stock capability flags (overexposure rating, push, color temp, B&W contrast, medium)."""
         meta = STOCK_CATALOG[self.stock]
         exposure_rating: ExposureRating = (
             self.exposure_rating if meta.supports_overexposure_rating else "box"
@@ -160,6 +214,14 @@ class DarkroomParams(BaseModel):
         color_temp: ColorTempFilterId = (
             self.lens_filter.color_temp if meta.supports_color_temp_filter else "none"
         )
+        bw_contrast: BwContrastFilterId = (
+            self.lens_filter.bw_contrast if meta.is_bw else "none"
+        )
+        output_medium = (
+            resolve_output_medium_for_stock(self.stock, self.output_medium)
+            if self.output_medium is not None
+            else None
+        )
         return DarkroomParams(
             stock=self.stock,
             exposure_rating=exposure_rating,
@@ -167,9 +229,11 @@ class DarkroomParams(BaseModel):
             lens_filter=LensFilterParams(
                 diffusion=self.lens_filter.diffusion,
                 color_temp=color_temp,
+                bw_contrast=bw_contrast,
             ),
             exposure_ev=round(float(self.exposure_ev), 2),
             auto_exposure=bool(self.auto_exposure),
+            output_medium=output_medium,
         )
 
 
@@ -179,6 +243,7 @@ def is_frame_params_adjusted(params: DarkroomParams) -> bool:
         abs(float(params.exposure_ev)) >= 0.05
         or params.lens_filter.diffusion != "none"
         or params.lens_filter.color_temp != "none"
+        or params.lens_filter.bw_contrast != "none"
     )
 
 
@@ -195,6 +260,7 @@ class CreateRollRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     title: str = Field(..., min_length=1, max_length=120)
     default_stock: StockId | None = None
+    output_medium: OutputMediumId | None = None
     auto_exposure: bool | None = None
 
 
@@ -214,6 +280,7 @@ class UpdateRollRequest(BaseModel):
 class DevelopRollRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     stock: StockId | None = None
+    output_medium: OutputMediumId | None = None
     exposure_rating: ExposureRating | None = None
     process_mode: ProcessMode | None = None
     auto_exposure: bool | None = None
@@ -223,6 +290,7 @@ class ApplyStockRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     stock: StockId
     scope: Literal["all"] = "all"
+    output_medium: OutputMediumId | None = None
     exposure_rating: ExposureRating | None = None
     process_mode: ProcessMode | None = None
     auto_exposure: bool | None = None
@@ -287,6 +355,8 @@ class FrameRecord(BaseModel):
     baseline_contact_url: str | None = None
     linear_proxy_url: str | None = None
     as_shot_kelvin: float | None = None
+    hdr_gainmap_enabled: bool = False
+    ai_caption: str | None = None
     is_adjusted: bool = False
     print_url: str | None = None
     print_dirty: bool
@@ -374,6 +444,7 @@ class RollSummary(BaseModel):
     slug: str
     title: str
     default_stock: StockId
+    output_medium: OutputMediumId | None = None
     stock_locked: bool = False
     exposure_rating: ExposureRating = "box"
     process_mode: ProcessMode = "normal"
@@ -469,6 +540,18 @@ class AiMasterJournal(BaseModel):
     frame_notes: list[AiFrameAdjustmentNote] = Field(default_factory=list)
 
 
+class AiFrameCaptionItem(BaseModel):
+    frame_number: str
+    caption_zh: str
+
+
+class AiFriendLetter(BaseModel):
+    greeting: str
+    paragraphs: list[str]
+    closing: str
+    mentioned_frames: list[str] = Field(default_factory=list)
+
+
 class AiRollRecommendation(BaseModel):
     generated_at: str
     provider_used: str
@@ -477,7 +560,12 @@ class AiRollRecommendation(BaseModel):
     sheet_count: int
     frame_count: int
     master_journal: AiMasterJournal | None = None
-    recommendations: list[AiStockRecommendationItem]
+    recommendations: list[AiStockRecommendationItem] = Field(default_factory=list)
+    letter: AiFriendLetter | None = None
+    suggested_title: str | None = None
+    frame_captions: list[AiFrameCaptionItem] = Field(default_factory=list)
+    stock_used: str | None = None
+    output_medium_used: str | None = None
 
 
 class AiRecommendRollRequest(BaseModel):
@@ -811,6 +899,20 @@ class BackgroundJobRecord(BaseModel):
     updated_at: str
 
 
+class HdrConfigResponse(BaseModel):
+    hdr_specular_expand: float = Field(default=0.8, ge=0.0, le=1.5)
+    hdr_headroom_stops: float = Field(default=1.75, ge=0.5, le=3.0)
+    slide_hdr_output_default: bool = True
+
+
+class HdrConfigUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    hdr_specular_expand: float | None = Field(default=None, ge=0.0, le=1.5)
+    hdr_headroom_stops: float | None = Field(default=None, ge=0.5, le=3.0)
+    slide_hdr_output_default: bool | None = None
+
+
 class ImmichStatusResponse(BaseModel):
     configured: bool
     reachable: bool
@@ -818,6 +920,7 @@ class ImmichStatusResponse(BaseModel):
     library_id: str | None = None
     album_configured: bool = False
     sync_ready: bool = False
+    hdr_gainmap_supported: bool = False
     granted_permissions: list[str] = Field(default_factory=list)
     missing_permissions: list[str] = Field(default_factory=list)
     error: str | None = None
@@ -872,6 +975,7 @@ class SyncRollRenameItem(BaseModel):
 class SyncRollRecipeItem(BaseModel):
     roll_id: str = Field(..., min_length=1, max_length=64)
     stock: StockId
+    output_medium: OutputMediumId | None = None
     exposure_rating: ExposureRating = "box"
     process_mode: ProcessMode = "normal"
     auto_exposure: bool = False

@@ -13,6 +13,7 @@ import {
   EvBracketResponse,
   ExposureRating,
   FrameRecord,
+  HdrConfig,
   ImmichBackfillResponse,
   ImmichEditionKind,
   ImmichLinkResponse,
@@ -20,6 +21,7 @@ import {
   ModalStatusResponse,
   OfflineSyncBatchRequest,
   OfflineSyncBatchResponse,
+  OutputMediumId,
   PeelDonorShellResponse,
   ProcessMode,
   PushConfigResponse,
@@ -50,6 +52,7 @@ export interface CreateRollInput {
 
 export interface DevelopRollOptions {
   stock?: StockId;
+  output_medium?: OutputMediumId | null;
   exposure_rating?: ExposureRating;
   process_mode?: ProcessMode;
   auto_exposure?: boolean;
@@ -97,6 +100,8 @@ export interface FilmLabApi {
   getStorageStatus(signal?: AbortSignal): Promise<StorageStatusResponse>;
   getImmichStatus(signal?: AbortSignal): Promise<ImmichStatusResponse>;
   triggerImmichBackfill(): Promise<ImmichBackfillResponse>;
+  getHdrConfig(signal?: AbortSignal): Promise<HdrConfig>;
+  updateHdrConfig(patch: Partial<HdrConfig>): Promise<HdrConfig>;
   getVaultRoots(): Promise<VaultRootRecord[]>;
   getVaultTimeline(
     rollId?: string,
@@ -391,6 +396,18 @@ export class HttpFilmLabApi implements FilmLabApi {
   triggerImmichBackfill(): Promise<ImmichBackfillResponse> {
     return jsonFetch<ImmichBackfillResponse>("/api/v1/system/immich-backfill", {
       method: "POST",
+    });
+  }
+
+  getHdrConfig(signal?: AbortSignal): Promise<HdrConfig> {
+    return jsonFetch<HdrConfig>("/api/v1/system/hdr-config", { signal });
+  }
+
+  updateHdrConfig(patch: Partial<HdrConfig>): Promise<HdrConfig> {
+    return jsonFetch<HdrConfig>("/api/v1/system/hdr-config", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
     });
   }
 

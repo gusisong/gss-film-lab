@@ -209,6 +209,8 @@ interface IsoFilmStripSvgProps {
   canCompareAB: boolean;
   activeBaselineUrl: string | null;
   activeLivePreviewUrl?: string | null;
+  liveCanvasActive?: boolean;
+  onAttachLiveCanvas?: (variant: "table" | "mag", canvas: HTMLCanvasElement | null) => void;
   setStripElement: (el: HTMLDivElement | null) => void;
   onSelectSlot: (stripIdx: number, slotNumber: number, offset: number) => void;
   onDecoded: () => void;
@@ -233,6 +235,8 @@ export function IsoFilmStripSvg({
   canCompareAB,
   activeBaselineUrl,
   activeLivePreviewUrl = null,
+  liveCanvasActive = false,
+  onAttachLiveCanvas,
   setStripElement,
   onSelectSlot,
   onDecoded,
@@ -463,6 +467,15 @@ export function IsoFilmStripSvg({
                     draggable={false}
                   />
                 ) : null}
+                {isFocused && onAttachLiveCanvas && !isUnexposed && !isReDeveloping && (
+                  <canvas
+                    ref={(el) => onAttachLiveCanvas(variant, el)}
+                    className={`celluloid-photo l2-live-vogel-canvas ${
+                      isPortrait ? "is-portrait-ccw" : ""
+                    } ${liveCanvasActive && !isComparingAB ? "is-active" : ""}`}
+                    aria-hidden="true"
+                  />
+                )}
                 {isCulled && <ChinaRedSlash />}
                 {isQueued && (
                   <DevelopingOverlay

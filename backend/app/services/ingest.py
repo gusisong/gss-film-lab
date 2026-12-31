@@ -23,6 +23,11 @@ from app.services.dng_validator import (
     generate_thumb_jpeg,
     validate_and_inspect_dng,
 )
+from app.services.linear_proxy import (
+    LINEAR_PROXY_EXT_V3,
+    _estimate_as_shot_kelvin_from_file,
+    is_current_linear_proxy_relpath,
+)
 from app.services.storage import create_roll_dirs, ensure_min_free_disk, sanitize_roll_slug
 
 _SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
@@ -94,6 +99,7 @@ def find_or_create_target_roll(db: Session, settings: Settings, origin_roll: Rol
         slug=slug,
         title=new_title,
         default_stock=origin_roll.default_stock,
+        output_medium=origin_roll.output_medium,
         stock_locked=origin_roll.stock_locked,
         exposure_rating=origin_roll.exposure_rating,
         process_mode=origin_roll.process_mode,
@@ -162,6 +168,7 @@ def ingest_dng_file_to_roll(
     precomputed_sha256: str | None = None,
     precomputed_meta: DngMetadata | None = None,
     precomputed_latent: tuple[bytes, bytes] | None = None,
+    prewarmed_proxy_path: Path | None = None,
 ) -> IngestResult:
     """Validate, deduplicate, place (move or hardlink/copy), and register a DNG in a roll."""
     ensure_min_free_disk(settings)
@@ -245,8 +252,30 @@ def ingest_dng_file_to_roll(
     latent_dest.write_bytes(latent_bytes)
     latent_thumb_dest.write_bytes(latent_thumb_bytes)
 
+    linear_proxy_relpath: str | None = None
+    as_shot_kelvin: float | None = None
+    if (
+        prewarmed_proxy_path is not None
+        and is_current_linear_proxy_relpath(prewarmed_proxy_path.name)
+        and prewarmed_proxy_path.is_file()
+    ):
+        proxy_dest = roll_dir / "proxy" / f"{raw_dest.stem}{LINEAR_PROXY_EXT_V3}"
+        try:
+            if proxy_dest.exists():
+                proxy_dest.unlink()
+            try:
+                os.link(prewarmed_proxy_path, proxy_dest)
+            except OSError:
+                shutil.copy2(prewarmed_proxy_path, proxy_dest)
+            linear_proxy_relpath = str(proxy_dest.relative_to(settings.data_root))
+            as_shot_kelvin = _estimate_as_shot_kelvin_from_file(raw_dest)
+        except OSError:
+            linear_proxy_relpath = None
+            as_shot_kelvin = None
+
     default_params = DarkroomParams(
         stock=target_roll.default_stock,  # type: ignore[arg-type]
+        output_medium=target_roll.output_medium,  # type: ignore[arg-type]
         exposure_rating=target_roll.exposure_rating,  # type: ignore[arg-type]
         process_mode=target_roll.process_mode,  # type: ignore[arg-type]
         auto_exposure=bool(target_roll.auto_exposure),
@@ -276,6 +305,8 @@ def ingest_dng_file_to_roll(
         raw_relpath=str(raw_dest.relative_to(settings.data_root)),
         latent_relpath=str(latent_dest.relative_to(settings.data_root)),
         latent_thumb_relpath=str(latent_thumb_dest.relative_to(settings.data_root)),
+        linear_proxy_relpath=linear_proxy_relpath,
+        as_shot_kelvin=as_shot_kelvin,
     )
     db.add(frame)
     db.commit()

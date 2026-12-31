@@ -1,5 +1,10 @@
 import { TouchEvent as ReactTouchEvent, useCallback, useEffect, useRef, useState } from "react";
 import { IconBackspace } from "./icons/EtchedIcons";
+import {
+  getGyroPermissionState,
+  isGyroPerspectiveEnabled,
+  requestGyroPermissionFromGesture,
+} from "../utils/gyroscope";
 import { playMechanicalSound } from "../utils/mechanicalAudio";
 import { prefersReducedMotion } from "../utils/motionPhysics";
 
@@ -48,6 +53,9 @@ export function DryCabinetDoorOverlay({
     openedOnceRef.current = true;
     setIsOpening(true);
     playMechanicalSound("detent");
+    if (isGyroPerspectiveEnabled() && getGyroPermissionState() === "unknown") {
+      void requestGyroPermissionFromGesture();
+    }
 
     const leaf = leafRef.current;
     const backdrop = backdropRef.current;
@@ -132,6 +140,9 @@ export function DryCabinetDoorOverlay({
         if (prev.length >= PIN_LENGTH) return prev;
         const next = prev + d;
         if (next.length === PIN_LENGTH) {
+          if (isGyroPerspectiveEnabled() && getGyroPermissionState() === "unknown") {
+            void requestGyroPermissionFromGesture();
+          }
           void submitPin(next);
         }
         return next;

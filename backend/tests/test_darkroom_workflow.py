@@ -216,7 +216,7 @@ def test_full_three_stage_darkroom_workflow(
     assert (
         client.post(
             f"/api/v1/rolls/{roll['id']}/apply-stock",
-            json={"stock": "kodak_portra_160", "scope": "all"},
+            json={"stock": "kodak_portra_400", "scope": "all"},
         ).status_code
         == 409
     )
@@ -225,7 +225,7 @@ def test_full_three_stage_darkroom_workflow(
     assert (
         client.post(
             f"/api/v1/frames/{f1['id']}/preview",
-            json={"stock": "kodak_portra_160"},
+            json={"stock": "kodak_portra_400"},
         ).status_code
         == 409
     )
@@ -299,18 +299,18 @@ def test_roll_level_develop_and_apply_stock_params(client: TestClient) -> None:
         assert fr["params"]["process_mode"] == "normal"
 
 
-def test_thirty_nine_stock_catalog_capabilities() -> None:
+def test_twenty_nine_stock_catalog_capabilities() -> None:
     from app.schemas import STOCK_CATALOG, DarkroomParams, LensFilterParams
 
-    assert len(STOCK_CATALOG) == 39
+    assert len(STOCK_CATALOG) == 29
 
     slides = [s for s in STOCK_CATALOG.values() if s.category == "positive"]
     bw_stocks = [s for s in STOCK_CATALOG.values() if s.is_bw]
     color_negs = [s for s in STOCK_CATALOG.values() if s.category == "negative" and not s.is_bw]
 
-    assert len(slides) == 8
+    assert len(slides) == 5
     assert len(bw_stocks) == 7
-    assert len(color_negs) == 24
+    assert len(color_negs) == 17
 
     kr64 = DarkroomParams(
         stock="kodak_kodachrome_64",
@@ -322,28 +322,28 @@ def test_thirty_nine_stock_catalog_capabilities() -> None:
     assert kr64.process_mode == "normal"
     assert kr64.lens_filter.color_temp == "80a"
 
-    v100 = DarkroomParams(
-        stock="fuji_velvia_100",
+    v50 = DarkroomParams(
+        stock="fuji_velvia_50",
         exposure_rating="over_1",
         process_mode="push_2",
         lens_filter=LensFilterParams(diffusion="bpm_1_8", color_temp="80a"),
     ).normalized()
-    assert v100.exposure_rating == "box"
-    assert v100.process_mode == "normal"
-    assert v100.lens_filter.color_temp == "80a"
+    assert v50.exposure_rating == "box"
+    assert v50.process_mode == "normal"
+    assert v50.lens_filter.color_temp == "80a"
 
     new_stocks = (
         "kodak_gold_200",
-        "kodak_portra_800",
+        "kodak_portra_400",
         "kodak_ultramax_400",
         "kodak_aerocolor_iv_2460",
         "fuji_pro_400h",
         "fuji_superia_xtra_400",
         "fuji_c200",
         "harman_phoenix_200",
-        "cinestill_50d",
+        "kodak_verita_200d",
         "cinestill_400d",
-        "kodak_vision3_200t",
+        "kodak_vision3_500t",
         "kodak_double_x_5222",
         "fuji_acros_100_ii",
         "ilford_fp4_plus",
@@ -415,7 +415,7 @@ def test_paper_border_composition_cache_and_zip(client: TestClient) -> None:
         "L1005001.DNG",
         build_synthetic_m10_dng(captured_at="2026:12:05 12:00:00"),
     )
-    client.post(f"/api/v1/rolls/{roll['id']}/develop", json={"stock": "kodak_portra_160"})
+    client.post(f"/api/v1/rolls/{roll['id']}/develop", json={"stock": "kodak_portra_400"})
     client.app.state.render_queue.wait_idle_sync()  # type: ignore[attr-defined]
     client.post(f"/api/v1/rolls/{roll['id']}/print")
     client.app.state.render_queue.wait_idle_sync()  # type: ignore[attr-defined]
@@ -656,7 +656,7 @@ def test_frame_three_stock_test_strip_caches_and_records_ledger(
         },
         {
             "tier": "primary",
-            "stock": "kodak_vision3_50d",
+            "stock": "kodak_vision3_250d",
             "exposure_rating": "over_2_3",
             "process_mode": "normal",
         },

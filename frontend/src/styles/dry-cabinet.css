@@ -55,6 +55,7 @@
     ),
     linear-gradient(90deg, #0b0a09 0%, #1c1916 55%, #110f0d 100%);
   box-shadow: inset 0 0 10px rgba(0, 0, 0, 0.85);
+  will-change: transform;
 }
 
 .dry-cabinet-wall-left {
@@ -78,6 +79,7 @@
   inset: 0 0 46px 0;
   pointer-events: none;
   z-index: 26;
+  will-change: transform;
   background:
     linear-gradient(
       118deg,
@@ -385,8 +387,8 @@
       transparent 5px
     ),
     radial-gradient(
-      ellipse 68% 92% at 50% 52%,
-      rgba(234, 227, 210, 0.07) 0%,
+      ellipse 68% 92% at var(--shelf-gyro-x, 50%) 52%,
+      rgba(234, 227, 210, 0.08) 0%,
       transparent 72%
     ),
     linear-gradient(
@@ -551,19 +553,32 @@
   mask-repeat: no-repeat;
   -webkit-mask-position: bottom center;
   mask-position: bottom center;
-  background: linear-gradient(
-    180deg,
-    rgba(255, 244, 224, 0.09) 0%,
-    rgba(255, 244, 224, 0.04) 16%,
-    transparent 28%,
-    transparent 66%,
-    rgba(8, 7, 6, 0.42) 100%
-  );
+  background:
+    linear-gradient(
+      90deg,
+      transparent calc(var(--canister-spec-x, 50%) - 24%),
+      rgba(255, 248, 232, 0.14) var(--canister-spec-x, 50%),
+      transparent calc(var(--canister-spec-x, 50%) + 24%)
+    ),
+    linear-gradient(
+      180deg,
+      rgba(255, 244, 224, 0.09) 0%,
+      rgba(255, 244, 224, 0.04) 16%,
+      transparent 28%,
+      transparent 66%,
+      rgba(8, 7, 6, 0.42) 100%
+    );
   transition: transform var(--duration-base) var(--ease-mechanical);
 }
 
 .canister-ambient-mask.is-edge-left {
   background:
+    linear-gradient(
+      90deg,
+      transparent calc(var(--canister-spec-x, 50%) - 24%),
+      rgba(255, 248, 232, 0.14) var(--canister-spec-x, 50%),
+      transparent calc(var(--canister-spec-x, 50%) + 24%)
+    ),
     linear-gradient(90deg, rgba(6, 5, 4, 0.16) 0%, transparent 45%),
     linear-gradient(
       180deg,
@@ -577,6 +592,12 @@
 
 .canister-ambient-mask.is-edge-right {
   background:
+    linear-gradient(
+      90deg,
+      transparent calc(var(--canister-spec-x, 50%) - 24%),
+      rgba(255, 248, 232, 0.14) var(--canister-spec-x, 50%),
+      transparent calc(var(--canister-spec-x, 50%) + 24%)
+    ),
     linear-gradient(270deg, rgba(6, 5, 4, 0.16) 0%, transparent 45%),
     linear-gradient(
       180deg,
@@ -590,6 +611,12 @@
 
 .canister-ambient-mask.is-edge-left.is-edge-right {
   background:
+    linear-gradient(
+      90deg,
+      transparent calc(var(--canister-spec-x, 50%) - 24%),
+      rgba(255, 248, 232, 0.14) var(--canister-spec-x, 50%),
+      transparent calc(var(--canister-spec-x, 50%) + 24%)
+    ),
     linear-gradient(90deg, rgba(6, 5, 4, 0.16) 0%, transparent 45%),
     linear-gradient(270deg, rgba(6, 5, 4, 0.16) 0%, transparent 45%),
     linear-gradient(
@@ -611,7 +638,7 @@
 .canister-cast-shadow {
   position: absolute;
   bottom: -1px;
-  left: 51.4%;
+  left: var(--cabinet-shadow-x, 51.4%);
   width: 98%;
   height: 22px;
   transform: translateX(-50%);
@@ -629,7 +656,7 @@
 .canister-contact-ao {
   position: absolute;
   bottom: -2px;
-  left: 51.4%;
+  left: var(--cabinet-shadow-x, 51.4%);
   width: 78%;
   height: 9px;
   transform: translateX(-50%);

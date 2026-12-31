@@ -19,8 +19,8 @@ from app.schemas import STOCK_CATALOG
 ShellTier = Literal["standard", "uncommon", "discontinued", "chrome", "grail"]
 ShellProcess = Literal["C-41", "E-6", "B&W", "K-14"]
 
-# 6 respooled motion-picture / aerial stocks derived from shared/stock_catalog.json (SSOT).
-# CineStill 50D/400D/800T use factory-printed commercial canisters and are intentionally excluded.
+# 4 respooled motion-picture / aerial stocks derived from shared/stock_catalog.json (SSOT).
+# CineStill 400D/800T use factory-printed commercial canisters and are intentionally excluded.
 RESPOOLED_STOCK_IDS: frozenset[str] = frozenset(
     sid for sid, meta in STOCK_CATALOG.items() if meta.is_respooled
 )
@@ -100,25 +100,16 @@ DONOR_SHELL_CATALOG: dict[str, DonorShellSpec] = _load_donor_shell_catalog()
 
 # ISO-matched weighted pools per respooled film stock.
 _ISO_MATCHED_POOLS: dict[str, tuple[tuple[str, int], ...]] = {
-    "kodak_vision3_50d": (
-        ("kodak_ektar_100", 22),
-        ("kodak_tmax_100", 18),
-        ("ilford_fp4_plus", 16),
-        ("fuji_acros_100_ii", 12),
-        ("fuji_velvia_50", 10),
-        ("fuji_provia_100f", 8),
-        ("kodak_ektachrome_e100", 8),
-        ("fuji_industrial_100", 18),
-        ("kodak_proimage_100", 18),
-        ("kodak_plus_x_125", 10),
-        ("ilford_pan_f_plus_50", 12),
-        ("fuji_velvia_100", 8),
-        ("fuji_velvia_100f", 7),
-        ("fuji_astia_100f", 6),
-        ("kodak_ektachrome_e100vs", 5),
-        ("kodak_kodacolor_100", 16),
-        ("fuji_reala_ace", 10),
-        ("lomo_color_100", 10),
+    "kodak_verita_200d": (
+        ("kodak_gold_200", 30),
+        ("fuji_c200", 28),
+        ("kodak_portra_160", 10),
+        ("fuji_pro_160ns", 8),
+        ("harman_phoenix_200", 8),
+        ("kodak_colorplus_200", 30),
+        ("fuji_superia_200", 16),
+        ("agfa_vista_plus_200", 12),
+        ("konica_centuria_200", 4),
     ),
     "kodak_aerocolor_iv_2460": (
         ("kodak_ektar_100", 24),
@@ -140,17 +131,6 @@ _ISO_MATCHED_POOLS: dict[str, tuple[tuple[str, int], ...]] = {
         ("lomo_color_100", 10),
     ),
     "kodak_vision3_250d": (
-        ("kodak_gold_200", 30),
-        ("fuji_c200", 28),
-        ("kodak_portra_160", 10),
-        ("fuji_pro_160ns", 8),
-        ("harman_phoenix_200", 8),
-        ("kodak_colorplus_200", 30),
-        ("fuji_superia_200", 16),
-        ("agfa_vista_plus_200", 12),
-        ("konica_centuria_200", 4),
-    ),
-    "kodak_vision3_200t": (
         ("kodak_gold_200", 30),
         ("fuji_c200", 28),
         ("kodak_portra_160", 10),

@@ -1083,3 +1083,107 @@
   text-overflow: ellipsis;
 }
 
+/* M2.3 Friend's Darkroom Letter: clickable frame anchors & suggested title bar */
+.printer-letter-greeting {
+  font-family: var(--font-retro-zh, "KingHwaOldSong", "Songti SC", serif);
+  font-size: 16px;
+  line-height: 1.7;
+  color: #241d15;
+  margin: 0;
+}
+
+.printer-letter-para {
+  text-indent: 2em;
+  margin: 0;
+}
+
+.printer-letter-closing {
+  font-family: var(--font-retro-zh, "KingHwaOldSong", "Songti SC", serif);
+  font-size: 15px;
+  line-height: 1.75;
+  color: #2f251b;
+  margin: 0;
+}
+
+.printer-frame-anchor {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 5px;
+  margin: 0 2px;
+  border-radius: 3px;
+  border: 1px solid rgba(186, 118, 34, 0.45);
+  background: rgba(217, 138, 43, 0.16);
+  color: #7c450d;
+  font-size: 12px;
+  line-height: 1.45;
+  letter-spacing: 0.04em;
+  text-indent: 0;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, transform 90ms ease;
+}
+
+.printer-frame-anchor:hover,
+.printer-frame-anchor:focus-visible {
+  background: rgba(217, 138, 43, 0.28);
+  border-color: rgba(186, 118, 34, 0.8);
+  outline: none;
+}
+
+.printer-frame-anchor:active {
+  transform: scale(0.95);
+}
+
+.printer-suggested-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 4px;
+  border: 1px dashed rgba(132, 102, 66, 0.42);
+  background: rgba(255, 250, 238, 0.42);
+}
+
+.printer-suggested-title-text {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.printer-suggested-label {
+  flex-shrink: 0;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: #6f583e;
+}
+
+.printer-suggested-name {
+  font-family: var(--font-retro-zh, "KingHwaOldSong", "Songti SC", serif);
+  font-size: 14px;
+  color: #241d15;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.printer-adopt-title-btn {
+  flex-shrink: 0;
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 4px;
+  border: 1px solid rgba(154, 96, 26, 0.55);
+  background: rgba(217, 138, 43, 0.16);
+  color: #6b3b09;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  cursor: pointer;
+}
+
+.printer-adopt-title-btn.is-adopted,
+.printer-adopt-title-btn:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+

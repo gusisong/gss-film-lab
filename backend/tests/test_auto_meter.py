@@ -95,8 +95,10 @@ def test_modal_provider_strips_auto_exposure_and_injects_calibration_overrides(
     assert len(captured_payloads) == 2
 
     payload_off, payload_on = captured_payloads
-    # Crucial live-worker safety invariant: params MUST NOT contain auto_exposure (extra="forbid")
-    assert "auto_exposure" not in payload_off["params"]
+    # Path C modal_worker accepts auto_exposure, output_medium, and backend-configured HDR fields
+    assert payload_off["params"]["auto_exposure"] is False
+    assert payload_off["params"]["output_medium"] == "lab_scan"
+    assert payload_off["params"]["hdr_specular_expand"] == 0.8
     assert payload_off["calibration_overrides"] == {
         "exposure_rating_print_lift_ev": {
             "box": 0.0,
@@ -105,7 +107,7 @@ def test_modal_provider_strips_auto_exposure_and_injects_calibration_overrides(
         }
     }
 
-    assert "auto_exposure" not in payload_on["params"]
+    assert payload_on["params"]["auto_exposure"] is True
     assert payload_on["calibration_overrides"] == {
         "negative_defaults": {
             "auto_exposure": True,
@@ -124,7 +126,6 @@ def test_modal_provider_strips_auto_exposure_and_injects_calibration_overrides(
             "fuji_superia_xtra_400": 0.0,
             "fuji_c200": 0.0,
             "kodak_vision3_500t": 0.0,
-            "kodak_vision3_200t": 0.0,
         },
         "exposure_rating_print_lift_ev": {
             "box": 0.0,
@@ -219,6 +220,6 @@ def test_roll_auto_meter_lifecycle_propagation_and_bracket_parity(
 
     # Verify JSON compatibility when auto_exposure key is omitted (legacy DB row)
     legacy = DarkroomParams.model_validate(
-        json.loads('{"stock":"kodak_portra_160","exposure_rating":"box","process_mode":"normal","exposure_ev":0.0}')
+        json.loads('{"stock":"kodak_portra_400","exposure_rating":"box","process_mode":"normal","exposure_ev":0.0}')
     )
     assert legacy.auto_exposure is False

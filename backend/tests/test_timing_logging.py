@@ -24,7 +24,7 @@ def test_mock_render_provider_stage_timings(tmp_path: Path) -> None:
         provider.render(
             job_id="timing-test-1",
             dng_path=dng_path,
-            params=DarkroomParams(stock="kodak_portra_160"),
+            params=DarkroomParams(stock="kodak_portra_400"),
             output_mode="contact",
         )
     )

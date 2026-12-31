@@ -13,11 +13,14 @@ import {
   ExposureRating,
   FrameRecord,
   ImmichEditionKind,
+  OutputMediumId,
   ProcessMode,
   RollDetail,
   StockId,
   VaultImportResponse,
+  getOutputMediumMeta,
   getStockMeta,
+  resolveOutputMediumForStock,
 } from "../types/api";
 import { formatRollDateFull } from "../utils/dateFormat";
 import { blurActiveElement } from "../utils/dom";
@@ -57,7 +60,12 @@ interface RollWorkspacePageProps {
   onApplyRollStock: (
     stock: StockId,
     scope: "all",
-    opts?: { exposure_rating?: ExposureRating; process_mode?: ProcessMode; auto_exposure?: boolean },
+    opts?: {
+      output_medium?: OutputMediumId | null;
+      exposure_rating?: ExposureRating;
+      process_mode?: ProcessMode;
+      auto_exposure?: boolean;
+    },
     onProgress?: (done: number, total: number) => void
   ) => Promise<void>;
   onPrintRoll: () => Promise<void>;
@@ -360,50 +368,22 @@ export function RollWorkspacePage({
         : roll.process_mode === "push_2"
           ? "PUSH +2"
           : "STD";
+    const effMedium = resolveOutputMediumForStock(roll.default_stock, roll.output_medium);
+    const mediumTag =
+      effMedium !== defaultMeta.defaultOutputMedium
+        ? ` · ${getOutputMediumMeta(effMedium).shortLabel}`
+        : "";
     if (!defaultMeta.supportsOverexposureRating && !defaultMeta.supportsPushProcess) {
-      return `${defaultMeta.shortName} · ${defaultMeta.processLabel} · BOX`;
+      return `${defaultMeta.shortName} · ${defaultMeta.processLabel}${mediumTag} · BOX`;
     }
-    return `${defaultMeta.shortName} · ${defaultMeta.processLabel} · ${ratingLabel} · ${pushLabel}`;
-  }, [defaultMeta, roll.exposure_rating, roll.process_mode]);
+    return `${defaultMeta.shortName} · ${defaultMeta.processLabel}${mediumTag} · ${ratingLabel} · ${pushLabel}`;
+  }, [defaultMeta, roll.default_stock, roll.exposure_rating, roll.output_medium, roll.process_mode]);
   const processTelemetry = getProcessTelemetry(defaultMeta.processLabel);
   const rollDateStr = formatRollDateFull(roll.captured_at, roll.created_at);
 
-  const handlePrinterNoteDevelop = async (payload: {
-    stock: StockId;
-    exposure_rating: ExposureRating;
-    process_mode: ProcessMode;
-  }) => {
-    const shortName = getStockMeta(payload.stock).shortName.toUpperCase();
-    const labelBase = isUnexposed ? "DEV" : "RE-ROLL";
-    setBusyLabel(`${labelBase} · ${shortName}`);
-    setShowPrinterNote(false);
-    setNotice(null);
-    try {
-      const onProg = (done: number, total: number) =>
-        setBusyLabel(`${labelBase} · ${done}/${total}`);
-      if (isUnexposed) {
-        await onDevelopRoll({ ...payload, auto_exposure: roll.auto_exposure ?? false }, onProg);
-      } else {
-        await onApplyRollStock(
-          payload.stock,
-          "all",
-          {
-            exposure_rating: payload.exposure_rating,
-            process_mode: payload.process_mode,
-            auto_exposure: roll.auto_exposure ?? false,
-          },
-          onProg
-        );
-      }
-    } catch (err) {
-      setNotice({ kind: "warn", text: err instanceof Error ? err.message : String(err) });
-    } finally {
-      setBusyLabel(null);
-    }
-  };
-
   const handleStockDrawerSubmit = async (payload: {
     stock: StockId;
+    output_medium: OutputMediumId;
     exposure_rating: ExposureRating;
     process_mode: ProcessMode;
     auto_exposure: boolean;
@@ -424,6 +404,7 @@ export function RollWorkspacePage({
           payload.stock,
           "all",
           {
+            output_medium: payload.output_medium,
             exposure_rating: payload.exposure_rating,
             process_mode: payload.process_mode,
             auto_exposure: payload.auto_exposure,
@@ -553,6 +534,27 @@ export function RollWorkspacePage({
     setStripInitialInspect24m(false);
   };
 
+  const handleJumpToFrameFromLetter = (frame: FrameRecord) => {
+    setShowPrinterNote(false);
+    const stripIdx = populatedStrips.findIndex((strip) =>
+      strip.some((slot) => slot.frame?.id === frame.id)
+    );
+    if (stripIdx >= 0) {
+      openStripAt(stripIdx, frame.id, frame.frame_index);
+    }
+  };
+
+  const handleAdoptSuggestedTitle = async (nextTitle: string) => {
+    const trimmed = nextTitle.trim();
+    if (!trimmed || trimmed === roll.title.trim()) return;
+    try {
+      await onRenameRoll(trimmed);
+      setNotice({ kind: "info", text: `已采纳卷名：${trimmed}` });
+    } catch (err) {
+      setNotice({ kind: "warn", text: err instanceof Error ? err.message : String(err) });
+    }
+  };
+
   return (
     <section ref={workspaceRef} className="roll-workspace workspace-enter is-contact-locked">
       <RollWorkspaceHeader
@@ -646,7 +648,8 @@ export function RollWorkspacePage({
         aiLoading={aiLoading}
         aiError={aiError}
         onRequestAiRecommendation={handleRequestAiRecommendation}
-        onPrinterNoteDevelop={handlePrinterNoteDevelop}
+        onJumpToFrameFromLetter={handleJumpToFrameFromLetter}
+        onAdoptSuggestedTitle={handleAdoptSuggestedTitle}
         stockDrawerMode={stockDrawerMode}
         stockDrawerPrefill={stockDrawerPrefill}
         onCloseStockDrawer={() => {

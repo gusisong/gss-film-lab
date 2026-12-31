@@ -1396,6 +1396,35 @@ def _draw_micro_dust(
     canvas.paste(overlay.convert("RGB"), (0, 0), mask=overlay.getchannel("A"))
 
 
+def compute_35mm_gate_layout(src_w: int, src_h: int) -> dict[str, int | bool]:
+    """Compute exact pixel geometry for the 35mm film gate & canvas (shared with Gain Map compositor)."""
+    specs = load_rebate_specs()
+    geom = specs["geometry"]
+    is_portrait = src_h > src_w
+    work_w, work_h = (src_h, src_w) if is_portrait else (src_w, src_h)
+
+    slot_w_mm = float(geom["slot_width_mm"])
+    strip_h_mm = float(geom["strip_height_mm"])
+    gate_x_mm = float(geom["gate_x_mm"])
+    gate_y_mm = float(geom["gate_y_mm"])
+    gate_w_mm = float(geom["gate_w_mm"])
+    gate_h_mm = float(geom["gate_h_mm"])
+
+    canvas_w = max(work_w + 2, round(work_w / (gate_w_mm / slot_w_mm)))
+    canvas_h = max(work_h + 2, round(work_h / (gate_h_mm / strip_h_mm)))
+    gate_x = round(canvas_w * (gate_x_mm / slot_w_mm))
+    gate_y = round(canvas_h * (gate_y_mm / strip_h_mm))
+    return {
+        "is_portrait": is_portrait,
+        "work_w": work_w,
+        "work_h": work_h,
+        "canvas_w": canvas_w,
+        "canvas_h": canvas_h,
+        "gate_x": gate_x,
+        "gate_y": gate_y,
+    }
+
+
 def composite_35mm_strip(
     src_img: Image.Image,
     *,
@@ -1411,21 +1440,17 @@ def composite_35mm_strip(
     stock_spec = get_stock_rebate_spec(stock_id)
 
     rgb_img = src_img.convert("RGB") if src_img.mode != "RGB" else src_img
-    is_portrait = rgb_img.height > rgb_img.width
+    layout = compute_35mm_gate_layout(rgb_img.width, rgb_img.height)
+    is_portrait = bool(layout["is_portrait"])
     if is_portrait:
         rgb_img = rgb_img.transpose(Image.Transpose.ROTATE_270)
 
-    w, h = rgb_img.size
+    w = int(layout["work_w"])
+    h = int(layout["work_h"])
     slot_w_mm = float(geom["slot_width_mm"])
-    strip_h_mm = float(geom["strip_height_mm"])
-    gate_x_mm = float(geom["gate_x_mm"])
-    gate_y_mm = float(geom["gate_y_mm"])
-    gate_w_mm = float(geom["gate_w_mm"])
-    gate_h_mm = float(geom["gate_h_mm"])
     gate_r_mm = float(geom["gate_corner_radius_mm"])
-
-    canvas_w = max(w + 2, round(w / (gate_w_mm / slot_w_mm)))
-    canvas_h = max(h + 2, round(h / (gate_h_mm / strip_h_mm)))
+    canvas_w = int(layout["canvas_w"])
+    canvas_h = int(layout["canvas_h"])
     ppm = canvas_w / slot_w_mm
 
     base_rgb = tuple(int(c) for c in stock_spec["base_rgb"])
@@ -1441,8 +1466,8 @@ def composite_35mm_strip(
     canvas = _create_base_canvas(canvas_w, canvas_h, base_rgb)
 
     # 1. Paste photograph through machined film-gate mask
-    gate_x = round(canvas_w * (gate_x_mm / slot_w_mm))
-    gate_y = round(canvas_h * (gate_y_mm / strip_h_mm))
+    gate_x = int(layout["gate_x"])
+    gate_y = int(layout["gate_y"])
     gate_mask = Image.new("L", (w, h), 0)
     gate_r = max(2, round(gate_r_mm * ppm))
     ImageDraw.Draw(gate_mask).rounded_rectangle([0, 0, w - 1, h - 1], radius=gate_r, fill=255)

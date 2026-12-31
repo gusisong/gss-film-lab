@@ -33,8 +33,8 @@ def _wait_for_contacts(client: TestClient, roll_id: str) -> dict:
 
 
 def test_catalog_and_dynamic_bonus_discovery(tmp_path: Path, test_settings: Settings) -> None:
-    assert len(RESPOOLED_STOCK_IDS) == 6
-    assert "cinestill_50d" not in RESPOOLED_STOCK_IDS
+    assert len(RESPOOLED_STOCK_IDS) == 5
+    assert "kodak_verita_200d" in RESPOOLED_STOCK_IDS
     assert "cinestill_400d" not in RESPOOLED_STOCK_IDS
     assert "cinestill_800t" not in RESPOOLED_STOCK_IDS
     assert len(DONOR_SHELL_CATALOG) == 50
@@ -74,7 +74,7 @@ def test_draw_distribution_iso_and_mix() -> None:
 
 
 def test_non_respooled_stocks_excluded(client: TestClient) -> None:
-    for stock in ("kodak_portra_400", "cinestill_50d", "cinestill_400d", "cinestill_800t"):
+    for stock in ("kodak_portra_400", "cinestill_400d", "cinestill_800t"):
         roll = client.post("/api/v1/rolls", json={"title": f"Commercial {stock}"}).json()
         _upload_one_dng(client, roll["id"], f"{stock}.DNG")
         dev = client.post(f"/api/v1/rolls/{roll['id']}/develop", json={"stock": stock})

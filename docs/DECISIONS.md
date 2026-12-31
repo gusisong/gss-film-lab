@@ -4,7 +4,7 @@
 
 ---
 
-## ADR 状态总览索引（`ADR-001` – `ADR-056`）
+## ADR 状态总览索引（`ADR-001` – `ADR-060`）
 
 > 历史 ADR 正文保持不可变；后续版本对既有决策的覆写或演进，统一在此索引与对应 ADR 状态行标注 `Partially Superseded` / `Superseded by`。
 
@@ -13,7 +13,7 @@
 | ADR-001 | 零本地算力 + Modal Serverless + `RenderProvider` 抽象 | Active（`ADR-049` 窄口径豁免 Path A `nice(19)` 半分辨率代理子进程） |
 | ADR-002 | Modal Proxy Auth 边缘鉴权 | Active |
 | ADR-003 | React/TS/Vite 解耦 + Tokens + 60s 西德图录基线 | Partially Superseded (`ADR-036/040/041/043/044`) |
-| ADR-004 | 统一 `sRGB` ICC Profile | Active |
+| ADR-004 | 统一 `sRGB` ICC Profile | Partially Superseded (`ADR-059` ISO 21496-1 Gain Map HDR) |
 | ADR-005 | 反功能膨胀与引擎纯净（物理控制项收敛与胶卷库） | Partially Superseded (`ADR-036/038/043/050`) |
 | ADR-006 | 原生 `as_shot` WB 基线、36.0mm 锁定与 `ExifTool` 闭环 | Partially Superseded (`ADR-038` T 卷 2850K) |
 | ADR-007 | Modal Volume v2 两段式传图（零 GPU 空转） | Partially Superseded (`ADR-041` 退役前端分片上传) |
@@ -23,7 +23,7 @@
 | ADR-011 | 去单一机型命名（`gss-film-lab` / `Film Lab`）与多器材 Schema | Active |
 | ADR-012 | 语义化 Git Tag 发布（黄金样张与 72h 冻结退役） | Active |
 | ADR-013 | 36 帧物理上限、安全灯潜影、PrintFile 35-6B 与 `film35` | Partially Superseded (`ADR-041/047`) |
-| ADR-014 | 优先复用 `noahhaasis/negs` 生态、严禁重复造轮子 | Partially Superseded (`ADR-047` 35mm 边条层) |
+| ADR-014 | 优先复用 `noahhaasis/negs` 生态、严禁重复造轮子 | Superseded by `ADR-057`（切换至 `fotufilm-engine`） |
 | ADR-015 | 暗盒 AI 生图 + Python 像素归一化管线 | Partially Superseded (`ADR-040` `~13.5°` 白底抠图) |
 | ADR-016 | 卷/帧生命周期闭环、空盒 GC 与 Immich 硬链接 | Partially Superseded (`ADR-041/042`) |
 | ADR-017 | 一室一职顶层减法、蚀刻图标与底部抽屉规范 | Partially Superseded (`ADR-041/043`) |
@@ -51,21 +51,25 @@
 | ADR-039 | 分装电影卷回收暗盒开盲盒（Peel-to-Reveal）与 40 原壳图鉴 | Active（几何由 `ADR-040` 重标定） |
 | ADR-040 | 全套 38 枚 `~13.5°` 白底无损暗盒与 8 枚盲盒壳激活 | Active |
 | ADR-041 | 纯暗房管线、Z 轴空间过渡、观片器内嵌 1:1 监看与 `immich://` | Active |
-| ADR-042 | Immich `v3.3.6` 15 项权限联动、Stack、标签与 `.jpg.xmp` | Active（E-6 错标由 `ADR-045` 修复） |
+| ADR-042 | Immich `v3.3.6` 15 项权限联动、Stack、标签与 `.jpg.xmp` | Partially Superseded (`ADR-059` `v4.0+` / `ADR-060` 短评) |
 | ADR-043 | `FilmStockDrawer` 3D 暗盒标本托盘与 `Velvia 100` / `CineStill 50D` | Active |
 | ADR-044 | 120Hz WAAPI 速度继承弹簧、光学落焦与 24MP 3 槽连续轮播 | Active |
 | ADR-045 | 顶层设计对齐：`shared/` SSOT、5 层文档、Service 收口与残留清理 | Active |
 | ADR-046 | Stage 3A 前端 5 个暗房拟物 UI 原语统一与 5 大单文件拆解 | Active |
 | ADR-047 | SSOT 双层参数化 35mm 齿孔与边字引擎 v2.2（12 家族模板、SMPTE 93 BH-1866 `0.352mm` + D50 散射、开放零 `ChakraPetch` + `5×7` Keykode、富士全系 Pixel-LED 字库/阶梯五边形箭头/动态批号、ISO 1007 `N → NA` 排布校准） | Active |
-| ADR-048 | Stage 3C 胶卷扩容（29 → 39 款高可信手册卷，含 `K-14`）与盲盒原壳扩至 `49 / 50` | Active |
+| ADR-048 | Stage 3C 胶卷扩容（29 → 39 款高可信手册卷，含 `K-14`）与盲盒原壳扩至 `49 / 50` | Partially Superseded (`ADR-057` 29 款原生 Fotufilm 目录) |
 | ADR-049 | Local-First Apple Silicon Darkroom PWA（M0 实测验证、SW 安全分层缓存、OPFS/IDB 离线仓、`CLOUD`/`LOCAL` 徽章与批量同步） | Partially Superseded (`ADR-050`) |
 | ADR-050 | Pure Local-First 解耦暗房、IndexedDB 代理仓、强制核心包门禁、三段控制台与拟物微标识规范 | Active |
 | ADR-051 | 无持久缓存的本地实时计算 PWA（Push-Only SW、3 帧纯内存 LRU、4 帧微批） | Active |
 | ADR-052 | 统一阳极氧化铝控制台基准、盲操固定槽位、显影罐流水线与双缓冲零闪 EV | Active |
 | ADR-053 | 全系 `matrix` 矩阵测光升级、E-6/K-14 去漂白 D50 灯箱 `post` 校准与 `house_calibration.json` `no-cache` | Active |
-| ADR-054 | `FLP2` 64 字节线性代理矩阵头（精确 `as_shot → daylight`）、常驻 `nice(19)` 优先级工人与异步导入/逐帧流水线 | Active |
-| ADR-055 | `CineStill 800T` 切换至官方 Kodak 5219 底座与 `boost_highlights` 锐利红晕（方案 `C3`） | Active |
-| ADR-056 | 恢复 13 款上游 `weak` 防光晕胶卷 `halation_amount = 1.0`（零主观调色、保留现行相纸与 23 款 `strong` 为 `0.0`） | Active |
+| ADR-054 | `FLP2` 64 字节线性代理矩阵头（精确 `as_shot → daylight`）、常驻 `nice(19)` 优先级工人与异步导入/逐帧流水线 | Partially Superseded (`ADR-058` `FLP3` Rec.2020 + `_Inbox` 预热) |
+| ADR-055 | `CineStill 800T` 切换至官方 Kodak 5219 底座与 `boost_highlights` 锐利红晕（方案 `C3`） | Superseded by `ADR-057`（M1.1 专项复测 `800T`） |
+| ADR-056 | 恢复 13 款上游 `weak` 防光晕胶卷 `halation_amount = 1.0`（零主观调色、保留现行相纸与 23 款 `strong` 为 `0.0`） | Superseded by `ADR-057` |
+| ADR-057 | 全面切换 `fotufilm-engine@ad0eec95`（Modal 路径 C `llvmpipe` Vulkan + Vogel）、29 款原生胶卷 SSOT、Alembic `0012` 映射与解耦边框 | Active |
+| ADR-058 | Vogel WebGPU 零回读预览（Tier 1 EDR + Asyncify）、`FLP3` Rec.2020 `_Inbox` 自动预热、3D 幻灯片夹与陀螺仪视差（60Hz `dt` 归一化） | Active |
+| ADR-059 | ISO 21496-1 + Ultra HDR XMP 双标准 Gain Map HDR（默认 `+0.8 EV` 后台可调）、安全 `ExifTool` 保段与 `Immich v4.0+` 升级 | Active |
+| ADR-060 | AI「老友暗房来信」全面重构（去前置选卷卡片、冲后 3×3 联系表异步退避队列、帧锚点与 Immich 短评） | Active |
 
 ---
 
@@ -794,3 +798,55 @@
   2. **严格冻结其余配置**：完整保留 `ADR-055` 的 `cinestill_800t` 方案 `C3` 与 `cinestill_50d/400d` 配置（合计 16 款开启背反射光晕）；其余 **23 款上游 `strong` 档胶卷维持 `halation_amount = 0.0`**；`stock_default_papers`、`brand_default_papers`、`dir_couplers`、`enlarger`、`prep`、`grain`、`scanner`、`post` 全部保持不动，零主观调色。
   3. **版本推进**：`house_calibration.json` 升至 **`0.20.0-upstream-weak-halation`**，`WORKER_VERSION` 升至 **`0.16.0`**（线上发布时需同步重建 Engine Pack 并部署 Modal Worker）。
 * **影响**：忠实还原上游 13 款弱防光晕胶卷的高光边缘柔晕（$\Delta E \approx 0.40\text{–}0.48$），零相纸变更、零自定义像素后处理、零主观色彩干预。
+
+---
+
+### ADR-057：全面切换 `fotufilm-engine@ad0eec95`（Modal 路径 C）、29 款原生胶卷 SSOT、Alembic `0012` 历史迁移与解耦边框
+* **日期**：2026-12-30
+* **状态**：Accepted（Active · Supersedes `ADR-014` / `ADR-055` / `ADR-056`；Partially Supersedes `ADR-048`）
+* **背景**：M0.1 实测确认 Modal Starter 不支持 T4 硬件 Vulkan（`GPU capability "graphics" isn't supported`），而路径 C（`cpu=8.0` / 16 vCPU + Mesa 25.0.7 `llvmpipe` Vulkan + Vogel，镜像构建仅 `44.6s`、零 Swift/Halide、与前端 WebGPU 100% 同源）在 24MP Leica M10 DNG 上温态 SDR 仅 `1.13–2.86 s` GPU、缓存 HDR 仅 `83–93 ms`、单张成本 `~$0.0005–$0.0009`；M0.2 完成 6 张真实 M10 DNG 多介质 20 组盲测，确认整体观感符合预期。
+* **决策**：
+  1. **云端渲染引擎锁定路径 C**：固定上游 `dhaliwalx/fotufilm-engine@ad0eec952cb995f9a84bb9b6d573a41b2294b322`（`v2.0-beta.6`）+ `slang 2026.12.1` + `flatbuffers 25.2.10` + `libultrahdr v2.0.2`，沿用 Modal Volume v2 中转与 `scaledown_window=20 / max_containers=4 / timeout=120 / requires_proxy_auth=True` 安全护栏（严禁 RPC 直传 DNG）。
+  2. **29 款纯原生 Fotufilm 胶卷 SSOT**：`shared/stock_catalog.json` 收敛为 29 款原生胶卷（28 款重叠 + `verita200d`），`verita200d` 首期使用占位暗盒后续按 `ADR-040` 补齐；新建卷默认 `kodak_portra_400`。
+  3. **Alembic `0012` 零丢数据历史迁移**：迁移前强制 `VACUUM INTO` 热备；将退役的 11 款旧 `negs` 胶卷映射至最近原生卷（`kodak_portra_160/800/400nc/400vc → kodak_portra_400`、`kodak_vision3_50d → kodak_vision3_250d`、`kodak_vision3_200t → kodak_vision3_500t`、`cinestill_50d → cinestill_400d`、`fuji_velvia_100/100f → fuji_velvia_50`、`fuji_provia_400x → fuji_provia_100f`、`fuji_superia_1600 → fuji_superia_xtra_400`），同步更新 `rolls.default_stock`、`frames.params_json`、`render_batches.stock_id` 与去重后的 `shell_collection_records.source_stock`，保留既有静态冲扫成品。新增 `rolls.output_medium`、`frames.hdr_gainmap_enabled`、`frames.ai_caption`、`raw_library_assets.linear_proxy_relpath`。
+  4. **输出介质与镜前光学滤镜层级**：输出介质（相纸/扫描，受工艺约束）归属**卷级**（`FilmStockDrawer`）；镜前光学滤镜（81 波段色温镜 `80A/80B/85/85B`、黑白反差滤镜 `8/11/15/21/25/29`、Babinet 柔光镜）归属**帧级**（4× `FilmStripModal` 可折叠副栏，严守底部盲操槽位不变）。
+  5. **边框层解耦与 M1.1 专项复测**：`border.py` / `border_35mm.py` 复用 Fotufilm 边框资产并保留 `ADR-047` 回退。M1.1 接入时须专项复测 **Vision 2383** 印片与 **`cinestill800t` LabScan 白平衡**（M0.2 中 `09_cinestill800t_labscan` 偏品红），并显式配置黑白 **`vc_passes`** 反差级滤镜（Grade 2/2.5）。
+* **影响**：前后端共享唯一 Vogel 物理内核，消除 `negs` / Halide 维护负担；保留完整历史库与回滚基线 tag `v0.20.0-negs-final`。
+
+---
+
+### ADR-058：Vogel WebGPU 零回读预览（Tier 1 EDR + Asyncify）、`FLP3` Rec.2020 自动预热、3D 幻灯片夹与陀螺仪视差
+* **日期**：2026-12-30
+* **状态**：Accepted（Active · Partially Supersedes `ADR-054`）
+* **背景**：M0.3 在 iPhone 17 Pro Standalone PWA（Safari 27.4 / iOS 18_7）完成实机验证：编译后的 Vogel WebGPU 运行时全包仅 `3.18 MiB` gzip（`vogel.wasm` `535.3 KiB`、102/102 Core-Baseline WGSL），`DOM <canvas>` 与 `OffscreenCanvas` 均直接达成 **Tier 1**（`rgba16float + display-p3-linear + toneMapping: "extended"`），真实 `Provia 100F` 输出峰值 `1.502` 线性 P3；冷启动 `1.72 s`、拖拽 EV 稳态 `7–22 ms`（`p50 ≈ 18 ms`）、36 帧异构压力测试 `PASS 36/36`（`p50=22ms`、`p95=31ms`、`0` WebGPU 错误）；同时捕获 Asyncify、负值哨兵与 iOS Safari `60 Hz` `rAF` 限频三项关键约束。
+* **决策**：
+  1. **Vogel WebGPU 零回读与 Latest-Value Coalescing**：前端以 `vogelRuntime.ts` + `vogelPresenter.ts` 驱动 `vogel.wasm` + `wgsl-bundle.json` + `full_catalog.ffpack` + `rec2020-reflectance-prior.coeff`，直出 GPU 纹理至 `<canvas>` 零 CPU 像素回读，配合 `inFlight + pending` 合并队列。必须通过 **`await mod.ccall("vogel_render_still_gpu", ..., { async: true })`** 调用 Asyncify 导出函数，并在 `vogel_desc_apply_slots` 中显式写入全部负值哨兵默认值（`GATE_RADIUS_PX=-1`、`CARRIER_SHADOW_PX=-1`、`HALATION_RETURN_RATIO=-1`、`GRAIN_MOTTLE_SHARE/RATIO=-1`、`GRAIN_LUMA_CORR=-1`、`PRINT_TONE_BPC_MODE=-1`、`DELIVERY_CODE_LO/HI=-1`、`DELIVERY_FLAGS=7`）。
+  2. **`FLP3` Rec.2020 线性代理与 `_Inbox/` 自动预热**：将 `linear_proxy.py` 升级为 `FLP3` Rec.2020 线性浮点格式（内容寻址 `vault_cache/proxies/<sha256[:2]>/<sha256>.flp3.gz`），`_Inbox/` 归档后以 `os.nice(19)`、`PRIORITY_INBOX_PREWARM=3` 自动后台预热，装卷时 `0 ms` 硬链接复用。
+  3. **M3 零 Three.js 触感层（门禁已通过）**：实现 WebGPU 3D 背光幻灯片夹（`50×50×1.8 mm`、`D50` vs 日光锥体、Beer-Lambert 透射、Fresnel、`±28°` 拖拽 + `±8°` 陀螺仪）与干燥箱陀螺仪视差（动态低通归零 `±10–12°`，仅在 PIN/PREFS 点击申请权限，离页/后台注销）。因 iOS Safari 默认锁定 **`60 Hz` `rAF`**，所有阻尼与惯性动画强制按实测 `dt` 归一化。
+  4. **M4 弱网保护**：新增 `LOW-BANDWIDTH 24M: AUTO | ON | OFF` 控制 1:1 24MP 按需预加载。
+* **影响**：前端实时显影与云端 24MP 物理输出 100% 同源，且在 iPhone 17 Pro 实现 `< 25 ms` 真 EDR 零回读预览。
+
+---
+
+### ADR-059：ISO 21496-1 + Ultra HDR XMP 双标准 Gain Map HDR（默认 `+0.8 EV` 后台可调）、安全 `ExifTool` 保段与 `Immich v4.0+` 升级
+* **日期**：2026-12-30
+* **状态**：Accepted（Active · Partially Supersedes `ADR-004` / `ADR-042`）
+* **背景**：M0.2b–M0.2d 在真实 `L1000211.DNG`（`provia100f` DirectView）上实测打通 iPhone 17 Pro 原生相册 HDR 点亮：`DirectView` 必须开启 `adapt_to_midgrey=true, normalize_to_clear_base=false`（在 `vogel_wasm` 对应 `DIGITAL_REF_STYLE=1`）；用户实看对比 `+0.8 / +1.0 / +1.6 / +2.2 EV` 后确认 **`+0.8 EV`** 最舒服克制（`+2.2` 过头、`+1.6` 白衣与斑马线刺眼），并要求将 HDR 增益调节器显式放入后台配置项而非前台每次手动调节。
+* **决策**：
+  1. **双标准 Gain Map 封装**：`libultrahdr v2.0.2` 强制以 `-DUHDR_WRITE_XMP=ON -DUHDR_WRITE_ISO=ON` 构建，编码锁定 `scale_factor=4`、`gm_quality=85`、`base_quality=92`、`multi_channel=0`（24MP 成品约 `9.9 MB`，其中单通道亮度 Gain Map 约 `0.50 MB`），同时写入 ISO 21496-1 APP2、Ultra HDR `hdrgm` XMP 与 MPF。
+  2. **默认甜点与后台可调**：`DirectView` HDR 锁定 `exposure_ev=+0.2`、`sdr_shoulder_knee=0.85`（实测 `sdr_pct_eq_255 = 0.0%`，非 HDR 设备零过曝）、`hdr_headroom=1.75`、`hdr_shoulder=0.5`、默认 **`hdr_specular_expand = 0.8`**（`peak_p99 = 1.981`、`peak_max = 2.356`、`>3.0× = 0.0%`）。将 `hdr_specular_expand`（建议范围 `0.0–1.5`，如可快速调至 `1.0`）显式暴露为**后台配置项**，不在前台放滑块；前台 `PREFS` 仅保留双开关：`SLIDE HDR OUTPUT`（默认 ON）与 `CINE NIGHT HDR`（默认 OFF）。
+  3. **ExifTool 安全保段与边框合成**：`exif.py` 收窄参数为 `-EXIF:all --Orientation --ImageWidth --ImageHeight --ExifImageWidth --ExifImageHeight --ICC_Profile --MPF:all --XMP-hdrgm:all --XMP-GContainer:all -Orientation#=1`（已通过 `ultrahdr_app -m 1 -j ... -o 0 -O 4` bit-exact 线性解码验证）；`border.py` / `border_35mm.py` 必须分别合成 SDR 与 Gain Map（边框/齿孔区域 Gain Map 钳位中性 `0.0`）后重新封装，严禁 Pillow 直接保存丢失 Gain Map。
+  4. **Immich 升级**：M2.1 将 `mac-server` Immich 由 `v3.3.6` 升级至 `v4.0+` 并复核 15 项权限联动与 Gain Map 透传。
+* **影响**：在非 HDR 屏幕上与克制 SDR 完全一致零过曝，在 iPhone 17 Pro / M4 iPad Pro 上呈现自然耐看的反转片灯箱透射感，且支持后台随时无痛微调增益。
+
+---
+
+### ADR-060：AI「老友暗房来信」全面重构（去前置选卷卡片、冲后 3×3 联系表异步队列、帧锚点与 Immich 短评）
+* **日期**：2026-12-30
+* **状态**：Accepted（Active · Partially Supersedes `ADR-026` / `ADR-032` / `ADR-042`）
+* **背景**：现有 AI 模块残留面向早期选卷推荐的 3 张建议卡片与引擎标定口吻，偏离暗房沉浸体验。用户确认采用冲后手动触发 `PRINTER'S NOTE`、异步后台生成并推送通知的平等「老友」视角。
+* **决策**：
+  1. **做减法**：移除前置 3 张选卷推荐卡片与一切标定/参数调优导向的 Prompt；全文严禁出现“主理人”称呼，统一使用平等、克制、懂胶片审美的「老友」语态。
+  2. **输入与异步韧性**：仅在冲卷完成后由用户通过 `PRINTER'S NOTE` 手动触发，输入冲后 `3×3` `contact_relpath` 联系表；接入 `240s`（2–5 分钟）异步指数退避队列并在完成后发送 Web Push 锁屏通知。
+  3. **结构化回填与跳转**：来信内嵌可点击帧锚点，一键直跳 4× Loupe 对应帧；输出 `suggested_roll_title` 支持一键采纳为卷名；每帧生成 `10–15` 字短评写入 `frames.ai_caption`，并同步至 Immich 描述（统一保留 `Film Lab ·` 前缀）。
+* **影响**：AI 从打断式的“工具参谋”回归克制有温度的冲后暗房伴读，零阻塞前端主流程。

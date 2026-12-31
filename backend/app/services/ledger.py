@@ -14,6 +14,7 @@ from app.models import ModalUsageLedger, SystemState
 from app.schemas import LastTelemetry, ModalHealthState, ModalStatusResponse
 
 MODAL_RATES_USD_PER_SEC: dict[str, float] = {
+    "cpu_16vcpu_vogel": 8.0 * 0.0000131 + 16.0 * 0.00000222,  # $0.00014032/s
     "cpu_8vcpu_f64": 4.0 * 0.0000131 + 16.0 * 0.00000222,
     "cpu_8vcpu_f32": 4.0 * 0.0000131 + 16.0 * 0.00000222,
     "gpu_t4_cuda": 0.000164 + 2.0 * 0.0000131 + 16.0 * 0.00000222,

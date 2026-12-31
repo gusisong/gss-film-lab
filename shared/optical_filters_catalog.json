@@ -1,0 +1,111 @@
+{
+  "schema_version": "1.0.0",
+  "color_temp": [
+    {
+      "id": "none",
+      "label": "NONE",
+      "vogel_preset": "none",
+      "mired_shift": 0,
+      "exposure_comp_ev": 0.0
+    },
+    {
+      "id": "80a",
+      "label": "80A",
+      "vogel_preset": "80a",
+      "mired_shift": -131,
+      "exposure_comp_ev": 2.0
+    },
+    {
+      "id": "80b",
+      "label": "80B",
+      "vogel_preset": "80b",
+      "mired_shift": -112,
+      "exposure_comp_ev": 1.67
+    },
+    {
+      "id": "85",
+      "label": "85",
+      "vogel_preset": "85",
+      "mired_shift": 112,
+      "exposure_comp_ev": 0.67
+    },
+    {
+      "id": "85b",
+      "label": "85B",
+      "vogel_preset": "85b",
+      "mired_shift": 131,
+      "exposure_comp_ev": 0.67
+    }
+  ],
+  "bw_contrast": [
+    {
+      "id": "none",
+      "label": "NONE",
+      "vogel_preset": "none",
+      "wratten": null,
+      "cut_nm": null
+    },
+    {
+      "id": "y8",
+      "label": "Y8",
+      "vogel_preset": "y8",
+      "wratten": 8,
+      "cut_nm": 470
+    },
+    {
+      "id": "g11",
+      "label": "G11",
+      "vogel_preset": "g11",
+      "wratten": 11,
+      "cut_nm": null
+    },
+    {
+      "id": "o15",
+      "label": "O15",
+      "vogel_preset": "o15",
+      "wratten": 15,
+      "cut_nm": 520
+    },
+    {
+      "id": "o21",
+      "label": "O21",
+      "vogel_preset": "o21",
+      "wratten": 21,
+      "cut_nm": 550
+    },
+    {
+      "id": "r25",
+      "label": "R25",
+      "vogel_preset": "r25",
+      "wratten": 25,
+      "cut_nm": 585
+    },
+    {
+      "id": "r29",
+      "label": "R29",
+      "vogel_preset": "r29",
+      "wratten": 29,
+      "cut_nm": 610
+    }
+  ],
+  "diffusion": [
+    {
+      "id": "none",
+      "label": "NONE",
+      "bloom_strength": 0.0,
+      "bloom_sigma_px": 0.0
+    },
+    {
+      "id": "bpm_1_8",
+      "label": "BPM 1/8",
+      "bloom_strength": 0.04,
+      "bloom_sigma_px": 10.0
+    },
+    {
+      "id": "bpm_1_4",
+      "label": "BPM 1/4",
+      "bloom_strength": 0.08,
+      "bloom_sigma_px": 14.0
+    }
+  ]
+}

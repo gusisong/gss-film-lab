@@ -32,6 +32,7 @@ COPY backend/requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r /app/requirements.txt
 
 COPY modal_worker/profiles/house_calibration.json /app/house_calibration.json
+COPY modal_worker/profiles/vogel_defaults.json /app/vogel_defaults.json
 COPY shared /app/shared
 COPY backend/alembic.ini /app/alembic.ini
 COPY backend/alembic /app/alembic

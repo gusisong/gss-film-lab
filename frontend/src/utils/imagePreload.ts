@@ -10,6 +10,129 @@ const inflightPreloads = new Map<string, Promise<boolean>>();
 interface NetworkInformationLike {
   saveData?: boolean;
   effectiveType?: string;
+  downlink?: number;
+  rtt?: number;
+}
+
+export type Prefetch24mpMode = "auto" | "on" | "off";
+
+const PREFETCH_24MP_STORAGE_KEY = "gss_film_lab_24mp_prefetch_mode";
+const SLOW_OBSERVE_WINDOW_MS = 5 * 60 * 1000;
+const SLOW_LOAD_THRESHOLD_MS = 2800;
+const FAST_LOAD_RECOVERY_MS = 1400;
+
+const prefetchModeListeners = new Set<() => void>();
+let slowObservedUntilMs = 0;
+
+export function get24mpPrefetchMode(): Prefetch24mpMode {
+  if (typeof window === "undefined") return "auto";
+  try {
+    const raw = window.localStorage.getItem(PREFETCH_24MP_STORAGE_KEY);
+    if (raw === "on" || raw === "off" || raw === "auto") return raw;
+  } catch {
+    // Ignore storage access errors.
+  }
+  return "auto";
+}
+
+export function set24mpPrefetchMode(mode: Prefetch24mpMode): void {
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(PREFETCH_24MP_STORAGE_KEY, mode);
+    } catch {
+      // Ignore storage errors.
+    }
+  }
+  for (const fn of prefetchModeListeners) {
+    try {
+      fn();
+    } catch {
+      // Ignore listener errors.
+    }
+  }
+}
+
+export function subscribe24mpPrefetchMode(fn: () => void): () => void {
+  prefetchModeListeners.add(fn);
+  return () => {
+    prefetchModeListeners.delete(fn);
+  };
+}
+
+/**
+ * Adaptive Safari-safe bandwidth feedback: iOS Safari lacks `navigator.connection`,
+ * so we observe real 24MP JPEG load times and temporarily engage weak-network protection
+ * after a slow transfer (> 2.8s).
+ */
+export function record24mpLoadDurationMs(elapsedMs: number): void {
+  if (!Number.isFinite(elapsedMs) || elapsedMs <= 0) return;
+  const now = Date.now();
+  let changed = false;
+  if (elapsedMs > SLOW_LOAD_THRESHOLD_MS) {
+    const nextUntil = now + SLOW_OBSERVE_WINDOW_MS;
+    if (slowObservedUntilMs <= now) changed = true;
+    slowObservedUntilMs = nextUntil;
+  } else if (elapsedMs < FAST_LOAD_RECOVERY_MS && slowObservedUntilMs > now) {
+    slowObservedUntilMs = 0;
+    changed = true;
+  }
+  if (changed) {
+    for (const fn of prefetchModeListeners) {
+      try {
+        fn();
+      } catch {
+        // Ignore listener errors.
+      }
+    }
+  }
+}
+
+export function isWeakNetworkFor24mp(): boolean {
+  if (typeof navigator !== "undefined") {
+    const conn = (navigator as Navigator & { connection?: NetworkInformationLike }).connection;
+    if (conn) {
+      if (conn.saveData) return true;
+      const t = conn.effectiveType;
+      if (t === "slow-2g" || t === "2g" || t === "3g") return true;
+      if (typeof conn.downlink === "number" && conn.downlink > 0 && conn.downlink < 4.0) return true;
+      if (typeof conn.rtt === "number" && conn.rtt > 350) return true;
+    }
+  }
+  return Date.now() < slowObservedUntilMs;
+}
+
+export interface Resolved24mpPolicy {
+  mode: Prefetch24mpMode;
+  allowNeighbor24mpPrefetch: boolean;
+  deferActive24mp: boolean;
+  isWeakDetected: boolean;
+}
+
+export function resolve24mpFetchPolicy(mode?: Prefetch24mpMode): Resolved24mpPolicy {
+  const effectiveMode = mode ?? get24mpPrefetchMode();
+  const isWeakDetected = isWeakNetworkFor24mp();
+  if (effectiveMode === "on") {
+    return {
+      mode: "on",
+      allowNeighbor24mpPrefetch: true,
+      deferActive24mp: false,
+      isWeakDetected,
+    };
+  }
+  if (effectiveMode === "off") {
+    return {
+      mode: "off",
+      allowNeighbor24mpPrefetch: false,
+      deferActive24mp: true,
+      isWeakDetected,
+    };
+  }
+  return {
+    mode: "auto",
+    allowNeighbor24mpPrefetch: !isWeakDetected,
+    deferActive24mp: isWeakDetected,
+    isWeakDetected,
+  };
 }
 
 export function isImageDecoded(url?: string | null): boolean {

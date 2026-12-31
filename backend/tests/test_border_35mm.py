@@ -46,10 +46,7 @@ def test_v2_dual_layer_schema_and_physical_invariants() -> None:
     # Fuji E-6 slides: NO DX barcode, warm amber-orange text, 4-frame cycle
     for e6 in (
         "fuji_provia_100f",
-        "fuji_provia_400x",
         "fuji_velvia_50",
-        "fuji_velvia_100",
-        "fuji_velvia_100f",
         "fuji_astia_100f",
     ):
         spec = get_stock_rebate_spec(e6)
@@ -76,7 +73,7 @@ def test_v2_dual_layer_schema_and_physical_invariants() -> None:
     assert resolve_top_text(umax, 2) == "GC 400  KODAK"
 
     # CineStill: KS perfs, clean no DX barcode
-    for cs in ("cinestill_50d", "cinestill_400d", "cinestill_800t"):
+    for cs in ("cinestill_400d", "cinestill_800t"):
         spec = get_stock_rebate_spec(cs)
         assert spec["perf_type"] == "ks"
         assert spec["barcode_type"] == "none"
@@ -84,10 +81,9 @@ def test_v2_dual_layer_schema_and_physical_invariants() -> None:
 
     # Official Kodak © 2026 Keykode prefixes & BH perforations
     expected_prefixes = {
-        "kodak_vision3_50d": "ER",
         "kodak_vision3_250d": "EN",
-        "kodak_vision3_200t": "EQ",
         "kodak_vision3_500t": "EJ",
+        "kodak_verita_200d": "EV",
         "kodak_double_x_5222": "KE",
     }
     for cine, pref in expected_prefixes.items():
@@ -244,9 +240,9 @@ def test_composite_ks_bh_comb_dx_no_dx_and_portrait() -> None:
     assert sum(1 for r, g, b in um_left_n.get_flattened_data() if r > 150 and g > 100) > 40
     assert sum(1 for r, g, b in um_right_half.get_flattened_data() if r > 150 and g > 100) > 60
 
-    # CineStill 50D: NO DX barcode between left N and right NA (x=10.6..23.8mm)
+    # CineStill 400D: NO DX barcode between left N and right NA (x=10.6..23.8mm)
     cs_img = composite_35mm_strip(
-        photo_land, stock_id="cinestill_50d", frame_number="04A", frame_seed="cs-04"
+        photo_land, stock_id="cinestill_400d", frame_number="04A", frame_seed="cs-04"
     )
     dx_zone_cs = cs_img.crop(
         (

@@ -20,32 +20,6 @@
   },
   "stocks": [
     {
-      "stock_id": "kodak_portra_160",
-      "brand_text": "KODAK",
-      "model_text": "PORTRA 160",
-      "process_group": "C-41",
-      "process_label": "C-41",
-      "emulsion_code": null,
-      "layout_style": "solid_with_accent_stripe",
-      "primary_color": {
-        "name": "warm deep charcoal black",
-        "hex": "#1E1F22"
-      },
-      "secondary_color": {
-        "name": "warm vintage mustard gold",
-        "hex": "#D99B26"
-      },
-      "accent_color": {
-        "name": "archival cream white",
-        "hex": "#EDE6D6"
-      },
-      "text_color": "#EDE6D6",
-      "has_leader": false,
-      "palette_status": "verified",
-      "ref_photo_path": "scratch/ref_photos/kodak_portra_160.jpg",
-      "notes": "Charcoal matte base with bold warm gold vertical accent band"
-    },
-    {
       "stock_id": "kodak_portra_400",
       "brand_text": "KODAK",
       "model_text": "PORTRA 400",
@@ -70,32 +44,6 @@
       "palette_status": "verified",
       "ref_photo_path": "scratch/ref_photos/kodak_portra_400.jpg",
       "notes": "Warm amber-gold frame with archival cream center band"
-    },
-    {
-      "stock_id": "kodak_portra_800",
-      "brand_text": "KODAK",
-      "model_text": "PORTRA 800",
-      "process_group": "C-41",
-      "process_label": "C-41",
-      "emulsion_code": null,
-      "layout_style": "vertical_split_band",
-      "primary_color": {
-        "name": "warm caramel ochre",
-        "hex": "#C47628"
-      },
-      "secondary_color": {
-        "name": "deep espresso charcoal",
-        "hex": "#211E1B"
-      },
-      "accent_color": {
-        "name": "archival cream white",
-        "hex": "#EAE0CE"
-      },
-      "text_color": "#EAE0CE",
-      "has_leader": false,
-      "palette_status": "verified",
-      "ref_photo_path": "scratch/ref_photos/kodak_portra_800.jpg",
-      "notes": "Caramel ochre and espresso charcoal split"
     },
     {
       "stock_id": "kodak_ektar_100",
@@ -358,32 +306,6 @@
       "notes": "Pine green paired with rich vintage plum magenta"
     },
     {
-      "stock_id": "fuji_velvia_100",
-      "brand_text": "FUJIFILM",
-      "model_text": "VELVIA 100",
-      "process_group": "E-6",
-      "process_label": "E-6",
-      "emulsion_code": null,
-      "layout_style": "framed_center_band",
-      "primary_color": {
-        "name": "deep pine green",
-        "hex": "#0E7C41"
-      },
-      "secondary_color": {
-        "name": "soft lavender archival white",
-        "hex": "#E8E4EC"
-      },
-      "accent_color": {
-        "name": "royal indigo blue",
-        "hex": "#2D3E96"
-      },
-      "text_color": "#EDE6D6",
-      "has_leader": false,
-      "palette_status": "verified",
-      "ref_photo_path": "scratch/ref_photos/fuji_velvia_100.jpg",
-      "notes": "Classic forest green with lavender-white 100 band and royal blue daylight strip"
-    },
-    {
       "stock_id": "kodak_ektachrome_e100",
       "brand_text": "KODAK",
       "model_text": "E100",
@@ -408,32 +330,6 @@
       "palette_status": "verified",
       "ref_photo_path": "scratch/ref_photos/kodak_ektachrome_e100.jpg",
       "notes": "Prussian blue and mustard yellow dual vertical split"
-    },
-    {
-      "stock_id": "kodak_vision3_50d",
-      "brand_text": "KODAK",
-      "model_text": "VISION3 50D",
-      "process_group": "CINE",
-      "process_label": "ECN-2",
-      "emulsion_code": "5203",
-      "layout_style": "three_band_horizontal",
-      "primary_color": {
-        "name": "warm daylight gold",
-        "hex": "#B88B3B"
-      },
-      "secondary_color": {
-        "name": "archival cream paper",
-        "hex": "#E6DEC8"
-      },
-      "accent_color": {
-        "name": "deep slate charcoal",
-        "hex": "#3A3E42"
-      },
-      "text_color": "#1A1B1E",
-      "has_leader": false,
-      "palette_status": "verified",
-      "ref_photo_path": "scratch/ref_photos/kodak_vision3_50d.jpg",
-      "notes": "Three-band Vision3 5203 daylight archival look"
     },
     {
       "stock_id": "kodak_vision3_250d",
@@ -462,32 +358,6 @@
       "notes": "Three-band Vision3 5207 olive and cream look"
     },
     {
-      "stock_id": "kodak_vision3_200t",
-      "brand_text": "KODAK",
-      "model_text": "VISION3 200T",
-      "process_group": "CINE",
-      "process_label": "ECN-2",
-      "emulsion_code": "5213",
-      "layout_style": "three_band_horizontal",
-      "primary_color": {
-        "name": "muted teal steel blue",
-        "hex": "#4A8999"
-      },
-      "secondary_color": {
-        "name": "archival cream paper",
-        "hex": "#E6DEC8"
-      },
-      "accent_color": {
-        "name": "warm amber rust",
-        "hex": "#C56B2A"
-      },
-      "text_color": "#1A1B1E",
-      "has_leader": false,
-      "palette_status": "verified",
-      "ref_photo_path": "scratch/ref_photos/kodak_vision3_200t.jpg",
-      "notes": "Three-band Vision3 5213 teal-steel and cream look"
-    },
-    {
       "stock_id": "kodak_vision3_500t",
       "brand_text": "KODAK",
       "model_text": "VISION3 500T",
@@ -512,32 +382,6 @@
       "palette_status": "verified",
       "ref_photo_path": "scratch/ref_photos/kodak_vision3_500t.jpg",
       "notes": "Three-band Vision3 5219 steel-blue and cream look"
-    },
-    {
-      "stock_id": "cinestill_50d",
-      "brand_text": "CINESTILL",
-      "model_text": "50D",
-      "process_group": "CINE",
-      "process_label": "C-41",
-      "emulsion_code": null,
-      "layout_style": "cine_sprocket_band",
-      "primary_color": {
-        "name": "daylight cobalt blue",
-        "hex": "#206FB5"
-      },
-      "secondary_color": {
-        "name": "matte dark charcoal",
-        "hex": "#1A1B1E"
-      },
-      "accent_color": {
-        "name": "archival cream white",
-        "hex": "#EDE6D6"
-      },
-      "text_color": "#EDE6D6",
-      "has_leader": false,
-      "palette_status": "verified",
-      "ref_photo_path": null,
-      "notes": "Cobalt daylight blue CineStill 50D body with matte black top and bottom sprocket bands"
     },
     {
       "stock_id": "cinestill_400d",
@@ -800,58 +644,6 @@
       "notes": "Blank satin matte-black 35mm canister without printed label or protruding film leader (ADR-040)"
     },
     {
-      "stock_id": "fuji_provia_400x",
-      "brand_text": "FUJIFILM",
-      "model_text": "PROVIA 400X",
-      "process_group": "E-6",
-      "process_label": "E-6",
-      "emulsion_code": "RXP",
-      "layout_style": "vertical_split_band",
-      "primary_color": {
-        "name": "deep pine green",
-        "hex": "#297448"
-      },
-      "secondary_color": {
-        "name": "deep prussian indigo",
-        "hex": "#23346E"
-      },
-      "accent_color": {
-        "name": "cool silver cream",
-        "hex": "#D8D6CE"
-      },
-      "text_color": "#EDE6D6",
-      "has_leader": false,
-      "palette_status": "verified",
-      "ref_photo_path": null,
-      "notes": "Stage 3C promoted from donor shell; discontinued 2013 high-speed E-6 slide"
-    },
-    {
-      "stock_id": "fuji_velvia_100f",
-      "brand_text": "FUJIFILM",
-      "model_text": "VELVIA 100F",
-      "process_group": "E-6",
-      "process_label": "E-6",
-      "emulsion_code": "RVP 100F",
-      "layout_style": "framed_center_band",
-      "primary_color": {
-        "name": "deep pine green",
-        "hex": "#0E7C41"
-      },
-      "secondary_color": {
-        "name": "rich magenta plum",
-        "hex": "#8E2A58"
-      },
-      "accent_color": {
-        "name": "archival cream stripe",
-        "hex": "#E8E1CF"
-      },
-      "text_color": "#EDE6D6",
-      "has_leader": false,
-      "palette_status": "verified",
-      "ref_photo_path": null,
-      "notes": "Stage 3C addition; faithful neutral-balance Velvia E-6 slide"
-    },
-    {
       "stock_id": "fuji_astia_100f",
       "brand_text": "FUJIFILM",
       "model_text": "ASTIA 100F",
@@ -902,58 +694,6 @@
       "palette_status": "verified",
       "ref_photo_path": null,
       "notes": "Stage 3C promoted from donor shell; iconic K-14 slide grouped in E-6 drawer"
-    },
-    {
-      "stock_id": "kodak_portra_400nc",
-      "brand_text": "KODAK",
-      "model_text": "PORTRA 400NC",
-      "process_group": "C-41",
-      "process_label": "C-41",
-      "emulsion_code": "400NC",
-      "layout_style": "vertical_split_band",
-      "primary_color": {
-        "name": "muted amber sand",
-        "hex": "#C99346"
-      },
-      "secondary_color": {
-        "name": "archival cream white",
-        "hex": "#EDE6D6"
-      },
-      "accent_color": {
-        "name": "deep charcoal black",
-        "hex": "#1D1E21"
-      },
-      "text_color": "#1A1B1E",
-      "has_leader": false,
-      "palette_status": "verified",
-      "ref_photo_path": null,
-      "notes": "Stage 3C addition; Natural Color predecessor to modern Portra 400"
-    },
-    {
-      "stock_id": "kodak_portra_400vc",
-      "brand_text": "KODAK",
-      "model_text": "PORTRA 400VC",
-      "process_group": "C-41",
-      "process_label": "C-41",
-      "emulsion_code": "400VC",
-      "layout_style": "vertical_split_band",
-      "primary_color": {
-        "name": "vivid terracotta orange",
-        "hex": "#CF6E2E"
-      },
-      "secondary_color": {
-        "name": "warm golden amber",
-        "hex": "#E2A634"
-      },
-      "accent_color": {
-        "name": "deep charcoal black",
-        "hex": "#1D1E21"
-      },
-      "text_color": "#1A1B1E",
-      "has_leader": false,
-      "palette_status": "verified",
-      "ref_photo_path": null,
-      "notes": "Stage 3C addition; Vivid Color predecessor to modern Portra 400"
     },
     {
       "stock_id": "kodak_kodacolor_100",
@@ -1034,30 +774,30 @@
       "notes": "Stage 3C addition; fourth-color-layer classic from JP datasheet 013Ai158A"
     },
     {
-      "stock_id": "fuji_superia_1600",
-      "brand_text": "FUJIFILM",
-      "model_text": "SUPERIA 1600",
-      "process_group": "C-41",
-      "process_label": "C-41",
-      "emulsion_code": "CU",
-      "layout_style": "vertical_split_band",
+      "stock_id": "kodak_verita_200d",
+      "brand_text": "KODAK",
+      "model_text": "VERITA 200D",
+      "process_group": "CINE",
+      "process_label": "ECN-2",
+      "emulsion_code": "200D",
+      "layout_style": "three_band_horizontal",
       "primary_color": {
-        "name": "deep emerald green",
-        "hex": "#246E54"
+        "name": "warm amber bronze",
+        "hex": "#C98A3A"
       },
       "secondary_color": {
-        "name": "deep charcoal slate",
-        "hex": "#22252A"
+        "name": "archival cream paper",
+        "hex": "#E6DEC8"
       },
       "accent_color": {
-        "name": "vintage crimson stripe",
-        "hex": "#B43634"
+        "name": "deep slate charcoal",
+        "hex": "#2A3038"
       },
-      "text_color": "#EDE6D6",
+      "text_color": "#1A1B1E",
       "has_leader": false,
-      "palette_status": "verified",
+      "palette_status": "placeholder",
       "ref_photo_path": null,
-      "notes": "Stage 3C addition; iconic ISO 1600 low-light C-41 discontinued 2017"
+      "notes": "Placeholder reusing kodak_vision3_250d canister until ADR-040 asset generation."
     }
   ]
 }

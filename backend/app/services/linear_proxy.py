@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import gzip
+import hashlib
 import importlib.util
 import json
 import logging
@@ -43,16 +44,25 @@ FLP2_MAGIC = b"FLP2"
 FLP2_HEADER_STRUCT = struct.Struct("<4sHHBBHf9f12s")
 FLP2_HEADER_SIZE = FLP2_HEADER_STRUCT.size  # 64 bytes
 
+FLP3_MAGIC = b"FLP3"
+FLP3_HEADER_STRUCT = struct.Struct("<4sHHBBHf9f12s")
+FLP3_HEADER_SIZE = FLP3_HEADER_STRUCT.size  # 64 bytes
+
 FLP1_FLAG_MONOCHROME = 0x0001
 FLP2_FLAG_HAS_DAYLIGHT_MATRIX = 0x0002
+FLP3_FLAG_REC2020 = 0x0004
 
 LINEAR_PROXY_EXT_V2 = ".flp2.gz"
+LINEAR_PROXY_EXT_V3 = ".flp3.gz"
 DEFAULT_PROXY_MAX_LONG_EDGE = 1200
 _GZIP_MAGIC = b"\x1f\x8b"
 
 PRIORITY_INTERACTIVE = 0
 PRIORITY_IMPORT = 1
 PRIORITY_BACKFILL = 2
+PRIORITY_INBOX_PREWARM = 3
+
+VAULT_PROXIES_DIR_NAME = "vault_proxies"
 
 WORKER_MAX_JOBS = 24
 WORKER_IDLE_TIMEOUT_SECONDS = 30.0
@@ -70,8 +80,8 @@ _WHITEPOINT_D65 = (0.95015469, 1.0, 1.08825907)
 
 
 def is_current_linear_proxy_relpath(relpath: str | None) -> bool:
-    """Return True when relpath points to a current FLP2 proxy archive."""
-    return bool(relpath and relpath.endswith(LINEAR_PROXY_EXT_V2))
+    """Return True when relpath points to a current FLP3 Rec.2020 proxy archive."""
+    return bool(relpath and relpath.endswith(LINEAR_PROXY_EXT_V3))
 
 
 def _estimate_as_shot_kelvin_from_file(dng_path: Path) -> float | None:
@@ -154,6 +164,10 @@ class Flp1Image:
             and len(self.as_shot_to_daylight) == 9
         )
 
+    @property
+    def is_rec2020(self) -> bool:
+        return self.format_version == 3 or bool(self.flags & FLP3_FLAG_REC2020)
+
 
 def encode_flp1_gz(
     width: int,
@@ -211,8 +225,55 @@ def encode_flp1_gz(
     return gzip.compress(header + rgb_u16_le_bytes, compresslevel=compresslevel, mtime=0)
 
 
+def encode_flp3_gz(
+    width: int,
+    height: int,
+    rgb_u16_le_bytes: bytes,
+    *,
+    as_shot_kelvin: float = 5500.0,
+    is_monochrome: bool = False,
+    channels: int = 3,
+    compresslevel: int = 1,
+    as_shot_to_daylight: Sequence[float] | None = None,
+) -> bytes:
+    """Encode packed little-endian uint16 linear Rec.2020 pixels into gzipped `FLP3` payload."""
+    if width <= 0 or height <= 0 or width > 65535 or height > 65535:
+        raise ValueError(f"Invalid FLP3 dimensions: {width}x{height}")
+    if channels not in (1, 3):
+        raise ValueError(f"Unsupported FLP3 channel count: {channels}")
+    expected_len = width * height * channels * 2
+    if len(rgb_u16_le_bytes) != expected_len:
+        raise ValueError(
+            f"FLP3 pixel byte count mismatch: got {len(rgb_u16_le_bytes)}, expected {expected_len}"
+        )
+    flags = FLP3_FLAG_REC2020 | (FLP1_FLAG_MONOCHROME if is_monochrome else 0)
+    if as_shot_to_daylight is not None:
+        if len(as_shot_to_daylight) != 9:
+            raise ValueError(
+                f"FLP3 daylight matrix must contain 9 floats, got {len(as_shot_to_daylight)}"
+            )
+        mat9 = tuple(float(v) for v in as_shot_to_daylight)
+        if not all(math.isfinite(v) for v in mat9):
+            raise ValueError("FLP3 daylight matrix contains non-finite values.")
+        flags |= FLP2_FLAG_HAS_DAYLIGHT_MATRIX
+    else:
+        mat9 = (0.0,) * 9
+    header = FLP3_HEADER_STRUCT.pack(
+        FLP3_MAGIC,
+        width,
+        height,
+        channels,
+        16,
+        flags,
+        float(as_shot_kelvin),
+        *mat9,
+        b"\x00" * 12,
+    )
+    return gzip.compress(header + rgb_u16_le_bytes, compresslevel=compresslevel, mtime=0)
+
+
 def decode_flp1_gz(data: bytes) -> Flp1Image:
-    """Decode raw or gzipped `FLP1` (32B) or `FLP2` (64B) payload."""
+    """Decode raw or gzipped `FLP1` (32B), `FLP2` (64B sRGB), or `FLP3` (64B Rec.2020) payload."""
     raw = gzip.decompress(data) if data[:2] == _GZIP_MAGIC else data
     if len(raw) < FLP1_HEADER_SIZE:
         raise ValueError("FLP payload shorter than 32-byte header.")
@@ -224,20 +285,20 @@ def decode_flp1_gz(data: bytes) -> Flp1Image:
         )
         as_shot_to_daylight: tuple[float, ...] | None = None
         format_version = 1
-    elif magic == FLP2_MAGIC:
+    elif magic in (FLP2_MAGIC, FLP3_MAGIC):
         if len(raw) < FLP2_HEADER_SIZE:
-            raise ValueError("FLP2 payload shorter than 64-byte header.")
+            raise ValueError(f"{magic.decode('ascii')} payload shorter than 64-byte header.")
         header_size = FLP2_HEADER_SIZE
         unpacked = FLP2_HEADER_STRUCT.unpack_from(raw, 0)
         width, height, channels, bit_depth, flags, as_shot_kelvin = unpacked[1:7]
         mat9 = tuple(float(v) for v in unpacked[7:16])
         if flags & FLP2_FLAG_HAS_DAYLIGHT_MATRIX:
             if not all(math.isfinite(v) for v in mat9):
-                raise ValueError("FLP2 daylight matrix contains non-finite values.")
+                raise ValueError(f"{magic.decode('ascii')} daylight matrix contains non-finite values.")
             as_shot_to_daylight = mat9
         else:
             as_shot_to_daylight = None
-        format_version = 2
+        format_version = 3 if magic == FLP3_MAGIC else 2
     else:
         raise ValueError(f"Invalid FLP magic header: {magic!r}")
 
@@ -440,7 +501,7 @@ def extract_linear_proxy_file(
     out_path: Path,
     max_long_edge: int = DEFAULT_PROXY_MAX_LONG_EDGE,
 ) -> float | None:
-    """Decode DNG at half resolution into 1200px 16-bit linear sRGB `FLP2` gzipped file."""
+    """Decode DNG at half resolution into 1200px 16-bit linear Rec.2020 `FLP3` gzipped file."""
     import numpy as np
     import rawpy
 
@@ -455,7 +516,7 @@ def extract_linear_proxy_file(
             no_auto_bright=True,
             output_bps=16,
             gamma=(1, 1),
-            output_color=rawpy.ColorSpace.sRGB,
+            output_color=rawpy.ColorSpace.Rec2020,
         )
         as_shot_to_daylight = None if is_mono else _compute_as_shot_to_daylight_matrix(raw)
 
@@ -470,7 +531,7 @@ def extract_linear_proxy_file(
         dst_w, dst_h = src_w, src_h
         arr_u16 = np.ascontiguousarray(rgb16, dtype="<u2")
 
-    payload = encode_flp1_gz(
+    payload = encode_flp3_gz(
         dst_w,
         dst_h,
         arr_u16.tobytes(),
@@ -527,11 +588,8 @@ class LinearProxyQueue:
         for _ in range(self._max_concurrent):
             self._worker_tasks.append(self._loop.create_task(self._worker_loop()))
 
-    def enqueue(self, frame_id: str, *, priority: int = PRIORITY_IMPORT) -> bool:
-        """Schedule (or promote) a single frame for proxy extraction without blocking requests."""
-        if not frame_id:
-            return False
-        existing_prio = self._enqueued_priority.get(frame_id)
+    def _enqueue_key(self, key: str, *, priority: int) -> bool:
+        existing_prio = self._enqueued_priority.get(key)
         if existing_prio is not None and existing_prio <= priority:
             return False
         if not has_rawpy_runtime():
@@ -543,14 +601,44 @@ class LinearProxyQueue:
             return False
         if self._loop is None:
             return False
-        self._enqueued_priority[frame_id] = priority
-        self._loop.call_soon_threadsafe(self._enqueue_on_loop, priority, frame_id)
+        self._enqueued_priority[key] = priority
+        self._loop.call_soon_threadsafe(self._enqueue_on_loop, priority, key)
         return True
 
-    def _enqueue_on_loop(self, priority: int, frame_id: str) -> None:
+    def enqueue(self, frame_id: str, *, priority: int = PRIORITY_IMPORT) -> bool:
+        """Schedule (or promote) a single frame for FLP3 proxy extraction without blocking requests."""
+        if not frame_id:
+            return False
+        return self._enqueue_key(f"frame:{frame_id}", priority=priority)
+
+    def enqueue_library_asset(
+        self,
+        relpath: str,
+        *,
+        priority: int = PRIORITY_INBOX_PREWARM,
+    ) -> bool:
+        """Schedule low-priority FLP3 proxy prewarming for an archived RawFiles DNG."""
+        norm = (relpath or "").strip().replace("\\", "/").lstrip("/")
+        if not norm:
+            return False
+        return self._enqueue_key(f"asset:{norm}", priority=priority)
+
+    def enqueue_library_assets(
+        self,
+        relpaths: Sequence[str],
+        *,
+        priority: int = PRIORITY_INBOX_PREWARM,
+    ) -> int:
+        queued = 0
+        for rel in relpaths:
+            if self.enqueue_library_asset(rel, priority=priority):
+                queued += 1
+        return queued
+
+    def _enqueue_on_loop(self, priority: int, key: str) -> None:
         self._ensure_workers_started()
         self._seq += 1
-        self._queue.put_nowait((priority, self._seq, frame_id))
+        self._queue.put_nowait((priority, self._seq, key))
 
     def enqueue_roll_missing(
         self,
@@ -559,7 +647,7 @@ class LinearProxyQueue:
         *,
         priority: int = PRIORITY_INTERACTIVE,
     ) -> dict[str, int]:
-        """Enqueue/promote all frames in a roll lacking a current FLP2 linear proxy."""
+        """Enqueue/promote all frames in a roll lacking a current FLP3 linear proxy."""
         from sqlalchemy import select
 
         from app.models import Frame
@@ -592,7 +680,7 @@ class LinearProxyQueue:
         return {"total": total, "ready": ready, "queued": queued}
 
     def start_backfill(self) -> int:
-        """Scan for missing or legacy FLP1 frames (newest roll first) and queue at low priority."""
+        """Scan for missing or legacy FLP1/FLP2 frames (newest roll first) and queue at low priority."""
         if not has_rawpy_runtime():
             if not self._warned_missing_rawpy:
                 self._warned_missing_rawpy = True
@@ -615,7 +703,7 @@ class LinearProxyQueue:
                         Frame.raw_relpath.is_not(None),
                         or_(
                             Frame.linear_proxy_relpath.is_(None),
-                            ~Frame.linear_proxy_relpath.like(f"%{LINEAR_PROXY_EXT_V2}"),
+                            ~Frame.linear_proxy_relpath.like(f"%{LINEAR_PROXY_EXT_V3}"),
                         ),
                     )
                     .order_by(Roll.created_at.desc(), Frame.frame_index.asc())
@@ -625,7 +713,7 @@ class LinearProxyQueue:
                 if self.enqueue(frame.id, priority=PRIORITY_BACKFILL):
                     queued += 1
         if queued:
-            logger.info("Path A FLP2 linear proxy backfill queued %d frame(s).", queued)
+            logger.info("Path A FLP3 linear proxy backfill queued %d frame(s).", queued)
         return queued
 
     async def shutdown(self) -> None:
@@ -738,7 +826,7 @@ class LinearProxyQueue:
     async def _worker_loop(self) -> None:
         while True:
             try:
-                priority, _seq, frame_id = await asyncio.wait_for(
+                priority, _seq, task_key = await asyncio.wait_for(
                     self._queue.get(),
                     timeout=WORKER_IDLE_TIMEOUT_SECONDS,
                 )
@@ -748,19 +836,72 @@ class LinearProxyQueue:
 
             try:
                 # Skip duplicate queue entries left over from priority promotion.
-                cur_prio = self._enqueued_priority.get(frame_id)
+                cur_prio = self._enqueued_priority.get(task_key)
                 if cur_prio is None or priority > cur_prio:
                     continue
-                await self._process_frame(frame_id)
+                if task_key.startswith("asset:"):
+                    await self._process_library_asset(task_key[len("asset:") :])
+                elif task_key.startswith("frame:"):
+                    await self._process_frame(task_key[len("frame:") :])
+                else:
+                    await self._process_frame(task_key)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                logger.warning("Linear proxy extraction failed for %s: %s", frame_id, exc)
+                logger.warning("Linear proxy extraction failed for %s: %s", task_key, exc)
             finally:
-                cur_prio = self._enqueued_priority.get(frame_id)
+                cur_prio = self._enqueued_priority.get(task_key)
                 if cur_prio is not None and priority <= cur_prio:
-                    self._enqueued_priority.pop(frame_id, None)
+                    self._enqueued_priority.pop(task_key, None)
                 self._queue.task_done()
+
+    async def _process_library_asset(self, relpath: str) -> None:
+        from app.models import RawLibraryAsset
+
+        with self._session_factory() as db:
+            asset = db.get(RawLibraryAsset, relpath)
+            if asset is None or not asset.importable or asset.ext.upper() != "DNG":
+                return
+            old_rel = asset.linear_proxy_relpath
+            if is_current_linear_proxy_relpath(old_rel) and (
+                self._settings.data_root / str(old_rel)
+            ).is_file():
+                return
+            src_path = self._settings.effective_raw_library_dir / relpath
+            if not src_path.is_file():
+                return
+            cache_key = (
+                asset.sha256[:24]
+                if asset.sha256
+                else hashlib.sha256(relpath.encode("utf-8")).hexdigest()[:24]
+            )
+            out_path = (
+                self._settings.data_root
+                / VAULT_PROXIES_DIR_NAME
+                / f"{cache_key}{LINEAR_PROXY_EXT_V3}"
+            )
+
+        if not out_path.is_file():
+            meta = await self._run_in_worker(src_path, out_path, DEFAULT_PROXY_MAX_LONG_EDGE)
+            if meta is None or not out_path.is_file():
+                return
+
+        new_rel = str(out_path.relative_to(self._settings.data_root)).replace("\\", "/")
+        superseded: Path | None = None
+        with self._session_factory() as db:
+            asset = db.get(RawLibraryAsset, relpath)
+            if asset is None:
+                return
+            prev_rel = asset.linear_proxy_relpath
+            asset.linear_proxy_relpath = new_rel
+            db.commit()
+            if prev_rel and prev_rel != new_rel and prev_rel.startswith(f"{VAULT_PROXIES_DIR_NAME}/"):
+                superseded = self._settings.data_root / prev_rel
+
+        if superseded is not None:
+            with contextlib.suppress(OSError):
+                if superseded.is_file():
+                    superseded.unlink()
 
     async def _process_frame(self, frame_id: str) -> None:
         from app.models import Frame, Roll
@@ -782,7 +923,7 @@ class LinearProxyQueue:
                 return
             orig_stem = Path(frame.original_filename).stem
             out_path = (
-                self._settings.rolls_dir / roll.slug / "proxy" / f"{orig_stem}{LINEAR_PROXY_EXT_V2}"
+                self._settings.rolls_dir / roll.slug / "proxy" / f"{orig_stem}{LINEAR_PROXY_EXT_V3}"
             )
 
         meta = await self._run_in_worker(raw_path, out_path, DEFAULT_PROXY_MAX_LONG_EDGE)

@@ -58,7 +58,7 @@ def test_storage_status_and_507_low_disk_circuit_breaker(
 
     roll = client.post(
         "/api/v1/rolls",
-        json={"title": "Disk Check Roll", "default_stock": "kodak_portra_160"},
+        json={"title": "Disk Check Roll", "default_stock": "kodak_portra_400"},
     ).json()
 
     # Simulate < threshold free disk -> HTTP 507 on vault import

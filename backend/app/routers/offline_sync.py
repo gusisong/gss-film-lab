@@ -29,6 +29,7 @@ from app.schemas import (
     OfflineSyncBatchRequest,
     OfflineSyncBatchResponse,
     RollOfflineManifestResponse,
+    resolve_output_medium_for_stock,
 )
 from app.serializers import parse_ai_recommendation, serialize_frame, to_utc_iso_z
 from app.services.border import unlink_cached_borders
@@ -209,13 +210,16 @@ async def sync_offline_batch(
             errors.append(f"roll_recipe:{item.roll_id}: raw DNGs purged")
             continue
 
+        eff_medium = resolve_output_medium_for_stock(item.stock, item.output_medium)
         norm_roll = DarkroomParams(
             stock=item.stock,
+            output_medium=eff_medium,
             exposure_rating=item.exposure_rating,
             process_mode=item.process_mode,
         ).normalized()
         req_auto_exposure = bool(item.auto_exposure)
         roll.default_stock = norm_roll.stock
+        roll.output_medium = eff_medium
         roll.stock_locked = True
         roll.exposure_rating = norm_roll.exposure_rating
         roll.process_mode = norm_roll.process_mode
@@ -250,6 +254,7 @@ async def sync_offline_batch(
             frame.params_json = (
                 DarkroomParams(
                     stock=norm_roll.stock,
+                    output_medium=eff_medium,
                     exposure_rating=norm_roll.exposure_rating,
                     process_mode=norm_roll.process_mode,
                     lens_filter=LensFilterParams(diffusion="none", color_temp="none"),

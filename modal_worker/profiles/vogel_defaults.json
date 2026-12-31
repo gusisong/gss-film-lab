@@ -1,0 +1,24 @@
+{
+  "schema_version": "1.0.0",
+  "engine": "fotufilm-vogel-llvmpipe",
+  "fotufilm_commit": "ad0eec952cb995f9a84bb9b6d573a41b2294b322",
+  "film_format_mm": 36.0,
+  "hdr_headroom_stops": 1.75,
+  "hdr_specular_expand": 0.8,
+  "hdr_shoulder": 0.5,
+  "hdr_highlight_chroma": 0.5,
+  "sdr_shoulder_knee": 0.85,
+  "direct_view_exposure_ev": 0.2,
+  "vc_default_grade_magenta": 0.25,
+  "vc_default_grade_yellow": 0.25,
+  "exposure_rating_ev": {
+    "box": 0.0,
+    "over_2_3": 0.67,
+    "over_1": 1.0
+  },
+  "push_pull_stops": {
+    "normal": 0.0,
+    "push_1": 1.0,
+    "push_2": 2.0
+  }
+}

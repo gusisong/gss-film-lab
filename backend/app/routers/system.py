@@ -21,6 +21,8 @@ from app.schemas import (
     ArchiveStatsResponse,
     ArchiveStockStat,
     CalibrateLedgerRequest,
+    HdrConfigResponse,
+    HdrConfigUpdateRequest,
     ImmichBackfillResponse,
     ImmichStatusResponse,
     ModalStatusResponse,
@@ -31,6 +33,7 @@ from app.schemas import (
 )
 from app.serializers import parse_exif_datetime, serialize_donor_shell_meta, to_utc_iso_z
 from app.services.donor_shells import DONOR_SHELL_CATALOG, discover_available_shell_ids
+from app.services.hdr_config import get_hdr_config, update_hdr_config
 from app.services.immich_sync import ImmichSyncService
 from app.services.ledger import (
     calibrate_ledger,
@@ -412,3 +415,30 @@ async def system_immich_backfill(
     """Idempotently backfill album membership, stacks, tags, and descriptions for existing prints."""
     sync = _get_immich_sync(request, settings)
     return await sync.backfill_all_prints(db)
+
+
+@router.get(
+    "/system/hdr-config",
+    response_model=HdrConfigResponse,
+    dependencies=[Depends(require_auth)],
+)
+def system_get_hdr_config(
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> HdrConfigResponse:
+    """Return persisted backend HDR gain configuration for reversal slides."""
+    return get_hdr_config(db, settings)
+
+
+@router.put(
+    "/system/hdr-config",
+    response_model=HdrConfigResponse,
+    dependencies=[Depends(require_auth)],
+)
+def system_update_hdr_config(
+    payload: HdrConfigUpdateRequest,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> HdrConfigResponse:
+    """Persist backend HDR gain overrides (not exposed as a foreground darkroom slider)."""
+    return update_hdr_config(db, settings, payload)

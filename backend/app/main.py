@@ -35,6 +35,8 @@ from app.services.storage import (
 
 logger = logging.getLogger(__name__)
 mimetypes.add_type("image/webp", ".webp")
+mimetypes.add_type("application/wasm", ".wasm")
+mimetypes.add_type("text/javascript", ".mjs")
 
 
 def _configure_app_logging() -> None:
@@ -77,6 +79,10 @@ async def _raw_library_sweep_loop(app: FastAPI) -> None:
             async with app.state.raw_library_lock:
                 with app.state.session_factory() as db:
                     summary = await asyncio.to_thread(sync_raw_library_index, db, cfg)
+                    if summary.sweep.archived_relpaths:
+                        app.state.linear_proxy_queue.enqueue_library_assets(
+                            summary.sweep.archived_relpaths
+                        )
                     if (
                         summary.sweep.archived
                         or summary.sweep.duplicates_dropped
@@ -146,6 +152,7 @@ def create_app(
             render_queue=queue,
             push_service=push_service,
             linear_proxy_queue=linear_proxy_queue,
+            immich_sync=immich_sync,
         )
         running_loop = asyncio.get_running_loop()
         push_service.bind_loop(running_loop)
@@ -241,7 +248,11 @@ def _mount_spa_if_available(app: FastAPI, frontend_dist_dir: Path | None) -> Non
             if not candidate.is_relative_to(dist_root):
                 raise HTTPException(status_code=404, detail="Not Found")
             if candidate.is_file():
-                if normalized in {"engine/engine-manifest.json", "engine/house_calibration.json"}:
+                if normalized in {
+                    "engine/engine-manifest.json",
+                    "engine/vogel_defaults.json",
+                    "engine/house_calibration.json",
+                }:
                     cache_control = "no-cache"
                 elif normalized.startswith(("assets/", "canisters/", "fonts/", "icons/", "engine/")):
                     cache_control = "public, max-age=31536000, immutable"

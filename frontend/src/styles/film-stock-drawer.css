@@ -99,6 +99,80 @@
   box-shadow: 0 0 6px var(--accent-safelight-glow);
 }
 
+/* Compact Representative-Frame Live Spectral Preview Strip (M2.2) */
+.film-live-preview-bar {
+  flex-shrink: 0;
+  background: #0d0c0a;
+  border-bottom: 1px solid var(--border-subtle);
+  padding: 8px 12px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+.film-live-preview-frame {
+  position: relative;
+  height: 124px;
+  aspect-ratio: 3 / 2;
+  max-width: 100%;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #141210;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.65);
+}
+
+.film-live-preview-img,
+.film-live-preview-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.film-live-preview-img {
+  opacity: 0.92;
+  transition: opacity 160ms ease;
+}
+
+.film-live-preview-img.is-hidden {
+  opacity: 0;
+}
+
+.film-live-preview-canvas {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease;
+}
+
+.film-live-preview-canvas.is-live {
+  opacity: 1;
+}
+
+.film-live-preview-telemetry {
+  position: absolute;
+  right: 6px;
+  bottom: 5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(14, 13, 11, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 9px;
+  letter-spacing: 0.07em;
+  color: rgba(240, 232, 214, 0.85);
+  pointer-events: none;
+}
+
+.film-live-preview-telemetry .is-edr {
+  color: var(--accent-safelight-bright);
+  font-weight: 700;
+}
+
 /* Recessed Segmented Process Filter + Brand Chip Strip */
 .film-filter-deck {
   flex-shrink: 0;
@@ -321,6 +395,27 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.film-medium-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.film-medium-label {
+  flex-shrink: 0;
+  width: 48px;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: var(--text-muted);
+}
+
+.film-medium-strip {
+  flex: 1;
+  min-width: 0;
 }
 
 .knurled-dial-row {

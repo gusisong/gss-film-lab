@@ -18,7 +18,7 @@ export const ISO_PERF_BOTTOM_Y_MM = 30.15;
 export const ISO_PERF_RADIUS_MM = 0.5;
 
 export const FALLBACK_DRAFT_PARAMS: DarkroomParams = {
-  stock: "kodak_portra_160",
+  stock: "kodak_portra_400",
   exposure_rating: "box",
   process_mode: "normal",
   exposure_ev: 0,

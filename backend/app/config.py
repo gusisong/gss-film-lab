@@ -101,6 +101,10 @@ class Settings:
     vapid_private_key: str = ""
     vapid_subject: str = "mailto:gss-film-lab@users.noreply.github.com"
     push_http_proxy: str = ""
+    hdr_specular_expand: float = 0.8
+    hdr_headroom_stops: float = 1.75
+    slide_hdr_output_default: bool = True
+    cine_night_hdr_default: bool = False
 
     @property
     def db_dir(self) -> Path:
@@ -265,4 +269,8 @@ class Settings:
             ).strip()
             or "mailto:gss-film-lab@users.noreply.github.com",
             push_http_proxy=os.environ.get("PUSH_HTTP_PROXY", "").strip(),
+            hdr_specular_expand=max(0.0, min(2.0, _env_float("HDR_SPECULAR_EXPAND", 0.8))),
+            hdr_headroom_stops=max(0.5, min(3.0, _env_float("HDR_HEADROOM_STOPS", 1.75))),
+            slide_hdr_output_default=_env_bool("SLIDE_HDR_OUTPUT_DEFAULT", True),
+            cine_night_hdr_default=_env_bool("CINE_NIGHT_HDR_DEFAULT", False),
         )

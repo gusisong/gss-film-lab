@@ -8,16 +8,24 @@ import {
 } from "react";
 import { useBottomDrawerDrag } from "../hooks/useBottomDrawerDrag";
 import {
+  DarkroomParams,
   EXPOSURE_RATING_OPTIONS,
   ExposureRating,
+  FrameRecord,
+  OutputMediumId,
   PROCESS_MODE_OPTIONS,
   ProcessMode,
   STOCK_CATALOG,
   StockId,
   StockMeta,
   UNEXPOSED_CANISTER_THUMB,
+  getOutputMediaForStock,
   getStockMeta,
+  normalizeDarkroomParams,
+  resolveOutputMediumForStock,
 } from "../types/api";
+import { localDarkroomEngine } from "../engine/localDarkroomEngine";
+import { fetchFrameLinearProxy } from "../engine/proxyMemoryCache";
 import {
   IconDevTank,
   IconExposureRating,
@@ -38,13 +46,17 @@ interface FilmStockDrawerProps {
   open: boolean;
   mode: "dev" | "reroll";
   initialStock: StockId;
+  initialOutputMedium?: OutputMediumId | null;
   initialRating: ExposureRating;
   initialProcess: ProcessMode;
   initialAutoExposure?: boolean;
+  previewFrame?: FrameRecord | null;
+  isDemoMode?: boolean;
   busy?: boolean;
   onClose: () => void;
   onSubmit: (payload: {
     stock: StockId;
+    output_medium: OutputMediumId;
     exposure_rating: ExposureRating;
     process_mode: ProcessMode;
     auto_exposure: boolean;
@@ -432,14 +444,20 @@ export function FilmStockDrawer({
   open,
   mode,
   initialStock,
+  initialOutputMedium = null,
   initialRating,
   initialProcess,
   initialAutoExposure = true,
+  previewFrame = null,
+  isDemoMode = false,
   busy = false,
   onClose,
   onSubmit,
 }: FilmStockDrawerProps) {
   const [selectedStock, setSelectedStock] = useState<StockId>(initialStock);
+  const [outputMedium, setOutputMedium] = useState<OutputMediumId>(() =>
+    resolveOutputMediumForStock(initialStock, initialOutputMedium)
+  );
   const [rating, setRating] = useState<ExposureRating>(initialRating);
   const [processMode, setProcessMode] = useState<ProcessMode>(initialProcess);
   const [autoExposure, setAutoExposure] = useState<boolean>(initialAutoExposure);
@@ -448,11 +466,22 @@ export function FilmStockDrawer({
     findProcessForStock(initialStock)
   );
   const [activeBrand, setActiveBrand] = useState<string>("ALL");
+  const [liveProxyBuf, setLiveProxyBuf] = useState<{ frameId: string; buf: ArrayBuffer } | null>(
+    null
+  );
+  const [liveCanvasReady, setLiveCanvasReady] = useState(false);
+  const [liveRenderInfo, setLiveRenderInfo] = useState<{
+    elapsedMs: number;
+    wantsExtended: boolean;
+  } | null>(null);
+  const [liveRenderError, setLiveRenderError] = useState(false);
 
   const backdropRef = useRef<HTMLDivElement | null>(null);
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const wallRef = useRef<HTMLDivElement | null>(null);
   const selectedTileRef = useRef<HTMLButtonElement | null>(null);
+  const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const previewSeqRef = useRef(0);
 
   const { dismissAnimated } = useBottomDrawerDrag({
     open,
@@ -467,6 +496,7 @@ export function FilmStockDrawer({
     if (!open) return;
     blurActiveElement();
     setSelectedStock(initialStock);
+    setOutputMedium(resolveOutputMediumForStock(initialStock, initialOutputMedium));
     const meta = getStockMeta(initialStock);
     setRating(meta.supportsOverexposureRating ? initialRating : "box");
     setProcessMode(meta.supportsPushProcess ? initialProcess : "normal");
@@ -478,7 +508,7 @@ export function FilmStockDrawer({
       selectedTileRef.current?.scrollIntoView({ block: "nearest", behavior: "auto" });
     });
     return () => cancelAnimationFrame(raf);
-  }, [initialAutoExposure, initialProcess, initialRating, initialStock, open]);
+  }, [initialAutoExposure, initialOutputMedium, initialProcess, initialRating, initialStock, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -488,6 +518,114 @@ export function FilmStockDrawer({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [busy, dismissAnimated, open]);
+
+  // Attach/detach dedicated WebGPU live preview layer ("drawer-preview")
+  useEffect(() => {
+    const canvas = previewCanvasRef.current;
+    if (!open || !canvas || !previewFrame) {
+      localDarkroomEngine.detachLiveCanvas("drawer-preview");
+      setLiveCanvasReady(false);
+      setLiveRenderInfo(null);
+      setLiveRenderError(false);
+      return;
+    }
+    const canTryGpu =
+      !isDemoMode &&
+      Boolean(previewFrame.linear_proxy_url) &&
+      typeof navigator !== "undefined" &&
+      "gpu" in navigator;
+    if (!canTryGpu) {
+      localDarkroomEngine.detachLiveCanvas("drawer-preview");
+      setLiveCanvasReady(false);
+      return;
+    }
+    localDarkroomEngine.attachLiveCanvas("drawer-preview", canvas);
+    return () => {
+      localDarkroomEngine.detachLiveCanvas("drawer-preview");
+    };
+  }, [isDemoMode, open, previewFrame]);
+
+  // Load representative frame linear proxy (.flp3.gz) once per open drawer
+  useEffect(() => {
+    if (!open || isDemoMode || !previewFrame?.linear_proxy_url) {
+      setLiveProxyBuf(null);
+      return;
+    }
+    if (typeof navigator === "undefined" || !("gpu" in navigator)) {
+      setLiveProxyBuf(null);
+      return;
+    }
+    let cancelled = false;
+    const frameId = previewFrame.id;
+    const url = previewFrame.linear_proxy_url;
+    setLiveRenderError(false);
+    void fetchFrameLinearProxy(frameId, url).then((buf) => {
+      if (!cancelled && buf) {
+        setLiveProxyBuf({ frameId, buf });
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isDemoMode, open, previewFrame?.id, previewFrame?.linear_proxy_url]);
+
+  const effectiveMediumForPreview = useMemo(
+    () => resolveOutputMediumForStock(selectedStock, outputMedium),
+    [outputMedium, selectedStock]
+  );
+
+  // Instant zero-readback Vogel WebGPU re-render on stock / medium / EI / PUSH / AE change
+  useEffect(() => {
+    if (
+      !open ||
+      isDemoMode ||
+      !previewFrame ||
+      !liveProxyBuf ||
+      liveProxyBuf.frameId !== previewFrame.id ||
+      !previewCanvasRef.current
+    ) {
+      return;
+    }
+    const metaForPreview = getStockMeta(selectedStock);
+    const nextParams: DarkroomParams = normalizeDarkroomParams({
+      ...previewFrame.params,
+      stock: selectedStock,
+      output_medium: effectiveMediumForPreview,
+      exposure_rating: metaForPreview.supportsOverexposureRating ? rating : "box",
+      process_mode: metaForPreview.supportsPushProcess ? processMode : "normal",
+      auto_exposure: autoExposure,
+    });
+    const seq = ++previewSeqRef.current;
+    localDarkroomEngine.scheduleLiveCanvasRender(
+      previewFrame.id,
+      liveProxyBuf.buf,
+      nextParams,
+      ["drawer-preview"],
+      (info) => {
+        if (previewSeqRef.current === seq) {
+          setLiveCanvasReady(true);
+          setLiveRenderError(false);
+          setLiveRenderInfo(info);
+        }
+      },
+      () => {
+        if (previewSeqRef.current === seq) {
+          setLiveCanvasReady(false);
+          setLiveRenderError(true);
+        }
+      }
+    );
+  }, [
+    autoExposure,
+    effectiveMediumForPreview,
+    isDemoMode,
+    liveProxyBuf,
+    open,
+    previewFrame,
+    processMode,
+    rating,
+    selectedStock,
+  ]);
 
   const activeGroup = useMemo(
     () => PROCESS_GROUPS.find((g) => g.key === activeProcess) ?? PROCESS_GROUPS[0],
@@ -514,10 +652,13 @@ export function FilmStockDrawer({
 
   const meta = getStockMeta(selectedStock);
   const isE6Locked = !meta.supportsOverexposureRating && !meta.supportsPushProcess;
+  const availableMedia = getOutputMediaForStock(selectedStock);
+  const effectiveMedium = resolveOutputMediumForStock(selectedStock, outputMedium);
 
   const handleSelectStock = (stockId: StockId) => {
     playMechanicalSound("detent");
     setSelectedStock(stockId);
+    setOutputMedium((prev) => resolveOutputMediumForStock(stockId, prev));
     const nextMeta = getStockMeta(stockId);
     if (!nextMeta.supportsOverexposureRating) setRating("box");
     if (!nextMeta.supportsPushProcess) setProcessMode("normal");
@@ -547,6 +688,7 @@ export function FilmStockDrawer({
     playMechanicalSound("switch");
     await onSubmit({
       stock: selectedStock,
+      output_medium: effectiveMedium,
       exposure_rating: meta.supportsOverexposureRating ? rating : "box",
       process_mode: meta.supportsPushProcess ? processMode : "normal",
       auto_exposure: autoExposure,
@@ -588,6 +730,47 @@ export function FilmStockDrawer({
             </button>
           }
         />
+
+        {/* Compact Representative-Frame Live Spectral Preview Strip (zero-readback WebGPU) */}
+        {previewFrame && (
+          <div className="film-live-preview-bar" data-no-drawer-drag="true">
+            <div className="film-live-preview-frame">
+              {(previewFrame.contact_thumb_url ||
+                previewFrame.contact_url ||
+                previewFrame.latent_url) && (
+                <img
+                  src={
+                    previewFrame.contact_url ||
+                    previewFrame.contact_thumb_url ||
+                    previewFrame.latent_url ||
+                    ""
+                  }
+                  alt={`Frame ${previewFrame.frame_number}`}
+                  className={`film-live-preview-img ${liveCanvasReady ? "is-hidden" : ""}`}
+                  draggable={false}
+                />
+              )}
+              <canvas
+                ref={previewCanvasRef}
+                className={`film-live-preview-canvas ${liveCanvasReady ? "is-live" : ""}`}
+                aria-label="Live film simulation preview"
+              />
+              <div className="film-live-preview-telemetry mono" aria-hidden="true">
+                <span>#{previewFrame.frame_number}</span>
+                {liveCanvasReady && liveRenderInfo ? (
+                  <>
+                    <span>{Math.round(liveRenderInfo.elapsedMs)} ms</span>
+                    <span className={liveRenderInfo.wantsExtended ? "is-edr" : ""}>
+                      {liveRenderInfo.wantsExtended ? "EDR" : "SDR"}
+                    </span>
+                  </>
+                ) : (
+                  <span>{liveRenderError ? "FALLBACK" : "STATIC"}</span>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Filter Controls: Recessed Segmented Process Switch + Horizontal Brand Chips */}
         <div className="film-filter-deck">
@@ -714,6 +897,28 @@ export function FilmStockDrawer({
               </span>
             </div>
           </div>
+
+          {availableMedia.length > 1 && (
+            <div className="film-medium-row" data-no-drawer-drag="true">
+              <span className="film-medium-label mono">MEDIUM</span>
+              <ChipStrip<OutputMediumId>
+                variant="rect"
+                ariaLabel="Output Medium"
+                role="group"
+                className="film-medium-strip"
+                items={availableMedia.map((m) => ({
+                  id: m.id,
+                  label: m.shortLabel,
+                  active: effectiveMedium === m.id,
+                }))}
+                onSelect={(nextMedium) => {
+                  if (busy || nextMedium === effectiveMedium) return;
+                  playMechanicalSound("detent");
+                  setOutputMedium(nextMedium);
+                }}
+              />
+            </div>
+          )}
 
           <button
             type="button"
