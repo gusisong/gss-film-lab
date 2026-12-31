@@ -6,8 +6,9 @@ import json
 import sqlite3
 from pathlib import Path
 
-from alembic import command
 from alembic.config import Config
+
+from alembic import command
 
 RETIRED_TO_TARGET: dict[str, str] = {
     "kodak_portra_160": "kodak_portra_400",

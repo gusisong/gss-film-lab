@@ -216,10 +216,9 @@ def _strip_existing_hdr_and_mpf_segments(jpeg_bytes: bytes) -> bytes:
         return jpeg_bytes
     remove_ranges: list[tuple[int, int]] = []
     for marker, start, end, payload in segs:
-        if marker == 0xE1 and _is_hdr_xmp(payload):
-            remove_ranges.append((start, end))
-        elif marker == 0xE2 and (
-            payload.startswith(_MPF_PREFIX) or payload.startswith(_ISO_21496_PREFIX)
+        if (marker == 0xE1 and _is_hdr_xmp(payload)) or (
+            marker == 0xE2
+            and (payload.startswith(_MPF_PREFIX) or payload.startswith(_ISO_21496_PREFIX))
         ):
             remove_ranges.append((start, end))
     if not remove_ranges:

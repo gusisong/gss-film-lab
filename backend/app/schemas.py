@@ -183,9 +183,12 @@ class LensFilterParams(BaseModel):
 def resolve_output_medium_for_stock(stock: str, requested: str | None) -> OutputMediumId:
     """Resolve roll-level output medium respecting the stock's process constraints."""
     meta = STOCK_CATALOG[stock]
-    if requested and requested in OUTPUT_MEDIA_CATALOG:
-        if meta.process_group in OUTPUT_MEDIA_CATALOG[requested].allowed_processes:
-            return requested  # type: ignore[return-value]
+    if (
+        requested
+        and requested in OUTPUT_MEDIA_CATALOG
+        and meta.process_group in OUTPUT_MEDIA_CATALOG[requested].allowed_processes
+    ):
+        return requested  # type: ignore[return-value]
     return meta.default_output_medium  # type: ignore[return-value]
 
 

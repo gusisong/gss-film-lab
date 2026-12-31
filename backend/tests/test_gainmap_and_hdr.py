@@ -13,7 +13,6 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from app.config import Settings
-from app.models import Frame, Roll
 from app.schemas import DarkroomParams, HdrConfigResponse
 from app.services.border import ensure_35mm_border, ensure_paper_border
 from app.services.exif import copy_exif_and_icc_from_master, copy_exif_with_film_note
@@ -25,7 +24,11 @@ from app.services.gainmap_jpeg import (
     is_gainmap_jpeg,
 )
 from app.services.immich_client import ImmichLinkResolver
-from app.services.immich_sync import ImmichSyncService, build_frame_description, write_frame_xmp_sidecar
+from app.services.immich_sync import (
+    ImmichSyncService,
+    build_frame_description,
+    write_frame_xmp_sidecar,
+)
 from app.services.render_provider import ModalRenderProvider
 
 
@@ -59,7 +62,7 @@ def _make_synthetic_gainmap_jpeg(
             f'hdrgm:Gamma="{gamma}" hdrgm:OffsetSDR="0.015625" hdrgm:OffsetHDR="0.015625" '
             f'hdrgm:HDRCapacityMin="0" hdrgm:HDRCapacityMax="1.5"/>'
             f"</rdf:RDF></x:xmpmeta>"
-        ).encode("utf-8")
+        ).encode()
     )
     sec_app1 = b"\xff\xe1" + struct.pack(">H", len(sec_xmp) + 2) + sec_xmp
     gainmap_full = b"\xff\xd8" + sec_app1 + gm_raw[2:]
@@ -77,7 +80,7 @@ def _make_synthetic_gainmap_jpeg(
             f'<rdf:li rdf:parseType="Resource"><Container:Item Item:Semantic="GainMap" Item:Mime="image/jpeg" Item:Length="{len(gainmap_full)}"/></rdf:li>'
             f"</rdf:Seq></Container:Directory>"
             f"</rdf:Description></rdf:RDF></x:xmpmeta>"
-        ).encode("utf-8")
+        ).encode()
     )
     pri_app1 = b"\xff\xe1" + struct.pack(">H", len(pri_xmp) + 2) + pri_xmp
     mpf_tiff_off = 2 + len(pri_app1) + 2 + 2 + len(_MPF_PREFIX)

@@ -248,10 +248,10 @@ def decode_dng_to_rf32(
     if max_long_edge > 0 and max(w, h) > max_long_edge:
         if w >= h:
             nw = max_long_edge
-            nh = max(1, int(round(h * max_long_edge / w)))
+            nh = max(1, round(h * max_long_edge / w))
         else:
             nh = max_long_edge
-            nw = max(1, int(round(w * max_long_edge / h)))
+            nw = max(1, round(w * max_long_edge / h))
         chans = [
             np.asarray(Image.fromarray(rgb[..., c], mode="F").resize((nw, nh), Image.Resampling.BOX), dtype=np.float32)
             for c in range(3)
@@ -416,6 +416,7 @@ def render_dng_bytes(
         t_eng0 = time.perf_counter()
         proc = subprocess.run(
             [binary_path, *args],
+            check=False,
             capture_output=True,
             text=True,
             env=env,

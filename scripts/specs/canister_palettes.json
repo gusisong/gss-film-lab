@@ -795,7 +795,7 @@
       },
       "text_color": "#1A1B1E",
       "has_leader": false,
-      "palette_status": "placeholder",
+      "palette_status": "draft_awaiting_ref_photo",
       "ref_photo_path": null,
       "notes": "Placeholder reusing kodak_vision3_250d canister until ADR-040 asset generation."
     }

@@ -17,7 +17,7 @@ from app.auth import hash_pin
 from app.config import Settings
 from app.main import create_app
 from app.models import BackgroundJob, Frame, ModalUsageLedger, Roll
-from app.schemas import AiRollRecommendation, AiStockRecommendationItem
+from app.schemas import AiRollRecommendation
 from app.services.ledger import current_billing_month
 from app.services.push import MockPushSender
 from app.services.render_provider import MockRenderProvider, RenderAuthError

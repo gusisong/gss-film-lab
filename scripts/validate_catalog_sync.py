@@ -81,12 +81,21 @@ def main() -> int:
     sys.path.insert(0, str(ROOT / "backend"))
     from app.schemas import (
         OPTICAL_FILTERS_CATALOG as BACKEND_FILTERS,
+    )
+    from app.schemas import (
         OUTPUT_MEDIA_CATALOG as BACKEND_MEDIA,
+    )
+    from app.schemas import (
         STOCK_CATALOG as BACKEND_CATALOG,
     )
+
     from modal_worker.schema import (
         OPTICAL_FILTERS_CATALOG as WORKER_FILTERS,
+    )
+    from modal_worker.schema import (
         OUTPUT_MEDIA_CATALOG as WORKER_MEDIA,
+    )
+    from modal_worker.schema import (
         STOCK_CATALOG as WORKER_CATALOG,
     )
 
