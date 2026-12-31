@@ -4,7 +4,7 @@
 
 ---
 
-## ADR 状态总览索引（`ADR-001` – `ADR-060`）
+## ADR 状态总览索引（`ADR-001` – `ADR-061`）
 
 > 历史 ADR 正文保持不可变；后续版本对既有决策的覆写或演进，统一在此索引与对应 ADR 状态行标注 `Partially Superseded` / `Superseded by`。
 
@@ -60,16 +60,17 @@
 | ADR-048 | Stage 3C 胶卷扩容（29 → 39 款高可信手册卷，含 `K-14`）与盲盒原壳扩至 `49 / 50` | Partially Superseded (`ADR-057` 29 款原生 Fotufilm 目录) |
 | ADR-049 | Local-First Apple Silicon Darkroom PWA（M0 实测验证、SW 安全分层缓存、OPFS/IDB 离线仓、`CLOUD`/`LOCAL` 徽章与批量同步） | Partially Superseded (`ADR-050`) |
 | ADR-050 | Pure Local-First 解耦暗房、IndexedDB 代理仓、强制核心包门禁、三段控制台与拟物微标识规范 | Active |
-| ADR-051 | 无持久缓存的本地实时计算 PWA（Push-Only SW、3 帧纯内存 LRU、4 帧微批） | Active |
+| ADR-051 | 无持久缓存的本地实时计算 PWA（Push-Only SW、3 帧纯内存 LRU、4 帧微批） | Partially Superseded (`ADR-061` 三层持久化 `CacheStorage` + SWR) |
 | ADR-052 | 统一阳极氧化铝控制台基准、盲操固定槽位、显影罐流水线与双缓冲零闪 EV | Active |
 | ADR-053 | 全系 `matrix` 矩阵测光升级、E-6/K-14 去漂白 D50 灯箱 `post` 校准与 `house_calibration.json` `no-cache` | Active |
 | ADR-054 | `FLP2` 64 字节线性代理矩阵头（精确 `as_shot → daylight`）、常驻 `nice(19)` 优先级工人与异步导入/逐帧流水线 | Partially Superseded (`ADR-058` `FLP3` Rec.2020 + `_Inbox` 预热) |
 | ADR-055 | `CineStill 800T` 切换至官方 Kodak 5219 底座与 `boost_highlights` 锐利红晕（方案 `C3`） | Superseded by `ADR-057`（M1.1 专项复测 `800T`） |
 | ADR-056 | 恢复 13 款上游 `weak` 防光晕胶卷 `halation_amount = 1.0`（零主观调色、保留现行相纸与 23 款 `strong` 为 `0.0`） | Superseded by `ADR-057` |
 | ADR-057 | 全面切换 `fotufilm-engine@ad0eec95`（Modal 路径 C `llvmpipe` Vulkan + Vogel）、29 款原生胶卷 SSOT、Alembic `0012` 映射与解耦边框 | Active |
-| ADR-058 | Vogel WebGPU 零回读预览（Tier 1 EDR + Asyncify）、`FLP3` Rec.2020 `_Inbox` 自动预热、3D 幻灯片夹与陀螺仪视差（60Hz `dt` 归一化） | Active |
+| ADR-058 | Vogel WebGPU 零回读预览（Tier 1 EDR + Asyncify）、`FLP3` Rec.2020 `_Inbox` 自动预热、3D 幻灯片夹与陀螺仪视差（60Hz `dt` 归一化） | Partially Superseded (`ADR-061` `FLP4` 紧凑编码、冻结 3D 幻灯片夹) |
 | ADR-059 | ISO 21496-1 + Ultra HDR XMP 双标准 Gain Map HDR（默认 `+0.8 EV` 后台可调）、安全 `ExifTool` 保段与 `Immich v4.0+` 升级 | Active |
 | ADR-060 | AI「老友暗房来信」全面重构（去前置选卷卡片、冲后 3×3 联系表异步退避队列、帧锚点与 Immich 短评） | Active |
+| ADR-061 | `FLP4` 紧凑线性代理、`/api/v1/bootstrap`、SWR 0ms 跳转、三层 `CacheStorage`、抢占取消、Metal 64B 对齐补丁与冻结 3D 幻灯片夹 | Active |
 
 ---
 
@@ -846,7 +847,26 @@
 * **状态**：Accepted（Active · Partially Supersedes `ADR-026` / `ADR-032` / `ADR-042`）
 * **背景**：现有 AI 模块残留面向早期选卷推荐的 3 张建议卡片与引擎标定口吻，偏离暗房沉浸体验。用户确认采用冲后手动触发 `PRINTER'S NOTE`、异步后台生成并推送通知的平等「老友」视角。
 * **决策**：
-  1. **做减法**：移除前置 3 张选卷推荐卡片与一切标定/参数调优导向的 Prompt；全文严禁出现“主理人”称呼，统一使用平等、克制、懂胶片审美的「老友」语态。
+  1. **做减法**：移除前置 3 张选卷推荐卡片与一切标定/参数调优导向的 Prompt；全文严禁出现 `agent.md` 红线 #9 所禁浮夸称呼，统一使用平等、克制、懂胶片审美的「老友」语态。
   2. **输入与异步韧性**：仅在冲卷完成后由用户通过 `PRINTER'S NOTE` 手动触发，输入冲后 `3×3` `contact_relpath` 联系表；接入 `240s`（2–5 分钟）异步指数退避队列并在完成后发送 Web Push 锁屏通知。
   3. **结构化回填与跳转**：来信内嵌可点击帧锚点，一键直跳 4× Loupe 对应帧；输出 `suggested_roll_title` 支持一键采纳为卷名；每帧生成 `10–15` 字短评写入 `frames.ai_caption`，并同步至 Immich 描述（统一保留 `Film Lab ·` 前缀）。
 * **影响**：AI 从打断式的“工具参谋”回归克制有温度的冲后暗房伴读，零阻塞前端主流程。
+
+---
+
+### ADR-061：`FLP4` 紧凑线性代理、单 RTT 启动聚合、SWR 与三层 `CacheStorage`、交互抢占取消、Metal 64B 对齐与冻结 3D 幻灯片夹
+* **日期**：2026-12-31
+* **状态**：Accepted（Active · Partially Supersedes `ADR-051` / `ADR-058`）
+* **背景**：5G 蜂窝实机测试暴露四项核心体验瓶颈：(1) 进卷自动并发拉取整卷 `5.05 MiB` `.flp3.gz`（切卷不取消，最多 4 卷 / 16 路并发），堵塞选卷代表帧与引擎包加载，导致点击胶卷无反应；(2) iPhone 17 Pro Apple Silicon Metal 对 3D LUT `copyBufferToTexture` 未 64B 对齐 `sourceOffset` 截断，造成中灰粉红与高光青色环带；(3) Modal 云端渲染存在 `output_mode == "print"` HDR 漏判与全量管线预热开销；(4) `SlideMount3D` 建模光影与倒角效果未达预期。
+* **决策**：
+  1. **`FLP4` 紧凑 1200px Rec.2020 线性代理（不降分辨率）**：升级为 `10-bit Log (K=1023) + RCT + JPEG-LS MED 2D 预测 + split-escape + gzip3`，提供 NumPy 矢量化快路径与纯 Python 兜底，向后兼容 `FLP1/2/3`。实测单帧样张 `5.05 MiB → 1.78 MiB`（减少 **64.7%**，`maxEV = 0.0066`）；`mac-server` 生产库全部 `166 / 166` 帧自动完成转码并清理旧 `.flp3.gz`（磁盘总占用 `331.92 MiB`）。
+  2. **单 RTT 启动与后端媒体路径 LRU**：新增 `GET /api/v1/bootstrap` 合并原 5 个并行启动请求；`frames.py` 新增 2048 条 `OrderedDict` 不可变路径 LRU（`linear-proxy` 命中 0 SQLite 查询；`contact`/`latent` 命中时执行轻量 `SELECT status` 校验队列态以保护 `private, no-store`）。
+  3. **SWR 0ms 跳转、三层 `CacheStorage` 与抢占取消调度**：
+     - `swrCache.ts` 在 `localStorage` 持久化 `bootstrap` 快照与最近 16 卷 `RollDetail` LRU；
+     - Tier-1 `filmlab-engine-<commit>`（7MB Vogel WASM/LUT 资产按版本永久缓存 + 空闲静默预热）；
+     - Tier-2 `filmlab-media-v1` + 180 条内存 `ObjectURL` LRU（暗盒与缩略图缓存）；
+     - Tier-3 `filmlab-flp-v2`（260 MiB LRU 配额，自动清理旧 `filmlab-flp-v1`）；
+     - 取消进卷自动整卷拉取（删除 `useRollProxyPreparation.ts`），`FilmStockDrawer` 与 `FilmStripModal` 仅以 `priority: "interactive"` + `AbortController` 抢占拉取 1 张代表帧；点击 `DEV / RE-ROLL` 时才手动 3 路并发补齐缺失帧并立即本地冲洗。
+  4. **Metal 64B 对齐补丁与 Modal 修复**：在 `frontend/public/engine/vogel/vogel.mjs`（`.gitignore` 资产，部署时需保持同步）与 `localDarkroomEngine.ts` 保留 `copyBufToTexAligned` 补丁；修复 Modal `render_provider.py` 中 `contact` 漏判 `output_mode == "print"` 的隐患并默认跳过全量 `prewarmAllPipelines`。
+  5. **冻结 3D 反转片观赏功能**：保留 `SlideMount3DModal.tsx` 与 `slideMount3dRenderer.ts` 源码冻结，从 `FilmStripModal.tsx` 与 `LoupeEnlargerInspectLayer.tsx` 撤除入口并记入 [`ROADMAP.md`](./ROADMAP.md)（Vite 产物已彻底 tree-shake）。
+* **影响**：蜂窝网络下启动与选卷实现接近原生 App 响应速度，单卷代理流量下降约 65%，彻底消除 Apple Silicon LUT 偏色；`sw.js` 继续维持 Push-Only 零 `fetch` 拦截。

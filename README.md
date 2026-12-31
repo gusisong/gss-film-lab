@@ -14,12 +14,12 @@ Most film emulation tools fail in one of two ways: either they apply flat LUTs, 
 
 1. **Four Focused Frontend Darkroom Decisions + Roll-Level `AUTO METER`**
    No AI hallucination, no arbitrary RGB curves, no post-processing outside the physics engine. The darkroom UI exposes strictly **4 physical decisions** plus **1 roll-level auto-metering switch**:
-   - **Film Stock** (39 real emulsions + unexposed black canister, SSOT: `shared/stock_catalog.json`)
+   - **Film Stock & Output Medium** (29 native `fotufilm-engine` emulsions + unexposed black canister, SSOT: `shared/stock_catalog.json`; 10 process-constrained output media in `shared/output_media_catalog.json`)
    - **Exposure Rating** (`Box`, `+2/3`, `+1` EI — pure shadow-lift / highlight-shoulder rolloff with zero artificial print lift)
    - **Process Mode** (`Normal`, `Push +1`, `Push +2`)
-   - **Enlarger / Print EV** (`-2.0` to `+2.0 EV` in `0.1 EV` clicks + 7-stop vertical `BRK` bracket strip)
-   - **Roll-Level `AUTO METER`** (`AE = ON` unified `+0.45 EV` entry baseline on new rolls; `AE = OFF` preserves legacy per-stock offsets)
-   *(E-6 slides physically lock out EI/Push. Lens-mounted `BPM` diffusion and `80A/80B/85/85B` WB filters remain supported at the engine/protocol layer while hidden from the UI per `ADR-036` for darkroom minimalism.)*
+   - **Enlarger / Print EV** (`-2.0` to `+2.0 EV` in `0.1 EV` clicks via real-time Vogel WebGPU EDR `KnurledEvWheel`)
+   - **Roll-Level `AUTO METER`** (`AE = ON` unified baseline on new rolls)
+   *(E-6/K-14 slides physically lock out EI/Push. Lens-mounted `BPM` diffusion, `80A/80B/85/85B` WB filters, and B&W contrast filters live in a collapsible secondary bar inside the 4× Loupe without disturbing blind-operation bottom slots.)*
 
 2. **"One Room, One Job" Pure Darkroom Pipeline (`ADR-041` / `ADR-042`)**
    Device uploads, ZIP downloads, PrintFile Contact Sheet exports, and the separate 24MP Drying Room have all been retired, converging to:
@@ -87,18 +87,22 @@ Most film emulation tools fail in one of two ways: either they apply flat LUTs, 
 
 ## Core Highlights
 
-### Spectral Film Physics (`noahhaasis/negs`) — **39 + 1 Stocks** (`v0.18.0` / `WORKER 0.14.0`)
-Powered by [`noahhaasis/negs`](https://github.com/noahhaasis/negs) (`91bf26d8`) 16-bit linear LibRaw decoding and measured film + paper curves (SSOT: [`shared/stock_catalog.json`](./shared/stock_catalog.json)):
-- **E-6 · SLIDE (8, incl. `K-14`)**: Fujifilm Provia 100F, Velvia 50, **Velvia 100** (`ADR-043`), **Astia 100F / Provia 400X / Velvia 100F** (`ADR-048`), Kodak Ektachrome E100, and **Kodak Kodachrome 64** (`K-14`, `ADR-048`) *(direct transmission `SCAN_FILM` D50 light-table curve)*
-- **C-41 · NEG (17)**: Kodak Portra 160 / 400 / 800, **Portra 400NC / 400VC / Kodacolor 100** (`ADR-048`), Ektar 100, Gold 200, Ultramax 400, Aerocolor 2460, Harman Phoenix 200 *(paired with `kodak_portra_endura`)*; Fujifilm Pro 400H, **Pro 160NS / Reala Ace 100 / Superia 1600** (`ADR-048`, `AE=OFF +0.15 EV`), Superia X-Tra 400, Fuji C200 *(paired with `fujifilm_crystal_archive_typeii` per Stage 2H)*
-- **CINE · MOTION (7)**: **CineStill 50D** (`ADR-043`), 400D, 800T *(C-41 process, `kodak_portra_endura`)*; Kodak Vision3 50D (5203) / 250D (5207) *(ECN-2, `kodak_2383`)*; Kodak Vision3 200T (5213) / 500T (5219) *(ECN-2, `kodak_portra_endura` + `black_correction=true` + `base_gamma=1.15`)*
-- **B&W · SILVER (7)**: Ilford FP4 Plus / HP5 Plus / Delta 3200, Kodak T-MAX 100 / Tri-X 400 / Double-X 5222, Fujifilm Acros 100 II *(`ilford_mgrc_deluxe_grade2`)*
-- **Stage 2Q / 2R / ADR-053 Calibration**: **`matrix` (5×5 cosine)** AE across all 39 stocks (`AE=ON`: neg `+0.45 EV`, E-6/K-14 `-0.05 EV`; `AE=OFF`: E-6/K-14 `+0.20 EV` + native `negs` D50 lightbox `post`), zero `EI` print lift; selective `2850K` tungsten WB on `800T / 500T / 200T`.
+### Spectral Film Physics (`fotufilm-engine` / Vogel) — **29 + 1 Native Stocks & Gain Map HDR** (`WORKER 1.0.0`)
+Powered by **`dhaliwalx/fotufilm-engine@ad0eec95`** (Modal Path C `llvmpipe` Vulkan + client WebGPU Tier-1 OLED EDR — 100% shared physics kernel, SSOT: [`shared/stock_catalog.json`](./shared/stock_catalog.json)):
+- **E-6 · SLIDE (5, incl. `K-14`)**: Fujifilm Provia 100F, Velvia 50, Astia 100F, Kodak Ektachrome E100, and Kodak Kodachrome 64 (`K-14`) *(default `direct_view` with ISO 21496-1 + Ultra HDR XMP Gain Map HDR, default `+0.8 EV` backend-configurable)*
+- **C-41 · NEG (12)**: Kodak Portra 400 *(default)*, Ektar 100, Kodacolor 100, Gold 200, Ultramax 400, Aerocolor IV 2460; Fujifilm Pro 160NS, Pro 400H, Reala Ace 100, Superia X-Tra 400, C200; Harman Phoenix 200
+- **CINE · MOTION (5)**: Kodak Vision3 250D / 500T, Kodak Verita 200D *(ECN-2)*; CineStill 400D / 800T *(C-41)*
+- **B&W · SILVER (7)**: Ilford FP4 Plus / HP5 Plus / Delta 3200, Kodak T-MAX 100 / Tri-X 400 / Double-X 5222, Fujifilm Acros 100 II
+- **10 Output Media (`shared/output_media_catalog.json`) & 3 Optical Filter Families (`shared/optical_filters_catalog.json`)**: Roll-level paper/scan selection constrained by emulsion process, plus frame-level `color_temp`, `bw_contrast`, and `diffusion` filters.
 
-### AI Darkroom Printer's Note (`PRINTER'S NOTE` · Stage 2E)
-- **Zero-GPU Whole-Roll Visual Inspection**: Extracts embedded DNG previews locally into up to four `1260×840` 3×3 color contact sheets stamped with frame numbers and `MM-DD HH:MM` timestamps.
-- **Fast Multi-Model Failover**: Gemini failover chain (`gemini-4-hydrogen` → `gemini-4-helium` → `gemini-3.8-flash` → `gemini-3-flash-preview`, `thinkingLevel=medium`, `includeThoughts=false`, `55s` timeout), cached in SQLite (`Alembic 0004`).
-- **Card Deck, Cotton Log & 3-Stock Test Strip**: Snap deck (`CHARACTER` | `★ BEST MATCH` | `CONTRAST`), tri-fold `240gsm` cotton-paper `DARKROOM PRINT LOG` (`KingHwaOldSong`), and async 3-stock `TEST STRIP` preview.
+### Cellular-Grade Local-First Experience (`ADR-061`)
+- **`FLP4` Compact 1200px Linear Proxies**: 10-bit Log + RCT + JPEG-LS MED 2D prediction + gzip3 (`5.05 MiB → 1.78 MiB`, `-64.7%`, `maxEV = 0.0066`); production library migrated (`166 / 166` frames, `331.92 MiB` total).
+- **Single-RTT Bootstrap & SWR 0ms Navigation**: `GET /api/v1/bootstrap` collapses 5 startup calls into 1; `swrCache.ts` (`localStorage`) paints the Dry Cabinet and recent 16 rolls instantly while revalidating silently.
+- **Three-Tier Persistent `CacheStorage` & Priority Preemption**: `filmlab-engine-<commit>` (7MB Vogel WASM/LUT pack), `filmlab-media-v1` (canisters & thumbnails), and `filmlab-flp-v2` (260 MiB LRU). Browsing never auto-pulls whole-roll `.flp`; `FilmStockDrawer` fetches only 1 `interactive` representative frame with `AbortController` preemption, and whole-roll preparation runs manually on `DEV / RE-ROLL` (3-way concurrency).
+
+### AI Darkroom Friend Letter (`PRINTER'S NOTE` · `ADR-060`)
+- **Post-Develop Only**: Pre-develop 3-card recommendations and `TEST STRIP` UI have been retired. Manually triggered after developing using the `3×3` contact sheets via a `240s` async backoff queue with Web Push notification.
+- **240gsm Cotton Print Log**: Self-hosted `KingHwaOldSong` letter with clickable frame anchors jumping directly to the 4× Loupe, one-tap roll title adoption, and concise `10–15` char frame captions synced to `frames.ai_caption` and Immich descriptions.
 
 ### Pure Darkroom UX, Z-Axis Stage, Blind-Box Peel & Z-4 1:1 Inspect (`ADR-039`–`ADR-044`)
 - **Physical Cabinet Lock & Continuous Z-Axis Stage**: 4-digit auto-unlock PIN opens the 3D door. Pinch, centered topbar track, plinth swipe-up, or shadowbox swipe-down smoothly transitions between the Dry Cabinet (exclusive home of the status LED & dehumidifier plinth) and the zero-scroll Collector's Shadowbox.
@@ -131,10 +135,10 @@ Powered by [`noahhaasis/negs`](https://github.com/noahhaasis/negs) (`91bf26d8`) 
 └───────────────────────────┘                          └───────────────────────────────┘  └────────────────────┘
 ```
 
-* **`shared/`**: Single-source-of-truth JSON catalogs (`stock_catalog.json`, `donor_shells_catalog.json`, `film_rebate_specs.json` v2.0.0 with `5×7` cinema solid-pixel glyph map) and 6 bundled open-zero SIL OFL rebate fonts (`fonts/rebate/`).
-* **`frontend/`**: React 19 + TypeScript + Vite 6 SPA, `tokens.css`, `EtchedIcons`, zero-`<mask>` KS/BH SSOT SVG strip (`components/film/` + `shared/film_rebate_specs.json`), `VITE_DEMO_MODE=true`, and 12 Playwright `390×844` E2E tests.
-* **`backend/`**: FastAPI + SQLAlchemy 2.0 + Alembic (`0011`) + SQLite WAL + `ExifTool` + `RenderQueue` + `ImmichSyncService` + pure-Pillow SSOT 35mm border compositor (`border_35mm.py`).
-* **`modal_worker/`**: Stateless Modal app (`WORKER 0.14.0`, `house_calibration.json v0.18.0`) compiling `noahhaasis/negs` with `requires_proxy_auth=True`.
+* **`shared/`**: Single-source-of-truth JSON catalogs (`stock_catalog.json` 29, `output_media_catalog.json` 10, `optical_filters_catalog.json`, `donor_shells_catalog.json` 50, `film_rebate_specs.json` v2.2) and 4 bundled open-zero SIL OFL rebate fonts (`fonts/rebate/`).
+* **`frontend/`**: React 19 + TypeScript + Vite 6 SPA, Vogel WebGPU Tier-1 EDR runtime (note: `frontend/public/engine/vogel/` is gitignored and holds the Metal 64B-aligned `copyBufToTexAligned` shim), SWR + 3-tier `CacheStorage`, `tokens.css`, `EtchedIcons`, zero-`<mask>` KS/BH SSOT SVG strip (`components/film/`), `VITE_DEMO_MODE=true`, and Playwright E2E tests.
+* **`backend/`**: FastAPI + SQLAlchemy 2.0 + Alembic (`0012`) + SQLite WAL + `ExifTool` (Gain Map safe segment copy) + `FLP4` linear proxy pipeline + `/api/v1/bootstrap` + media path LRU + `ImmichSyncService` (`v4.0+`) + pure-Pillow SSOT 35mm border compositor (`border_35mm.py`).
+* **`modal_worker/`**: Stateless Modal Path C app (`WORKER 1.0.0`, `cpu=8.0` Mesa `llvmpipe` Vulkan + `fotufilm-engine@ad0eec95` + `libultrahdr v2.0.2`) with `requires_proxy_auth=True`.
 * **`scripts/`**: `validate_catalog_sync.py`, `normalize_canisters.py` (`ADR-040`), `render_rebate_qc.py` (`ADR-047`), `generate_pwa_icons.py`, and `backup_db.sh` (`VACUUM INTO`).
 
 ---
@@ -162,13 +166,14 @@ docker compose build
 ## Governance & Documentation
 
 * [`agent.md`](./agent.md) — Engineering handbook, directory table & 10 redlines
-* [`docs/PRD.md`](./docs/PRD.md) — Current living product spec, 39+1 stock table & REST v1 contract
-* [`docs/DECISIONS.md`](./docs/DECISIONS.md) — Immutable Architecture Decision Records (`ADR-001`–`ADR-049` with status index)
+* [`docs/PRD.md`](./docs/PRD.md) — Current living product spec, 29+1 stock table, output media & REST v1 contract
+* [`docs/FRONTEND_UX_ARCHITECTURE.md`](./docs/FRONTEND_UX_ARCHITECTURE.md) — Google AI Studio frontend UI/UX refactor blueprint & contract boundaries
+* [`docs/DECISIONS.md`](./docs/DECISIONS.md) — Immutable Architecture Decision Records (`ADR-001`–`ADR-061` with status index)
 * [`docs/PWA_UX_AND_QA_GUIDE.md`](./docs/PWA_UX_AND_QA_GUIDE.md) — Optical UI design system, gesture matrix & QA gates
 * [`docs/REAL_DEVICE_TEST_MANUAL.md`](./docs/REAL_DEVICE_TEST_MANUAL.md) — Photographer-perspective iPhone / iPad verification manual
-* [`docs/FILM_STOCK_BASELINE_AUDIT.md`](./docs/FILM_STOCK_BASELINE_AUDIT.md) — Effective 39-stock calibration summary & Stage 2F–2S archive
+* [`docs/FILM_STOCK_BASELINE_AUDIT.md`](./docs/FILM_STOCK_BASELINE_AUDIT.md) — Calibration baseline archive & historical Stage 2F–2S notes
 * [`docs/DONOR_SHELL_CATALOG_SPEC.md`](./docs/DONOR_SHELL_CATALOG_SPEC.md) — 50 donor-shell catalog & ADR-040 normalization spec
-* [`docs/ROADMAP.md`](./docs/ROADMAP.md) — Stage 3A (Design System + Batch 3 splits), 3B (Multi-Camera RAW), 3C (Catalog Expansion)
+* [`docs/ROADMAP.md`](./docs/ROADMAP.md) — Stage 3A/3B/3C & frozen long-term features (incl. 3D Slide Mount)
 
 ## Roadmap Status
 
@@ -182,6 +187,8 @@ docker compose build
 | **ADR-046** | Stage 3A: 5 unified darkroom UI primitives & decomposition of 5 monolithic frontend files | **Completed** |
 | **ADR-047** | Dual-layer SSOT 35mm perforation & real-photo calibrated rebate engine v2.1 (12 family templates, 4 lightbox anchors, comb ISO 1007 DX, exact SMPTE 93 BH-1866 `0.352mm` + D50 light scatter, open-zero `ChakraPetch` + `5×7` Keykode, dynamic per-roll serial/shooting year) | **Completed** |
 | **ADR-048** | Stage 3C expansion: 29 → **39 + 1 stocks** (incl. `K-14` Kodachrome 64) & **`49 / 50`** donor shells (`v0.17.0` / `WORKER 0.13.0`) | **Completed** |
-| **ADR-049** | Local-First Apple Silicon Darkroom PWA M1–M3 (`Alembic 0011` linear proxies, safe tiered SW, OPFS/IDB outbox, `negs-wasm` engine, client `PAPER`/`35MM` share-export) | **Completed** |
-| **Stage 2C** | Final iPhone / iPad real-device QA & Immich backfill → **`v1.0.0` Tag** | **QA Ready** |
+| **ADR-049 – 056** | Local-First darkroom PWA evolution, unified anodized aluminum decks, `matrix` AE, `FLP2`, and `negs` final tag (`v0.20.0-negs-final`) | **Completed (Archived Tag)** |
+| **ADR-057 – 060** | Full migration to `fotufilm-engine@ad0eec95` (Modal Path C `llvmpipe` Vulkan + WebGPU Tier-1 EDR), 29 native stocks, Alembic `0012`, Gain Map HDR (`+0.8 EV`, backend-configurable), AI Friend Letter, and weak-net 24M guard | **Completed (Live)** |
+| **ADR-061** | `FLP4` compact 1200px linear proxy (`-64.7%`), `GET /api/v1/bootstrap`, SWR 0ms nav, 3-tier `CacheStorage`, interactive preemption + `AbortController`, Metal 64B LUT alignment shim, and frozen 3D Slide Mount | **Completed (Live)** |
+| **Stage 2C / Next** | Google AI Studio full frontend UI/UX refactor ([`docs/FRONTEND_UX_ARCHITECTURE.md`](./docs/FRONTEND_UX_ARCHITECTURE.md)), Vision 2383 / 800T M1.1 visual tuning & `v1.0.0` Tag | **In Progress / Planned** |
 | **Stage 3B–3C** | Multi-camera RAW calibration (`A7R3/A7M2/X100V`), remaining 2020+ stocks & cold archiving ([`docs/ROADMAP.md`](./docs/ROADMAP.md)) | Planned |

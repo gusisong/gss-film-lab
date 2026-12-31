@@ -14,12 +14,12 @@
 
 1. **4 项收敛的前端物理决策 + 卷级 `AUTO METER`**
    严禁叠加 AI 脑补或任意 RGB 曲线。暗房前端仅开放 **4 项核心物理决策** 与 **1 项卷级测光开关**：
-   - **胶卷配方（Film Stock）**：39 款实测数字化乳剂 + 未定卷纯黑暗盒（SSOT：`shared/stock_catalog.json`）
+   - **胶卷配方与输出介质（Film Stock & Output Medium）**：29 款原生 `fotufilm-engine` 乳剂 + 未定卷纯黑暗盒（SSOT：`shared/stock_catalog.json`）；10 款受工艺约束的输出介质（`shared/output_media_catalog.json`）
    - **曝光定调（EI Rating）**：`Box` / `+2/3` / `+1`（全局零放印提亮，纯物理暗部趾部/高光肩部曲线）
    - **迫冲工艺（Process Mode）**：`Normal` / `Push +1` / `Push +2`
-   - **放大曝光补偿（Enlarger / Print EV）**：`-2.0` 至 `+2.0 EV`（`0.1 EV` 机械拨轮 + 纵向 7 档 `BRK` 包围试条）
-   - **整卷自动测光（`AUTO METER`）**：新卷默认 `ON`（全 39 卷统一 `+0.45 EV` 入口基线），旧卷保留 `OFF`
-   *（反转片物理锁死 `EI`/`PUSH`；镜头前置 `BPM` 黑柔与 `80A/80B/85/85B` 色温滤镜已在 `ADR-036` 中从前端隐藏以保持极简，后端协议与 Worker 渲染能力完整保留。）*
+   - **放大曝光补偿（Enlarger / Print EV）**：`-2.0` 至 `+2.0 EV`（`0.1 EV` 机械滚花拨轮，实时 Vogel WebGPU EDR 零回读预览）
+   - **整卷自动测光（`AUTO METER`）**：新卷默认 `ON`
+   *（反转片物理锁死 `EI`/`PUSH`；镜头前置 `BPM` 黑柔、`80A/80B/85/85B` 色温滤镜与黑白反差镜收口于 4× 观片器可折叠副栏，不占底部盲操槽位。）*
 
 2. **「一室一职」纯净暗房管线（`ADR-041` / `ADR-042`）**
    设备端直传、RAW ZIP 下载、联系表导出及独立 24MP 晾片室已全部退役，统一形成：
@@ -87,18 +87,22 @@
 
 ## 核心亮点
 
-### 物理光谱引擎（`noahhaasis/negs`）—— **39 + 1 款真实胶卷**（`v0.18.0` / `WORKER 0.14.0`）
-基于 [`noahhaasis/negs`](https://github.com/noahhaasis/negs)（`91bf26d8`）16-bit LibRaw 线性解码与实测特性曲线（SSOT：[`shared/stock_catalog.json`](./shared/stock_catalog.json)）：
-- **E-6 · 反转片（8 款，含 `K-14`）**：Fujifilm Provia 100F、Velvia 50、**Velvia 100**（`ADR-043`）、**Astia 100F / Provia 400X / Velvia 100F**（`ADR-048`）、Kodak Ektachrome E100、**Kodak Kodachrome 64**（`K-14`，`ADR-048`）（透射正片 `SCAN_FILM` D50 灯箱质感）
-- **C-41 · 彩负（17 款）**：Kodak Portra 160 / 400 / 800、**Portra 400NC / 400VC / Kodacolor 100**（`ADR-048`）、Ektar 100、Gold 200、Ultramax 400、Aerocolor 2460、Harman Phoenix 200（配 `kodak_portra_endura`）；Fujifilm Pro 400H、**Pro 160NS / Reala Ace 100 / Superia 1600**（`ADR-048`，`AE=OFF +0.15 EV`）、Superia X-Tra 400、Fuji C200（Stage 2H 恢复原生 `fujifilm_crystal_archive_typeii`）
-- **CINE · 电影卷（7 款）**：**CineStill 50D**（`ADR-043`）、400D、800T（C-41 工艺，配 `kodak_portra_endura`）；Kodak Vision3 50D (5203) / 250D (5207)（ECN-2，配 `kodak_2383`）；Kodak Vision3 200T (5213) / 500T (5219)（ECN-2，配 `kodak_portra_endura` + `black_correction=true` + `base_gamma=1.15`）
-- **B&W · 黑白银盐（7 款）**：Ilford FP4 Plus / HP5 Plus / Delta 3200、Kodak T-MAX 100 / Tri-X 400 / Double-X 5222、Fujifilm Acros 100 II（配 `ilford_mgrc_deluxe_grade2`）
-- **Stage 2Q / 2R / ADR-053 标定**：全 39 款升级 **`matrix`（5×5 余弦矩阵）** 测光（`AE=ON`：负片 `+0.45 EV`、E-6/K-14 `-0.05 EV`；`AE=OFF`：E-6/K-14 `+0.20 EV` + 原生 `negs` D50 灯箱 `post` 影调），全局 `EI` 零放印提亮；仅 `800T / 500T / 200T` 默认 `2850K` 钨丝 WB。
+### 物理光谱引擎（`fotufilm-engine` / Vogel）—— **29 + 1 款原生胶卷与 Gain Map HDR**（`WORKER 1.0.0`）
+全面切换至 **`dhaliwalx/fotufilm-engine@ad0eec95`**（Modal 路径 C `llvmpipe` Vulkan + 前端 WebGPU Tier-1 OLED EDR，前后端 100% 同源物理内核，SSOT：[`shared/stock_catalog.json`](./shared/stock_catalog.json)）：
+- **E-6 · 反转片（5 款，含 `K-14`）**：Fujifilm Provia 100F、Velvia 50、Astia 100F、Kodak Ektachrome E100、Kodak Kodachrome 64（`K-14`）（默认 `direct_view`，支持 ISO 21496-1 + Ultra HDR XMP 双标准 Gain Map HDR，默认 `+0.8 EV` 后台可调）
+- **C-41 · 彩负（12 款）**：Kodak Portra 400（新卷默认）、Ektar 100、Kodacolor 100、Gold 200、Ultramax 400、Aerocolor IV 2460；Fujifilm Pro 160NS、Pro 400H、Reala Ace 100、Superia X-Tra 400、C200；Harman Phoenix 200
+- **CINE · 电影卷（5 款）**：Kodak Vision3 250D / 500T、Kodak Verita 200D（ECN-2）；CineStill 400D / 800T（C-41）
+- **B&W · 黑白银盐（7 款）**：Ilford FP4 Plus / HP5 Plus / Delta 3200、Kodak T-MAX 100 / Tri-X 400 / Double-X 5222、Fujifilm Acros 100 II
+- **10 款输出介质（`shared/output_media_catalog.json`）与 3 类镜前光学滤镜（`shared/optical_filters_catalog.json`）**：卷级按工艺约束选择相纸/扫描介质，帧级支持色温镜、黑白反差镜与柔光镜。
 
-### AI 暗房阅卷手记（`PRINTER'S NOTE` · Stage 2E）
-- **零 GPU 整卷视觉巡检**：本地提取嵌入式 DNG 预览拼装最多 4 张 `1260×840` 3×3 彩色联系表（附帧号与时间角标）。
-- **快速多模型容灾**：Gemini 容灾链（`gemini-4-hydrogen` → `gemini-4-helium` → `gemini-3.8-flash` → `gemini-3-flash-preview`，`thinkingLevel=medium`、`includeThoughts=false`、`55s` 超时），落库 SQLite 缓存。
-- **三卡牌组、棉纸手记与三联试条**：`CHARACTER | ★ BEST MATCH | CONTRAST` 横向吸附卡组、`240gsm` 三折痕棉纸手记（自托管 `KingHwaOldSong`）与异步 3 卷光谱 `TEST STRIP`。
+### 原生级蜂窝网络体验（`ADR-061`）
+- **`FLP4` 紧凑 1200px 线性代理**：10-bit Log + RCT + JPEG-LS MED 2D 预测 + gzip3（`5.05 MiB → 1.78 MiB`，减少 **64.7%**，`maxEV = 0.0066`）；生产库全部 `166 / 166` 帧已自动转码完成（磁盘总占用 `331.92 MiB`）。
+- **单 RTT 启动与 SWR 0ms 跳转**：`GET /api/v1/bootstrap` 合并原 5 个启动请求；`swrCache.ts`（`localStorage`）支持干燥箱与最近 16 卷 PrintFile 0ms 秒开，后台静默刷新。
+- **三层持久化 `CacheStorage` 与高优抢占取消**：`filmlab-engine-<commit>`（7MB Vogel 引擎包永久缓存）、`filmlab-media-v1`（暗盒与缩略图缓存）、`filmlab-flp-v2`（260 MiB LRU）。浏览绝不自动拉整卷 `.flp`；选卷抽屉仅以 `interactive` + `AbortController` 抢占拉取 1 张代表帧实现瞬时出图，点击 `DEV / RE-ROLL` 后手动 3 路并发补齐缺失帧并本地冲洗。
+
+### AI「老友暗房来信」（`PRINTER'S NOTE` · `ADR-060`）
+- **仅冲后手动触发**：已移除前置 3 张选卷推荐卡片与 `TEST STRIP` 弹窗，输入冲后 `3×3` 联系表，接入 `240s` 异步退避队列与 Web Push 锁屏通知。
+- **240gsm 棉纸手记**：自托管 `KingHwaOldSong` 排版，内嵌可点击帧锚点直跳 4× Loupe、一键采纳推荐卷名，每帧生成 `10–15` 字短评同步 `frames.ai_caption` 与 Immich 描述。
 
 ### 纯暗房管线、Z 轴空间舞台、盲盒撕标与 Z-4 1:1 监看（`ADR-039`–`ADR-044`）
 - **物理防潮柜门锁与连续 Z 轴过渡**：4 位 PIN 自动触发 3D 开门；支持双指缩放、顶栏微轨、干燥箱底座上滑与收藏盒顶框下拉平滑切换（状态灯仅归属干燥箱）。
@@ -131,10 +135,10 @@
 └───────────────────────────┘                          └───────────────────────────────┘  └────────────────────┘
 ```
 
-* **`shared/`**：胶卷、盲盒原壳与 35mm 边字单一事实来源（`stock_catalog.json`、`donor_shells_catalog.json`、`film_rebate_specs.json` v2.0.0 + `5×7` 电影实心像素小字表）及 6 枚 SIL OFL 开放零边字字体（`fonts/rebate/`）。
-* **`frontend/`**：React 19 + TypeScript + Vite 6 SPA、`tokens.css`、`EtchedIcons`、零 `<mask>` KS/BH SSOT SVG 齿孔轨（`components/film/` + `shared/film_rebate_specs.json`）、`VITE_DEMO_MODE=true` 与 12 项 Playwright `390×844` E2E 测试。
-* **`backend/`**：FastAPI + SQLAlchemy 2.0 + Alembic (`0011`) + SQLite WAL + `ExifTool` + `RenderQueue` + `ImmichSyncService` + 纯 Pillow SSOT 35mm 边框合成器（`border_35mm.py`）。
-* **`modal_worker/`**：无状态 Modal 算力应用（`WORKER 0.14.0`、`house_calibration.json v0.18.0`），编译 `noahhaasis/negs` 并强制 `requires_proxy_auth=True`。
+* **`shared/`**：胶卷（29）、输出介质（10）、光学滤镜（3 类）、盲盒原壳（50）与 35mm 边字（`film_rebate_specs.json` v2.2）单一事实来源及 4 枚 SIL OFL 开放零边字字体（`fonts/rebate/`）。
+* **`frontend/`**：React 19 + TypeScript + Vite 6 SPA、Vogel WebGPU Tier-1 EDR 运行时（`frontend/public/engine/vogel/` 在 `.gitignore` 中，内含 Metal 64B 对齐 `copyBufToTexAligned` 补丁）、SWR + 三层 `CacheStorage`、`tokens.css`、`EtchedIcons`、零 `<mask>` KS/BH SSOT SVG 齿孔轨、`VITE_DEMO_MODE=true` 与 Playwright E2E 测试。
+* **`backend/`**: FastAPI + SQLAlchemy 2.0 + Alembic (`0012`) + SQLite WAL + `ExifTool`（Gain Map 安全保段）+ `FLP4` 线性代理管线 + `/api/v1/bootstrap` + 媒体路径 LRU + `ImmichSyncService`（`v4.0+`）+ 纯 Pillow SSOT 35mm 边框合成器（`border_35mm.py`）。
+* **`modal_worker/`**：无状态 Modal 路径 C 算力应用（`WORKER 1.0.0`、`cpu=8.0` Mesa `llvmpipe` Vulkan + `fotufilm-engine@ad0eec95` + `libultrahdr v2.0.2`），强制 `requires_proxy_auth=True`。
 * **`scripts/`**：`validate_catalog_sync.py`、`normalize_canisters.py`（`ADR-040`）、`render_rebate_qc.py`（`ADR-047`）、`generate_pwa_icons.py` 与 `backup_db.sh`（`VACUUM INTO`）。
 
 ---
@@ -162,13 +166,14 @@ docker compose build
 ## 治理文档导航
 
 * [`agent.md`](./agent.md) — AI Agent 与工程操作手册及十条红线
-* [`docs/PRD.md`](./docs/PRD.md) — 当前生效产品规格、39+1 胶卷表与 REST v1 契约
-* [`docs/DECISIONS.md`](./docs/DECISIONS.md) — 不可变架构决策记录（`ADR-001` 至 `ADR-049` + 顶部状态索引）
+* [`docs/PRD.md`](./docs/PRD.md) — 当前生效产品规格、29+1 胶卷表、输出介质与 REST v1 契约
+* [`docs/FRONTEND_UX_ARCHITECTURE.md`](./docs/FRONTEND_UX_ARCHITECTURE.md) — Google AI Studio 前端 UI/UX 重构蓝图与架构边界契约
+* [`docs/DECISIONS.md`](./docs/DECISIONS.md) — 不可变架构决策记录（`ADR-001` 至 `ADR-061` + 顶部状态索引）
 * [`docs/PWA_UX_AND_QA_GUIDE.md`](./docs/PWA_UX_AND_QA_GUIDE.md) — 现行暗房光学设计、手势仲裁矩阵与工程 QA Gate
 * [`docs/REAL_DEVICE_TEST_MANUAL.md`](./docs/REAL_DEVICE_TEST_MANUAL.md) — 摄影师视角 iPhone / iPad 实机验收手册
-* [`docs/FILM_STOCK_BASELINE_AUDIT.md`](./docs/FILM_STOCK_BASELINE_AUDIT.md) — 现行 39 款胶卷速查与 Stage 2F–2S 标定归档
+* [`docs/FILM_STOCK_BASELINE_AUDIT.md`](./docs/FILM_STOCK_BASELINE_AUDIT.md) — 胶卷标定基线与 Stage 2F–2S 历史档案
 * [`docs/DONOR_SHELL_CATALOG_SPEC.md`](./docs/DONOR_SHELL_CATALOG_SPEC.md) — 50 枚盲盒原壳清单与 `ADR-040` 白底归一化规范
-* [`docs/ROADMAP.md`](./docs/ROADMAP.md) — Stage 3A（设计系统 + 前端拆解）、3B（多机身标定）、3C（扩卷与冷归档）
+* [`docs/ROADMAP.md`](./docs/ROADMAP.md) — Stage 3A/3B/3C 与冻结远期规划（含 3D 幻灯片夹）
 
 ## 阶段路线图
 
@@ -182,6 +187,8 @@ docker compose build
 | **ADR-046** | Stage 3A：统一 5 个暗房拟物 UI 原语并拆解 5 个前端超大单文件 | **已完成** |
 | **ADR-047** | 双层 SSOT 35mm 齿孔与实拍校准边字引擎 v2.1（12 家族模板、4 卷灯箱锚点、连体梳状 ISO 1007 DX、严格 SMPTE 93 BH-1866 `0.352mm` + D50 齿孔散射、开放零 `ChakraPetch` + `5×7` Keykode、按卷动态批次与实拍年份） | **已完成** |
 | **ADR-048** | Stage 3C 扩容：29 → **39 + 1 款胶卷**（含 `K-14` Kodachrome 64）与 **`49 / 50`** 盲盒原壳（`v0.17.0` / `WORKER 0.13.0`） | **已完成** |
-| **ADR-049** | Local-First Apple Silicon 暗房 PWA M1–M3（`Alembic 0011` 线性代理、分层安全 SW、OPFS/IDB 离线仓、`negs-wasm` 引擎与客户端 `PAPER`/`35MM` 分享导出） | **已完成** |
-| **阶段 2C** | 最终 iPhone / iPad 真机 QA 与 Immich 历史回填 → 发布 **`v1.0.0`** Tag | **待真机 QA** |
+| **ADR-049 – 056** | Local-First 暗房 PWA 演进、统一阳极氧化铝控制台、`matrix` 测光、`FLP2` 与 `negs` 终版归档 Tag（`v0.20.0-negs-final`） | **已完成（归档基线）** |
+| **ADR-057 – 060** | 全面切换 `fotufilm-engine@ad0eec95`（Modal 路径 C `llvmpipe` Vulkan + WebGPU Tier-1 EDR）、29 款原生胶卷、Alembic `0012`、Gain Map HDR（`+0.8 EV` 后台可调）、AI 老友暗房来信与弱网保护 | **已完成（已上线）** |
+| **ADR-061** | `FLP4` 紧凑 1200px 线性代理（`-64.7%`）、`GET /api/v1/bootstrap`、SWR 0ms 跳转、三层 `CacheStorage`、抢占取消、Metal 64B LUT 对齐补丁与冻结 3D 幻灯片夹 | **已完成（已上线）** |
+| **阶段 2C / 下一步** | Google AI Studio 前端 UI/UX 完整重构（[`docs/FRONTEND_UX_ARCHITECTURE.md`](./docs/FRONTEND_UX_ARCHITECTURE.md)）、Vision 2383 / 800T 专项目视调优与 `v1.0.0` Tag | **进行中 / 规划** |
 | **阶段 3B–3C** | 多机身 RAW 标定（`A7R3/A7M2/X100V`）、其余 2020+ 胶卷与冷归档（[`docs/ROADMAP.md`](./docs/ROADMAP.md)） | 规划预留 |
